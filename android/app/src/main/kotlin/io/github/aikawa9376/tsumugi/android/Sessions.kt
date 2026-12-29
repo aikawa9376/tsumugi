@@ -773,7 +773,7 @@ internal fun BotChooser(
                                 ListItem(
                                     leadingContent = {
                                         if (bot.picture == null) KindIcon(Kind.Bot, 20.dp, enabled = connected)
-                                        else BotPictureIcon(machine, bot.id, bot.picture)
+                                        else BotPictureIcon(machine, bot.id, BOT_ICON_LIST_DP, bot.picture)
                                     },
                                     supportingContent = if (onEdit == null) {
                                         bot.role?.let { role -> @Composable { Text(role) } }
@@ -1100,7 +1100,7 @@ internal fun NameWithStatus(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        WithBotPicture(machine, session.botId) {
+        WithBotPicture(machine, session.botId, BOT_ICON_INLINE_DP) {
             Text(
                 session.name, Modifier.semantics { heading() },
                 style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
@@ -1112,9 +1112,9 @@ internal fun NameWithStatus(
 }
 
 @Composable
-internal fun WithBotPicture(machine: String?, botId: String?, content: @Composable () -> Unit) {
+internal fun WithBotPicture(machine: String?, botId: String?, sizeDp: Int, content: @Composable () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        botId?.let { BotPictureIcon(machine, it) }
+        botId?.let { BotPictureIcon(machine, it, sizeDp) }
         content()
     }
 }
@@ -1125,7 +1125,7 @@ internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null, mac
         if (session == null) {
             Text("Session", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         } else {
-            WithBotPicture(machine, session.botId) {
+            WithBotPicture(machine, session.botId, BOT_ICON_TITLE_DP) {
                 Text(
                     session.name, Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,

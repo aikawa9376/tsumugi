@@ -177,7 +177,7 @@ pub(super) fn TabsBar(drafted: ReadSignal<HashSet<Tab>>, onclose: EventHandler<T
                     oncontextmenu: menu_opener(app, target),
                     span { class: "tab-number", "{number}" }
                     if let Some(runs) = shell { TerminalMark { runs } }
-                    else if let Some(bot) = &bot { {bot.render(tab.environment(), 15)} }
+                    else if let Some(bot) = &bot { {bot.render(tab.environment(), crate::bot_picture::TAB)} }
                     else { PlaceMark { icon: kind_icon(&tab), size: 13, hue: kind_hue(&tab) } }
                     if let Some((g, icon, tip)) = glyph_class {
                         StateGlyph { class: g, icon, size: 13, title: tip }

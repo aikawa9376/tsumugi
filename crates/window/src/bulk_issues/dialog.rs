@@ -256,7 +256,7 @@ fn ChooseBot(target: Target, error: Option<String>) -> Element {
                                     ask_bot(app, prompts, target.clone(), project.clone(), bot.clone());
                                 }
                             }
-                        }, {crate::bot_picture::picture(&target.group.environment, bot, 16)} "{bot.name}" }
+                        }, {crate::bot_picture::picture(&target.group.environment, bot, crate::bot_picture::ROW)} "{bot.name}" }
                     }
                 }
             }

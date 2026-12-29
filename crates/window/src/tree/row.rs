@@ -1354,7 +1354,7 @@ pub(crate) fn TreeRow(
                 }
                 if let Item::Bot(environment, project_id, id) = &own
                     && let Some(bot) = project(project_id).and_then(|p| p.bots.iter().find(|b| &b.id == id)) {
-                    {crate::bot_picture::picture(environment, bot, 16)}
+                    {crate::bot_picture::picture(environment, bot, crate::bot_picture::ROW)}
                 }
                 if let Some(number) = number {
                     span { class: "issue-number", title: "Local issue {number}", "{number}" }

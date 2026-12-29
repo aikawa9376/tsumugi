@@ -284,7 +284,7 @@ pub(crate) fn ConversationScreen(
             div { class: "conversation-heading",
                 span { "Conversation" }
                 if let Some(bot) = &bot {
-                    span { class: "conversation-hint", {crate::bot_picture::picture(tab.environment(), bot, 16)} " {bot.name}" }
+                    span { class: "conversation-hint", {crate::bot_picture::picture(tab.environment(), bot, crate::bot_picture::ROW)} " {bot.name}" }
                 } else {
                     span { class: "conversation-hint", "You and the assistant" }
                 }

@@ -1,6 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.BotPicture
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -11,6 +12,33 @@ class BotPicturesTest {
     @get:Rule val folder = TemporaryFolder()
     private val first = "a".repeat(64)
     private val next = "b".repeat(64)
+
+    @Test fun symbolsScaleWithThePicture() {
+        val sizes = listOf(BOT_ICON_INLINE_DP, BOT_ICON_TITLE_DP, BOT_ICON_LIST_DP, BOT_ICON_PREVIEW_DP)
+        assertEquals(listOf(24, 28, 36, 44), sizes)
+        assertEquals(listOf(16, 18, 24, 29), sizes.map(::botSymbolDp))
+    }
+
+    @Test fun eachSurfaceUsesItsPictureSize() {
+        val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.associateBy { it.nameWithoutExtension }
+        val sizes = Regex("BOT_ICON_([A-Z]+)_DP")
+        for ((file, expected) in mapOf(
+            "Sessions" to listOf("LIST", "INLINE", "TITLE"),
+            "CatchUp" to listOf("INLINE", "INLINE"),
+            "BotWidgets" to listOf("INLINE"),
+            "BotVoiceActivity" to listOf("TITLE"),
+            "BotWidgetConfigActivity" to listOf("LIST"),
+            "ProjectDetailScreen" to listOf("LIST"),
+            "BotEditor" to listOf("PREVIEW"),
+        )) {
+            assertEquals(file, expected, sizes.findAll(sources.getValue(file).readText()).map { it.groupValues[1] }.toList())
+        }
+        val picture = File("src/main/res/layout/widget_bot.xml").readText()
+            .substringAfter("@+id/widget_picture").substringBefore("/>")
+        for (axis in listOf("width", "height")) {
+            assertTrue(picture.contains("""android:layout_$axis="${BOT_ICON_INLINE_DP}dp""""))
+        }
+    }
 
     @Test fun smallSymbolsMatchDesktopAtTheDisplayedSize() {
         assertEquals(listOf(12, 15, 14, 16, 24), listOf(16, 20, 21, 24, 36).map(::botSymbolDp))

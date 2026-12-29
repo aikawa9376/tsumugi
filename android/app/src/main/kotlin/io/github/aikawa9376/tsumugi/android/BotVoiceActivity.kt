@@ -319,7 +319,7 @@ class BotVoiceActivity : ComponentActivity() {
                         onDispose { unregister() }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BotPictureIcon(config.machine, config.bot)
+                        BotPictureIcon(config.machine, config.bot, BOT_ICON_TITLE_DP)
                         Text(
                             "${config.botName} · ${config.projectName}", Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,

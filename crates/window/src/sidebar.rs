@@ -400,7 +400,7 @@ fn AgentRow(row: Row) -> Element {
             div { class: "row-card-head",
                 RowSlot { mark }
                 if let Some(bot) = bot.read().as_ref() {
-                    {bot.render(&row.key.environment, 16)}
+                    {bot.render(&row.key.environment, crate::bot_picture::ROW)}
                 }
                 span { class: "row-card-name agent-name",
                     if let Some(session) = &row.session {

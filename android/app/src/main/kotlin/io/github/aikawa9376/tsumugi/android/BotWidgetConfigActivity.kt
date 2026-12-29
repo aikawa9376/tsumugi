@@ -183,7 +183,7 @@ class BotWidgetConfigActivity : ComponentActivity() {
                 "Bot",
                 listed.flatMap { project -> project.bots.map { project to it } },
                 { (project, bot) -> "${bot.name} · ${project.name}" },
-                leading = { (_, bot) -> BotPictureIcon(machine.key, bot.id, bot.picture) },
+                leading = { (_, bot) -> BotPictureIcon(machine.key, bot.id, BOT_ICON_LIST_DP, bot.picture) },
             ) { (project, bot) -> onChoose(project, bot.id, bot.name, sessions) }
         }
     }

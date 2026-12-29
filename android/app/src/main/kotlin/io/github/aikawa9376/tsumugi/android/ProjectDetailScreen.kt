@@ -66,7 +66,7 @@ internal fun ProjectDetailScreen(
                         section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
                     }
                     section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot }) { id ->
-                        BotPictureIcon(machine, id)
+                        BotPictureIcon(machine, id, BOT_ICON_LIST_DP)
                     }
                     section("Pinned resources", null, detail.resources, expanded, toggle)
                     if (secrets != null) projectSecrets(secrets, expanded, toggle)
