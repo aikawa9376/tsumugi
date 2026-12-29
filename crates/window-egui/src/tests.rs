@@ -73,3 +73,95 @@ fn snapshot_publishes_work_and_details_separately() {
     assert_eq!(client.readings.get(&id), Some(&snapshot.details));
     assert_eq!(client.hosts.work(&id), Some(&snapshot.without_details()));
 }
+
+use tsumugi_core::{content::Tab, msg::Msg, sidebar::Panel};
+
+#[test]
+fn snapshot_keeps_parents_first_and_folded_counts_survive_filtering() {
+    use tsumugi_model::{SessionId, State, testing::session};
+    use tsumugi_protocol::testing::{listed, snapshot};
+    let parent = SessionId::new();
+    let work = snapshot()
+        .listed(
+            listed()
+                .session(
+                    session("child")
+                        .name("needle")
+                        .cwd("/repo")
+                        .parent(parent)
+                        .state(State::Working),
+                )
+                .session(
+                    session("parent")
+                        .cwd("/repo")
+                        .delegation(parent)
+                        .state(State::Idle),
+                ),
+        )
+        .build();
+    let mut state = client::State::default();
+    let env = state.view.hosts.environment.clone();
+    state.dispatch(Msg::Host {
+        environment: env.clone(),
+        event: tsumugi_protocol::Event::Snapshot(Box::new(work)),
+    });
+    state.dispatch(Msg::SidebarPanel(Panel::Agents));
+    let names = |s: &client::State| {
+        s.view
+            .sidebar
+            .rows()
+            .iter()
+            .filter_map(|r| r.session.as_ref().map(|s| s.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&state), ["parent", "child"]);
+    state.dispatch(Msg::SidebarFold(tsumugi_core::sidebar::NodeKey::session(
+        env.clone(),
+        "parent",
+    )));
+    assert_eq!(names(&state), ["parent"]);
+    state.dispatch(Msg::SidebarFilter("needle".into()));
+    assert_eq!(names(&state), ["parent", "child"]);
+    assert_eq!(state.view.sidebar.totals.working, 1);
+    let tab = Tab::Session(env, "child".into());
+    assert!(pane_router::placeholder(&state.view, &tab).contains("needle"));
+    assert!(pane_router::placeholder(&state.view, &tab).contains("working"));
+}
+
+#[test]
+fn dragging_a_tab_uses_the_target_slot_and_keeps_the_shown_session() {
+    let mut state = client::State::default();
+    let env = state.view.hosts.environment.clone();
+    let windows = &mut state.view.content.windows;
+    for name in ["one", "two"] {
+        windows.open_tab(Tab::Session(env.clone(), name.into()));
+    }
+    let first = windows.tabs()[0].focused().clone();
+    let shown = windows.focused().cloned();
+    state.dispatch(Msg::WindowMoveStart {
+        window: first.id,
+        tab: Some(0),
+        x: 0.,
+        y: 0.,
+    });
+    state.dispatch(Msg::WindowMoveOver {
+        x: 120.,
+        y: 0.,
+        over: Some(tsumugi_core::content::DropAt::Tab(1)),
+    });
+    state.dispatch(Msg::WindowMoveEnd);
+    let windows = &state.view.content.windows;
+    assert_eq!(windows.tabs()[1].focused().shows, first.shows);
+    assert_eq!(windows.focused(), shown.as_ref());
+}
+
+#[test]
+fn number_keys_select_zero_based_tab_slots() {
+    assert!(matches!(
+        input::message(Key::Num2, Modifiers::default()),
+        Msg::TabShow(1)
+    ));
+    assert!(
+        matches!(input::message(Key::J,Modifiers::default()), Msg::Key{key,..} if key.key=="j")
+    );
+}
