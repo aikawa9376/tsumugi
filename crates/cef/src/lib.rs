@@ -219,6 +219,7 @@ pub enum Reply {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
+    Traverse(bool),
     Selection(String),
     Drag(Content, [i32; 2]),
     Cursor(String),
@@ -238,6 +239,7 @@ pub enum Surface {
         folder: bool,
         save: bool,
         multiple: bool,
+        filters: Vec<String>,
     },
     Menu {
         id: u64,

@@ -505,6 +505,17 @@ impl Host {
     pub fn event(&self, event: tsumugi_cef::Surface) {
         use tsumugi_cef::Surface;
         match event {
+            Surface::Traverse(next) => {
+                if self.area.is_focus()
+                    && let Some(top) = self.area.toplevel()
+                {
+                    top.child_focus(if next {
+                        gtk::DirectionType::TabForward
+                    } else {
+                        gtk::DirectionType::TabBackward
+                    });
+                }
+            }
             Surface::Selection(text) => *self.keys.selection.borrow_mut() = text,
             Surface::Drag(content, at) => drag::start(&self.area, &self.keys, content, at),
             Surface::Cursor(name) => {

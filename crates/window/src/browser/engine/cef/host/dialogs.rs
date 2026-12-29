@@ -67,6 +67,7 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
             folder,
             save,
             multiple,
+            filters,
         } => {
             use gtk::FileChooserAction;
             let action = if save {
@@ -88,6 +89,22 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
             dialog.set_modal(true);
             dialog.set_destroy_with_parent(true);
             dialog.set_select_multiple(multiple);
+            if !filters.is_empty() && !folder {
+                let accepted = gtk::FileFilter::new();
+                accepted.set_name(Some(&filters.join(", ")));
+                for filter in filters {
+                    if let Some(glob) = pattern(&filter) {
+                        accepted.add_pattern(&glob)
+                    } else {
+                        accepted.add_mime_type(&filter)
+                    }
+                }
+                dialog.add_filter(accepted);
+                let all = gtk::FileFilter::new();
+                all.set_name(Some("All files"));
+                all.add_pattern("*");
+                dialog.add_filter(all);
+            }
             if save {
                 dialog.set_do_overwrite_confirmation(true);
                 if let Some(name) = std::path::Path::new(&default).file_name() {
@@ -159,8 +176,18 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
 }
 
 #[test]
-fn file_filters_distinguish_mime_types_from_extensions(){
- assert_eq!(pattern(".pdf"),Some("*.pdf".into()));
- assert_eq!(pattern("image/*"),None);
- assert_eq!(pattern("*.txt"),Some("*.txt".into()));
+fn file_filters_distinguish_mime_types_from_extensions() {
+    assert_eq!(pattern(".pdf"), Some("*.pdf".into()));
+    assert_eq!(pattern("image/*"), None);
+    assert_eq!(pattern("*.txt"), Some("*.txt".into()));
+}
+
+fn pattern(filter: &str) -> Option<String> {
+    if filter.starts_with('.') {
+        Some(format!("*{filter}"))
+    } else if filter.contains('/') {
+        None
+    } else {
+        Some(filter.into())
+    }
 }

@@ -133,6 +133,22 @@ wrap_jsdialog_handler! {
                     prompt: (kind == JsdialogType::PROMPT).then(|| string(default)),
                 })
         }
+        fn on_before_unload_dialog(
+            &self,
+            browser: Option<&mut Browser>,
+            message: Option<&CefString>,
+            _reload: i32,
+            callback: Option<&mut JsdialogCallback>,
+        ) -> i32 {
+            let Some(cb) = callback else { return 0 };
+            let origin = browser.and_then(|b| b.main_frame())
+                .map(|frame| CefString::from(&frame.url()).to_string())
+                .unwrap_or_default();
+            self.own.dialog(Pending::Script(cb.clone()), |id| Surface::Script {
+                id, origin, message: string(message), alert: false, prompt: None,
+            })
+        }
+
         fn on_reset_dialog_state(&self, _browser: Option<&mut Browser>) {
             self.own
                 .with(|p| p.dialogs.retain(|_, v| !matches!(v, Pending::Script(_))));
@@ -151,7 +167,7 @@ wrap_dialog_handler! {
             mode: FileDialogMode,
             title: Option<&CefString>,
             default: Option<&CefString>,
-            _filters: Option<&mut CefStringList>,
+            filters: Option<&mut CefStringList>,
             _extensions: Option<&mut CefStringList>,
             _descriptions: Option<&mut CefStringList>,
             callback: Option<&mut FileDialogCallback>,
@@ -165,6 +181,12 @@ wrap_dialog_handler! {
                     folder: mode == FileDialogMode::OPEN_FOLDER,
                     save: mode == FileDialogMode::SAVE,
                     multiple: mode == FileDialogMode::OPEN_MULTIPLE,
+                    filters: filters.map_or_else(Vec::new, |filters| {
+                        // IntoIterator consumes a mutable list. Borrow CEF's list
+                        // only for the duration of this callback.
+                        let raw: *mut sys::_cef_string_list_t = filters.into();
+                        CefStringList::from(raw).into_iter().collect()
+                    }),
                 })
         }
     }

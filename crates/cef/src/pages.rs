@@ -923,6 +923,12 @@ wrap_focus_handler! {
     }
 
     impl FocusHandler {
+        fn on_take_focus(&self, _browser: Option<&mut Browser>, next: i32) {
+            if crate::wayland() {
+                self.own.surface(tsumugi_cef::Surface::Traverse(next != 0));
+            }
+        }
+
         /// The page takes the keys only when its window gives them. CEF would
         /// as well once a page has loaded, and once X tells it that the keys
         /// go to the window under the pointer: under Wayland that is when the
