@@ -10,7 +10,22 @@ Enter. A quiet window schedules no continuous redraw.
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
 Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
 session requires confirmation. Unavailable viewers identify the selected tab.
-Read a session’s conversation across screen boundaries, copy selections and send prompts or answer questions there.
+Read a session’s conversation across screen boundaries, copy selections and
+send prompts or answer questions there.
+
+A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
+leads to the tree from any of them.
+
+Web pages open in tabs, drawn by Chromium off screen and shown as pictures;
+the rest of the window holds no web view. A page takes the keys, the input
+method, the clipboard with its pictures, file choosers, dialogs, downloads and
+the windows it opens until `Ctrl+Shift+Escape`. A page whose window shows
+another tab is let go.
+
+A diff shows its lines with their numbers and each comment under the line it
+ends at; one whose lines are gone is listed after the last. A comment is
+written in a box at its line. The details panel names each row with an icon in
+the colour of its kind and tells the rest at the right.
 
 ## Boundaries and parity
 
