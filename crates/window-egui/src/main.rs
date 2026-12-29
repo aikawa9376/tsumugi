@@ -36,6 +36,7 @@ mod terminal;
 mod tests;
 pub mod theme;
 mod viewers;
+mod work;
 
 struct App {
     /// The next text belongs to the key just pressed.

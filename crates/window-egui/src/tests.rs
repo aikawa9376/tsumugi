@@ -55,14 +55,6 @@ fn vim_keys_keep_case_modifiers_and_dom_arrow_names() {
 }
 
 #[test]
-fn ending_an_environment_s_sessions_is_no_free_request() {
-    use tsumugi_protocol::Request;
-    assert!(client::allowed(&Request::Snapshot));
-    assert!(client::allowed(&Request::Relist));
-    assert!(!client::allowed(&Request::EndIdleShell { id: 42 }));
-}
-
-#[test]
 fn snapshot_publishes_work_and_details_separately() {
     let mut client = client::State::default();
     let snapshot = tsumugi_protocol::testing::snapshot().build();
@@ -177,12 +169,4 @@ fn agents_mode_yields_to_the_filter_and_returns_after_editing() {
     assert_eq!(chrome::status_bar::mode(&state.view), "FIND");
     state.dispatch(Msg::SidebarFiltering(false));
     assert_eq!(chrome::status_bar::mode(&state.view), "AGENTS");
-}
-
-#[test]
-fn a_stop_request_cannot_pass_the_ordinary_host_allowlist() {
-    let session = tsumugi_model::testing::session("active").build();
-    assert!(!client::allowed(&tsumugi_protocol::Request::Stop {
-        session: Box::new(session)
-    }));
 }

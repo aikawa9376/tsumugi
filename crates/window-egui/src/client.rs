@@ -3,8 +3,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tsumugi_core::{
-    content::{self, Opening},
-    overlay::{self, Holder, confirm::Ask},
+    content,
+    overlay::{self, Holder},
     sidebar::Panel,
 };
 
@@ -20,7 +20,7 @@ use tsumugi_core::{
     update::step,
 };
 use tsumugi_model::{EnvironmentId, paths};
-use tsumugi_protocol::{Answer, Ask as HostAsk, Event, Request, Told};
+use tsumugi_protocol::{Answer, Ask as HostAsk, Event, Told};
 use tsumugi_window_shared::link::{Link, Route, Toward};
 
 /// Said of what this window does not do yet.
@@ -57,26 +57,6 @@ pub struct State {
     pub problem: Option<String>,
     /// What the user calls the environment the window is opened in.
     own: String,
-}
-
-pub fn allowed(request: &Request) -> bool {
-    matches!(
-        request,
-        Request::Hello { .. }
-            | Request::Watch(_)
-            | Request::Snapshot
-            | Request::ReadAgain
-            | Request::Relist
-            | Request::History { .. }
-            | Request::CommandsWanted
-            | Request::Rename { .. }
-            | Request::TerminalOpened { .. }
-            | Request::TerminalClosed { .. }
-            | Request::Release { .. }
-            | Request::Redrawn { .. }
-            | Request::Typed { .. }
-            | Request::Compose { .. }
-    )
 }
 
 impl State {
@@ -242,6 +222,19 @@ impl State {
         }
     }
 
+    /// Dispatches what `work` comes to, which no frame waits for.
+    pub fn background(&self, work: impl Future<Output = Vec<Msg>> + Send + 'static) {
+        if let (Some(runtime), Some((ctx, ..))) = (&self.runtime, &self.home) {
+            let (tx, rx) = mpsc::channel();
+            let ctx = ctx.clone();
+            runtime.spawn(async move {
+                let _ = tx.send(work.await);
+                ctx.request_repaint();
+            });
+            self.asks.borrow_mut().push(rx);
+        }
+    }
+
     pub fn receive(&mut self) {
         self.receive_preferences();
         let mut told = Vec::new();
@@ -339,13 +332,6 @@ impl State {
                 ..
             }
         );
-        let confirmed = match (&msg, &self.view.overlays.confirm) {
-            // A key answers it too; what it comes to is the core's.
-            (Msg::ConfirmAnswer(true) | Msg::HeldKey(_), Some(Ask::Stop(env, s))) => {
-                Some((env.clone(), s.id.clone()))
-            }
-            _ => None,
-        };
         self.terminals.probe_message(&self.view, &mut msg);
         let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
             || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
@@ -377,21 +363,9 @@ impl State {
                 Effect::Host {
                     environment,
                     request,
-                } if self.can_send(&environment, &request) => {
+                } if self.reaches(&environment) => {
                     if let Some(link) = &self.link {
                         link.send(request);
-                    }
-                }
-                Effect::Host {
-                    environment,
-                    request: Request::Stop { session },
-                } if confirmed
-                    .as_ref()
-                    .is_some_and(|(env, id)| env == &environment && *id == session.id)
-                    && environment == self.view.hosts.environment =>
-                {
-                    if let Some(link) = &self.link {
-                        link.send(Request::Stop { session });
                     }
                 }
                 Effect::PromptRecall {
@@ -410,11 +384,6 @@ impl State {
                     probe: Box::default(),
                 }),
                 Effect::Notice(text) => self.dispatch(Msg::Notice(text)),
-                Effect::OpenFile {
-                    environment,
-                    path,
-                    how: Opening::Existing,
-                } => self.dispatch(Msg::OpenFile(environment, path)),
                 Effect::LapseCompose { asked, after } => {
                     self.compose = Some((Instant::now() + after, asked));
                 }
@@ -627,10 +596,9 @@ impl State {
         unseen
     }
 
-    fn can_send(&self, environment: &EnvironmentId, request: &Request) -> bool {
-        self.link.is_some()
-            && environment == &self.view.hosts.environment
-            && (allowed(request) || self.parts.borrow().iter().any(|p| p.allows(request)))
+    /// Whether what `environment` is asked gets to its host.
+    fn reaches(&self, environment: &EnvironmentId) -> bool {
+        self.link.is_some() && environment == &self.view.hosts.environment
     }
 
     pub fn publish(&mut self) {

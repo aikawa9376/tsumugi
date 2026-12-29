@@ -20,13 +20,6 @@ fn the_legacy_window_or_a_focused_window_keeps_the_preview_quiet() {
 }
 
 #[test]
-fn idle_shells_use_the_host_guard_and_force_needs_an_effect() {
-    let part = part();
-    assert!(part.allows(&Request::EndIdleShell { id: 1 }));
-    assert!(!part.allows(&Request::EndTerminal { id: 1 }));
-}
-
-#[test]
 fn keeping_panels_preserves_the_width_while_hidden() {
     let mut stage = Stage::default();
     let layout = Layout {

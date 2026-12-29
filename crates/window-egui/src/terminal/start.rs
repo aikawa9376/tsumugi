@@ -18,7 +18,18 @@ pub(super) struct Pending {
 
 impl Hub {
     pub(super) fn start(&self, view: &ViewState, ask: &TerminalAsk) -> bool {
-        self.start_as(view, ask, None, false)
+        self.start_as(view, ask, None, None, false)
+    }
+
+    /// Neovim on the diff `spot`, its cursor on `line` of the new side.
+    pub fn review(
+        &self,
+        view: &ViewState,
+        ask: &TerminalAsk,
+        spot: tsumugi_model::repository::Spot,
+        line: Option<u32>,
+    ) -> bool {
+        self.start_as(view, ask, Some((spot, line)), None, false)
     }
 
     /// Runs `script` in a terminal of its own named `label`.
@@ -37,13 +48,14 @@ impl Hub {
             opening: content::Opening::Tab,
             focus: false,
         };
-        self.start_as(view, &ask, Some((label, script)), behind)
+        self.start_as(view, &ask, None, Some((label, script)), behind)
     }
 
     fn start_as(
         &self,
         view: &ViewState,
         ask: &TerminalAsk,
+        diff: Option<(tsumugi_model::repository::Spot, Option<u32>)>,
         command: Option<(String, String)>,
         behind: bool,
     ) -> bool {
@@ -76,6 +88,8 @@ impl Hub {
             program: ask.runs,
             script,
             file: ask.file.clone(),
+            line: diff.as_ref().and_then(|(_, line)| *line),
+            diff: diff.map(|(spot, _)| spot),
             cols,
             rows,
             ..Default::default()
@@ -111,10 +125,7 @@ impl Hub {
                     };
                     let ready = tokio::time::timeout(Duration::from_secs(5), attached).await;
                     // The program is held even if attaching or the colour fence failed.
-                    let release = Request::Release { id };
-                    if crate::client::allowed(&release) {
-                        link.send(release);
-                    }
+                    link.send(Request::Release { id });
                     match ready {
                         Ok(Ok(pane)) => Ok((
                             terminal,

@@ -50,14 +50,6 @@ fn session_and_shell_resolve_different_namespaces() {
 }
 
 #[test]
-fn launch_and_release_do_not_grant_permission_to_end_a_session() {
-    use tsumugi_protocol::Request;
-    assert!(crate::client::allowed(&Request::Release { id: 42 }));
-    assert!(crate::client::allowed(&Request::TerminalClosed { id: 42 }));
-    assert!(!crate::client::allowed(&Request::EndIdleShell { id: 42 }));
-}
-
-#[test]
 fn vim_control_letters_stay_keys_and_shift_uses_clipboard() {
     use egui::{Key, Modifiers};
     for key in [Key::C, Key::V, Key::X] {

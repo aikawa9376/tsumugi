@@ -18,7 +18,58 @@ fn counts(sessions: usize, terminals: usize) -> String {
         .join(" and ")
 }
 
+/// A daemon this window cannot work with, before what one took with it.
+fn daemon(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
+    let v = &draw.state.view;
+    let Some((environment, note)) = v.overlays.banner.shown() else {
+        return;
+    };
+    let title = if *environment == v.hosts.environment {
+        "This window cannot work with the running sessions' daemon".to_string()
+    } else {
+        let host = draw.state.name(environment);
+        format!("This window cannot work with the sessions' daemon of {host}")
+    };
+    let theme = draw.theme;
+    let said = format!("{note} Restarting it ends every session it holds.");
+    let frame = egui::Frame::NONE
+        .outer_margin(egui::Margin::symmetric(16, 4))
+        .inner_margin(egui::Margin::symmetric(12, 6))
+        .stroke((1., theme.var("--wait")))
+        .corner_radius(10)
+        .fill(theme.var("--raised"));
+    egui::Panel::bottom("daemon")
+        .exact_size(50.)
+        .frame(frame)
+        .show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let restart = egui::RichText::new("Restart…").color(theme.var("--fail"));
+                if ui.button(restart).clicked() {
+                    let ask =
+                        tsumugi_core::overlay::confirm::Ask::RestartDaemon(environment.clone());
+                    draw.out.push(Msg::Confirm(Box::new(ask)));
+                }
+                if ui.button("Later").clicked() {
+                    draw.out.push(Msg::BannerClose);
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
+                    let wait = theme.var("--wait");
+                    draw.pictures.icon(ui, Icon::ServerBolt, rect, wait);
+                    let title = egui::RichText::new(title).font(crate::theme::bold(13.));
+                    ui.add(egui::Label::new(title.color(wait)).truncate());
+                    if ui.available_width() > 80. {
+                        ui.add(egui::Label::new(&said).truncate())
+                            .on_hover_text(&said);
+                    }
+                });
+            });
+        });
+}
+
 pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
+    daemon(ui, draw);
     let v = &draw.state.view;
     let Some((environment, waiting)) =
         interrupted_banner(&v.config.settings, &v.hosts, &v.overlays.banner)

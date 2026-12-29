@@ -101,6 +101,22 @@ impl Hub {
         if let Some(pane) = self.live(tab) {
             return pane.key(key);
         }
+        self.enter(tab, vec![tsumugi_term::Input::Key(key.clone())])
+    }
+    /// Types what the host asks into the program of `tab`, shown or not.
+    pub fn type_into(&self, tab: &Tab, typing: Vec<tsumugi_protocol::Typing>) -> bool {
+        use tsumugi_protocol::Typing;
+        use tsumugi_term::Input;
+        let steps = typing.into_iter().map(|step| match step {
+            Typing::Text { text } => Input::Text(text),
+            Typing::Paste { text } => Input::Paste(text),
+            Typing::Key { name } => Input::Key(tsumugi_model::Key::new(&name)),
+            Typing::Pause { ms } => Input::Pause(Duration::from_millis(ms)),
+        });
+        self.enter(tab, steps.collect())
+    }
+    /// Through the daemon, in order, without a pane of its own.
+    fn enter(&self, tab: &Tab, steps: Vec<tsumugi_term::Input>) -> bool {
         let mut store = self.0.borrow_mut();
         let (Some(id), Some(s)) = (number(tab), &store.context) else {
             return false;
@@ -108,9 +124,8 @@ impl Hub {
         let (tx, rx) = mpsc::channel();
         let daemon = s.daemon.clone();
         let ctx = s.ctx.clone();
-        let key = key.clone();
         s.runtime.spawn(async move {
-            if let Err(e) = daemon.input(id, &[tsumugi_term::Input::Key(key)]).await {
+            if let Err(e) = daemon.input(id, &steps).await {
                 let _ = tx.send(e.to_string());
                 ctx.request_repaint();
             }
@@ -164,9 +179,7 @@ impl Hub {
                     rx,
                     move |(session, agent)| {
                         let req = tsumugi_protocol::Request::Redrawn { session, agent };
-                        if crate::client::allowed(&req) {
-                            host.send(req);
-                        }
+                        host.send(req);
                     },
                 ));
                 s.checks = Some(tx);

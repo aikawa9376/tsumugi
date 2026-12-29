@@ -1,20 +1,12 @@
-//! What a stage adds to the window from its own folder: the requests it may
-//! send, the effects it carries out, the overlays and the side panel it
+//! What a stage adds to the window from its own folder: the effects it carries out, the overlays and the side panel it
 //! draws. The window asks every part in turn, so a stage needs no line in
 //! the shared files. Tabs are drawn by a [`crate::pane_router::Pane`].
 use crate::{client::State, sidebar::Draw};
 use eframe::egui;
 use tsumugi_core::{effect::Effect, msg::Msg, overlay::Holder, state::ViewState};
-use tsumugi_protocol::Request;
 
 /// Called with [`State::parts`] borrowed: a part never asks for it.
 pub trait Part {
-    /// Whether this window may send `request` once a stage needs it. What
-    /// ends, deletes or reaches a session stays behind the core's question.
-    fn allows(&self, _request: &Request) -> bool {
-        false
-    }
-
     /// Carries out `effect`, or hands it back for the others. What it leads
     /// to goes to `out`; an ask of the host through [`State::ask`]. Each
     /// carries out effects of the window's own environment only.
@@ -64,6 +56,7 @@ pub fn held(event: &egui::Event, out: &mut Vec<Msg>) -> bool {
 pub fn all() -> Vec<Box<dyn Part>> {
     vec![
         crate::everyday::part(),
+        crate::work::part(),
         crate::details::part(),
         crate::review::part(),
         crate::viewers::part(),

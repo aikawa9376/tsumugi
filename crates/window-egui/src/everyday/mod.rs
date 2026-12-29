@@ -49,9 +49,6 @@ pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
 }
 
 impl Part for Stage {
-    fn allows(&self, request: &Request) -> bool {
-        matches!(request, Request::EndIdleShell { .. })
-    }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
             Effect::SwitchBranch {
