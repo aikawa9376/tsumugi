@@ -503,3 +503,9 @@ impl Host {
         }
     }
 }
+
+#[test]
+fn a_popup_fits_the_area_that_receives_its_clicks(){
+    assert_eq!(popup_origin([500,300],[470,230,100,120]),[400,180]);
+    assert_eq!(popup_origin([100,100],[-5,5,120,70]),[0,5]);
+}
