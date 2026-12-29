@@ -1,0 +1,67 @@
+//! Screen capture and image annotation overlays (`Holder::Capture`,
+//! `Holder::Annotation`).
+mod annotate;
+mod screen;
+
+use crate::{client::State, part::Part, sidebar::Draw};
+use eframe::egui;
+use tsumugi_core::{
+    effect::Effect,
+    msg::Msg,
+    overlay::{self, Holder},
+    state::ViewState,
+};
+
+pub use annotate::request as open_annotation;
+
+#[derive(Default)]
+struct Stage {
+    screen: screen::Capture,
+    annotate: annotate::Annotate,
+}
+
+pub fn part() -> Box<dyn Part> {
+    Box::<Stage>::default()
+}
+
+impl Part for Stage {
+    fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
+        match effect {
+            Effect::CaptureScreen { delay } => self.screen.take(state, delay),
+            Effect::KeepCapture {
+                keeping,
+                screen,
+                part,
+            } => self.screen.keep(state, keeping, screen, part, out),
+            Effect::DropCapture => self.screen.drop_stills(),
+            Effect::Annotation(action) => self.annotate.action(state, action, out),
+            other => return Some(other),
+        }
+        None
+    }
+
+    fn draws(&self, view: &ViewState, holder: Holder) -> bool {
+        match holder {
+            Holder::Capture => view
+                .overlays
+                .capture
+                .as_ref()
+                .is_some_and(tsumugi_core::capture::Capture::choosing),
+            Holder::Annotation => view.overlays.annotation,
+            _ => false,
+        }
+    }
+
+    fn input(&mut self, state: &State, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
+        match overlay::holder(&state.view) {
+            Some(Holder::Annotation) => self.annotate.input(state, event, out),
+            Some(Holder::Capture) => crate::part::held(event, out),
+            _ => false,
+        }
+    }
+
+    fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        self.screen.show(ctx, draw);
+        self.annotate.show(ctx, draw);
+    }
+}

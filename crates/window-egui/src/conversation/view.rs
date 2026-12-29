@@ -17,9 +17,15 @@ use std::{
 };
 use tsumugi_core::{
     content::{Area, Tab, WindowId},
+    icons::Icon,
     msg::Msg,
 };
-use tsumugi_model::conversation::Message;
+use tsumugi_model::conversation::{
+    Message, Role,
+    incoming::Kind as IncomingKind,
+    runs,
+    tools::{self, Kind as ToolKind, Phase, Step},
+};
 use tsumugi_protocol::TranscriptRead;
 use tsumugi_term::Palette;
 use unicode_segmentation::UnicodeSegmentation;
@@ -82,7 +88,7 @@ pub(crate) fn chips(
 }
 
 pub(super) fn prefix(before: usize, index: usize) -> f32 {
-    if before > 0 && index == 0 { 36. } else { 0. }
+    if before > 0 && index == 0 { 42. } else { 0. }
 }
 
 pub fn whole(before: usize, n: usize) -> Option<usize> {
@@ -101,6 +107,79 @@ enum BlockGraphic {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiffBand {
+    None,
+    Added,
+    Removed,
+    Same,
+    Gap,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AskedState {
+    Waiting,
+    Answered,
+    Dismissed,
+}
+
+struct RunHeader {
+    title: String,
+    icon: Icon,
+    lines: (usize, usize),
+    failed: usize,
+    expanded: bool,
+}
+
+struct ItemHeader {
+    top: f32,
+    icon: Icon,
+    verb: String,
+    target: String,
+    lines: (usize, usize),
+    failed: bool,
+    expanded: bool,
+    indented: bool,
+}
+
+enum Card {
+    None,
+    Bubble(Rect),
+    Incoming {
+        icon: Icon,
+        sender: String,
+        role: Option<String>,
+        code: Option<String>,
+        summary: String,
+        open: bool,
+        has_more: bool,
+        showing_more: bool,
+        box_height: f32,
+    },
+    TurnError {
+        preview: String,
+        expanded: bool,
+        box_height: f32,
+    },
+    Plan {
+        done: usize,
+        total: usize,
+        failed: bool,
+        steps: Vec<Step>,
+        box_height: f32,
+    },
+    Asked {
+        state: AskedState,
+        title: &'static str,
+        foot: String,
+        picked_rows: Vec<bool>,
+        box_height: f32,
+    },
+    Progress {
+        box_height: f32,
+    },
+}
+
 struct Run {
     links: super::inline::Links,
     /// The grounds of its pieces of code, a rectangle for each line of one.
@@ -114,6 +193,10 @@ struct Run {
     bytes: Vec<usize>,
     pictures: Vec<Option<char>>,
     shaded: bool,
+    diff: DiffBand,
+    muted: bool,
+    error_label: bool,
+    indented: f32,
 }
 
 impl Run {
@@ -127,8 +210,9 @@ impl Run {
 }
 
 struct Layout {
-    bubble: Option<Rect>,
-    header: Option<(String, tsumugi_core::icons::Icon, (usize, usize))>,
+    card: Card,
+    header: Option<RunHeader>,
+    item: Option<ItemHeader>,
     duration: Option<String>,
     pictures_y: f32,
     footer: f32,
@@ -139,6 +223,14 @@ struct Layout {
     codes: std::collections::BTreeSet<tsumugi_model::SessionCode>,
     height: f32,
     runs: Vec<Run>,
+}
+
+enum Toggle {
+    Run(usize),
+    Item(usize),
+    Incoming(usize),
+    IncomingMore(usize),
+    Error(usize),
 }
 
 #[derive(Default)]
@@ -159,6 +251,10 @@ pub struct View {
     /// Pictures of rows laid out anew, not to be read again.
     kept: HashMap<super::thumb::Key, super::thumb::Thumb>,
     expanded: HashSet<usize>,
+    expanded_items: HashSet<usize>,
+    toggled_incoming: HashSet<usize>,
+    expanded_more: HashSet<usize>,
+    loading_earlier: Option<usize>,
     anchor: Point,
     head: Point,
     dragging: bool,
@@ -180,48 +276,300 @@ impl View {
             ..Default::default()
         }
     }
+
+    fn drain_cache(&mut self) {
+        self.kept
+            .extend(self.cache.drain().flat_map(|(_, l)| l.pictures));
+    }
+
     fn layout(&mut self, ui: &Ui, read: &TranscriptRead, i: usize) -> &Layout {
         let m = &read.messages[i];
         let full = self.width;
+        let abs = read.before + i;
         let group = self.groups.at(&read.messages, i, self.working);
         let first = group.map_or(i, |g| g.range.start);
-        let expanded = self.expanded.contains(&(read.before + first));
+        let run_expanded = self.expanded.contains(&(read.before + first));
+        let item_expanded = self.expanded_items.contains(&abs);
         let working = self.working;
-        let user = m.role == tsumugi_model::conversation::Role::User
-            && group.is_none()
-            && m.incoming.is_none();
-        let width = if user {
-            (full * 0.8 - 30.).max(1.)
-        } else {
-            full
-        };
+        let live_tail = working && i + 1 == read.messages.len();
         let known = &self.known;
         let issues = &self.issues;
+        let toggled_incoming = self.toggled_incoming.contains(&abs);
+        let showing_more = self.expanded_more.contains(&abs);
+        let error_expanded = self.expanded.contains(&abs);
         let kept = &mut self.kept;
         self.cache.entry(i).or_insert_with(|| {
-            let hidden = group.is_some() && !expanded && first != i;
-            let header = group
-                .filter(|_| first == i)
-                .map(|g| (g.title.clone(), g.icon, g.lines));
-            let mut doc = if group.is_some() && !expanded {
-                document::Document::default()
+            // Merge consecutive thinking messages inside a work run onto the first of the streak.
+            let merged_thought_tail = group.is_some()
+                && i > first
+                && m.thinking
+                && m.tool.is_none()
+                && read.messages[i - 1].thinking
+                && read.messages[i - 1].tool.is_none();
+            let hidden = (group.is_some() && !run_expanded && first != i) || merged_thought_tail;
+            if hidden {
+                return Layout {
+                    card: Card::None,
+                    header: None,
+                    item: None,
+                    duration: None,
+                    pictures_y: 0.,
+                    footer: 0.,
+                    work: group.is_some(),
+                    has_diagrams: false,
+                    pictures: Vec::new(),
+                    source: m.clone(),
+                    codes: Default::default(),
+                    height: 0.,
+                    runs: Vec::new(),
+                };
+            }
+
+            let mut card = Card::None;
+            let mut header = None;
+            let mut item = None;
+            let mut doc = document::Document::default();
+            let mut inset_x = 0f32;
+            let mut y = 0f32;
+            let mut user = false;
+            let mut dim_body = false;
+
+            if let Some(g) = group {
+                let live = working && g.range.end == read.messages.len();
+                if first == i {
+                    header = Some(RunHeader {
+                        title: g.title.clone(),
+                        icon: g.icon,
+                        lines: g.lines,
+                        failed: g.failed,
+                        expanded: run_expanded,
+                    });
+                    y = 26.;
+                }
+                if run_expanded {
+                    let show_detail = if g.single {
+                        true
+                    } else {
+                        let top = y;
+                        let ih = if let Some(tool) = &m.tool {
+                            let phase = Phase::of(tool, live);
+                            let line = tools::line(tool, phase);
+                            let icon = match phase {
+                                Phase::Running => Icon::Loader,
+                                Phase::Failed => Icon::X,
+                                Phase::Done => rows::kind_icon(ToolKind::of(&tool.name)),
+                            };
+                            let lines =
+                                tools::edit(tool).map_or((0, 0), |c| tools::counted(tool, &c));
+                            ItemHeader {
+                                top,
+                                icon,
+                                verb: line.verb,
+                                target: line.target,
+                                lines,
+                                failed: phase == Phase::Failed,
+                                expanded: item_expanded,
+                                indented: true,
+                            }
+                        } else {
+                            ItemHeader {
+                                top,
+                                icon: Icon::Message,
+                                verb: "Thought".into(),
+                                target: String::new(),
+                                lines: (0, 0),
+                                failed: false,
+                                expanded: item_expanded,
+                                indented: true,
+                            }
+                        };
+                        item = Some(ih);
+                        y += 26.;
+                        item_expanded
+                    };
+                    if show_detail {
+                        inset_x = if g.single { 20. } else { 36. };
+                        if let Some(tool) = &m.tool {
+                            doc = document::tool_detail(tool, live);
+                        } else {
+                            // Gather any consecutive thinking messages in this streak.
+                            let mut parts = vec![m.text.as_str()];
+                            let mut k = i + 1;
+                            while k < g.range.end
+                                && read.messages[k].thinking
+                                && read.messages[k].tool.is_none()
+                            {
+                                parts.push(read.messages[k].text.as_str());
+                                k += 1;
+                            }
+                            doc = document::parse(&parts.join("\n\n"));
+                            dim_body = true;
+                        }
+                    }
+                }
+            } else if let (Some(source), Some(tool)) = (&m.incoming, &m.tool) {
+                let open = source.kind.open() ^ toggled_incoming;
+                let (parsed, has_more) = if open {
+                    document::incoming_doc(m, showing_more)
+                } else {
+                    (document::Document::default(), false)
+                };
+                let icon = match source.kind {
+                    IncomingKind::Schedule => Icon::Clock,
+                    IncomingKind::Slack => Icon::World,
+                    IncomingKind::Message | IncomingKind::Report => Icon::Message,
+                };
+                doc = parsed;
+                inset_x = 12.;
+                y = if open { 38. } else { 32. };
+                card = Card::Incoming {
+                    icon,
+                    sender: source.sender.clone(),
+                    role: source.role.clone(),
+                    code: source.code.clone(),
+                    summary: tool.summary.clone(),
+                    open,
+                    has_more,
+                    showing_more,
+                    box_height: 0.,
+                };
+            } else if m.turn_error {
+                let preview = runs::error_preview(&m.text);
+                if error_expanded {
+                    let mut d = document::Document::default();
+                    d.rows.push((0..m.text.len(), Style::Code));
+                    d.text = m.text.clone();
+                    doc = d;
+                }
+                inset_x = 12.;
+                y = if error_expanded { 36. } else { 32. };
+                card = Card::TurnError {
+                    preview,
+                    expanded: error_expanded,
+                    box_height: 0.,
+                };
+            } else if let Some(tool) = &m.tool
+                && let Some(steps) = tools::plan(tool)
+            {
+                let done = steps.iter().filter(|(s, _)| *s == Step::Done).count();
+                let total = steps.len();
+                let mut d = document::Document::default();
+                let mut step_states = Vec::with_capacity(total);
+                for (step, text) in steps {
+                    step_states.push(step);
+                    let start = if d.rows.is_empty() {
+                        0
+                    } else {
+                        d.text.push('\n');
+                        d.text.len()
+                    };
+                    d.text.push_str(&text);
+                    d.rows.push((start..d.text.len(), Style::Body));
+                }
+                doc = d;
+                inset_x = 34.;
+                y = 36.;
+                card = Card::Plan {
+                    done,
+                    total,
+                    failed: tool.failed,
+                    steps: step_states,
+                    box_height: 0.,
+                };
+            } else if let Some(tool) = &m.tool
+                && let Some(asked) = tools::questions(tool)
+            {
+                let answers = tool.answered();
+                let (state, foot) = match (&tool.output, tool.dismissed()) {
+                    (_, true) => (AskedState::Dismissed, "Not answered".to_string()),
+                    (Some(_), false) => (AskedState::Answered, "Answered".to_string()),
+                    (None, false) if live_tail => {
+                        let most = asked.first().map_or(0, |q| q.options.len()).min(9);
+                        (
+                            AskedState::Waiting,
+                            if most > 1 {
+                                format!("Press 1–{most} to answer, or answer in the console")
+                            } else {
+                                "Answer in the console".to_string()
+                            },
+                        )
+                    }
+                    (None, false) => (AskedState::Dismissed, "Not answered".to_string()),
+                };
+                let mut d = document::Document::default();
+                let mut picked_rows = Vec::new();
+                let mut push_row = |text: &str, style: Style, picked: bool| {
+                    if !d.rows.is_empty() {
+                        d.text.push('\n');
+                    }
+                    let start = d.text.len();
+                    d.text.push_str(text);
+                    d.rows.push((start..d.text.len(), style));
+                    picked_rows.push(picked);
+                };
+                for (at, q) in asked.iter().enumerate() {
+                    if !q.header.is_empty() {
+                        push_row(&q.header, Style::Label, false);
+                    }
+                    if !q.text.is_empty() {
+                        push_row(&q.text, Style::Body, false);
+                    }
+                    let (chosen, own) = answers
+                        .get(at)
+                        .and_then(Option::as_deref)
+                        .map(|a| q.split_answer(a))
+                        .unwrap_or_default();
+                    for (n, (label, about)) in q.options.iter().enumerate() {
+                        let picked = chosen.contains(label);
+                        let line = if about.is_empty() {
+                            format!("{}. {label}", n + 1)
+                        } else {
+                            format!("{}. {label} — {about}", n + 1)
+                        };
+                        push_row(&line, Style::Body, picked);
+                    }
+                    if let Some(own) = own {
+                        push_row(&own, Style::Quote, false);
+                    }
+                }
+                doc = d;
+                inset_x = 14.;
+                y = 36.;
+                card = Card::Asked {
+                    state,
+                    title: if asked.len() == 1 {
+                        "Question"
+                    } else {
+                        "Questions"
+                    },
+                    foot,
+                    picked_rows,
+                    box_height: 0.,
+                };
+            } else if m.narration && m.tool.is_none() {
+                doc = document::parse(&m.text);
+                inset_x = 14.;
+                y = 22.;
+                dim_body = true;
+                card = Card::Progress { box_height: 0. };
             } else {
-                document::message(m, expanded)
-            };
+                user = m.role == Role::User;
+                doc = document::message(m, false);
+                y = if user { 11. } else { 0. };
+            }
+
             doc.link_issues(issues);
+            let width = if user {
+                (full * 0.8 - 30.).max(1.)
+            } else {
+                (full - inset_x - if matches!(card, Card::None) { 0. } else { 12. }).max(1.)
+            };
             let mut listed = false;
             let mut has_diagrams = false;
-            let mut y = if header.is_some() {
-                26f32
-            } else if user {
-                11.
-            } else {
-                0.
-            };
             let mut runs = vec![];
             let palette = &self.palette;
             let scale = self.scale.max(1.);
-            for (row, (range, style)) in doc.rows.into_iter().enumerate() {
+            for (row_idx, (range, style)) in doc.rows.into_iter().enumerate() {
                 let line = &doc.text[range.clone()];
                 let cells = if matches!(style, Style::Table) {
                     line.split('\t').collect::<Vec<_>>()
@@ -229,7 +577,7 @@ impl View {
                     vec![line]
                 };
                 // In a list the text hangs right of its mark.
-                let list = doc.lists.get(&row).copied();
+                let list = doc.lists.get(&row_idx).copied();
                 // Space again between a list and the text after it.
                 if std::mem::replace(&mut listed, list.is_some()) && list.is_none() {
                     y += 6.;
@@ -257,7 +605,7 @@ impl View {
                                 FontId::proportional(14.),
                                 Color32::TRANSPARENT,
                             );
-                            let pos = pos2(hang, y);
+                            let pos = pos2(inset_x + hang, y);
                             runs.push(Run {
                                 links: Vec::new(),
                                 chips: Vec::new(),
@@ -274,6 +622,10 @@ impl View {
                                 bytes: vec![range.start, range.end],
                                 pictures: Vec::new(),
                                 shaded: false,
+                                diff: DiffBand::None,
+                                muted: false,
+                                error_label: false,
+                                indented: inset_x,
                             });
                             y += (fitted.y + 16.).max(28.) + if list.is_some() { 3. } else { 9. };
                             continue;
@@ -304,11 +656,15 @@ impl View {
                                 graphic,
                                 formulas: Vec::new(),
                                 failures: Vec::new(),
-                                pos: pos2(hang, y),
+                                pos: pos2(inset_x + hang, y),
                                 galley: laid.galley,
                                 bytes: laid.bytes,
                                 pictures: laid.pictures,
                                 shaded: true,
+                                diff: DiffBand::None,
+                                muted: false,
+                                error_label: false,
+                                indented: inset_x,
                             });
                             y += height + if list.is_some() { 3. } else { 9. };
                             continue;
@@ -318,6 +674,13 @@ impl View {
                 if matches!(style, Style::Code) {
                     y += 29.;
                 }
+                let diff = match style {
+                    Style::DiffAdded => DiffBand::Added,
+                    Style::DiffRemoved => DiffBand::Removed,
+                    Style::DiffSame => DiffBand::Same,
+                    Style::DiffGap => DiffBand::Gap,
+                    _ => DiffBand::None,
+                };
                 let cells = match list {
                     Some((_, mark)) if mark > 0 => vec![&line[..mark], &line[mark..]],
                     _ => cells,
@@ -329,14 +692,30 @@ impl View {
                     width / cells.len() as f32
                 };
                 let mut start = range.start;
-                let mut height = 18f32;
+                let mut height = if diff != DiffBand::None { 16f32 } else { 18f32 };
                 for (col, cell) in cells.into_iter().enumerate() {
                     let font = match style {
                         Style::Heading => theme::bold(18.),
                         Style::Code => FontId::monospace(14.),
+                        Style::DiffAdded
+                        | Style::DiffRemoved
+                        | Style::DiffSame
+                        | Style::DiffGap => FontId::monospace(12.5),
+                        Style::Label => theme::bold(12.),
+                        Style::Muted => FontId::proportional(14.),
+                        _ if dim_body => FontId::proportional(14.5),
                         _ => FontId::proportional(16.),
                     };
-                    let math_palette = (!matches!(style, Style::Code)).then_some(palette);
+                    let math_palette = (!matches!(
+                        style,
+                        Style::Code
+                            | Style::Label
+                            | Style::DiffAdded
+                            | Style::DiffRemoved
+                            | Style::DiffSame
+                            | Style::DiffGap
+                    ))
+                    .then_some(palette);
                     let laid = self.inline.layout_with_math(
                         ui,
                         cell,
@@ -357,10 +736,15 @@ impl View {
                         .flat_map(|c| chips(&laid.galley, &laid.bytes, c))
                         .collect();
                     let pos = match list {
-                        Some(_) if marked && col == 0 => pos2(hang - 6. - laid.galley.size().x, y),
-                        Some(_) => pos2(hang, y),
-                        None => pos2(col as f32 * column, y),
+                        Some(_) if marked && col == 0 => {
+                            pos2(inset_x + hang - 6. - laid.galley.size().x, y)
+                        }
+                        Some(_) => pos2(inset_x + hang, y),
+                        None => pos2(inset_x + col as f32 * column, y),
                     };
+                    let error_label = matches!(style, Style::Label) && cell == "Error";
+                    let muted =
+                        dim_body || matches!(style, Style::Muted | Style::Label) && !error_label;
                     runs.push(Run {
                         links: laid.links,
                         chips,
@@ -373,23 +757,34 @@ impl View {
                         bytes: laid.bytes,
                         pictures: laid.pictures,
                         shaded: matches!(style, Style::Table | Style::Code | Style::Quote),
+                        diff,
+                        muted,
+                        error_label,
+                        indented: inset_x,
                     });
                 }
-                y += height + if list.is_some() { 3. } else { 9. };
+                let gap = if diff != DiffBand::None {
+                    2.
+                } else if matches!(style, Style::Label) {
+                    4.
+                } else if list.is_some() {
+                    3.
+                } else {
+                    9.
+                };
+                y += height + gap;
             }
-            let last = group.filter(|_| !expanded).map_or(i, |g| g.range.end - 1);
-            let pictures = if hidden {
-                vec![]
-            } else {
-                (i..=last)
-                    .flat_map(|k| super::thumb::keys(&read.pictures, k))
-                    .collect::<Vec<_>>()
-            };
+            let last = group
+                .filter(|_| !run_expanded)
+                .map_or(i, |g| g.range.end - 1);
+            let pictures = (i..=last)
+                .flat_map(|k| super::thumb::keys(&read.pictures, k))
+                .collect::<Vec<_>>();
             let pictures_y = y + 6.;
             if !pictures.is_empty() {
                 y += 92.;
             }
-            let bubble = user.then(|| {
+            if user {
                 let used = runs
                     .iter()
                     .map(|r| r.pos.x + r.size().x)
@@ -400,20 +795,69 @@ impl View {
                     r.pos.x += full - w + 15.;
                 }
                 y += 4.;
-                Rect::from_min_size(pos2(full - w, 0.), vec2(w, y))
-            });
+                card = Card::Bubble(Rect::from_min_size(pos2(full - w, 0.), vec2(w, y)));
+            }
+            match &mut card {
+                Card::Incoming {
+                    open,
+                    has_more,
+                    box_height,
+                    ..
+                } => {
+                    if *open && *has_more {
+                        y += 26.;
+                    }
+                    if *open {
+                        y += 8.;
+                    }
+                    *box_height = y;
+                }
+                Card::TurnError {
+                    expanded,
+                    box_height,
+                    ..
+                } => {
+                    if *expanded {
+                        y += 8.;
+                    }
+                    *box_height = y;
+                }
+                Card::Plan { box_height, .. } => {
+                    y += 8.;
+                    *box_height = y;
+                }
+                Card::Asked { box_height, .. } => {
+                    y += 28.;
+                    *box_height = y;
+                }
+                Card::Progress { box_height } => {
+                    *box_height = y;
+                }
+                _ => {}
+            }
             let footer = y;
-            y += if group.is_some() { 16. } else { 48. };
-            let duration = if hidden {
-                None
+            let show_footer = group.is_none()
+                && !matches!(
+                    card,
+                    Card::Incoming { .. }
+                        | Card::Plan { .. }
+                        | Card::Asked { .. }
+                        | Card::Progress { .. }
+                );
+            y += if group.is_some() {
+                if item.is_some() && !item_expanded {
+                    4.
+                } else {
+                    12.
+                }
+            } else if show_footer {
+                44.
             } else {
-                rows::duration(&read.messages, last, working)
+                16.
             };
+            let duration = rows::duration(&read.messages, last, working);
             if duration.is_some() {
                 y += 32.
-            }
-            if hidden {
-                y = 0.;
             }
             let prose = tsumugi_model::code_mentions(&[tsumugi_model::Run {
                 text: &m.text,
@@ -439,8 +883,9 @@ impl View {
                     })
                     .collect(),
                 source: m.clone(),
-                bubble,
+                card,
                 header,
+                item,
                 duration,
                 pictures_y,
                 footer,
@@ -491,6 +936,7 @@ impl View {
         }
         true
     }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -502,6 +948,16 @@ impl View {
     ) {
         let n = read.messages.len();
         if n == 0 {
+            if let Some(messages) = tsumugi_core::content::conversation_earlier(read) {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(12.);
+                    self.earlier_button(ui, draw, tab, read.before, messages);
+                });
+            }
+            ui.vertical_centered(|ui| {
+                ui.add_space(24.);
+                ui.colored_label(draw.theme.quiet, "No conversation yet.");
+            });
             return;
         }
         let focused = draw.state.view.content.windows.focused_window() == Some(id)
@@ -518,24 +974,24 @@ impl View {
         };
         if self.inline != inline {
             self.inline = inline;
-            self.cache.clear();
+            self.drain_cache();
         }
         if self.before != read.before {
             self.top = (self.top + self.before).saturating_sub(read.before);
             self.before = read.before;
-            self.cache.clear();
+            self.loading_earlier = None;
+            self.drain_cache();
         }
         self.top = self.top.min(n - 1);
         if self.width != width || self.scale != scale || self.ink != Some(ink) {
-            self.cache.clear();
+            self.drain_cache();
             self.width = width;
             self.scale = scale;
             self.ink = Some(ink);
         }
         if self.palette != draw.theme.palette {
             self.palette = draw.theme.palette.clone();
-            self.kept
-                .extend(self.cache.drain().flat_map(|(_, l)| l.pictures));
+            self.drain_cache();
         }
         let diagrams_rev = diagrams::poll(ui.ctx());
         if self.diagrams_rev != diagrams_rev {
@@ -564,8 +1020,7 @@ impl View {
             if self.known != known || self.issues != issues {
                 self.known = known;
                 self.issues = issues;
-                self.kept
-                    .extend(self.cache.drain().flat_map(|(_, l)| l.pictures));
+                self.drain_cache();
             }
             let kept = &mut self.kept;
             self.cache.retain(|i, l| {
@@ -598,17 +1053,27 @@ impl View {
                 relative(self.anchor),
                 relative(self.head),
                 |i| {
+                    let abs = read.before + i;
                     let group = self.groups.at(&read.messages, i, self.working);
-                    let expanded = self
-                        .expanded
-                        .contains(&(read.before + group.map_or(i, |g| g.range.start)));
-                    if !expanded && let Some(g) = group {
-                        return if i == g.range.start {
-                            g.title.clone()
-                        } else {
-                            String::new()
-                        };
+                    if let Some(g) = group {
+                        let run_expanded = self.expanded.contains(&(read.before + g.range.start));
+                        if !run_expanded {
+                            return if i == g.range.start {
+                                g.title.clone()
+                            } else {
+                                String::new()
+                            };
+                        }
+                        let detail = g.single || self.expanded_items.contains(&abs);
+                        return document::message(&read.messages[i], detail).text;
                     }
+                    let expanded = if read.messages[i].turn_error {
+                        self.expanded.contains(&abs)
+                    } else if let Some(source) = &read.messages[i].incoming {
+                        source.kind.open() ^ self.toggled_incoming.contains(&abs)
+                    } else {
+                        false
+                    };
                     document::message(&read.messages[i], expanded).text
                 },
             ));
@@ -728,21 +1193,13 @@ impl View {
         {
             let rect = Rect::from_center_size(
                 pos2(bounds.center().x, start + earlier / 2.),
-                vec2(184., 28.),
+                vec2(204., 28.),
             );
-            let button = Button::new(
-                RichText::new("Show earlier messages")
-                    .size(13.)
-                    .color(draw.theme.quiet),
-            )
-            .frame(false)
-            .corner_radius(6);
-            if ui.put(rect, button).clicked() {
-                draw.out.push(Msg::ConversationEarlier {
-                    tab: tab.clone(),
-                    messages,
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.centered_and_justified(|ui| {
+                    self.earlier_button(ui, draw, tab, read.before, messages);
                 });
-            }
+            });
         }
         if pressed {
             self.requested_prefix = false;
@@ -763,7 +1220,7 @@ impl View {
         .unwrap_or_default();
         let mut closest = f32::INFINITY;
         let mut hit = None;
-        let mut toggle = None;
+        let mut toggle: Option<Toggle> = None;
         let mut y = start + earlier;
         for i in self.top..self.top + self.cache.len() {
             let Some(l) = self.cache.get_mut(&i) else {
@@ -776,88 +1233,610 @@ impl View {
             let m = &l.source;
             let origin = vec2(left, y);
             let row = Rect::from_min_size(pos2(left, y), vec2(width, l.height));
-            let speaker = if let Some((title, ..)) = &l.header {
-                title.as_str()
-            } else if m.role == tsumugi_model::conversation::Role::User {
+            let speaker = if let Some(h) = &l.header {
+                h.title.as_str()
+            } else if let Card::Incoming { sender, .. } = &l.card {
+                sender.as_str()
+            } else if matches!(l.card, Card::TurnError { .. }) {
+                "Turn error"
+            } else if matches!(l.card, Card::Plan { .. }) {
+                "Plan"
+            } else if let Card::Asked { title, .. } = &l.card {
+                title
+            } else if matches!(l.card, Card::Progress { .. }) {
+                "Progress summary"
+            } else if m.role == Role::User {
                 "You"
             } else {
                 "Assistant"
             };
             let entry = ui.interact(row, ui.make_persistent_id(("entry", index)), Sense::hover());
             crate::a11y::entry(&entry, speaker, &m.text);
-            if let Some(rect) = l.bubble {
-                painter.rect(
-                    rect.translate(origin),
-                    12,
-                    draw.theme.var("--accent-tint"),
-                    (1., draw.theme.var("--accent").gamma_multiply(0.4)),
-                    StrokeKind::Inside,
-                );
+
+            // Card chrome behind the runs
+            match &l.card {
+                Card::None => {}
+                Card::Bubble(rect) => {
+                    painter.rect(
+                        rect.translate(origin),
+                        12,
+                        draw.theme.var("--accent-tint"),
+                        (1., draw.theme.var("--accent").gamma_multiply(0.4)),
+                        StrokeKind::Inside,
+                    );
+                }
+                Card::Incoming {
+                    icon,
+                    sender,
+                    role,
+                    code,
+                    summary,
+                    open,
+                    has_more,
+                    showing_more,
+                    box_height,
+                } => {
+                    let box_rect = Rect::from_min_size(row.min, vec2(width, *box_height));
+                    painter.rect(
+                        box_rect,
+                        8,
+                        draw.theme.var("--raised"),
+                        (1., draw.theme.var("--line")),
+                        StrokeKind::Inside,
+                    );
+                    let hdr = Rect::from_min_size(box_rect.min, vec2(width, 30.));
+                    let resp = ui.interact(
+                        hdr,
+                        ui.make_persistent_id(("incoming-fold", index)),
+                        Sense::click(),
+                    );
+                    crate::a11y::button(&resp, &format!("{sender}: {summary}"));
+                    if resp.clicked() {
+                        toggle = Some(Toggle::Incoming(index));
+                    }
+                    let icon_ink =
+                        theme::kind(*icon).map_or(draw.theme.quiet, |v| draw.theme.var(v));
+                    draw.pictures.icon(
+                        ui,
+                        *icon,
+                        Rect::from_min_size(hdr.min + vec2(10., 7.), vec2(16., 16.)),
+                        icon_ink,
+                    );
+                    let mut x = 32.;
+                    let heading = match role {
+                        Some(role) => format!("{sender} · {role}"),
+                        None => sender.clone(),
+                    };
+                    let head_g = theme::line(
+                        &painter,
+                        &heading,
+                        theme::bold(13.),
+                        ink,
+                        (width - 140.).max(40.),
+                    );
+                    let head_w = head_g.size().x;
+                    painter.galley(
+                        pos2(hdr.left() + x, hdr.center().y - head_g.size().y * 0.5),
+                        head_g,
+                        ink,
+                    );
+                    x += head_w + 8.;
+                    if let Some(code_text) = code {
+                        let code_g = painter.layout_no_wrap(
+                            code_text.clone(),
+                            FontId::monospace(11.5),
+                            draw.theme.accent,
+                        );
+                        let code_rect = Rect::from_min_size(
+                            pos2(hdr.left() + x, hdr.center().y - 9.),
+                            vec2(code_g.size().x + 8., 18.),
+                        );
+                        painter.rect_filled(code_rect, 4, draw.theme.var("--surface-faint"));
+                        painter.galley(
+                            pos2(
+                                code_rect.left() + 4.,
+                                hdr.center().y - code_g.size().y * 0.5,
+                            ),
+                            code_g,
+                            draw.theme.accent,
+                        );
+                        if let Ok(parsed) = code_text.parse::<tsumugi_model::SessionCode>()
+                            && (self.known.running.contains(&parsed)
+                                || self.known.ended.contains(&parsed))
+                        {
+                            let cresp = ui.interact(
+                                code_rect,
+                                ui.make_persistent_id(("incoming-code", index)),
+                                Sense::click(),
+                            );
+                            if cresp.hovered() {
+                                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                            }
+                            if cresp.clicked() {
+                                toggle = None;
+                                draw.out
+                                    .push(Msg::EndedShow(tab.environment().clone(), parsed));
+                            }
+                        }
+                        x += code_rect.width() + 8.;
+                    }
+                    let avail = (width - x - 34.).max(10.);
+                    let sum_g = theme::line(
+                        &painter,
+                        summary,
+                        FontId::proportional(12.5),
+                        draw.theme.quiet,
+                        avail,
+                    );
+                    painter.galley(
+                        pos2(hdr.left() + x, hdr.center().y - sum_g.size().y * 0.5),
+                        sum_g,
+                        draw.theme.quiet,
+                    );
+                    let chev = if *open {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    };
+                    draw.pictures.icon(
+                        ui,
+                        chev,
+                        Rect::from_center_size(
+                            pos2(hdr.right() - 16., hdr.center().y),
+                            Vec2::splat(14.),
+                        ),
+                        draw.theme.quiet,
+                    );
+                    if *open && *has_more {
+                        let more_rect = Rect::from_min_size(
+                            pos2(box_rect.left() + 12., box_rect.bottom() - 28.),
+                            vec2(92., 22.),
+                        );
+                        let label = if *showing_more {
+                            "Show less"
+                        } else {
+                            "Show more"
+                        };
+                        if ui
+                            .put(
+                                more_rect,
+                                Button::new(
+                                    RichText::new(label).size(12.).color(draw.theme.accent),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            toggle = Some(Toggle::IncomingMore(index));
+                        }
+                    }
+                }
+                Card::TurnError {
+                    preview,
+                    expanded,
+                    box_height,
+                } => {
+                    let box_rect = Rect::from_min_size(row.min, vec2(width, *box_height));
+                    let fail = draw.theme.var("--fail");
+                    painter.rect(
+                        box_rect,
+                        8,
+                        draw.theme.var("--fail-tint"),
+                        (1., fail.gamma_multiply(0.5)),
+                        StrokeKind::Inside,
+                    );
+                    let hdr = Rect::from_min_size(box_rect.min, vec2(width, 30.));
+                    let resp = ui.interact(
+                        hdr,
+                        ui.make_persistent_id(("turn-error-fold", index)),
+                        Sense::click(),
+                    );
+                    crate::a11y::button(&resp, &format!("Turn error: {preview}"));
+                    if resp.clicked() {
+                        toggle = Some(Toggle::Error(index));
+                    }
+                    draw.pictures.icon(
+                        ui,
+                        Icon::AlertTriangle,
+                        Rect::from_min_size(hdr.min + vec2(10., 7.), vec2(16., 16.)),
+                        fail,
+                    );
+                    let text = format!("Turn error: {preview}");
+                    let g = theme::line(
+                        &painter,
+                        &text,
+                        theme::bold(13.),
+                        fail,
+                        (width - 62.).max(20.),
+                    );
+                    painter.galley(
+                        pos2(hdr.left() + 32., hdr.center().y - g.size().y * 0.5),
+                        g,
+                        fail,
+                    );
+                    let chev = if *expanded {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    };
+                    draw.pictures.icon(
+                        ui,
+                        chev,
+                        Rect::from_center_size(
+                            pos2(hdr.right() - 16., hdr.center().y),
+                            Vec2::splat(14.),
+                        ),
+                        fail,
+                    );
+                }
+                Card::Plan {
+                    done,
+                    total,
+                    failed,
+                    steps,
+                    box_height,
+                } => {
+                    let box_rect = Rect::from_min_size(row.min, vec2(width, *box_height));
+                    let stroke = if *failed {
+                        draw.theme.var("--fail").gamma_multiply(0.6)
+                    } else {
+                        draw.theme.var("--line")
+                    };
+                    painter.rect(
+                        box_rect,
+                        8,
+                        draw.theme.var("--raised"),
+                        (1., stroke),
+                        StrokeKind::Inside,
+                    );
+                    let hdr = Rect::from_min_size(box_rect.min, vec2(width, 30.));
+                    draw.pictures.icon(
+                        ui,
+                        Icon::ListTree,
+                        Rect::from_min_size(hdr.min + vec2(10., 7.), vec2(16., 16.)),
+                        draw.theme.accent,
+                    );
+                    painter.text(
+                        pos2(hdr.left() + 32., hdr.center().y),
+                        Align2::LEFT_CENTER,
+                        "Plan",
+                        theme::bold(13.),
+                        ink,
+                    );
+                    painter.text(
+                        pos2(hdr.right() - 12., hdr.center().y),
+                        Align2::RIGHT_CENTER,
+                        format!("{done} of {total}"),
+                        FontId::proportional(12.),
+                        draw.theme.quiet,
+                    );
+                    for (step, run) in steps.iter().zip(&l.runs) {
+                        let (ic, color) = match step {
+                            Step::Done => (Icon::Check, draw.theme.var("--done")),
+                            Step::Doing => (Icon::ArrowRight, draw.theme.accent),
+                            Step::Pending => (Icon::Circle, draw.theme.quiet),
+                        };
+                        let at = Rect::from_center_size(
+                            pos2(
+                                row.left() + 20.,
+                                y + run.pos.y + run.galley.size().y.min(20.) * 0.5,
+                            ),
+                            Vec2::splat(14.),
+                        );
+                        draw.pictures.icon(ui, ic, at, color);
+                    }
+                }
+                Card::Asked {
+                    state,
+                    title,
+                    foot,
+                    picked_rows,
+                    box_height,
+                } => {
+                    let box_rect = Rect::from_min_size(row.min, vec2(width, *box_height));
+                    let border = match state {
+                        AskedState::Waiting => draw.theme.accent.gamma_multiply(0.7),
+                        AskedState::Answered => draw.theme.var("--done").gamma_multiply(0.5),
+                        AskedState::Dismissed => draw.theme.var("--line"),
+                    };
+                    painter.rect(
+                        box_rect,
+                        8,
+                        draw.theme.var("--raised"),
+                        (1., border),
+                        StrokeKind::Inside,
+                    );
+                    let hdr = Rect::from_min_size(box_rect.min, vec2(width, 30.));
+                    let ic_color = match state {
+                        AskedState::Waiting => draw.theme.accent,
+                        AskedState::Answered => draw.theme.var("--done"),
+                        AskedState::Dismissed => draw.theme.quiet,
+                    };
+                    draw.pictures.icon(
+                        ui,
+                        Icon::MessageQuestion,
+                        Rect::from_min_size(hdr.min + vec2(10., 7.), vec2(16., 16.)),
+                        ic_color,
+                    );
+                    painter.text(
+                        pos2(hdr.left() + 32., hdr.center().y),
+                        Align2::LEFT_CENTER,
+                        *title,
+                        theme::bold(13.),
+                        ink,
+                    );
+                    for (picked, run) in picked_rows.iter().zip(&l.runs) {
+                        if *picked {
+                            let band = Rect::from_min_size(
+                                pos2(box_rect.left() + 10., y + run.pos.y - 2.),
+                                vec2(width - 20., run.galley.size().y + 4.),
+                            );
+                            painter.rect_filled(band, 4, draw.theme.var("--done-tint"));
+                            draw.pictures.icon(
+                                ui,
+                                Icon::Check,
+                                Rect::from_center_size(
+                                    pos2(band.right() - 12., band.center().y),
+                                    Vec2::splat(14.),
+                                ),
+                                draw.theme.var("--done"),
+                            );
+                        }
+                    }
+                    painter.text(
+                        pos2(box_rect.left() + 14., box_rect.bottom() - 14.),
+                        Align2::LEFT_CENTER,
+                        foot,
+                        FontId::proportional(12.),
+                        draw.theme.quiet,
+                    );
+                }
+                Card::Progress { box_height } => {
+                    painter.line_segment(
+                        [
+                            pos2(row.left() + 3., row.top() + 2.),
+                            pos2(row.left() + 3., row.top() + (*box_height - 4.).max(2.)),
+                        ],
+                        (2., draw.theme.var("--line-strong")),
+                    );
+                    painter.text(
+                        pos2(row.left() + 14., row.top() + 8.),
+                        Align2::LEFT_CENTER,
+                        "Progress (summary)",
+                        theme::bold(11.5),
+                        draw.theme.quiet,
+                    );
+                }
             }
+
+            // Clickable conversation pictures (open in Lightbox)
             if tab.environment() == &draw.state.hosts.environment && !l.pictures.is_empty() {
-                let x = l
-                    .bubble
-                    .map_or(if l.work { 24. } else { 0. }, |r| r.left() + 15.);
+                let x = match l.card {
+                    Card::Bubble(r) => r.left() + 15.,
+                    _ if l.work => 24.,
+                    _ => 0.,
+                };
                 let step = ((width - x) / l.pictures.len() as f32).min(146.);
                 for (j, (key, pic)) in l.pictures.iter_mut().enumerate() {
                     let p = pos2(left + x + j as f32 * step, y + l.pictures_y);
-                    pic.draw(
+                    if let Some(pic_rect) = pic.draw(
                         draw.state,
                         &painter,
                         key,
                         p,
                         (step - 6.).max(1.),
                         draw.theme.var("--divider"),
-                    );
+                    ) {
+                        let resp = ui.interact(
+                            pic_rect,
+                            ui.make_persistent_id(("conversation-picture", index, j)),
+                            Sense::click(),
+                        );
+                        crate::a11y::button(&resp, "Enlarge picture");
+                        if resp.hovered() {
+                            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                        }
+                        if resp.on_hover_text("Enlarge picture").clicked() {
+                            draw.out.push(Msg::LightboxOpen(Tab::Viewer(
+                                tab.environment().clone(),
+                                key.0.clone(),
+                            )));
+                        }
+                    }
                 }
             }
-            if let Some((title, icon, lines)) = &l.header {
+
+            // Work run header
+            if let Some(h) = &l.header {
                 let rect = Rect::from_min_size(row.min, vec2(width, 26.));
                 let response =
                     ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
-                crate::a11y::button(&response, title);
-                if response.clicked() {
-                    toggle = Some(i)
+                crate::a11y::button(&response, &h.title);
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
-                let ink = match icon {
-                    tsumugi_core::icons::Icon::Check => draw.theme.var("--done"),
-                    icon => theme::kind(*icon).map_or(draw.theme.quiet, |v| draw.theme.var(v)),
+                if response.clicked() {
+                    toggle = Some(Toggle::Run(i));
+                }
+                let icon_ink = match h.icon {
+                    Icon::Check => draw.theme.var("--done"),
+                    Icon::X | Icon::AlertTriangle => draw.theme.var("--fail"),
+                    icon => theme::kind(icon).map_or(draw.theme.quiet, |v| draw.theme.var(v)),
                 };
                 draw.pictures.icon(
                     ui,
-                    *icon,
+                    h.icon,
                     Rect::from_min_size(rect.min + vec2(0., 5.), vec2(16., 16.)),
-                    ink,
+                    icon_ink,
                 );
                 let mut x = 24.
                     + emoji.line(
                         &painter,
                         rect.left_center() + vec2(24., 0.),
-                        title,
+                        &h.title,
                         FontId::proportional(13.),
                         draw.theme.quiet,
-                        width - 100.,
+                        (width - 140.).max(40.),
                     );
-                if *lines != (0, 0) {
+                if h.lines != (0, 0) {
                     use tsumugi_core::standing::Tone;
-                    for (text, ink) in [
-                        (format!("+{}", lines.0), Tone::Done),
-                        (format!("−{}", lines.1), Tone::Error),
+                    for (text, tone) in [
+                        (format!("+{}", h.lines.0), Tone::Done),
+                        (format!("−{}", h.lines.1), Tone::Error),
                     ] {
                         let at = rect.left_center() + vec2(x + 6., 0.);
                         let font = FontId::proportional(12.);
-                        let ink = draw.theme.tone(ink);
-                        x += 6.
+                        let c = draw.theme.tone(tone);
+                        x += 6. + painter.text(at, Align2::LEFT_CENTER, text, font, c).width();
+                    }
+                }
+                if h.failed > 0 {
+                    let at = rect.left_center() + vec2(x + 8., 0.);
+                    let text = format!("{} failed", h.failed);
+                    x += 8.
+                        + painter
+                            .text(
+                                at,
+                                Align2::LEFT_CENTER,
+                                text,
+                                FontId::proportional(12.),
+                                draw.theme.var("--fail"),
+                            )
+                            .width();
+                }
+                let chev = if h.expanded {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                draw.pictures.icon(
+                    ui,
+                    chev,
+                    Rect::from_center_size(
+                        rect.left_center() + vec2((x + 14.).min(width - 10.), 0.),
+                        Vec2::splat(13.),
+                    ),
+                    draw.theme.quiet,
+                );
+            }
+
+            // Individual tool / thought row inside an expanded multi-item work run
+            if let Some(ih) = &l.item {
+                let indent = if ih.indented { 16. } else { 0. };
+                if ih.indented {
+                    painter.line_segment(
+                        [
+                            pos2(row.left() + 7., y + ih.top),
+                            pos2(row.left() + 7., row.bottom() - 2.),
+                        ],
+                        (1., draw.theme.var("--line")),
+                    );
+                }
+                let rect = Rect::from_min_size(
+                    pos2(row.left() + indent, y + ih.top),
+                    vec2(width - indent, 26.),
+                );
+                let resp = ui.interact(
+                    rect,
+                    ui.make_persistent_id(("fold-item", index)),
+                    Sense::click(),
+                );
+                let label = if ih.target.is_empty() {
+                    ih.verb.clone()
+                } else {
+                    format!("{} {}", ih.verb, ih.target)
+                };
+                crate::a11y::button(&resp, &label);
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+                if resp.clicked() {
+                    toggle = Some(Toggle::Item(index));
+                }
+                let icon_ink = if ih.failed {
+                    draw.theme.var("--fail")
+                } else {
+                    theme::kind(ih.icon).map_or(draw.theme.quiet, |v| draw.theme.var(v))
+                };
+                draw.pictures.icon(
+                    ui,
+                    ih.icon,
+                    Rect::from_min_size(rect.min + vec2(0., 5.), vec2(15., 15.)),
+                    icon_ink,
+                );
+                let mut x = 22.;
+                let verb_g = painter.layout_no_wrap(
+                    ih.verb.clone(),
+                    theme::bold(12.5),
+                    if ih.failed {
+                        draw.theme.var("--fail")
+                    } else {
+                        draw.theme.var("--text-2")
+                    },
+                );
+                let verb_w = verb_g.size().x;
+                painter.galley(
+                    pos2(rect.left() + x, rect.center().y - verb_g.size().y * 0.5),
+                    verb_g,
+                    draw.theme.quiet,
+                );
+                x += verb_w + 6.;
+                if !ih.target.is_empty() {
+                    let avail = (rect.width() - x - 80.).max(20.);
+                    let tgt_g = theme::line(
+                        &painter,
+                        &ih.target,
+                        FontId::monospace(12.),
+                        draw.theme.quiet,
+                        avail,
+                    );
+                    let tgt_w = tgt_g.size().x;
+                    painter.galley(
+                        pos2(rect.left() + x, rect.center().y - tgt_g.size().y * 0.5),
+                        tgt_g,
+                        draw.theme.quiet,
+                    );
+                    x += tgt_w + 6.;
+                }
+                if ih.lines != (0, 0) {
+                    use tsumugi_core::standing::Tone;
+                    for (text, tone) in [
+                        (format!("+{}", ih.lines.0), Tone::Done),
+                        (format!("−{}", ih.lines.1), Tone::Error),
+                    ] {
+                        let at = rect.left_center() + vec2(x + 4., 0.);
+                        x += 4.
                             + painter
-                                .text(at, Align2::LEFT_CENTER, text, font, ink)
+                                .text(
+                                    at,
+                                    Align2::LEFT_CENTER,
+                                    text,
+                                    FontId::proportional(11.5),
+                                    draw.theme.tone(tone),
+                                )
                                 .width();
                     }
                 }
+                let chev = if ih.expanded {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                draw.pictures.icon(
+                    ui,
+                    chev,
+                    Rect::from_center_size(
+                        rect.left_center() + vec2((x + 12.).min(rect.width() - 8.), 0.),
+                        Vec2::splat(12.),
+                    ),
+                    draw.theme.quiet,
+                );
             }
+
             if let Some(took) = &l.duration {
                 draw.pictures.icon(
                     ui,
-                    tsumugi_core::icons::Icon::Clock,
+                    Icon::Clock,
                     Rect::from_center_size(pos2(left + 7., row.bottom() - 24.), Vec2::splat(14.)),
                     draw.theme.quiet,
                 );
@@ -869,9 +1848,17 @@ impl View {
                     draw.theme.quiet,
                 );
             }
-            let header = Rect::from_min_size(pos2(left, y + l.footer + 3.), vec2(100., 24.));
-            if !l.work && ui.rect_contains_pointer(row) {
-                let x = if l.bubble.is_some() {
+            let header_rect = Rect::from_min_size(pos2(left, y + l.footer + 3.), vec2(100., 24.));
+            let show_footer = !l.work
+                && !matches!(
+                    l.card,
+                    Card::Incoming { .. }
+                        | Card::Plan { .. }
+                        | Card::Asked { .. }
+                        | Card::Progress { .. }
+                );
+            if show_footer && ui.rect_contains_pointer(row) {
+                let x = if matches!(l.card, Card::Bubble(_)) {
                     row.right() - 154.
                 } else {
                     left
@@ -880,27 +1867,34 @@ impl View {
                     let time =
                         tsumugi_model::time::ago(tsumugi_model::time::now_ms().saturating_sub(ms));
                     painter.text(
-                        pos2(x, header.center().y),
+                        pos2(x, header_rect.center().y),
                         Align2::LEFT_CENTER,
                         time,
                         FontId::proportional(12.),
                         draw.theme.quiet,
                     );
                 }
-                let copy = Rect::from_min_size(pos2(x + 94., header.top()), vec2(58., 24.));
+                let copy = Rect::from_min_size(pos2(x + 94., header_rect.top()), vec2(58., 24.));
                 if ui.put(copy, Button::new("Copy").frame(false)).clicked() {
                     ui.copy_text(m.text.clone())
                 }
             }
-            for (j, code) in l.codes.iter().take(5).enumerate() {
-                let rect = header
-                    .translate(vec2(164. + j as f32 * 64., 0.))
-                    .with_max_x(header.right() + 124. + j as f32 * 64.);
-                if ui.put(rect, Link::new(code.as_str())).clicked() {
-                    draw.out
-                        .push(Msg::EndedShow(tab.environment().clone(), code.clone()))
+            if show_footer {
+                for (j, code) in l.codes.iter().take(5).enumerate() {
+                    let rect = header_rect
+                        .translate(vec2(164. + j as f32 * 64., 0.))
+                        .with_max_x(header_rect.right() + 124. + j as f32 * 64.);
+                    if ui.put(rect, Link::new(code.as_str())).clicked() {
+                        draw.out
+                            .push(Msg::EndedShow(tab.environment().clone(), code.clone()))
+                    }
                 }
             }
+            let right_edge = match l.card {
+                Card::Bubble(b) => left + b.right() - 12.,
+                Card::None => left + width,
+                _ => left + width - 12.,
+            };
             for r in &l.runs {
                 let origin = (((r.pos + origin).to_vec2() * scale).round() / scale).to_pos2();
                 if let Some(BlockGraphic::Ready {
@@ -909,8 +1903,7 @@ impl View {
                     source,
                 }) = &r.graphic
                 {
-                    let right = l.bubble.map_or(left + width, |b| left + b.right() - 12.);
-                    let block_w = (right - origin.x).max(size.x);
+                    let block_w = (right_edge - origin.x).max(size.x);
                     let block = Rect::from_min_size(origin, vec2(block_w, size.y + 16.));
                     let (sel_lo, sel_hi) = (self.anchor.min(self.head), self.anchor.max(self.head));
                     let start_pt = (index, r.bytes[0]);
@@ -953,10 +1946,27 @@ impl View {
                     continue;
                 }
                 let rect = Rect::from_min_size(origin, r.galley.size());
-                if let Some(code) = &r.code {
+                if r.diff != DiffBand::None {
+                    let band = Rect::from_min_max(
+                        pos2(left + r.indented - 4., rect.top() - 1.),
+                        pos2(right_edge, rect.bottom() + 1.),
+                    );
+                    match r.diff {
+                        DiffBand::Added => {
+                            painter.rect_filled(band, 2, draw.theme.var("--done-tint"))
+                        }
+                        DiffBand::Removed => {
+                            painter.rect_filled(band, 2, draw.theme.var("--fail-tint"))
+                        }
+                        DiffBand::Same => {
+                            painter.rect_filled(band, 0, draw.theme.var("--surface-faint"))
+                        }
+                        DiffBand::Gap | DiffBand::None => {}
+                    }
+                } else if let Some(code) = &r.code {
                     let mut block = rect.expand(4.);
                     block.min.y -= 26.;
-                    block.max.x = l.bubble.map_or(left + width, |b| left + b.right() - 12.);
+                    block.max.x = right_edge;
                     if matches!(r.graphic, Some(BlockGraphic::Failed { .. })) {
                         block.max.y += 20.;
                     }
@@ -1092,7 +2102,21 @@ impl View {
                         }
                     }
                 }
-                painter.galley(origin, galley.clone(), ink);
+                let run_ink = match r.diff {
+                    DiffBand::Added => draw.theme.var("--done"),
+                    DiffBand::Removed => draw.theme.var("--fail"),
+                    DiffBand::Gap => draw.theme.quiet,
+                    DiffBand::Same | DiffBand::None => {
+                        if r.error_label {
+                            draw.theme.var("--fail")
+                        } else if r.muted {
+                            draw.theme.var("--text-2")
+                        } else {
+                            ink
+                        }
+                    }
+                };
+                painter.galley(origin, galley.clone(), run_ink);
                 for formula in &r.formulas {
                     let g0 = galley.pos_from_cursor(CCursor::new(formula.glyph));
                     let center = origin + vec2(g0.left() + formula.size.x * 0.5, g0.center().y);
@@ -1139,11 +2163,36 @@ impl View {
             }
             y += l.height;
         }
-        if let Some(i) = toggle {
-            if !self.expanded.insert(read.before + i) {
-                self.expanded.remove(&(read.before + i));
+        if let Some(which) = toggle {
+            match which {
+                Toggle::Run(i) => {
+                    let abs = read.before + i;
+                    if !self.expanded.insert(abs) {
+                        self.expanded.remove(&abs);
+                    }
+                }
+                Toggle::Item(abs) => {
+                    if !self.expanded_items.insert(abs) {
+                        self.expanded_items.remove(&abs);
+                    }
+                }
+                Toggle::Incoming(abs) => {
+                    if !self.toggled_incoming.insert(abs) {
+                        self.toggled_incoming.remove(&abs);
+                    }
+                }
+                Toggle::IncomingMore(abs) => {
+                    if !self.expanded_more.insert(abs) {
+                        self.expanded_more.remove(&abs);
+                    }
+                }
+                Toggle::Error(abs) => {
+                    if !self.expanded.insert(abs) {
+                        self.expanded.remove(&abs);
+                    }
+                }
             }
-            self.cache.retain(|_, l| !l.work);
+            self.drain_cache();
             ui.ctx().request_repaint();
         }
         if let Some(point) = hit {
@@ -1175,6 +2224,7 @@ impl View {
             && p.y <= bounds.top() + 12.
         {
             self.requested_prefix = true;
+            self.loading_earlier = Some(read.before);
             draw.out.push(Msg::ConversationEarlier {
                 tab: tab.clone(),
                 messages: read.before.saturating_add(n),
@@ -1182,6 +2232,40 @@ impl View {
         }
         self.dragging &= down;
     }
+
+    fn earlier_button(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        tab: &Tab,
+        before: usize,
+        messages: usize,
+    ) {
+        let loading = self.loading_earlier == Some(before);
+        let label = if loading {
+            "Loading earlier messages…"
+        } else {
+            "Show earlier messages"
+        };
+        let button = Button::new(
+            RichText::new(label)
+                .size(12.5)
+                .color(draw.theme.var("--text-2")),
+        )
+        .fill(draw.theme.var("--raised"))
+        .stroke((1., draw.theme.var("--line-strong")))
+        .corner_radius(14);
+        let resp = ui.add_enabled(!loading, button);
+        crate::a11y::button(&resp, label);
+        if resp.clicked() {
+            self.loading_earlier = Some(before);
+            draw.out.push(Msg::ConversationEarlier {
+                tab: tab.clone(),
+                messages,
+            });
+        }
+    }
+
     fn fraction(&self, n: usize) -> f32 {
         if self.end {
             1.

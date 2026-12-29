@@ -7,14 +7,9 @@ use std::time::Duration;
 
 use tsumugi_core::capture::Keeping;
 use tsumugi_core::msg::Msg;
+use tsumugi_window_shared::screen_capture::{self as system, SETTLE, crop};
 
 use crate::bridge::AppCtx;
-
-mod system;
-
-/// Waited at least before capturing, so the menu that asked for the capture
-/// is drawn away first.
-const SETTLE: Duration = Duration::from_millis(300);
 
 /// What the stills are drawn with while a part is chosen: small enough to
 /// hand the page quickly.
@@ -139,55 +134,12 @@ pub(crate) fn keep(app: AppCtx, keeping: Keeping, screen: usize, part: [u32; 4])
     });
 }
 
-/// `part` of `image`, its left, top, width and height, as a PNG; what lies
-/// outside the image is left out.
-fn crop(image: &image::RgbaImage, part: [u32; 4]) -> Result<Vec<u8>, String> {
-    let [left, top, width, height] = part;
-    let left = left.min(image.width());
-    let top = top.min(image.height());
-    let width = width.min(image.width() - left);
-    let height = height.min(image.height() - top);
-    if width == 0 || height == 0 {
-        return Err("The part chosen holds nothing of the screen".into());
-    }
-    let part = image::imageops::crop_imm(image, left, top, width, height).to_image();
-    let mut png = Vec::new();
-    image::DynamicImage::ImageRgba8(part)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|e| e.to_string())?;
-    Ok(png)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn decoded(png: &[u8]) -> image::RgbaImage {
-        image::load_from_memory(png).unwrap().into_rgba8()
-    }
-
     fn screen() -> image::RgbaImage {
         image::RgbaImage::from_fn(40, 30, |x, y| image::Rgba([x as u8, y as u8, 0, 255]))
-    }
-
-    #[test]
-    fn the_part_kept_is_cut_from_the_screen_where_it_was_chosen() {
-        let part = decoded(&crop(&screen(), [10, 5, 20, 15]).unwrap());
-
-        assert_eq!(part.dimensions(), (20, 15));
-        assert_eq!(part.get_pixel(0, 0).0, [10, 5, 0, 255]);
-    }
-
-    #[test]
-    fn a_part_past_the_screen_keeps_only_what_lies_on_it() {
-        let part = decoded(&crop(&screen(), [30, 20, 50, 50]).unwrap());
-
-        assert_eq!(part.dimensions(), (10, 10));
-    }
-
-    #[test]
-    fn a_part_off_the_screen_keeps_nothing() {
-        assert!(crop(&screen(), [40, 0, 5, 5]).is_err());
     }
 
     #[test]

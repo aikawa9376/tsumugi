@@ -53,6 +53,12 @@ pub enum Style {
     Math,
     Quote,
     Table,
+    Label,
+    Muted,
+    DiffAdded,
+    DiffRemoved,
+    DiffSame,
+    DiffGap,
 }
 
 impl Document {
@@ -65,7 +71,16 @@ impl Document {
             let inside = |r: &Range<usize>| r.start <= range.start && range.end <= r.end;
             if !issues.contains(&number)
                 || self.rows.iter().any(|(r, style)| {
-                    matches!(style, Style::Code | Style::Mermaid | Style::Math) && inside(r)
+                    matches!(
+                        style,
+                        Style::Code
+                            | Style::Mermaid
+                            | Style::Math
+                            | Style::DiffAdded
+                            | Style::DiffRemoved
+                            | Style::DiffSame
+                            | Style::DiffGap
+                    ) && inside(r)
                 })
             {
                 continue;
@@ -258,22 +273,190 @@ pub fn parse(source: &str) -> Document {
     doc
 }
 
-pub fn message(m: &Message, expanded: bool) -> Document {
-    if let Some(tool) = &m.tool {
-        let mut doc = Document::default();
-        let title = m.incoming.as_ref().map_or(&tool.name, |s| &s.sender);
-        doc.line(&format!("{title} · {}", tool.summary), Style::Heading);
-        if expanded || m.incoming.is_some() {
-            if !tool.input.is_empty() {
-                doc.line(&tool.input, Style::Code)
+/// Preserves single line breaks outside fenced blocks, matching `runs::parts`.
+fn line_by_line(text: &str) -> String {
+    let mut fenced = false;
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = String::with_capacity(text.len());
+    for (at, line) in lines.iter().enumerate() {
+        fenced ^= line.trim_start().starts_with("```");
+        out.push_str(line);
+        if let Some(next) = lines.get(at + 1) {
+            if !fenced && !line.trim().is_empty() && !next.trim().is_empty() {
+                out.push_str("  ");
             }
-            if let Some(output) = &tool.output {
-                doc.line(output, Style::Body)
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Renders an incoming card's body, keeping 12 lines until `show_all` is set.
+/// Returns the parsed document and whether a longer body was truncated.
+pub fn incoming_doc(m: &Message, show_all: bool) -> (Document, bool) {
+    let Some(source) = &m.incoming else {
+        return (Document::default(), false);
+    };
+    let raw = m
+        .tool
+        .as_ref()
+        .and_then(|t| t.output.as_deref())
+        .unwrap_or_default();
+    let body = match source.kind {
+        tsumugi_model::conversation::incoming::Kind::Message => raw.to_owned(),
+        _ => line_by_line(raw),
+    };
+    let preview = body
+        .match_indices('\n')
+        .nth(11)
+        .filter(|(at, _)| at + 1 < body.len())
+        .map(|(at, _)| &body[..at]);
+    let has_more = preview.is_some();
+    let shown = if show_all {
+        body.as_str()
+    } else {
+        preview.unwrap_or(body.as_str())
+    };
+    (parse(shown), has_more)
+}
+
+/// Renders a single tool call's details: colored edit diffs, full commands,
+/// non-redundant input, and output/error.
+pub fn tool_detail(tool: &tsumugi_model::conversation::Tool, live: bool) -> Document {
+    use tsumugi_model::conversation::tools::{self, Change, Phase};
+    let mut doc = Document::default();
+    let phase = Phase::of(tool, live);
+    let line = tools::line(tool, phase);
+    if let Some(changes) = tools::edit(tool) {
+        for change in changes {
+            match change {
+                Change::Added(t) => doc.line(&format!("+ {t}"), Style::DiffAdded),
+                Change::Removed(t) => doc.line(&format!("− {t}"), Style::DiffRemoved),
+                Change::Same(t) => doc.line(&format!("  {t}"), Style::DiffSame),
+                Change::Gap(t) => doc.line(&t, Style::DiffGap),
+            }
+        }
+    } else if let Some(command) = tools::command(tool) {
+        if command.trim() != line.target {
+            doc.line(&command, Style::Code);
+        }
+    } else if !tools::said_by_its_line(tool) && !tool.input.trim().is_empty() {
+        doc.line("Input", Style::Label);
+        doc.line(&tool.input, Style::Code);
+    }
+    if let Some(output) = tool.output.as_deref().filter(|s| !s.trim().is_empty()) {
+        doc.line(
+            if phase == Phase::Failed {
+                "Error"
+            } else {
+                "Output"
+            },
+            Style::Label,
+        );
+        doc.line(output, Style::Code);
+    }
+    doc
+}
+
+/// Plain-text representation of a plan checklist for selection and copy.
+pub fn plan_doc(steps: &[(tsumugi_model::conversation::tools::Step, String)]) -> Document {
+    use tsumugi_model::conversation::tools::Step;
+    let mut doc = Document::default();
+    for (step, text) in steps {
+        let mark = match step {
+            Step::Done => "✓",
+            Step::Doing => "→",
+            Step::Pending => "○",
+        };
+        doc.line(&format!("{mark} {text}"), Style::Body);
+    }
+    doc
+}
+
+/// Plain-text representation of a question card for selection and copy.
+pub fn asked_doc(
+    tool: &tsumugi_model::conversation::Tool,
+    asked: &[tsumugi_model::conversation::tools::Question],
+) -> Document {
+    let answers = tool.answered();
+    let mut doc = Document::default();
+    for (at, q) in asked.iter().enumerate() {
+        if !q.header.is_empty() {
+            doc.line(&q.header, Style::Label);
+        }
+        if !q.text.is_empty() {
+            doc.line(&q.text, Style::Body);
+        }
+        let (chosen, own) = answers
+            .get(at)
+            .and_then(Option::as_deref)
+            .map(|a| q.split_answer(a))
+            .unwrap_or_default();
+        for (n, (label, about)) in q.options.iter().enumerate() {
+            let picked = if chosen.contains(label) { " ✓" } else { "" };
+            let line = if about.is_empty() {
+                format!("{}. {label}{picked}", n + 1)
+            } else {
+                format!("{}. {label} — {about}{picked}", n + 1)
+            };
+            doc.line(&line, Style::Body);
+        }
+        if let Some(own) = own {
+            doc.line(&own, Style::Quote);
+        }
+    }
+    doc
+}
+
+pub fn message(m: &Message, expanded: bool) -> Document {
+    use tsumugi_model::conversation::{runs, tools};
+    if let (Some(source), Some(tool)) = (&m.incoming, &m.tool) {
+        let mut doc = Document::default();
+        doc.line(
+            &format!("{} · {}", source.sender, tool.summary),
+            Style::Heading,
+        );
+        if expanded || source.kind.open() {
+            let (body, _) = incoming_doc(m, true);
+            if !body.text.is_empty() {
+                doc.line(&body.text, Style::Body);
+            }
+        }
+        return doc;
+    }
+    if m.turn_error {
+        let mut doc = Document::default();
+        doc.line(
+            &format!("Turn error: {}", runs::error_preview(&m.text)),
+            Style::Heading,
+        );
+        if expanded {
+            doc.line(&m.text, Style::Code);
+        }
+        return doc;
+    }
+    if let Some(tool) = &m.tool {
+        if let Some(steps) = tools::plan(tool) {
+            return plan_doc(&steps);
+        }
+        if let Some(asked) = tools::questions(tool) {
+            return asked_doc(tool, &asked);
+        }
+        let mut doc = Document::default();
+        let line = tools::line(tool, tools::Phase::of(tool, false));
+        doc.line(
+            format!("{} {}", line.verb, line.target).trim(),
+            Style::Heading,
+        );
+        if expanded {
+            let detail = tool_detail(tool, false);
+            for (range, style) in detail.rows {
+                doc.line(&detail.text[range], style);
             }
         }
         doc
     } else if m.thinking && !m.narration && !expanded {
-        parse("Thinking…")
+        parse("Thought")
     } else {
         parse(&m.text)
     }

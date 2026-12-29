@@ -60,6 +60,7 @@ pub fn held(event: &egui::Event, out: &mut Vec<Msg>) -> bool {
 pub fn all() -> Vec<Box<dyn Part>> {
     vec![
         crate::everyday::part(),
+        crate::capture::part(),
         crate::work::part(),
         crate::socket::part(),
         crate::details::part(),

@@ -1,8 +1,9 @@
-use crate::{client::State, sidebar::Draw};
-use eframe::egui::{self, Key, Modifiers, TextEdit, Ui};
+use crate::{client::State, forms::parts, sidebar::Draw, theme};
+use eframe::egui::{self, CornerRadius, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
 use tsumugi_core::{
     content::{Area, Tab, WindowId},
+    icons::Icon,
     msg::Msg,
     prompt, question,
 };
@@ -62,7 +63,26 @@ struct Card {
     read: QuestionRead,
     draft: question::Draft,
     secrets: Vec<String>,
+    /// For a start held by the usage guard: its description and whether it waits for reset.
+    held: Option<(String, bool)>,
+    folded: bool,
     sent: bool,
+    submit_requested: bool,
+}
+
+fn secret_field_id(session: &str, wait: u64, index: usize) -> egui::Id {
+    egui::Id::unique(("question-secret", session, wait, index))
+}
+
+fn deny_ask(session: &str, agent: tsumugi_model::Agent, read: &QuestionRead) -> Option<Ask> {
+    let mut draft = question::Draft::new(read);
+    draft.pick(read, 0, 1);
+    Some(Ask::AnswerQuestions {
+        session: session.into(),
+        agent,
+        wait: read.wait,
+        replies: draft.replies(read).ok()?,
+    })
 }
 
 pub fn track(ui: &Ui, r: &egui::Response) {
@@ -92,15 +112,39 @@ impl Editor {
     pub fn empty(&self) -> bool {
         self.images.is_empty() && self.text.trim().is_empty()
     }
+    pub fn card_folded(&self) -> bool {
+        self.card.as_ref().is_some_and(|c| c.folded)
+    }
     pub fn pick(&mut self, n: u8, read: &QuestionRead) -> bool {
         let Some(card) = &mut self.card else {
             return false;
         };
-        if card.read != *read || card.sent || self.waiting.is_some() || !read.secrets.is_empty() {
+        if card.read != *read
+            || card.folded
+            || card.sent
+            || self.waiting.is_some()
+            || !read.secrets.is_empty()
+        {
             return false;
         }
         let at = card.draft.current(read);
         card.draft.pick(read, at, n);
+        true
+    }
+    pub fn submit_card(&mut self, read: &QuestionRead) -> bool {
+        let Some(card) = &mut self.card else {
+            return false;
+        };
+        if card.read != *read
+            || card.folded
+            || card.sent
+            || self.waiting.is_some()
+            || !read.secrets.is_empty()
+            || !card.draft.ready(read)
+        {
+            return false;
+        }
+        card.submit_requested = true;
         true
     }
 
@@ -132,7 +176,7 @@ impl Editor {
             self.images.clear();
         }
     }
-    fn receive(&mut self) {
+    fn receive(&mut self, ctx: &egui::Context) {
         let Some((_, rx)) = &self.waiting else { return };
         let answer = match rx.try_recv() {
             Ok(a) => a,
@@ -154,6 +198,9 @@ impl Editor {
                     && card.read.wait == wait
                 {
                     card.sent = true;
+                    for i in 0..card.secrets.len() {
+                        parts::forget(ctx, secret_field_id(&card.session, card.read.wait, i));
+                    }
                     card.secrets.clear();
                 }
             }
@@ -362,39 +409,59 @@ impl Editor {
             self.consume_side(taken);
             self.side = None;
         }
-        self.receive();
+        self.receive(ui.ctx());
         if let Some(error) = &self.error {
-            ui.label(error);
+            parts::failed(ui, draw.theme, error);
         }
         let ready = self.waiting.is_none() && state.connected() && env == &hosts.environment;
         let pending = question::pending(hosts.whole(env), session)
-            .map(|q| (session, s.agent, q))
+            .map(|q| (session.clone(), s.agent, q.clone(), None))
             .or_else(|| {
                 tsumugi_core::held::asked_by(hosts.work(env), session)
                     .min_by_key(|h| h.paused)
-                    .map(|h| (&h.id, h.agent, &h.question))
+                    .map(|h| {
+                        let about = tsumugi_core::held::about(h, tsumugi_model::time::now_ms());
+                        (
+                            h.id.clone(),
+                            h.agent,
+                            h.question.clone(),
+                            Some((about, h.paused)),
+                        )
+                    })
             });
-        if let Some((target, agent, read)) = pending {
+        if let Some((target, agent, read, held)) = pending {
             if !self
                 .card
                 .as_ref()
-                .is_some_and(|c| c.session == *target && c.read == *read)
+                .is_some_and(|c| c.session == target && c.read == read)
             {
+                let folded = held.as_ref().is_some_and(|(_, paused)| *paused);
                 self.card = Some(Card {
                     session: target.clone(),
                     read: read.clone(),
-                    draft: question::Draft::new(read),
+                    draft: question::Draft::new(&read),
                     secrets: vec![String::new(); read.secrets.len()],
+                    held,
+                    folded,
                     sent: false,
+                    submit_requested: false,
                 });
+            } else if let Some(card) = &mut self.card {
+                card.held = held;
             }
+            let sending_reply = matches!(self.waiting, Some((Action::Reply(..), _)));
             if let Some(card) = &mut self.card
-                && let Some(ask) = card.show(ui, agent, ready)
+                && let Some(ask) =
+                    card.show(ui, draw.theme, draw.pictures, agent, ready, sending_reply)
             {
-                self.ask(ui, state, Action::Reply(target.clone(), read.wait), ask);
+                self.ask(ui, state, Action::Reply(target, read.wait), ask);
             }
         } else {
-            self.card = None
+            if let Some(card) = self.card.take() {
+                for i in 0..card.secrets.len() {
+                    parts::forget(ui.ctx(), secret_field_id(&card.session, card.read.wait, i));
+                }
+            }
         }
         if let Some(queue) =
             prompt::queue::card(&state.hosts, &state.readings, &state.view.prompt, tab)
@@ -483,72 +550,256 @@ impl Editor {
 }
 
 impl Card {
-    fn show(&mut self, ui: &mut Ui, agent: tsumugi_model::Agent, ready: bool) -> Option<Ask> {
-        if self.sent {
-            ui.label("Sent.");
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        theme: &theme::Theme,
+        pictures: &mut crate::pictures::Pictures,
+        agent: tsumugi_model::Agent,
+        ready: bool,
+        sending: bool,
+    ) -> Option<Ask> {
+        let (bar, head, open_label, sent_label, leave_hint) = match &self.held {
+            None => (
+                "The session asks a question".to_string(),
+                "The session asks".to_string(),
+                "Answer here",
+                "Sent. Waiting for the session…",
+                "Leave it to the session's own screen",
+            ),
+            Some((about, paused)) => (
+                if *paused {
+                    format!("A start waits for usage: {about}")
+                } else {
+                    format!("A start waits for your choice: {about}")
+                },
+                about.clone(),
+                if *paused {
+                    "Start it now"
+                } else {
+                    "Choose here"
+                },
+                "Sent.",
+                "Leave it held",
+            ),
+        };
+
+        if self.folded {
+            let frame = egui::Frame::new()
+                .fill(theme.var("--ground"))
+                .stroke((1., theme.var("--line-strong")))
+                .corner_radius(CornerRadius::same(6))
+                .inner_margin(egui::Margin::symmetric(10, 6));
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (slot, _) = ui.allocate_exact_size(vec2(15., 15.), egui::Sense::hover());
+                    pictures.icon(ui, Icon::MessageQuestion, slot, theme.accent);
+                    ui.add(egui::Label::new(RichText::new(&bar).size(12.5)).truncate());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if parts::button(ui, theme, parts::Weight::Primary, open_label, true) {
+                            self.folded = false;
+                        }
+                    });
+                });
+            });
+            ui.add_space(6.);
             return None;
         }
-        let read = &self.read;
-        for (at, q) in read.questions.iter().enumerate() {
-            ui.strong(q.header.as_str());
-            ui.label(&q.text);
-            for (i, opt) in q.options.iter().enumerate() {
-                let Ok(n) = u8::try_from(i + 1) else { continue };
-                let picked = self.draft.choices[at].picked.contains(&n);
-                if ui
-                    .selectable_label(picked, format!("{n}. {}  {}", opt.label, opt.about))
-                    .clicked()
-                {
-                    self.draft.pick(read, at, n);
-                }
-            }
-            if q.allows_own {
-                let mut own = self.draft.choices[at].own.clone();
-                let r = ui.add(TextEdit::singleline(&mut own).hint_text("Your own answer"));
-                track(ui, &r);
-                if r.changed() {
-                    self.draft.write(read, at, &own);
-                }
-            }
-        }
-        for (name, value) in read.secrets.iter().zip(&mut self.secrets) {
-            let r = ui.add(
-                TextEdit::singleline(value)
-                    .password(true)
-                    .hint_text(name.clone()),
-            );
-            track(ui, &r);
-        }
-        if !read.secrets.is_empty()
-            && ui
-                .add_enabled(
-                    ready && self.secrets.iter().all(|v| !v.is_empty()),
-                    egui::Button::new("Save and continue"),
-                )
-                .clicked()
-        {
-            return tsumugi_core::project_secrets::answer(
-                &self.session,
-                read.wait,
-                &read.secrets,
-                &self.secrets,
-            )
-            .ok();
-        }
-        if ui
-            .add_enabled(
-                ready && self.draft.ready(read),
-                egui::Button::new("Submit answer"),
-            )
-            .clicked()
-        {
-            return Some(Ask::AnswerQuestions {
-                session: self.session.clone(),
-                agent,
-                wait: read.wait,
-                replies: self.draft.replies(read).ok()?,
+
+        let secrets = !self.read.secrets.is_empty();
+        let busy = sending || self.sent;
+        let mut ask = None;
+
+        let frame = egui::Frame::new()
+            .fill(theme.var("--ground"))
+            .stroke((1., theme.accent.gamma_multiply(0.6)))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(10, 8));
+        frame.show(ui, |ui| {
+            // Card header + key hints
+            ui.horizontal(|ui| {
+                let (slot, _) = ui.allocate_exact_size(vec2(15., 15.), egui::Sense::hover());
+                pictures.icon(ui, Icon::MessageQuestion, slot, theme.accent);
+                ui.label(RichText::new(&head).font(theme::bold(13.)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.colored_label(theme.var("--text-2"), "keys back");
+                    theme::keycap(ui, "Esc", theme);
+                    ui.colored_label(theme.var("--text-2"), "answer,");
+                    theme::keycap(ui, "Enter", theme);
+                    if !secrets {
+                        ui.colored_label(theme.var("--text-2"), "pick,");
+                        theme::keycap(ui, "1-9", theme);
+                    }
+                });
             });
-        }
-        None
+            ui.add_space(4.);
+
+            let read = &self.read;
+            let mut enter_submit = std::mem::take(&mut self.submit_requested);
+            for (at, q) in read.questions.iter().enumerate() {
+                if !q.header.is_empty() {
+                    ui.label(
+                        RichText::new(q.header.as_str())
+                            .font(theme::bold(12.))
+                            .color(theme.var("--text-2")),
+                    );
+                }
+                if !q.text.is_empty() {
+                    ui.add(egui::Label::new(RichText::new(&q.text).size(13.)).wrap());
+                }
+                if secrets {
+                    if !self.sent {
+                        for (i, (name, value)) in
+                            read.secrets.iter().zip(&mut self.secrets).enumerate()
+                        {
+                            ui.label(RichText::new(name).size(11.5).color(theme.var("--text-2")));
+                            let id = secret_field_id(&self.session, read.wait, i);
+                            let r = ui.add_enabled(
+                                !busy,
+                                TextEdit::singleline(value)
+                                    .id(id)
+                                    .password(true)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text(name.clone()),
+                            );
+                            crate::a11y::field(&r, name);
+                            track(ui, &r);
+                            if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
+                                enter_submit = true;
+                            }
+                        }
+                    }
+                } else {
+                    for (i, opt) in q.options.iter().enumerate() {
+                        let Ok(n) = u8::try_from(i + 1) else { continue };
+                        let picked = self
+                            .draft
+                            .choices
+                            .get(at)
+                            .is_some_and(|c| c.picked.contains(&n));
+                        let label = if opt.about.is_empty() {
+                            format!("{n}. {}", opt.label)
+                        } else {
+                            format!("{n}. {}  —  {}", opt.label, opt.about)
+                        };
+                        let bg = if picked {
+                            theme.var("--accent-tint")
+                        } else {
+                            theme.var("--raised")
+                        };
+                        let stroke = if picked {
+                            (1., theme.accent)
+                        } else {
+                            (1., theme.var("--line"))
+                        };
+                        let btn = egui::Button::new(RichText::new(&label).size(12.5))
+                            .fill(bg)
+                            .stroke(stroke)
+                            .corner_radius(6.)
+                            .min_size(vec2(ui.available_width(), 26.));
+                        let r = ui.add_enabled(!busy, btn);
+                        crate::a11y::toggle(&r, picked, &opt.label);
+                        if r.clicked() {
+                            self.draft.pick(read, at, n);
+                        }
+                    }
+                    if q.allows_own {
+                        let mut own = self
+                            .draft
+                            .choices
+                            .get(at)
+                            .map(|c| c.own.clone())
+                            .unwrap_or_default();
+                        let r = ui.add_enabled(
+                            !busy,
+                            TextEdit::singleline(&mut own)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("Or write your own answer…"),
+                        );
+                        crate::a11y::field(&r, "Your own answer");
+                        track(ui, &r);
+                        if r.changed() {
+                            self.draft.write(read, at, &own);
+                        }
+                        if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
+                            enter_submit = true;
+                        }
+                    }
+                }
+                ui.add_space(4.);
+            }
+
+            if self.sent {
+                ui.colored_label(theme.var("--text-2"), sent_label);
+            }
+
+            ui.horizontal(|ui| {
+                if secrets {
+                    let can_save = ready
+                        && !busy
+                        && !self.secrets.is_empty()
+                        && self.secrets.iter().all(|v| !v.is_empty());
+                    let label = if sending {
+                        "Answering…"
+                    } else {
+                        "Save and run"
+                    };
+                    if (parts::button(ui, theme, parts::Weight::Primary, label, can_save)
+                        || (enter_submit && can_save))
+                        && let Ok(a) = tsumugi_core::project_secrets::answer(
+                            &self.session,
+                            read.wait,
+                            &read.secrets,
+                            &self.secrets,
+                        )
+                    {
+                        ask = Some(a);
+                    }
+                    if parts::button(ui, theme, parts::Weight::Danger, "Deny", ready && !busy) {
+                        ask = deny_ask(&self.session, agent, read);
+                    }
+                } else {
+                    let can_answer = ready && !busy && self.draft.ready(read);
+                    let label = if sending { "Answering…" } else { "Answer" };
+                    if (parts::button(ui, theme, parts::Weight::Primary, label, can_answer)
+                        || (enter_submit && can_answer))
+                        && let Ok(replies) = self.draft.replies(read)
+                    {
+                        ask = Some(Ask::AnswerQuestions {
+                            session: self.session.clone(),
+                            agent,
+                            wait: read.wait,
+                            replies,
+                        });
+                    }
+                }
+                let leave = ui.add_enabled(
+                    !busy,
+                    egui::Button::new(RichText::new("Leave it").size(12.5))
+                        .fill(theme.var("--raised"))
+                        .corner_radius(6.)
+                        .min_size(vec2(0., 28.)),
+                );
+                crate::a11y::button(&leave, leave_hint);
+                if leave.on_hover_text(leave_hint).clicked() {
+                    for i in 0..self.secrets.len() {
+                        parts::forget(ui.ctx(), secret_field_id(&self.session, read.wait, i));
+                    }
+                    self.secrets = vec![String::new(); read.secrets.len()];
+                    self.folded = true;
+                }
+            });
+        });
+        ui.add_space(6.);
+        ask
     }
+}
+
+#[cfg(test)]
+pub(super) fn test_deny_ask(
+    session: &str,
+    agent: tsumugi_model::Agent,
+    read: &QuestionRead,
+) -> Option<Ask> {
+    deny_ask(session, agent, read)
 }

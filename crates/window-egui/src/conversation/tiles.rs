@@ -45,7 +45,7 @@ pub fn show(
         thumbs.retain(|path, _| paths.contains(path));
     }
     let mut removed = None;
-    for path in paths {
+    for (index, path) in paths.iter().enumerate() {
         // The cross stands out over the corner.
         let (outer, tile) = ui.allocate_exact_size(size + vec2(10., 8.), Sense::hover());
         if !ui.is_rect_visible(outer) {
@@ -55,10 +55,42 @@ pub fn show(
         let theme = draw.theme;
         let line = Stroke::new(1., theme.var("--line-strong"));
         let round = CornerRadius::same(6);
-        ui.painter()
-            .rect(rect, round, theme.var("--ground"), line, StrokeKind::Inside);
+        let picture = is_picture(path);
+        let open = if picture && enabled {
+            let id = ui.make_persistent_id(("annotate picture", index, path));
+            Some(ui.interact(rect, id, Sense::click()))
+        } else {
+            None
+        };
+        // Registered after `open` so the corner cross wins clicks where they overlap.
+        let cross = Rect::from_center_size(rect.right_top() + vec2(-2., 2.), vec2(18., 18.));
+        let press_id = ui.make_persistent_id(("take off", path));
+        let press = ui.interact(
+            cross,
+            press_id,
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let hovered_picture = open
+            .as_ref()
+            .is_some_and(|r| r.hovered() && !press.hovered());
+        let border = if hovered_picture {
+            Stroke::new(1.5, theme.accent)
+        } else {
+            line
+        };
+        ui.painter().rect(
+            rect,
+            round,
+            theme.var("--ground"),
+            border,
+            StrokeKind::Inside,
+        );
         let name = name(path);
-        if is_picture(path) {
+        if picture {
             let inner = rect.shrink(3.);
             thumbs.entry(path.clone()).or_default().fit(
                 draw.state,
@@ -67,6 +99,27 @@ pub fn show(
                 inner,
                 theme.var("--text-2"),
             );
+            if let Some(open) = open {
+                crate::a11y::button_for(&open, "Annotate", &name);
+                if open
+                    .on_hover_text(format!("Click to annotate · {}", path.display()))
+                    .clicked()
+                    && !press.clicked()
+                    && !press.hovered()
+                    && let Some(input) = tsumugi_core::attach::asking(&draw.state.view)
+                {
+                    crate::capture::open_annotation(
+                        ui.ctx(),
+                        input,
+                        tsumugi_core::annotation::Slot {
+                            index,
+                            path: path.clone(),
+                        },
+                    );
+                }
+            } else {
+                tile.on_hover_text(path.display().to_string());
+            }
         } else {
             let icon = if is_address(path) {
                 Icon::Link
@@ -87,19 +140,8 @@ pub fn show(
                 Rect::from_center_size(rect.center() + vec2(0., 12.), text.size()),
             );
             ui.painter().galley(at.min, text, theme.var("--text"));
+            tile.on_hover_text(path.display().to_string());
         }
-        tile.on_hover_text(path.display().to_string());
-        let cross = Rect::from_center_size(rect.right_top() + vec2(-2., 2.), vec2(18., 18.));
-        let id = ui.make_persistent_id(("take off", path));
-        let press = ui.interact(
-            cross,
-            id,
-            if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
         let fill = theme.var(if press.hovered() {
             "--select"
         } else {
@@ -108,6 +150,7 @@ pub fn show(
         ui.painter().circle(cross.center(), 9., fill, line);
         let at = Rect::from_center_size(cross.center(), vec2(10., 10.));
         draw.pictures.icon(ui, Icon::X, at, theme.var("--text"));
+        crate::a11y::button_for(&press, "Remove", &name);
         if press.on_hover_text(format!("Remove {name}")).clicked() {
             removed = Some(path.clone());
         }

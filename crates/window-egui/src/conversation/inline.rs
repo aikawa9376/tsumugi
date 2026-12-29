@@ -53,7 +53,16 @@ impl Ink {
         font: FontId,
         width: f32,
     ) -> (Arc<egui::Galley>, Links, Codes) {
-        let laid = self.layout_with_math(ui, cell, start, spans, font, width, None);
+        let laid = self.layout_inner(
+            ui,
+            cell,
+            start,
+            spans,
+            font,
+            width,
+            None,
+            ui.visuals().text_color(),
+        );
         (laid.galley, laid.links, laid.codes)
     }
 
@@ -68,9 +77,33 @@ impl Ink {
         width: f32,
         palette: Option<&Palette>,
     ) -> LaidOut {
+        self.layout_inner(
+            ui,
+            cell,
+            start,
+            spans,
+            font,
+            width,
+            palette,
+            Color32::PLACEHOLDER,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_inner(
+        &self,
+        ui: &Ui,
+        cell: &str,
+        start: usize,
+        spans: &[Span],
+        font: FontId,
+        width: f32,
+        palette: Option<&Palette>,
+        text_color: Color32,
+    ) -> LaidOut {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width;
-        let mut plain = TextFormat::simple(font.clone(), ui.visuals().text_color());
+        let mut plain = TextFormat::simple(font.clone(), text_color);
         let base_line = (plain.font_id.size * 1.5).round();
         plain.line_height = Some(base_line);
         plain.valign = egui::Align::Center;

@@ -1,5 +1,6 @@
 //! Desktop client facilities shared by the window front ends.
 pub mod alerts;
+pub mod annotation;
 pub mod bot_picture;
 pub mod bot_sheet;
 pub mod browser;
@@ -29,6 +30,7 @@ pub mod prompt;
 pub mod qr;
 pub mod resources;
 pub mod schedules;
+pub mod screen_capture;
 pub mod serving;
 pub mod settings_edit;
 pub mod themes;

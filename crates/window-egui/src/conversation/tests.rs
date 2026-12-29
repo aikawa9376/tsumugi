@@ -411,3 +411,124 @@ fn issue_numbers_inside_formulas_and_mermaid_are_not_linked() {
         .collect();
     assert_eq!(linked, [("#7", "issue:7")]);
 }
+
+#[test]
+fn work_groups_keep_incoming_errors_plans_questions_and_progress_separate() {
+    use tsumugi_model::conversation::{Message, Role, Tool, incoming};
+    let tool = |name: &str, input: &str| Message {
+        role: Role::Assistant,
+        text: String::new(),
+        at_ms: None,
+        thinking: false,
+        narration: false,
+        turn_error: false,
+        incoming: None,
+        tool: Some(Tool {
+            id: "1".into(),
+            name: name.into(),
+            summary: String::new(),
+            input: input.into(),
+            output: Some("ok".into()),
+            failed: false,
+            lines: None,
+        }),
+    };
+    let read = tool("Read", r#"{"file_path":"a.rs"}"#);
+    let plan = tool(
+        "TodoWrite",
+        r#"{"todos":[{"content":"Step 1","status":"completed"},{"content":"Step 2","status":"in_progress"}]}"#,
+    );
+    let asked = tool(
+        "AskUserQuestion",
+        r#"{"questions":[{"question":"Pick one?","header":"Choice","options":[{"label":"Yes","description":"go"}],"multiSelect":false}]}"#,
+    );
+    let notice = incoming::parse(&incoming::slack("alice", "hello"), None).unwrap();
+    let mut err = Message {
+        role: Role::Assistant,
+        text: "rate limited".into(),
+        at_ms: None,
+        thinking: false,
+        narration: false,
+        turn_error: true,
+        incoming: None,
+        tool: None,
+    };
+    let mut progress = err.clone();
+    progress.turn_error = false;
+    progress.thinking = true;
+    progress.narration = true;
+    progress.text = "Checking files".into();
+    err.text = "rate limited".into();
+
+    let messages = [read.clone(), notice, err, plan, asked, progress, read];
+    let mut groups = super::rows::Groups::default();
+    assert_eq!(groups.at(&messages, 0, false).unwrap().range, 0..1);
+    assert!(groups.at(&messages, 0, false).unwrap().single);
+    for idx in 1..=5 {
+        assert!(groups.at(&messages, idx, false).is_none(), "index {idx}");
+    }
+    assert_eq!(groups.at(&messages, 6, false).unwrap().range, 6..7);
+}
+
+#[test]
+fn tool_detail_formats_edits_as_diff_rows_and_failed_output_as_error() {
+    use tsumugi_model::conversation::Tool;
+    let edit = Tool {
+        id: "e".into(),
+        name: "Edit".into(),
+        summary: "src/lib.rs".into(),
+        input: r#"{"file_path":"src/lib.rs","old_string":"old","new_string":"new"}"#.into(),
+        output: Some("failed to apply".into()),
+        failed: true,
+        lines: None,
+    };
+    let doc = tool_detail(&edit, false);
+    assert!(doc.rows.iter().any(|(_, s)| *s == Style::DiffRemoved));
+    assert!(doc.rows.iter().any(|(_, s)| *s == Style::DiffAdded));
+    assert!(
+        doc.rows
+            .iter()
+            .any(|(r, s)| *s == Style::Label && &doc.text[r.clone()] == "Error")
+    );
+}
+
+#[test]
+fn incoming_doc_truncates_after_twelve_lines_until_expanded() {
+    use tsumugi_model::conversation::incoming;
+    let body = vec!["line"; 15].join("\n");
+    let msg = incoming::parse(&incoming::slack("bob", &body), None).unwrap();
+    let (short, has_more) = incoming_doc(&msg, false);
+    assert!(has_more);
+    assert_eq!(short.text.lines().count(), 12);
+    let (full, has_more_full) = incoming_doc(&msg, true);
+    assert!(has_more_full);
+    assert_eq!(full.text.lines().count(), 15);
+}
+
+#[test]
+fn secret_question_deny_picks_option_one_as_an_answer() {
+    let read = tsumugi_protocol::QuestionRead {
+        wait: 7,
+        secrets: vec!["TOKEN".into()],
+        questions: vec![tsumugi_protocol::ChoiceQuestion {
+            header: String::new(),
+            text: "Need secret".into(),
+            multiple: false,
+            allows_own: false,
+            options: vec![tsumugi_protocol::ChoiceOption {
+                label: "Deny".into(),
+                about: String::new(),
+            }],
+        }],
+    };
+    let ask = super::prompt::test_deny_ask("s1", tsumugi_model::Agent::Generic, &read);
+    assert!(matches!(
+        ask,
+        Some(tsumugi_protocol::Ask::AnswerQuestions {
+            session,
+            wait: 7,
+            replies,
+            ..
+        }) if session == "s1" && replies.len() == 1 && replies[0].picked == [1]
+    ));
+}

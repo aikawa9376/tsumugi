@@ -1,6 +1,5 @@
 //! An image editor for a prompt or form attachment.
 
-mod render;
 mod source;
 mod view;
 
@@ -18,6 +17,7 @@ use tsumugi_core::content::Tab;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::tree::Place;
 use tsumugi_model::EnvironmentId;
+use tsumugi_window_shared::annotation as render;
 
 use crate::bridge::AppCtx;
 use crate::prompts::Op;

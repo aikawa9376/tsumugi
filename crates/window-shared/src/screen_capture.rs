@@ -1,0 +1,444 @@
+//! The operating system's ways to capture what its screens show, and cutting
+//! the chosen part into a PNG.
+
+use std::time::Duration;
+
+/// Waited at least before capturing, so the menu that asked for the capture
+/// is drawn away first.
+pub const SETTLE: Duration = Duration::from_millis(300);
+
+/// `part` of `image`, its left, top, width and height, as a PNG; what lies
+/// outside the image is left out.
+pub fn crop(image: &image::RgbaImage, part: [u32; 4]) -> Result<Vec<u8>, String> {
+    let [left, top, width, height] = part;
+    let left = left.min(image.width());
+    let top = top.min(image.height());
+    let width = width.min(image.width() - left);
+    let height = height.min(image.height() - top);
+    if width == 0 || height == 0 {
+        return Err("The part chosen holds nothing of the screen".into());
+    }
+    let part = image::imageops::crop_imm(image, left, top, width, height).to_image();
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(part)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(png)
+}
+
+/// Every screen of the machine, as the system captures it: one image of all
+/// of them where the system captures them together.
+#[cfg(target_os = "linux")]
+pub async fn screens() -> Result<Vec<image::RgbaImage>, String> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        let image = tokio::task::spawn_blocking(x11)
+            .await
+            .map_err(|e| e.to_string())??;
+        return Ok(vec![image]);
+    }
+    // The desktop portal is how a Wayland compositor lets applications
+    // capture its screens; wlroots compositors without one offer grim.
+    if let Some(image) = portal().await? {
+        return Ok(vec![image]);
+    }
+    if let Some(image) = grim().await? {
+        return Ok(vec![image]);
+    }
+    Err(
+        "This desktop lets no application capture its screens: install a desktop portal with \
+         screenshots for it, or grim"
+            .into(),
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub async fn screens() -> Result<Vec<image::RgbaImage>, String> {
+    // `screencapture` writes one file for each screen, as many as it is given.
+    const MOST: usize = 16;
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let files: Vec<_> = (0..MOST)
+        .map(|n| dir.path().join(format!("{n}.png")))
+        .collect();
+    let status = tokio::process::Command::new("/usr/sbin/screencapture")
+        .arg("-x")
+        .arg("-tpng")
+        .args(&files)
+        .status()
+        .await
+        .map_err(|e| format!("screencapture: {e}"))?;
+    if !status.success() {
+        return Err(format!("screencapture: {status}"));
+    }
+    let images: Vec<_> = files
+        .iter()
+        .filter(|file| file.exists())
+        .map(|file| {
+            image::open(file)
+                .map(|i| i.into_rgba8())
+                .map_err(|e| e.to_string())
+        })
+        .collect::<Result<_, _>>()?;
+    if images.is_empty() {
+        // Without the screen recording permission nothing is written.
+        return Err(
+            "Tsumugi may not record the screen: allow it in System Settings, Privacy & Security, \
+             Screen & System Audio Recording"
+                .into(),
+        );
+    }
+    Ok(images)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub async fn screens() -> Result<Vec<image::RgbaImage>, String> {
+    Err("Capturing the screen is not available on this system".into())
+}
+
+/// The screens as the X server's root window shows them.
+#[cfg(target_os = "linux")]
+fn x11() -> Result<image::RgbaImage, String> {
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::xproto::{self, ImageFormat, ImageOrder};
+
+    let (conn, screen_num) = x11rb::connect(None).map_err(|e| e.to_string())?;
+    let setup = conn.setup();
+    let screen = setup
+        .roots
+        .get(screen_num)
+        .ok_or("There is no screen to capture")?;
+    let width = screen.width_in_pixels;
+    let height = screen.height_in_pixels;
+    let reply = xproto::get_image(
+        &conn,
+        ImageFormat::Z_PIXMAP,
+        screen.root,
+        0,
+        0,
+        width,
+        height,
+        u32::MAX,
+    )
+    .map_err(|e| e.to_string())?
+    .reply()
+    .map_err(|e| e.to_string())?;
+    let format = setup
+        .pixmap_formats
+        .iter()
+        .find(|f| f.depth == reply.depth)
+        .ok_or("The screen's pixel format is unsupported")?;
+    let visual = screen
+        .allowed_depths
+        .iter()
+        .flat_map(|d| &d.visuals)
+        .find(|v| v.visual_id == reply.visual)
+        .ok_or("The screen's colour visual is unsupported")?;
+    decode_x11_zpixmap(
+        width,
+        height,
+        format.bits_per_pixel,
+        format.scanline_pad,
+        setup.image_byte_order == ImageOrder::MSB_FIRST,
+        [visual.red_mask, visual.green_mask, visual.blue_mask],
+        &reply.data,
+    )
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn decode_x11_zpixmap(
+    width: u16,
+    height: u16,
+    bpp: u8,
+    scanline_pad: u8,
+    msb_first: bool,
+    masks: [u32; 3],
+    data: &[u8],
+) -> Result<image::RgbaImage, String> {
+    let bytes_per_pixel = match bpp {
+        24 => 3usize,
+        32 => 4usize,
+        other => return Err(format!("Unsupported X11 pixel depth ({other} bpp)")),
+    };
+    let pad = usize::from(scanline_pad / 8).max(1);
+    let row_bytes = (usize::from(width) * bytes_per_pixel).div_ceil(pad) * pad;
+    let needed = row_bytes.saturating_mul(usize::from(height));
+    if data.len() < needed {
+        return Err("The X11 screen capture ended early".into());
+    }
+    let channel = |pixel: u32, mask: u32| -> u8 {
+        if mask == 0 {
+            return 0;
+        }
+        let shift = mask.trailing_zeros();
+        let value = (pixel & mask) >> shift;
+        let max = mask >> shift;
+        if max == 255 {
+            value as u8
+        } else {
+            ((u64::from(value) * 255) / u64::from(max)) as u8
+        }
+    };
+    let mut out = image::RgbaImage::new(u32::from(width), u32::from(height));
+    for y in 0..usize::from(height) {
+        let row = &data[y * row_bytes..];
+        for x in 0..usize::from(width) {
+            let at = x * bytes_per_pixel;
+            let pixel = match (bytes_per_pixel, msb_first) {
+                (4, false) => u32::from_le_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]]),
+                (4, true) => u32::from_be_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]]),
+                (3, false) => u32::from_le_bytes([row[at], row[at + 1], row[at + 2], 0]),
+                (3, true) => u32::from_be_bytes([0, row[at], row[at + 1], row[at + 2]]),
+                _ => unreachable!(),
+            };
+            out.put_pixel(
+                x as u32,
+                y as u32,
+                image::Rgba([
+                    channel(pixel, masks[0]),
+                    channel(pixel, masks[1]),
+                    channel(pixel, masks[2]),
+                    255,
+                ]),
+            );
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(target_os = "linux")]
+fn portal_absent(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::MethodError(name, _, _) => matches!(
+            name.as_str(),
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+                | "org.freedesktop.DBus.Error.NameHasNoOwner"
+                | "org.freedesktop.DBus.Error.UnknownMethod"
+                | "org.freedesktop.DBus.Error.UnknownInterface"
+                | "org.freedesktop.DBus.Error.UnknownObject"
+        ),
+        zbus::Error::FDO(fdo) => matches!(
+            fdo.as_ref(),
+            zbus::fdo::Error::ServiceUnknown(_)
+                | zbus::fdo::Error::NameHasNoOwner(_)
+                | zbus::fdo::Error::UnknownMethod(_)
+                | zbus::fdo::Error::UnknownInterface(_)
+                | zbus::fdo::Error::UnknownObject(_)
+        ),
+        _ => false,
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn file_uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return None;
+    }
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            decoded.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        decoded.push(bytes[i]);
+        i += 1;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(
+            decoded,
+        )))
+    }
+    #[cfg(not(unix))]
+    {
+        String::from_utf8(decoded)
+            .ok()
+            .map(std::path::PathBuf::from)
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// The screens through the desktop portal, none where the desktop has no
+/// portal that takes screenshots.
+#[cfg(target_os = "linux")]
+async fn portal() -> Result<Option<image::RgbaImage>, String> {
+    use std::collections::HashMap;
+    use std::pin::Pin;
+    use zbus::export::futures_core::Stream as _;
+    use zbus::zvariant::{OwnedValue, Value};
+
+    const DESKTOP: &str = "org.freedesktop.portal.Desktop";
+    let conn = zbus::Connection::session()
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(sender) = conn.unique_name() else {
+        return Ok(None);
+    };
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let token = format!("tsumugi{}_{nanos}", std::process::id());
+    // The portal answers on a request named by the caller and the token: it
+    // is listened to before asking, so the answer cannot come first.
+    let request = format!(
+        "/org/freedesktop/portal/desktop/request/{}/{token}",
+        sender.as_str().trim_start_matches(':').replace('.', "_")
+    );
+    let proxy = zbus::Proxy::new(
+        &conn,
+        DESKTOP,
+        request.as_str(),
+        "org.freedesktop.portal.Request",
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    let mut signals = match proxy.receive_signal("Response").await {
+        Ok(stream) => stream,
+        Err(error) if portal_absent(&error) => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
+    options.insert("handle_token", Value::from(token.as_str()));
+    options.insert("interactive", Value::from(false));
+    if let Err(error) = conn
+        .call_method(
+            Some(DESKTOP),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.Screenshot"),
+            "Screenshot",
+            &("", options),
+        )
+        .await
+    {
+        return if portal_absent(&error) {
+            Ok(None)
+        } else {
+            Err(error.to_string())
+        };
+    }
+    // The desktop may ask the user first.
+    let next = std::future::poll_fn(|cx| Pin::new(&mut signals).poll_next(cx));
+    let message = tokio::time::timeout(Duration::from_secs(120), next)
+        .await
+        .map_err(|_| "The desktop did not answer the capture".to_string())?
+        .ok_or_else(|| "The desktop did not answer the capture".to_string())?;
+    let (response, mut results): (u32, HashMap<String, OwnedValue>) = message
+        .body()
+        .deserialize()
+        .map_err(|_| "The desktop's answer to the capture is not understood".to_string())?;
+    match response {
+        0 => {}
+        1 => return Err("The capture of the screen was cancelled".into()),
+        _ => return Err("The desktop refused to capture the screen".into()),
+    }
+    let uri: String = results
+        .remove("uri")
+        .and_then(|v| String::try_from(v).ok())
+        .ok_or("The desktop's capture names no file")?;
+    let path = file_uri_to_path(&uri).ok_or("The desktop's capture is not a file")?;
+    image::open(&path)
+        .map(|i| Some(i.into_rgba8()))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The screens through grim, none where it is not installed.
+#[cfg(target_os = "linux")]
+async fn grim() -> Result<Option<image::RgbaImage>, String> {
+    let out = match tokio::process::Command::new("grim")
+        .args(["-t", "png", "-l", "0", "-"])
+        .output()
+        .await
+    {
+        Ok(out) => out,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("grim: {e}")),
+    };
+    if !out.status.success() {
+        return Err(format!(
+            "grim: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    image::load_from_memory_with_format(&out.stdout, image::ImageFormat::Png)
+        .map(|i| Some(i.into_rgba8()))
+        .map_err(|e| format!("grim: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decoded(png: &[u8]) -> image::RgbaImage {
+        image::load_from_memory(png).unwrap().into_rgba8()
+    }
+
+    fn screen() -> image::RgbaImage {
+        image::RgbaImage::from_fn(40, 30, |x, y| image::Rgba([x as u8, y as u8, 0, 255]))
+    }
+
+    #[test]
+    fn the_part_kept_is_cut_from_the_screen_where_it_was_chosen() {
+        let part = decoded(&crop(&screen(), [10, 5, 20, 15]).unwrap());
+
+        assert_eq!(part.dimensions(), (20, 15));
+        assert_eq!(part.get_pixel(0, 0).0, [10, 5, 0, 255]);
+    }
+
+    #[test]
+    fn a_part_past_the_screen_keeps_only_what_lies_on_it() {
+        let part = decoded(&crop(&screen(), [30, 20, 50, 50]).unwrap());
+
+        assert_eq!(part.dimensions(), (10, 10));
+    }
+
+    #[test]
+    fn a_part_off_the_screen_keeps_nothing() {
+        assert!(crop(&screen(), [40, 0, 5, 5]).is_err());
+    }
+
+    #[test]
+    fn file_uris_decode_percent_encoded_paths() {
+        assert_eq!(
+            file_uri_to_path("file:///tmp/my%20shot%231.png"),
+            Some(std::path::PathBuf::from("/tmp/my shot#1.png"))
+        );
+        assert_eq!(
+            file_uri_to_path("file://localhost/tmp/a.png"),
+            Some(std::path::PathBuf::from("/tmp/a.png"))
+        );
+        assert_eq!(file_uri_to_path("https://example.com/a.png"), None);
+    }
+
+    #[test]
+    fn x11_zpixmap_decodes_32bit_and_24bit_rows() {
+        // 2x1 32-bit BGRA LSB-first with standard RGB masks.
+        let bgra = [10u8, 20, 30, 0, 40, 50, 60, 0];
+        let img =
+            decode_x11_zpixmap(2, 1, 32, 32, false, [0xff0000, 0x00ff00, 0x0000ff], &bgra).unwrap();
+        assert_eq!(img.get_pixel(0, 0).0, [30, 20, 10, 255]);
+        assert_eq!(img.get_pixel(1, 0).0, [60, 50, 40, 255]);
+
+        // 1x2 24-bit padded to 4-byte scanline.
+        let bgr = [1u8, 2, 3, 0, 4, 5, 6, 0];
+        let img24 =
+            decode_x11_zpixmap(1, 2, 24, 32, false, [0xff0000, 0x00ff00, 0x0000ff], &bgr).unwrap();
+        assert_eq!(img24.get_pixel(0, 0).0, [3, 2, 1, 255]);
+        assert_eq!(img24.get_pixel(0, 1).0, [6, 5, 4, 255]);
+    }
+}
