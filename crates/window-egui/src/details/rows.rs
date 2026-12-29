@@ -1,0 +1,505 @@
+//! How the panel draws its rows: an icon in the colour of what it is, a name,
+//! and what is told of it at the right.
+use crate::{pictures::Portrait, sidebar::Draw, theme};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, FontId, Rect, Response, Sense, Ui, pos2, vec2,
+};
+use tsumugi_core::{
+    details::{self as d, Entry, Group},
+    icons::Icon,
+    msg::Msg,
+};
+use tsumugi_model::{
+    repository::Change,
+    timeline::{Status, rollup::Standing},
+};
+
+const LINE: f32 = 26.;
+const KEY: f32 = 92.;
+
+/// One row, from the left: its place in what holds it, a mark, a name, a chip
+/// and what is told of it.
+#[derive(Default)]
+pub struct Line {
+    pub depth: usize,
+    pub icon: Option<(Icon, Color32)>,
+    pub portrait: Option<Portrait>,
+    /// What stands before the name in letters, as a file's status.
+    pub letters: Vec<(char, Color32)>,
+    pub name: String,
+    pub strong: bool,
+    pub quiet: bool,
+    pub mono: bool,
+    pub badge: Option<String>,
+    pub tag: String,
+    pub tag_ink: Option<Color32>,
+    pub title: String,
+    /// The share completed, from 0 to 100.
+    pub share: Option<f32>,
+}
+
+impl Line {
+    pub fn show(self, ui: &mut Ui, draw: &mut Draw<'_>, selected: bool) -> Response {
+        let theme = draw.theme;
+        let bar = if self.share.is_some() { 9. } else { 0. };
+        let size = vec2(ui.available_width(), LINE + bar);
+        let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+        r.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &self.name)
+        });
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        if selected || r.hovered() {
+            let ground = if selected { "--select" } else { "--raised" };
+            painter.rect_filled(rect, 6., theme.var(ground));
+        }
+        let y = rect.top() + LINE / 2.;
+        let quiet = theme.var("--text-3");
+        let small = FontId::proportional(11.);
+        let mut x = rect.left() + 8. + 16. * self.depth as f32;
+        let mark = Rect::from_center_size(pos2(x + 7., y).round(), vec2(14., 14.));
+        if let Some(portrait) = &self.portrait {
+            draw.pictures
+                .portrait(ui, draw.state, portrait, theme, mark.expand(1.));
+            x += 22.;
+        } else if let Some((icon, ink)) = self.icon {
+            draw.pictures.icon(ui, icon, mark, ink);
+            x += 22.;
+        }
+        for (letter, ink) in &self.letters {
+            let at = pos2(x, y);
+            painter.text(
+                at,
+                Align2::LEFT_CENTER,
+                letter,
+                FontId::monospace(12.),
+                *ink,
+            );
+            x += 8.;
+        }
+        if !self.letters.is_empty() {
+            x += 6.;
+        }
+        let mut right = rect.right() - 8.;
+        if !self.tag.is_empty() {
+            let room = (rect.width() * 0.45).max(24.);
+            let ink = self.tag_ink.unwrap_or(quiet);
+            let tag = theme::line(&painter, &self.tag, small.clone(), ink, room);
+            right -= tag.size().x;
+            painter.galley(pos2(right, y - tail(&tag)), tag, ink);
+            right -= 8.;
+        }
+        if let Some(badge) = &self.badge {
+            let room = rect.width() * 0.28;
+            let chip = theme::line(&painter, badge, small, theme.var("--text-2"), room);
+            right -= chip.size().x + 12.;
+            let at = Rect::from_min_size(
+                pos2(right, y - chip.size().y / 2. - 1.),
+                chip.size() + vec2(10., 2.),
+            );
+            let edge = theme.var("--line-strong");
+            painter.rect_stroke(at, 4., (1., edge), egui::StrokeKind::Inside);
+            painter.galley(at.min + vec2(5., 1.), chip, quiet);
+            right -= 6.;
+        }
+        let ink = match (self.quiet, selected) {
+            (true, false) => quiet,
+            _ => theme.var("--text"),
+        };
+        let font = match (self.strong, self.mono) {
+            (true, _) => theme::bold(13.),
+            (_, true) => FontId::monospace(12.),
+            _ => FontId::proportional(13.),
+        };
+        let left = pos2(x, y);
+        let room = (right - x).max(0.);
+        (draw.pictures.emoji).line(&painter, left, &self.name, font, ink, room);
+        if let Some(share) = self.share {
+            let track = Rect::from_min_max(
+                pos2(x, rect.bottom() - 9.),
+                pos2(rect.right() - 8., rect.bottom() - 5.),
+            );
+            meter(&painter, track, share, theme.var("--done"), theme);
+        }
+        if self.title.is_empty() {
+            r
+        } else {
+            r.on_hover_text(self.title)
+        }
+    }
+}
+
+fn tail(galley: &egui::Galley) -> f32 {
+    galley.size().y * 0.5
+}
+
+fn meter(painter: &egui::Painter, track: Rect, share: f32, ink: Color32, theme: &theme::Theme) {
+    let round = CornerRadius::same(2);
+    painter.rect_filled(track, round, theme.var("--select"));
+    let width = track.width() * (share / 100.).clamp(0., 1.);
+    let full = Rect::from_min_size(track.min, vec2(width, track.height()));
+    painter.rect_filled(full, round, ink);
+}
+
+/// A value to read, its name in a column of its own.
+pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
+    let theme = draw.theme;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(8.);
+        let label = egui::RichText::new(key)
+            .size(12.)
+            .color(theme.var("--text-3"));
+        ui.allocate_ui(vec2(KEY, 18.), |ui| {
+            ui.set_min_width(KEY);
+            ui.add(egui::Label::new(label).truncate());
+        });
+        let value = egui::RichText::new(value)
+            .size(13.)
+            .color(theme.var("--text"));
+        ui.add(egui::Label::new(value).wrap().selectable(true));
+    });
+}
+
+/// How much of something is used: its name and value over a bar.
+pub fn gauge(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    icon: Option<Icon>,
+    (label, value): (&str, &str),
+    used: f32,
+    ink: Color32,
+) -> Response {
+    let theme = draw.theme;
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::hover());
+    let y = rect.top() + 8.;
+    let mut x = rect.left();
+    if let Some(icon) = icon {
+        let mark = Rect::from_center_size(pos2(x + 6., y).round(), vec2(12., 12.));
+        draw.pictures.icon(ui, icon, mark, ink);
+        x += 17.;
+    }
+    let painter = ui.painter();
+    let font = FontId::proportional(12.);
+    let end = pos2(rect.right(), y);
+    let text = theme.var("--text");
+    let shown = painter.text(end, Align2::RIGHT_CENTER, value, font.clone(), text);
+    let name = theme::line(
+        painter,
+        label,
+        font,
+        theme.var("--text-2"),
+        (shown.left() - x - 6.).max(0.),
+    );
+    painter.galley(pos2(x, y - tail(&name)), name, text);
+    let track = Rect::from_min_max(
+        pos2(rect.left(), rect.bottom() - 7.),
+        rect.max - vec2(0., 2.),
+    );
+    meter(painter, track, used, ink, theme);
+    r
+}
+
+/// The colour a class of the panel names, as `state-glyph run`.
+fn toned(draw: &Draw<'_>, tone: &str) -> Option<Color32> {
+    let name = match tone.rsplit(' ').next()? {
+        "run" | "working" => "--run",
+        "wait" | "waiting" => "--wait",
+        "done" => "--done",
+        "fail" | "error" => "--fail",
+        "coord" => "--coord",
+        "idle" => "--text-3",
+        _ => return None,
+    };
+    Some(draw.theme.var(name))
+}
+
+/// The colour of the icons in a section whose rows are all of one kind.
+fn hue(group: Group) -> Option<Icon> {
+    match group {
+        Group::ProjectSessions | Group::Sessions => Some(Icon::Message),
+        Group::ProjectTasks => Some(Icon::Bug),
+        Group::ProjectRepositories => Some(Icon::Folder),
+        _ => None,
+    }
+}
+
+pub fn file(draw: &Draw<'_>, change: &Change) -> Line {
+    let ink = |staged: bool| {
+        draw.theme.var(match (change.is_conflicted(), staged) {
+            (true, _) => "--fail",
+            (_, true) => "--done",
+            _ => "--wait",
+        })
+    };
+    let letters = change.status.chars().take(2).enumerate();
+    let letters = letters.map(|(at, c)| (c, ink(at == 0 && change.status.len() > 1)));
+    Line {
+        letters: letters.collect(),
+        name: change.shown(),
+        mono: true,
+        title: change.path.clone(),
+        ..Line::default()
+    }
+}
+
+pub fn commit(draw: &Draw<'_>, short: &str, subject: &str, when: String) -> Line {
+    Line {
+        icon: Some((Icon::GitCommit, draw.theme.var("--run"))),
+        name: subject.into(),
+        tag: when,
+        badge: Some(short.into()),
+        ..Line::default()
+    }
+}
+
+fn status(status: Status) -> (Icon, &'static str) {
+    match status {
+        Status::Pending => (Icon::Circle, "--text-3"),
+        Status::InProgress => (Icon::Loader, "--run"),
+        Status::Completed => (Icon::Check, "--done"),
+        Status::Blocked => (Icon::AlertTriangle, "--fail"),
+    }
+}
+
+fn standing(standing: Standing) -> (Icon, &'static str) {
+    match standing {
+        Standing::Running => (Icon::Loader, "--run"),
+        Standing::Done => (Icon::Check, "--done"),
+        Standing::Failed => (Icon::AlertTriangle, "--fail"),
+        Standing::AwaitingUser | Standing::Blocked => (Icon::AlertTriangle, "--wait"),
+        Standing::Waiting => (Icon::Circle, "--text-3"),
+    }
+}
+
+/// A row the panel draws as a card, a file or a commit and not as a link.
+fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
+    let ink = |name: &str| draw.theme.var(name);
+    let quiet = ink("--text-3");
+    let task = |line: &d::TaskLine, depth: usize| {
+        let (icon, tone) = status(line.status);
+        Line {
+            depth,
+            icon: Some((icon, ink(tone))),
+            name: line.title.clone(),
+            quiet: matches!(line.status, Status::Pending | Status::Completed),
+            strong: matches!(line.status, Status::InProgress | Status::Blocked),
+            ..Line::default()
+        }
+    };
+    let chevron = |folded: bool| match folded {
+        true => (Icon::ChevronRight, quiet),
+        false => (Icon::ChevronDown, quiet),
+    };
+    Some(match entry {
+        Entry::Changed(change) => file(draw, change),
+        Entry::Compared(compared) => file(draw, &compared.change),
+        Entry::Commit(c) => commit(draw, &c.short, &c.subject, c.when.clone()),
+        Entry::Branch(b) => Line {
+            icon: Some((Icon::GitBranch, ink("--coord"))),
+            name: match &b.base {
+                Some(base) => format!("{} → {base}", b.head),
+                None => b.head.clone(),
+            },
+            tag: format!("↑{} ↓{}  +{} −{}", b.ahead, b.behind, b.added, b.removed),
+            title: b.note.clone().unwrap_or_default(),
+            ..Line::default()
+        },
+        Entry::Operation(o) => Line {
+            icon: Some((Icon::AlertTriangle, ink("--fail"))),
+            name: format!("{} in progress", o.operation.name()),
+            tag: match o.conflicts {
+                0 => String::new(),
+                n => format!("{n} in conflict"),
+            },
+            ..Line::default()
+        },
+        Entry::Completed { count, open } => Line {
+            icon: Some(chevron(!open)),
+            name: format!("Completed ({count})"),
+            quiet: true,
+            ..Line::default()
+        },
+        Entry::Tree(tree) => {
+            let done = tree.leaves_done as f32 * 100. / tree.leaves.max(1) as f32;
+            Line {
+                icon: Some(chevron(tree.folded)),
+                name: tree.title.clone(),
+                strong: true,
+                tag: format!("{}  {}", tree.label, tree.tag(now)),
+                tag_ink: Some(ink(status(tree.status).1)),
+                title: tree.current.clone().unwrap_or_default(),
+                share: (tree.leaves > 0).then_some(done),
+                ..Line::default()
+            }
+        }
+        Entry::Task(line) => task(line, line.depth + 1),
+        Entry::Below(d::Below::Step(step)) => task(&step.line, step.line.depth + 1),
+        Entry::Below(d::Below::Node(node)) => {
+            let (icon, tone) = standing(node.standing);
+            Line {
+                depth: node.depth,
+                icon: Some((icon, ink(tone))),
+                name: node.title.clone(),
+                badge: node.code.clone(),
+                tag: node.word.into(),
+                tag_ink: Some(ink(tone)),
+                title: node.current.clone().unwrap_or_default(),
+                share: node.progress.map(f32::from),
+                ..Line::default()
+            }
+        }
+        Entry::Below(d::Below::Cut(cut)) => Line {
+            depth: cut.depth,
+            icon: Some((Icon::Dots, quiet)),
+            name: cut.text(),
+            quiet: true,
+            ..Line::default()
+        },
+        Entry::Below(d::Below::Summary(sum)) => Line {
+            name: "Progress".into(),
+            tag: sum.progress.map(|p| format!("{p}%")).unwrap_or_default(),
+            share: Some(sum.progress.map_or(0., f32::from)),
+            ..Line::default()
+        },
+        Entry::TurnSnapshots => Line {
+            icon: Some((Icon::Clock, quiet)),
+            name: "Turn snapshots".into(),
+            ..Line::default()
+        },
+        _ => return None,
+    })
+}
+
+/// The rows of a part of the panel. `at` is where its first is in the list.
+pub fn part(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    part: &d::Part,
+    selected: Option<usize>,
+    follow: bool,
+    now: u64,
+) {
+    let view = &draw.state.view;
+    let shown = &view.details.shown;
+    let from = shown.worktree.clone().unwrap_or_default();
+    let mut lines: Vec<(usize, Line)> = Vec::new();
+    let mut facts: Vec<(usize, (String, String))> = Vec::new();
+    for (at, entry) in part.rows.iter().enumerate() {
+        if let Some(line) = card(draw, entry, now) {
+            lines.push((at, line));
+        }
+        if let Entry::Heading {
+            group,
+            count,
+            folded,
+        } = entry
+        {
+            let icon = if *folded {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            };
+            let name = match group {
+                Group::Branch | Group::Changed => format!("{} · {count} changed", group.title()),
+                _ => group.title().into(),
+            };
+            lines.push((
+                at,
+                Line {
+                    icon: Some((icon, draw.theme.var("--text-3"))),
+                    name,
+                    quiet: true,
+                    tag: if *folded {
+                        count.to_string()
+                    } else {
+                        String::new()
+                    },
+                    ..Line::default()
+                },
+            ));
+        }
+    }
+    for section in d::link_sections(&part.rows, &from, &view.picker.home, now) {
+        let ink = hue(section.group).and_then(theme::kind);
+        for row in section.rows {
+            if section.group == Group::About {
+                facts.push((row.at, (row.label, row.tag)));
+                continue;
+            }
+            let portrait = match part.rows.get(row.at) {
+                Some(Entry::Overview(of)) if of.group == Group::ProjectBots => of
+                    .target
+                    .as_ref()
+                    .and_then(|tab| Portrait::of_tab(view, tab)),
+                _ => None,
+            };
+            let tone = toned(draw, row.tone);
+            let color = tone.unwrap_or_else(|| draw.theme.var(ink.unwrap_or("--text-2")));
+            lines.push((
+                row.at,
+                Line {
+                    icon: Some((row.icon, color)),
+                    portrait,
+                    name: row.label,
+                    badge: row.badge,
+                    tag: row.tag,
+                    title: row.target,
+                    ..Line::default()
+                },
+            ));
+        }
+        if let Some((at, hidden)) = section.more {
+            lines.push((
+                at,
+                Line {
+                    icon: Some((Icon::Dots, draw.theme.var("--text-3"))),
+                    name: "Show all".into(),
+                    quiet: true,
+                    tag: format!("{hidden} more"),
+                    ..Line::default()
+                },
+            ));
+        }
+    }
+    lines.sort_by_key(|(at, _)| *at);
+    let mut lines = lines.into_iter().peekable();
+    let mut facts = facts.into_iter().peekable();
+    ui.spacing_mut().item_spacing.y = 1.;
+    loop {
+        match (lines.peek(), facts.peek()) {
+            (line, Some((at, _))) if line.is_none_or(|(l, _)| l > at) => {
+                if let Some((_, (label, value))) = facts.next() {
+                    fact(ui, draw, &label, &value);
+                }
+            }
+            (Some(_), _) => {
+                if let Some((at, line)) = lines.next() {
+                    click(ui, draw, part.at + at, line, selected, follow);
+                }
+            }
+            _ => break,
+        }
+    }
+}
+
+/// Draws the row at `at` of the panel's list, and opens it at a press.
+pub fn click(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    at: usize,
+    line: Line,
+    selected: Option<usize>,
+    follow: bool,
+) {
+    let on = selected == Some(at);
+    let r = line.show(ui, draw, on);
+    if follow && on {
+        r.scroll_to_me(None);
+    }
+    if r.clicked() {
+        draw.out.extend([
+            Msg::Focus(tsumugi_core::content::Area::Details),
+            Msg::DetailsClick(at),
+        ]);
+    }
+}

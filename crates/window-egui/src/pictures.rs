@@ -21,6 +21,15 @@ pub struct Portrait {
     hue: String,
 }
 impl Portrait {
+    /// The picture of the bot whose session `tab` shows.
+    pub fn of_tab(
+        view: &tsumugi_core::state::ViewState,
+        tab: &tsumugi_core::content::Tab,
+    ) -> Option<Self> {
+        let env = tab.environment();
+        bot_picture::of_tab(view.hosts.work(env), tab).map(|bot| Self::new(env, bot))
+    }
+
     pub fn new(env: &EnvironmentId, bot: &Bot) -> Self {
         let auto = automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
         Self {

@@ -14,7 +14,6 @@ use tsumugi_core::{
     standing::Tone,
     state::ViewState,
 };
-use tsumugi_window_shared::bot_picture;
 
 const HEIGHT: f32 = 26.;
 const WIDTH: f32 = 208.;
@@ -29,9 +28,7 @@ struct Entry {
 }
 
 fn entry(view: &ViewState, id: WindowId, tab: &Tab) -> Entry {
-    let env = tab.environment();
-    let work = view.hosts.work(env);
-    let portrait = bot_picture::of_tab(work, tab).map(|b| Portrait::new(env, b));
+    let portrait = Portrait::of_tab(view, tab);
     let icon = match tab.kind() {
         TabKind::Session => Icon::Message,
         TabKind::Terminal => Icon::Terminal2,
@@ -174,7 +171,9 @@ impl Bar {
                                 );
                                 let slot = Rect::from_center_size(
                                     pos2(x + 32., y),
-                                    egui::Vec2::splat(bot_picture::TAB as f32),
+                                    egui::Vec2::splat(
+                                        tsumugi_window_shared::bot_picture::TAB as f32,
+                                    ),
                                 );
                                 if let Some(portrait) = &entry.portrait {
                                     draw.pictures

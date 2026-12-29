@@ -156,6 +156,17 @@ fn line(
     r
 }
 
+/// A line shown away from a review.
+pub(crate) fn plain_line(ui: &mut Ui, of: &DiffLine, theme: &crate::theme::Theme) {
+    let look = Look {
+        lead: false,
+        marked: false,
+        noted: false,
+    };
+    let size = egui::vec2(ui.available_width(), 18.);
+    line(ui, size, of, Default::default(), look, theme);
+}
+
 fn edit_id(id: WindowId) -> egui::Id {
     egui::Id::unique(("review-comment", id))
 }

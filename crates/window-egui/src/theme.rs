@@ -294,6 +294,10 @@ mod tests {
             include_str!("chrome/picker.rs"),
             include_str!("chrome/banner.rs"),
             include_str!("conversation/draft.rs"),
+            include_str!("details/mod.rs"),
+            include_str!("details/rows.rs"),
+            include_str!("review/mod.rs"),
+            include_str!("browser/toolbar.rs"),
         ]
         .concat();
         let names: Vec<_> = source

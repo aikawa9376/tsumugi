@@ -9,14 +9,15 @@ use std::{
 use tsumugi_core::{
     chrome::panels::layout::Side,
     content::Area,
-    details::{self as d, Component, Entry, Key, Listing, Scroll},
+    details::{self as d, Component, Key, Listing, Scroll},
     effect::Effect,
     msg::Msg,
     tree::nav::Item,
 };
-use tsumugi_model::{repository::Change, time::now_ms};
+use tsumugi_model::{time::now_ms, usage::Severity};
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
+mod rows;
 #[cfg(test)]
 mod tests;
 #[derive(Default)]
@@ -148,17 +149,23 @@ impl Stage {
         let tab = details.drill.tab();
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
-            ScrollArea::horizontal().show(ui, |ui| {
+            let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
+            let strip = ScrollArea::horizontal().scroll_bar_visibility(hidden);
+            strip.show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.;
                     for (i, t) in tabs.iter().enumerate() {
+                        let on = i == tab;
+                        let ink = draw.theme.var(if on { "--text" } else { "--text-3" });
+                        let name = egui::RichText::new(&*t.title).size(12.).color(ink);
                         let r = ui
-                            .selectable_label(i == tab, &t.title)
+                            .add(egui::Button::selectable(on, name))
                             .on_hover_text(format!("{} ({})", t.title, i + 1));
                         if r.clicked() {
                             draw.out
                                 .extend([Msg::Focus(Area::Details), Msg::DetailsTab(i)])
                         }
-                        if i == tab && self.cursor.map(|x| x.0) != Some(tab) {
+                        if on && self.cursor.map(|x| x.0) != Some(tab) {
                             r.scroll_to_me(None)
                         }
                     }
@@ -180,23 +187,35 @@ impl Stage {
                         d::meters(details),
                         work.and_then(|w| w.details.system.as_ref()),
                     ) {
-                        ui.horizontal_wrapped(|ui| {
-                            for g in d::system_gauges(system, &m) {
-                                ui.label(format!("{} {}", g.label, g.value))
-                                    .on_hover_text(g.note);
-                            }
-                        });
+                        let gauges = d::system_gauges(system, &m);
+                        for pair in gauges.chunks(2) {
+                            ui.columns(2, |ui| {
+                                for (ui, g) in ui.iter_mut().zip(pair) {
+                                    let tone = match g.class.rsplit(' ').next() {
+                                        Some("warning") => "--wait",
+                                        Some("critical") => "--fail",
+                                        _ => "--run",
+                                    };
+                                    let ink = draw.theme.var(tone);
+                                    let said = (g.label, g.value.as_str());
+                                    rows::gauge(ui, draw, Some(g.icon), said, g.used, ink)
+                                        .on_hover_text(&g.note);
+                                }
+                            });
+                        }
                     }
                     for g in d::usage(details, work, now_ms()) {
-                        ui.add(egui::ProgressBar::new(g.used as f32 / 100.).text(format!(
-                            "{}  {}",
-                            g.label,
-                            g.shown(false)
-                        )))
-                        .on_hover_text(g.note);
+                        let ink = draw.theme.var(match g.severity {
+                            Severity::Normal => "--run",
+                            Severity::Warning => "--wait",
+                            Severity::Critical => "--fail",
+                        });
+                        let value = g.shown(false);
+                        rows::gauge(ui, draw, None, (&g.label, &value), g.used as f32, ink)
+                            .on_hover_text(g.note);
                     }
                     for part in parts.iter().filter(|p| p.foot) {
-                        rows(ui, draw, part, selected, follow)
+                        rows::part(ui, draw, part, selected, follow, now_ms())
                     }
                 });
         }
@@ -241,24 +260,20 @@ impl Stage {
                         match v.listing {
                             Listing::Files(files) => {
                                 for (i, f) in files.iter().enumerate() {
-                                    row(ui, draw, i, file(f), selected, follow)
+                                    let line = rows::file(draw, f);
+                                    rows::click(ui, draw, i, line, selected, follow)
                                 }
                             }
                             Listing::Log(log) => {
                                 for (i, c) in log.iter().enumerate() {
-                                    row(
-                                        ui,
-                                        draw,
-                                        i,
-                                        format!("{} {}", c.short, c.subject),
-                                        selected,
-                                        follow,
-                                    )
+                                    let line =
+                                        rows::commit(draw, &c.short, &c.subject, c.when.clone());
+                                    rows::click(ui, draw, i, line, selected, follow)
                                 }
                             }
                             Listing::Diff(lines) => {
                                 for l in lines {
-                                    ui.monospace(l.text);
+                                    crate::review::plain_line(ui, &l, draw.theme);
                                 }
                             }
                             Listing::Error(e) => {
@@ -275,7 +290,7 @@ impl Stage {
                         && let Some(issue) = work
                             .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id).cloned())
                     {
-                        ui.strong(issue.title);
+                        head(ui, draw, &issue.title);
                         ui.label(issue.state.word());
                         markdown(ui, &issue.body, draw);
                         ui.separator();
@@ -296,7 +311,7 @@ impl Stage {
                                             draw.theme,
                                             rect,
                                         );
-                                        ui.strong(&bot.name);
+                                        head(ui, draw, &bot.name);
                                     });
                                     markdown(ui, &bot.description, draw);
                                 }
@@ -304,12 +319,12 @@ impl Stage {
                             Component::Project => {
                                 if let Some(project) = work.as_ref().and_then(|w| shown.project(w))
                                 {
-                                    ui.strong(&project.name);
+                                    head(ui, draw, &project.name);
                                     markdown(ui, &project.description, draw)
                                 }
                             }
                             Component::Environment => {
-                                ui.strong(state.name(&shown.environment));
+                                head(ui, draw, &state.name(&shown.environment));
                                 ui.label(if state.connected() {
                                     "Connected"
                                 } else {
@@ -318,7 +333,7 @@ impl Stage {
                             }
                             Component::Session => {
                                 if let Some(s) = d::shown_session(details, work.as_deref()) {
-                                    ui.strong(&s.name);
+                                    head(ui, draw, &s.name);
                                     let status = tsumugi_core::standing::of(s, None);
                                     ui.colored_label(draw.theme.tone(status.tone), status.word)
                                         .on_hover_text(status.tip);
@@ -329,11 +344,16 @@ impl Stage {
                                         now_ms(),
                                         None,
                                     ) {
-                                        ui.label(format!("{}  {}", f.label, f.value));
+                                        rows::fact(ui, draw, f.label, &f.value);
                                     }
                                 }
                                 if let Some(path) = &shown.worktree {
-                                    ui.weak(path.display().to_string());
+                                    let home = &state.view.picker.home;
+                                    let path = path.strip_prefix(home).map_or_else(
+                                        |_| path.display().to_string(),
+                                        |rest| format!("~/{}", rest.display()),
+                                    );
+                                    rows::fact(ui, draw, "Folder", &path);
                                 }
                             }
                             Component::Readiness => self.checks(ui, state),
@@ -353,7 +373,8 @@ impl Stage {
                             }
                             _ => (),
                         }
-                        rows(ui, draw, p, selected, follow);
+                        rows::part(ui, draw, p, selected, follow, now_ms());
+                        ui.add_space(6.);
                     }
                 }
                 if matches!(scroll, Some(Scroll::Bottom)) {
@@ -429,73 +450,19 @@ fn issue_id(item: &Item) -> Option<&str> {
         _ => None,
     }
 }
-fn file(f: &Change) -> String {
-    format!("{}  {}", f.status, f.paths().join(" → "))
-}
-fn row(
-    ui: &mut Ui,
-    draw: &mut Draw<'_>,
-    i: usize,
-    text: String,
-    selected: Option<usize>,
-    follow: bool,
-) {
-    let r = ui.selectable_label(selected == Some(i), text);
-    if follow && selected == Some(i) {
-        r.scroll_to_me(None)
-    }
-    if r.clicked() {
-        draw.out
-            .extend([Msg::Focus(Area::Details), Msg::DetailsClick(i)])
-    }
-}
-fn rows(ui: &mut Ui, draw: &mut Draw<'_>, p: &d::Part, selected: Option<usize>, follow: bool) {
-    for (offset, e) in p.rows.iter().enumerate() {
-        let text = match e {
-            Entry::Heading {
-                group,
-                count,
-                folded,
-            } => format!(
-                "{} {}  {count}",
-                if *folded { "▸" } else { "▾" },
-                group.title()
-            ),
-            Entry::Overview(o) => format!("{}  {}", o.label, o.tag),
-            Entry::Changed(f) => file(f),
-            Entry::Compared(f) => file(&f.change),
-            Entry::Commit(c) => format!("{}  {}", c.short, c.subject),
-            Entry::Fact(f) => format!("{}  {}", f.label, f.value),
-            Entry::Agent(a) => {
-                let (title, tag) = d::shown_agent(a, now_ms());
-                format!("{title}  {tag}")
-            }
-            Entry::Session(s) => s.name.clone(),
-            Entry::Message(m) => format!("{}  {}", m.other, m.body),
-            Entry::Link(l) => l.title.clone().unwrap_or_else(|| l.target.clone()),
-            Entry::Pinned(l) => l.label.clone().unwrap_or_else(|| l.target.clone()),
-            Entry::Port(p) | Entry::Listener(p, _) => format!("{}:{}", p.host, p.port),
-            Entry::Process(p) => format!("{}  {}", p.pid, p.name),
-            Entry::Tree(t) => format!("{}  {}", t.title, t.label),
-            Entry::Task(t) => format!("{}{}  {:?}", "  ".repeat(t.depth), t.title, t.status),
-            Entry::Completed { count, .. } => format!("{count} completed"),
-            Entry::Below(b) => match b {
-                d::Below::Node(n) => format!("{}  {}", n.title, n.word),
-                d::Below::Step(s) => s.line.title.clone(),
-                d::Below::Cut(c) => c.text(),
-                d::Below::Summary(s) => s.progress.map_or("Progress".into(), |v| format!("{v}%")),
-            },
-            Entry::Branch(b) => format!(
-                "{}  ↑{} ↓{}  +{} −{}",
-                b.head, b.ahead, b.behind, b.added, b.removed
-            ),
-            Entry::Operation(o) => format!("{:?}  {} conflicts", o.operation, o.conflicts),
-            Entry::Past(p) => p.past.title.clone(),
-            Entry::Prompt(p) => p.summary().into(),
-            Entry::TurnSnapshots => "Turn snapshots".into(),
-            Entry::Image(s) => s.key.clone(),
-            Entry::More { hidden, .. } => format!("{hidden} more"),
-        };
-        row(ui, draw, p.at + offset, text, selected, follow);
-    }
+/// What the panel is about.
+fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
+    let (rect, r) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.), egui::Sense::hover());
+    let ink = draw.theme.var("--text");
+    let font = crate::theme::bold(15.);
+    (draw.pictures.emoji).line(
+        ui.painter(),
+        rect.left_center(),
+        name,
+        font,
+        ink,
+        rect.width(),
+    );
+    r.on_hover_text(name);
 }
