@@ -5,9 +5,6 @@ impl App {
         ui: &mut egui::Ui,
         gpu: Option<&eframe::egui_wgpu::RenderState>,
     ) {
-        self.router
-            .conversation
-            .recall(self.state.recalls.drain(..));
         let hosts = &self.state.hosts;
         let work = hosts.joined(&hosts.environment, &self.state.readings);
         let configured = work.as_ref().and_then(|w| w.config.configured.as_ref());

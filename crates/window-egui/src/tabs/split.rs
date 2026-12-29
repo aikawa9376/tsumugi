@@ -58,9 +58,6 @@ pub(super) fn show(
                 .max_rect(rect.shrink(4.)),
         );
         child.shrink_clip_rect(rect);
-        if router.conversation.show(&mut child, draw, id, thing) {
-            continue;
-        }
         router.draw(&mut child, id, thing, draw);
     }
     for (index, border) in tab.borders().into_iter().enumerate() {

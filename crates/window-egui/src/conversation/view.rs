@@ -57,6 +57,7 @@ pub struct View {
     head: Point,
     dragging: bool,
     copying: bool,
+    keys: Vec<Key>,
     requested_prefix: bool,
     revision: Option<u64>,
     known: tsumugi_model::KnownCodes,
@@ -153,6 +154,45 @@ impl View {
         })
     }
 
+    pub fn input(
+        &mut self,
+        event: &Event,
+        read: &TranscriptRead,
+        tab: &Tab,
+        out: &mut Vec<Msg>,
+    ) -> bool {
+        let (key, m) = match event {
+            Event::Copy => {
+                self.copying = self.head != self.anchor;
+                return true;
+            }
+            Event::Key {
+                key,
+                modifiers,
+                pressed: true,
+                ..
+            } => (*key, *modifiers),
+            _ => return false,
+        };
+        match key {
+            Key::A if m.command => {
+                self.anchor = (0, 0);
+                let n = read.messages.len();
+                if let Some(messages) = whole(read.before, n) {
+                    out.push(Msg::ConversationEarlier {
+                        tab: tab.clone(),
+                        messages,
+                    });
+                }
+                self.head = (read.before + n - 1, usize::MAX);
+            }
+            Key::C if m.command => self.copying = self.head != self.anchor,
+            Key::Home | Key::End | Key::PageUp | Key::PageDown => self.keys.push(key),
+            _ if super::motion(key, m) => self.keys.push(key),
+            _ => return false,
+        }
+        true
+    }
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -201,37 +241,8 @@ impl View {
                         .eq(super::thumb::keys(&read.pictures, *i).iter())
             });
         }
-        let mut keys = vec![];
+        let keys = std::mem::take(&mut self.keys);
         if focused {
-            ui.input(|input| {
-                for k in [Key::Home, Key::End, Key::PageUp, Key::PageDown] {
-                    if input.key_pressed(k) {
-                        keys.push(k)
-                    }
-                }
-                for k in [Key::J, Key::K] {
-                    if super::motion(k, input.modifiers) && input.key_pressed(k) {
-                        keys.push(k)
-                    }
-                }
-                if input.modifiers.command && input.key_pressed(Key::A) {
-                    self.anchor = (0, 0);
-                    if let Some(messages) = whole(read.before, n) {
-                        draw.out.push(Msg::ConversationEarlier {
-                            tab: tab.clone(),
-                            messages,
-                        });
-                    }
-                    self.head = (read.before + n - 1, usize::MAX);
-                }
-            });
-            if self.head != self.anchor
-                && ui.input(|i| {
-                    i.events.contains(&Event::Copy) || i.modifiers.command && i.key_pressed(Key::C)
-                })
-            {
-                self.copying = true;
-            }
             if self.copying && self.anchor.min(self.head).0 >= read.before {
                 self.copying = false;
                 let relative = |(i, b): Point| {

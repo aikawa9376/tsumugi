@@ -18,7 +18,7 @@ use tsumugi_window_shared::link::{Link, Route, Toward};
 
 #[derive(Default)]
 pub struct State {
-    pub recalls: Vec<(content::Tab, bool, Vec<String>)>,
+    pub recalls: std::cell::Cell<Vec<crate::conversation::Recall>>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
     pub view: ViewState,
     pub hosts: Hosts,
@@ -216,7 +216,7 @@ impl State {
                     tab: Some(tab),
                     back,
                     sent,
-                } => self.recalls.push((tab, back, sent)),
+                } => self.recalls.get_mut().push((tab, back, sent)),
                 Effect::PerformKey(action, key) => self.dispatch(Msg::Perform {
                     action,
                     key: Some(key),

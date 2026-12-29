@@ -5,14 +5,18 @@ mod prompt;
 mod tests;
 mod thumb;
 mod view;
-use crate::{pane_router::Live, sidebar::Draw};
+use crate::{client::State, sidebar::Draw};
 use eframe::egui::{self, Key, Modifiers};
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use tsumugi_core::{
     content::{self, Tab, WindowId},
     msg::Msg,
     state::ViewState,
 };
+use tsumugi_model::EnvironmentId;
+
+pub type Recall = (Tab, bool, Vec<String>);
 
 fn focus_key() -> egui::Id {
     egui::Id::unique("conversation editor")
@@ -25,39 +29,41 @@ pub fn editing(ctx: &egui::Context) -> bool {
 fn motion(key: Key, m: Modifiers) -> bool {
     m == Modifiers::NONE && matches!(key, Key::J | Key::K)
 }
-pub fn key(view: &ViewState, key: Key, m: Modifiers) -> bool {
-    view.content.reading_conversation()
-        && view.content.focus != content::Area::Sidebar
-        && (matches!(key, Key::PageDown | Key::PageUp | Key::Home | Key::End)
-            || motion(key, m)
-            || m.command && matches!(key, Key::A | Key::C))
-}
-
 #[derive(Default)]
 pub struct Pane {
     editors: HashMap<Tab, prompt::Editor>,
     views: HashMap<(WindowId, Tab), view::View>,
     emoji: crate::emoji::Emoji,
 }
-impl Pane {
-    pub fn recall(&mut self, steps: impl Iterator<Item = (Tab, bool, Vec<String>)>) {
-        for (tab, back, sent) in steps {
-            if let Some(e) = self.editors.get_mut(&tab) {
-                e.recall(back, sent)
-            }
+impl crate::pane_router::Pane for Pane {
+    fn input(&mut self, state: &State, tab: &Tab, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
+        let content = &state.view.content;
+        if !content.conversation(tab) {
+            return false;
         }
+        let Some(id) = content.windows.focused_window() else {
+            return false;
+        };
+        let Some(view) = self.views.get_mut(&(id, tab.clone())) else {
+            return false;
+        };
+        let Some(read) = content::conversation_read(&state.view.hosts, tab) else {
+            return false;
+        };
+        if view.thread != read.id || read.messages.is_empty() {
+            return false;
+        }
+        view.input(event, read, tab, out)
     }
-    pub fn retain(&mut self, live: &Live) {
-        self.editors.retain(|tab,_|!matches!(tab,Tab::Session(env,id) if *env==live.environment&&!live.sessions.contains(id)));
-        self.views.retain(|(_,tab),_| !matches!(tab,Tab::Session(env,id) if *env==live.environment&&!live.sessions.contains(id)));
+    fn editing(&self, ctx: &egui::Context) -> bool {
+        editing(ctx)
     }
-    pub fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        draw: &mut Draw<'_>,
-        id: WindowId,
-        tab: &Tab,
-    ) -> bool {
+    fn retain(&mut self, env: &EnvironmentId, sessions: &BTreeSet<String>, _: &BTreeSet<u128>) {
+        let keep = |tab: &Tab| !matches!(tab,Tab::Session(e,id) if e==env&&!sessions.contains(id));
+        self.editors.retain(|tab, _| keep(tab));
+        self.views.retain(|(_, tab), _| keep(tab));
+    }
+    fn show(&mut self, ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool {
         if let Tab::BotHome {
             environment,
             project,
@@ -71,6 +77,11 @@ impl Pane {
         let state = &client.view;
         if !state.content.conversation(tab) {
             return false;
+        }
+        for (target, back, sent) in client.recalls.take() {
+            if let Some(editor) = self.editors.get_mut(&target) {
+                editor.recall(back, sent)
+            }
         }
         let rect = ui.available_rect_before_wrap();
         let pending = matches!(tab,Tab::Session(env,s) if tsumugi_core::question::pending(state.hosts.whole(env),s).is_some()||tsumugi_core::held::asked_by(state.hosts.work(env),s).next().is_some());

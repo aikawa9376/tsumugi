@@ -49,7 +49,6 @@ pub trait Pane {
 }
 
 pub struct Router {
-    pub conversation: crate::conversation::Pane,
     panes: Vec<Box<dyn Pane>>,
 }
 
@@ -62,15 +61,14 @@ macro_rules! viewers {
         #[allow(unused_attributes)]
         #[path="panes"] mod panes {$(pub(super) mod $name;)*}
         impl Default for Router{
-            fn default()->Self{Self{conversation:Default::default(),panes:vec![$(panes::$name::pane()),*]}}
+            fn default()->Self{Self{panes:vec![$(panes::$name::pane()),*]}}
         }
     };
 }
-viewers!();
+viewers!(conversation);
 
 impl Router {
     pub fn retain(&mut self, live: Live) {
-        self.conversation.retain(&live);
         for pane in &mut self.panes {
             pane.retain(&live.environment, &live.sessions, &live.terminals);
         }
