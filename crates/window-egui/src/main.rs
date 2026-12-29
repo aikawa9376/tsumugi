@@ -164,19 +164,6 @@ impl eframe::App for App {
             {
                 self.keys.push(now);
                 if !editing {
-                    if matches!(
-                        key,
-                        egui::Key::J
-                            | egui::Key::K
-                            | egui::Key::H
-                            | egui::Key::L
-                            | egui::Key::Slash
-                    ) && *modifiers == egui::Modifiers::default()
-                        && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
-                    {
-                        self.state
-                            .dispatch(Msg::SidebarPanel(self.state.view.sidebar.panel));
-                    }
                     self.state.dispatch(input::message(*key, *modifiers));
                     editing = conversation::holds(
                         self.state.view.content.focus,

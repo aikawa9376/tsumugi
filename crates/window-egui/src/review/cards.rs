@@ -1,0 +1,199 @@
+//! The comments of a diff, each under the line it ends at, and the box one is
+//! written in.
+use crate::theme::{self, Theme};
+use eframe::egui::{self, Align2, FontId, Galley, Rect, StrokeKind, Ui, pos2, vec2};
+use std::sync::Arc;
+use tsumugi_core::review::Mode;
+use tsumugi_model::review::{Freshness, Judged};
+
+const HEAD: f32 = 26.;
+const LEFT: f32 = 76.;
+const WIDE: f32 = 760.;
+const WRITING: f32 = 128.;
+
+pub struct Card<'a> {
+    /// The row it is drawn under.
+    pub row: usize,
+    pub height: f32,
+    /// None for the box a comment is written in.
+    pub note: Option<&'a Judged>,
+    text: Option<Arc<Galley>>,
+    /// Whether the cursor is on it.
+    on: bool,
+}
+
+/// What was pressed in the box.
+#[derive(Default)]
+pub struct Said {
+    pub save: bool,
+    pub cancel: bool,
+}
+
+fn across(width: f32) -> f32 {
+    (width - LEFT - 16.).clamp(120., WIDE)
+}
+
+/// Who a comment is of, and how it stands.
+fn told(note: &Judged) -> (String, Vec<(&'static str, &'static str)>) {
+    let comment = &note.comment;
+    let by = comment.author.clone().unwrap_or_else(|| "You".into());
+    let states = [
+        (comment.is_github(), "GitHub", "--coord"),
+        (note.freshness == Freshness::Outdated, "outdated", "--wait"),
+        (comment.resolved, "resolved", "--done"),
+        (comment.sent, "sent", "--run"),
+    ];
+    let states = states.into_iter().filter(|(on, ..)| *on);
+    (by, states.map(|(_, word, ink)| (word, ink)).collect())
+}
+
+impl<'a> Card<'a> {
+    pub fn of(ui: &Ui, note: &'a Judged, row: usize, on: bool, width: f32, theme: &Theme) -> Self {
+        let ink = theme.var(if note.comment.resolved {
+            "--text-3"
+        } else {
+            "--text"
+        });
+        let text = ui.painter().layout(
+            note.comment.text.clone(),
+            FontId::proportional(13.),
+            ink,
+            across(width) - 24.,
+        );
+        Self {
+            row,
+            height: HEAD + text.size().y + 22.,
+            note: Some(note),
+            text: Some(text),
+            on,
+        }
+    }
+
+    pub fn writing(row: usize) -> Self {
+        Self {
+            row,
+            height: WRITING,
+            note: None,
+            text: None,
+            on: true,
+        }
+    }
+
+    pub fn show(
+        &self,
+        ui: &mut Ui,
+        rect: Rect,
+        mode: &mut Mode,
+        edit: egui::Id,
+        theme: &Theme,
+        said: &mut Said,
+    ) {
+        let card = Rect::from_min_size(
+            rect.min + vec2(LEFT, 5.),
+            vec2(across(rect.width()), rect.height() - 10.),
+        );
+        let edge = if self.on {
+            theme.accent
+        } else {
+            theme.var("--line-strong")
+        };
+        let painter = ui.painter().with_clip_rect(card.intersect(ui.clip_rect()));
+        painter.rect_filled(card, 8., theme.var("--raised"));
+        painter.rect_stroke(card, 8., (1., edge), StrokeKind::Inside);
+        let inner = card.shrink2(vec2(12., 6.));
+        if let (Some(note), Some(text)) = (self.note, &self.text) {
+            let (by, states) = told(note);
+            let y = card.top() + 15.;
+            let by = theme::line(
+                &painter,
+                &by,
+                theme::bold(12.),
+                theme.var("--text-2"),
+                inner.width() * 0.6,
+            );
+            let mut x = inner.left() + by.size().x + 10.;
+            painter.galley(pos2(inner.left(), y - by.size().y / 2.), by, theme.accent);
+            for (word, ink) in states {
+                let font = FontId::proportional(11.);
+                let ink = theme.var(ink);
+                x = painter
+                    .text(pos2(x, y), Align2::LEFT_CENTER, word, font, ink)
+                    .right()
+                    + 8.;
+            }
+            painter.galley(
+                pos2(inner.left(), card.top() + HEAD),
+                text.clone(),
+                theme.accent,
+            );
+            return;
+        }
+        let Mode::Writing { text, .. } = mode else {
+            return;
+        };
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        ui.spacing_mut().item_spacing.y = 6.;
+        egui::ScrollArea::vertical()
+            .id_salt("comment")
+            .max_height(66.)
+            .show(&mut ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(text)
+                        .id(edit)
+                        .frame(egui::Frame::NONE)
+                        .hint_text("Comment on this line")
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(3),
+                )
+                .request_focus();
+            });
+        ui.horizontal(|ui| {
+            let keys = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Escape),
+                    i.modifiers.command && i.key_pressed(egui::Key::Enter),
+                )
+            });
+            said.save = ui.button("Save comment").clicked() || keys.1;
+            said.cancel = ui.button("Cancel").clicked() || keys.0;
+            ui.weak("Ctrl+Enter saves");
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::{
+        repository::Rev,
+        review::{Anchor, Comment, Side},
+    };
+
+    #[test]
+    fn a_comment_says_who_left_it_and_how_it_stands() {
+        let mut note = Judged {
+            comment: Comment {
+                id: 1,
+                rev: Rev::WorkingCopy,
+                anchor: Anchor {
+                    path: "a.rs".into(),
+                    side: Side::New,
+                    start: 1,
+                    end: 1,
+                },
+                quoted: Vec::new(),
+                text: "fix".into(),
+                resolved: false,
+                sent: true,
+                author: None,
+                github: None,
+            },
+            freshness: Freshness::Current,
+        };
+        assert_eq!(told(&note), ("You".into(), vec![("sent", "--run")]));
+        note.freshness = Freshness::Outdated;
+        note.comment.sent = false;
+        note.comment.author = Some("abcd".into());
+        assert_eq!(told(&note), ("abcd".into(), vec![("outdated", "--wait")]));
+    }
+}

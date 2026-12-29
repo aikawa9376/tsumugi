@@ -14,6 +14,7 @@ use tsumugi_model::{
     review::{self as notes, Judged},
 };
 use tsumugi_protocol::{Answer, Ask};
+mod cards;
 mod effects;
 pub(crate) use effects::Actions;
 #[cfg(test)]
@@ -594,23 +595,7 @@ impl pane_router::Pane for Pane {
         }
         let mut cancel = false;
         match &mut pane.mode {
-            Mode::Writing { text, .. } => {
-                let r = ui.add(
-                    egui::TextEdit::multiline(text)
-                        .id(edit_id(id))
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(3),
-                );
-                r.request_focus();
-                cancel =
-                    ui.input(|i| i.key_pressed(egui::Key::Escape)) || ui.button("Cancel").clicked();
-                if !cancel
-                    && (ui.button("Save comment").clicked()
-                        || ui.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Enter)))
-                {
-                    changes.extend(pane.finish(rev))
-                }
-            }
+            Mode::Writing { .. } => (),
             Mode::Previewing(preview) => {
                 ScrollArea::vertical().max_height(145.).show(ui, |ui| {
                     ui.label(&preview.text);
@@ -658,15 +643,6 @@ impl pane_router::Pane for Pane {
         if cancel {
             pane.cancel()
         }
-        for change in changes {
-            page.pending.push(ask(
-                state,
-                Ask::ChangeReview {
-                    worktree: worktree.clone(),
-                    change: Box::new(change),
-                },
-            ))
-        }
         let cursor = pane.cursor(&reading);
         let span = pane.span(&reading);
         let two = view.columns.two_at(ui.available_width() as f64) && structural.is_none();
@@ -676,62 +652,111 @@ impl pane_router::Pane for Pane {
         } else {
             Some(cursor)
         };
-        let mut area = ScrollArea::both().auto_shrink([false, false]);
         let height = 20.;
         ui.spacing_mut().item_spacing.y = 0.;
-        let stride = height + ui.spacing().item_spacing.y;
-        if page.last != Some(cursor)
-            && let Some(at) = target
-        {
-            let offset = (at as f32 * stride - ui.available_height() * 0.35).max(0.);
+        let width = ui.available_width();
+        // What stands between the rows: the comments under the lines they end
+        // at, those whose lines are gone after the last, and the box one is
+        // written in.
+        let place = |i: usize| match two {
+            true => cache.addresses.get(i).copied().unwrap_or(count),
+            false => i,
+        };
+        let mut cards: Vec<cards::Card<'_>> = Vec::new();
+        if !comments.is_empty() {
+            let ending = reading.index();
+            for i in 0..lines.len() {
+                for note in ending.ending_at(i) {
+                    cards.push(cards::Card::of(
+                        ui,
+                        note,
+                        place(i),
+                        false,
+                        width,
+                        draw.theme,
+                    ));
+                }
+            }
+            for (at, note) in reading.outdated().into_iter().enumerate() {
+                let on = cursor == lines.len() + at;
+                cards.push(cards::Card::of(ui, note, count, on, width, draw.theme));
+            }
+        }
+        if let Mode::Writing { .. } = pane.mode {
+            cards.push(cards::Card::writing(place(span.1).min(count)));
+        }
+        cards.sort_by_key(|card| card.row);
+        let top = |row: usize| {
+            let above = cards.iter().take_while(|c| c.row < row);
+            row as f32 * height + above.map(|c| c.height).sum::<f32>()
+        };
+        let mut area = ScrollArea::vertical().auto_shrink([false, false]);
+        if page.last != Some(cursor) {
+            let at = target.unwrap_or(count);
+            let offset = (top(at) - ui.available_height() * 0.35).max(0.);
             area = area.vertical_scroll_offset(offset);
         }
         page.last = Some(cursor);
-        let width = ui.available_width();
         let mut clicked = None;
-        let notes = if cursor < lines.len() {
-            reading.standing_on(cursor)
-        } else {
-            reading.comment_at(cursor).into_iter().collect()
-        };
-        if !notes.is_empty() {
-            egui::Panel::bottom(("line-comments", id)).show(ui, |ui| {
-                for note in notes {
-                    crate::details::markdown(ui, &note.comment.text, draw);
-                }
-            });
-        }
-        area.show_rows(ui, height, count, |ui, visible| {
-            for at in visible {
-                let row = if two { cache.rows[at] } else { Row::Whole(at) };
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.;
-                    let mut cell = |ui: &mut Ui, i: Option<usize>, width: f32| {
-                        let Some(i) = i else {
-                            ui.allocate_space(egui::vec2(width, height));
-                            return;
-                        };
+        let mut said = cards::Said::default();
+        area.show_viewport(ui, |ui, seen| {
+            ui.set_height(top(count + 1) - height);
+            let origin = ui.min_rect().min;
+            let mut above = 0.;
+            let mut next = cards.iter().peekable();
+            for at in 0..=count {
+                let y = at as f32 * height + above;
+                if at < count && y + height >= seen.top() && y <= seen.bottom() {
+                    let row = if two { cache.rows[at] } else { Row::Whole(at) };
+                    let mut cell = |i: Option<usize>, x: f32, width: f32| {
+                        let Some(i) = i else { return };
                         let look = Look {
                             lead: i == cursor,
                             marked: span.0 != span.1 && (span.0..=span.1).contains(&i),
                             noted: !reading.standing_on(i).is_empty(),
                         };
                         let size = egui::vec2(width, height);
-                        let r = line(ui, size, &lines[i], cache.numbers[i], look, draw.theme);
+                        let rect = egui::Rect::from_min_size(origin + egui::vec2(x, y), size);
+                        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                        let r = line(&mut ui, size, &lines[i], cache.numbers[i], look, draw.theme);
                         if r.clicked() {
                             clicked = Some(i)
                         }
                     };
+                    let half = (width * 0.5).floor();
                     match row {
-                        Row::Whole(i) => cell(ui, Some(i), width),
+                        Row::Whole(i) => cell(Some(i), 0., width),
                         Row::Pair(a, b) => {
-                            cell(ui, a, (width * 0.5).floor());
-                            cell(ui, b, (width * 0.5).floor())
+                            cell(a, 0., half);
+                            cell(b, half, half)
                         }
                     }
-                });
+                }
+                while let Some(card) = next.next_if(|c| c.row == at) {
+                    let below = if at < count { height } else { 0. };
+                    let from = origin + egui::vec2(0., at as f32 * height + above + below);
+                    above += card.height;
+                    let rect = egui::Rect::from_min_size(from, egui::vec2(width, card.height));
+                    if ui.clip_rect().intersects(rect) || card.note.is_none() {
+                        card.show(ui, rect, &mut pane.mode, edit_id(id), draw.theme, &mut said);
+                    }
+                }
             }
         });
+        if said.cancel {
+            pane.cancel()
+        } else if said.save {
+            changes.extend(pane.finish(rev))
+        }
+        for change in changes {
+            page.pending.push(ask(
+                state,
+                Ask::ChangeReview {
+                    worktree: worktree.clone(),
+                    change: Box::new(change),
+                },
+            ))
+        }
         if let Some(i) = clicked {
             pane.place(i);
             draw.out.push(Msg::WindowFocus(id));
