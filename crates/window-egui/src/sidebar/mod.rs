@@ -139,10 +139,12 @@ impl Sidebar {
             .min_size(208.)
             .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
             .show(ui, |ui| {
+                ui.spacing_mut().scroll.dormant_handle_opacity = 0.22;
+                ui.spacing_mut().scroll.active_handle_opacity = 0.4;
                 ui.add_space(4.);
                 switch(ui, panel, draw);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.;
+                    ui.spacing_mut().item_spacing.x = 2.;
                     let small = egui::FontId::proportional(11.);
                     let quiet = draw.theme.var("--text-3");
                     let words = |text: &str, colour| {
@@ -155,9 +157,9 @@ impl Sidebar {
                     for (icon, tone, text) in &self.counts.1 {
                         let idle = *tone == Tone::Idle;
                         let color = if idle { quiet } else { draw.theme.tone(*tone) };
-                        ui.add_space(4.);
+                        ui.add_space(2.);
                         let (rect, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
-                        if idle || *tone == Tone::Working {
+                        if idle {
                             ui.painter().circle_filled(rect.center(), 3., color);
                         } else {
                             let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
@@ -167,8 +169,12 @@ impl Sidebar {
                     }
                 });
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    let (mark, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
+                    draw.pictures
+                        .icon(ui, Icon::Filter, mark, draw.theme.var("--text-3"));
                     filter::show(ui, view, draw.out);
-                    if panel == Panel::Tree {
+                    {
                         let (rect, response) =
                             ui.allocate_exact_size(vec2(24., 24.), Sense::click());
                         let active = view.tree.active_only();
@@ -182,8 +188,16 @@ impl Sidebar {
                         draw.pictures
                             .icon(ui, Icon::Activity, rect.shrink(4.), draw.theme.accent);
                         if response.on_hover_text("Active").clicked() {
+                            draw.out.push(Msg::SidebarPanel(Panel::Tree));
                             draw.out.push(Msg::TreeActiveOnly);
                         }
+                    }
+                    let (rect, plus) = ui.allocate_exact_size(vec2(24., 24.), Sense::click());
+                    plus.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Start a session"));
+                    draw.pictures
+                        .icon(ui, Icon::Plus, rect.shrink(4.), draw.theme.var("--text-2"));
+                    if plus.on_hover_text("Start a session").clicked() {
+                        draw.out.push(Msg::PickerOpen);
                     }
                 });
                 let height = ui.available_height();

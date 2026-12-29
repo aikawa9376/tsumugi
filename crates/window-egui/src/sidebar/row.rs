@@ -210,16 +210,14 @@ impl Row {
             let ink = theme.tone(tone);
             match icon_ {
                 Icon::Circle => _ = painter.circle_filled(center, 3., theme.var("--text-3")),
-                Icon::Loader => _ = painter.circle_filled(center, 3.5, ink),
+
                 mark => draw.pictures.icon(ui, mark, icon, ink),
             }
-        } else if !self.fold && (running || self.portrait.is_some() && mark.is_none()) {
-            let (size, colour) = if running {
-                (3.5, theme.tone(Tone::Working))
-            } else {
-                (3., theme.var("--text-3"))
-            };
-            painter.circle_filled(center, size, colour);
+        } else if !self.fold && running {
+            draw.pictures
+                .icon(ui, Icon::Loader, icon, theme.tone(Tone::Working));
+        } else if !self.fold && self.portrait.is_some() && mark.is_none() {
+            painter.circle_filled(center, 3., theme.var("--text-3"));
         } else {
             let ink = match (mark, self.hue.or_else(|| theme::kind(self.icon))) {
                 (None, Some(hue)) => theme.var(hue),
@@ -266,6 +264,20 @@ impl Row {
             painter.galley(pos2(right, y - tail.size().y * 0.5), tail, ink);
             right -= 6.;
         }
+        if let Some(status) = &self.status
+            && self.meta.is_some()
+        {
+            right = painter
+                .text(
+                    pos2(right, y),
+                    Align2::RIGHT_CENTER,
+                    status.word,
+                    small.clone(),
+                    colour,
+                )
+                .left()
+                - 5.;
+        }
         if let Some(since) = self.since {
             let now = tsumugi_model::time::now_ms();
             let elapsed = tsumugi_model::work_elapsed(since, now);
@@ -280,20 +292,6 @@ impl Row {
                     elapsed,
                     small.clone(),
                     theme.quiet,
-                )
-                .left()
-                - 5.;
-        }
-        if let Some(status) = &self.status
-            && self.meta.is_some()
-        {
-            right = painter
-                .text(
-                    pos2(right, y),
-                    Align2::RIGHT_CENTER,
-                    status.word,
-                    small.clone(),
-                    colour,
                 )
                 .left()
                 - 5.;
@@ -325,9 +323,7 @@ impl Row {
                 )
                 .left()
                 - 3.;
-            if tone == Tone::Working {
-                painter.circle_filled(pos2(right - 6., y), 3.5, color);
-            } else {
+            {
                 draw.pictures.icon(
                     ui,
                     icon,
@@ -335,7 +331,7 @@ impl Row {
                     color,
                 );
             }
-            right -= 17.;
+            right -= 14.;
         }
         let name_rect = Rect::from_min_max(pos2(x, rect.top()), pos2(right.max(x), rect.bottom()));
         if let Some(edit) = view.overlays.rename.as_ref()
@@ -351,7 +347,11 @@ impl Row {
         } else {
             FontId::proportional(14.)
         };
-        let ink = ui.visuals().text_color();
+        let ink = if self.heading && !selected {
+            theme.var("--text-3")
+        } else {
+            ui.visuals().text_color()
+        };
         if let Some(tag) = &self.tag {
             let at = pos2(x, y);
             let font = FontId::proportional(13.);

@@ -8,6 +8,10 @@ pub fn rename_id() -> egui::Id {
     egui::Id::unique("session-name")
 }
 
+fn field_width(room: f32) -> f32 {
+    (room - 72.).max(24.)
+}
+
 pub fn show(ui: &mut egui::Ui, view: &ViewState, out: &mut Vec<Msg>) {
     let tree = view.sidebar.panel == Panel::Tree;
     let (on, mut text) = if tree {
@@ -29,7 +33,7 @@ pub fn show(ui: &mut egui::Ui, view: &ViewState, out: &mut Vec<Msg>) {
             Msg::SidebarFiltering(on)
         }
     };
-    let width = (ui.available_width() - if tree { 36. } else { 0. }).max(24.);
+    let width = field_width(ui.available_width());
     let response = ui.add(
         TextEdit::singleline(&mut text)
             .id(find())
@@ -88,4 +92,10 @@ pub fn rename(ui: &mut egui::Ui, rect: egui::Rect, edit: &Rename, out: &mut Vec<
     } else if !r.has_focus() {
         r.request_focus();
     }
+}
+
+#[test]
+fn find_keeps_room_for_both_actions() {
+    assert_eq!(field_width(260.), 188.);
+    assert_eq!(field_width(50.), 24.);
 }
