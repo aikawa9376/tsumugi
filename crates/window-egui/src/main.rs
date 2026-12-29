@@ -94,7 +94,7 @@ impl eframe::App for App {
                 {
                     let types = chrome::picker::types(picker, *key, *modifiers);
                     if *pressed && !types {
-                        out.push(Msg::PickerKey(input::key(*key, *modifiers)));
+                        out.extend(chrome::picker::press(picker, input::key(*key, *modifiers)));
                     }
                     return types;
                 }

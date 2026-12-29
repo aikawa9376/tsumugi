@@ -10,6 +10,7 @@ use tsumugi_core::{
 
 use eframe::egui;
 use tsumugi_core::{
+    catch_up,
     effect::Effect,
     host::{Hosts, Readings},
     msg::Msg,
@@ -150,6 +151,35 @@ impl State {
 
     pub fn connected(&self) -> bool {
         self.link.as_ref().and_then(Link::writable_epoch).is_some()
+    }
+
+    /// Reads or acknowledges what happened, on the connection it was shown on.
+    fn catch_up(&mut self, view: u64, epoch: u64, operation: catch_up::Operation) {
+        let (Some(link), Some(runtime), Some((ctx, ..))) =
+            (self.link.clone(), &self.runtime, &self.home)
+        else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        runtime.spawn(async move {
+            let answer = link.ask_catch_up_on(epoch, operation).await;
+            let _ = tx.send(vec![
+                Msg::CatchUpConnection {
+                    view,
+                    connection: link.catch_up_connection(),
+                },
+                Msg::CatchUpResult {
+                    view,
+                    epoch,
+                    operation,
+                    answer,
+                    at_ms: tsumugi_model::time::now_ms(),
+                },
+            ]);
+            ctx.request_repaint();
+        });
+        self.asks.push(rx);
     }
 
     /// Runs, keeps or deletes a saved command; whether this window can.
@@ -397,6 +427,14 @@ impl State {
                         Answer::Failed { text } => vec![Msg::Notice(text), Msg::Relist],
                         _ => vec![Msg::Relist],
                     })
+                }
+                Effect::CatchUpAsk {
+                    view,
+                    environment,
+                    epoch,
+                    operation,
+                } if environment == self.view.hosts.environment => {
+                    self.catch_up(view, epoch, operation)
                 }
                 Effect::SavedCommand(done) if self.saved_command(&done) => {}
                 Effect::Copy { text, done } => {

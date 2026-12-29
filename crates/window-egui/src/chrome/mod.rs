@@ -1,3 +1,4 @@
+mod catch_up;
 pub mod empty;
 pub mod header;
 pub mod issue;

@@ -26,10 +26,7 @@ pub(super) const PAD: f32 = 10.;
 
 /// The picker this window draws, when it is the one open.
 pub fn open(view: &ViewState) -> Option<&Picking> {
-    view.picker
-        .open
-        .as_ref()
-        .filter(|picking| !matches!(picking, Picking::CatchUp(_)))
+    view.picker.open.as_ref()
 }
 
 /// A key while the picker is open: whether its field types with it, or else
@@ -46,6 +43,7 @@ pub fn types(picking: &Picking, key: Key, m: egui::Modifiers) -> bool {
             }
             Stage::Edit(_) => true,
         },
+        Picking::CatchUp(_) => false,
         _ => true,
     };
     listed
@@ -60,6 +58,14 @@ pub fn types(picking: &Picking, key: Key, m: egui::Modifiers) -> bool {
                 | Key::PageUp
                 | Key::PageDown
         )
+}
+
+/// What a key the field does not type with asks of the picker.
+pub fn press(picking: &Picking, key: tsumugi_model::Key) -> Option<Msg> {
+    match picking {
+        Picking::CatchUp(list) => super::catch_up::press(list, key),
+        _ => Some(Msg::PickerKey(key)),
+    }
 }
 
 fn mark(mark: Mark) -> (Icon, Option<&'static str>) {
@@ -99,7 +105,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 Picking::Interrupted(list) => super::lists::interrupted(ui, list, draw),
                 Picking::Notices(list) => super::lists::notices(ui, list, draw),
                 Picking::Commands(list) => super::lists::commands(ui, list, draw),
-                Picking::CatchUp(_) => {}
+                Picking::CatchUp(list) => super::catch_up::show(ui, list, draw),
             }
         });
     if response.should_close() {
