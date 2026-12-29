@@ -1,0 +1,141 @@
+use super::{
+    row::{Row, Target},
+    summary,
+};
+use crate::pictures::Portrait;
+use tsumugi_core::{
+    content::file_name,
+    icons::Icon,
+    standing,
+    state::ViewState,
+    tree::{
+        self,
+        nav::{self, Item},
+    },
+};
+use tsumugi_window_shared::{bot_picture, summary::session_meta};
+
+pub fn row(view: &ViewState, item: &Item) -> Row {
+    let env = item.environment();
+    let work = view.hosts.work(env);
+    let listed = tree::listed(work);
+    let marks = view.tree.completions.on(env);
+    let mut row = Row::new(
+        Target::Tree(item.clone()),
+        String::new(),
+        view.tree.depth(item),
+    );
+    let open = view.tree.is_open(item);
+    let arrow = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    let folder = if open { Icon::FolderOpen } else { Icon::Folder };
+    let chat = tree::folded_chat(&view.hosts, item);
+    let (name, icon) = match item.own() {
+        Item::Project(_, id) => {
+            row.heading = true;
+            (
+                tree::listed_projects(work)
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .map_or_else(|| id.clone(), |p| p.name.clone()),
+                folder,
+            )
+        }
+        Item::ProjectPart(_, _, part) => (part.name().into(), arrow),
+        Item::Workspace(_, root) => {
+            let ws = view
+                .tree
+                .narrowed(env)
+                .workspaces
+                .iter()
+                .find(|ws| ws.root == *root);
+            let mut name = listed
+                .workspace_of(root)
+                .or(ws)
+                .map_or_else(|| file_name(root), |w| w.name.clone());
+            if let Some(w) = ws.filter(|w| nav::taken_apart(w)) {
+                name.push_str(" · ");
+                name.push_str(&w.branch.clone().unwrap_or_else(|| file_name(root)));
+            }
+            (name, folder)
+        }
+        Item::Worktree(_, path) => {
+            let branch = listed
+                .workspaces
+                .iter()
+                .flat_map(|ws| &ws.worktrees)
+                .find(|w| w.worktree.path == *path)
+                .and_then(|w| w.worktree.branch.clone());
+            (branch.unwrap_or_else(|| file_name(path)), Icon::GitBranch)
+        }
+        Item::Across(_, _, h) | Item::Heading(_, _, h) => (h.name().into(), arrow),
+        Item::Session(_, id) | Item::Waiting(_, id) => (
+            nav::find(listed, id).map_or_else(|| id.clone(), |(_, s)| s.name.clone()),
+            Icon::Message,
+        ),
+        Item::Terminal(_, id) => {
+            let terminal = tree::terminals(work).iter().find(|s| s.id == *id);
+            row.status = terminal
+                .and_then(|s| marks.terminal_state(s))
+                .map(standing::of_state);
+            (
+                terminal.map_or_else(|| "Terminal".into(), |s| s.name.clone()),
+                Icon::Terminal2,
+            )
+        }
+        Item::File { path, dir, .. } => (file_name(path), if *dir { folder } else { Icon::File }),
+        Item::Bot(_, project, id) => {
+            let bot = tree::listed_bot(work, project, id);
+            row.portrait = bot.map(|b| Portrait::new(env, b));
+            (
+                bot.map_or_else(|| id.clone(), |b| b.name.clone()),
+                Icon::Message,
+            )
+        }
+        Item::Browser(..) => ("Browser".into(), Icon::World),
+        Item::GitHub(_, _, listing) => (listing.name().into(), arrow),
+        Item::GitHubItem(_, root, listing, n) => {
+            let title = tree::github(work, root)
+                .and_then(|r| r.item(*listing, *n))
+                .map_or_else(|| format!("#{n}"), |it| format!("#{n} {}", it.title));
+            (title, Icon::Message)
+        }
+        Item::GitHubFailed(..) => ("GitHub unavailable".into(), Icon::AlertTriangle),
+        Item::LocalIssue(_, _, id) | Item::Task(_, id) => (
+            tree::listed_issues(work)
+                .iter()
+                .find(|i| i.id == *id)
+                .map_or_else(|| id.clone(), |i| i.title.clone()),
+            arrow,
+        ),
+        Item::Pending(_, root, _) => (file_name(root), Icon::Loader),
+        Item::Resource(_, _, id) => (
+            tree::listed_resources(work)
+                .iter()
+                .find(|r| r.id == *id)
+                .map_or_else(|| id.clone(), |r| r.title()),
+            Icon::Link,
+        ),
+        Item::InTask(..) | Item::InProject(..) | Item::Gathered(..) => unreachable!(),
+    };
+    row.name = name;
+    row.icon = icon;
+    if let Item::Session(_, id) | Item::Waiting(_, id) = chat.as_ref().unwrap_or(item.own())
+        && let Some((_, s)) = nav::find(listed, id)
+    {
+        let standing = standing::of(s, tree::replies(work));
+        if standing.needs_watching() || matches!(item, Item::Waiting(..)) {
+            row.meta = Some(session_meta(listed, s, view.tree.active_only()));
+        }
+        row.since = s.working_since_ms;
+        row.agent = Some(s.agent);
+        row.status = Some(standing);
+        row.unread = marks.unread(s);
+        row.portrait = bot_picture::of_session(work, s).map(|b| Portrait::new(env, b));
+    }
+    row.counts = summary::heading(view, item);
+    row
+}

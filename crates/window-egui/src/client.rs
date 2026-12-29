@@ -1,4 +1,8 @@
-use std::sync::mpsc;
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+use tsumugi_core::{content, overlay::confirm::Ask, sidebar::Panel};
 
 use eframe::egui;
 use tsumugi_core::{
@@ -17,21 +21,36 @@ pub struct State {
     pub view: ViewState,
     pub hosts: Hosts,
     pub readings: Readings,
-    link: Option<Link>,
+    pub link: Option<Link>,
+    pub runtime: Option<tokio::runtime::Handle>,
+    pub revision: u64,
+    pub retain: Vec<crate::pane_router::Live>,
+    preview: Option<(Instant, u64)>,
+    notice: Option<(Instant, u64, String)>,
+    state_file: Option<std::path::PathBuf>,
     events: Option<mpsc::Receiver<Event>>,
     pub problem: Option<String>,
+    /// What the user calls the environment the window is opened in.
+    own: String,
 }
 
 pub fn allowed(request: &Request) -> bool {
     matches!(
         request,
-        Request::Hello { .. } | Request::Watch(_) | Request::Snapshot | Request::ReadAgain
+        Request::Hello { .. }
+            | Request::Watch(_)
+            | Request::Snapshot
+            | Request::ReadAgain
+            | Request::Rename { .. }
     )
 }
 
 impl State {
     pub fn open(ctx: egui::Context) -> std::io::Result<Self> {
-        let mut state = Self::default();
+        let mut state = Self {
+            own: tsumugi_window_shared::environments::active_name(),
+            ..Self::default()
+        };
         let route = Route::selected(&paths::instance_state().join("execution.toml"));
         let (host, terminal) = match route.toward {
             Ok(Toward::Local { host, terminal, .. }) => (host, terminal),
@@ -50,6 +69,7 @@ impl State {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
+        state.runtime = Some(runtime.handle().clone());
         std::thread::Builder::new()
             .name("egui host events".into())
             .spawn(move || {
@@ -79,8 +99,24 @@ impl State {
             home: paths::home(),
             environment: route.environment,
         });
+        let file = paths::instance_state().join("egui-content.json");
+        let kept = std::fs::read_to_string(&file)
+            .map(|s| content::read_kept(&s))
+            .unwrap_or_default();
+        state.state_file = Some(file);
+        state.dispatch(Msg::ContentOpened {
+            kept,
+            scratch: state.view.config.scratch.clone(),
+        });
         state.publish();
         Ok(state)
+    }
+
+    pub fn name(&self, environment: &EnvironmentId) -> String {
+        if *environment == self.view.hosts.environment {
+            return self.own.clone();
+        }
+        self.hosts.name(environment)
     }
 
     pub fn connected(&self) -> bool {
@@ -102,7 +138,40 @@ impl State {
         }
     }
 
+    pub fn timers(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        if let Some((at, id)) = self.preview {
+            if at <= now {
+                self.preview = None;
+                self.dispatch(Msg::PreviewDue(id));
+            } else {
+                ctx.request_repaint_after(at - now);
+            }
+        }
+        if let Some((at, ..)) = &self.notice {
+            if *at <= now {
+                if let Some((_, notice, text)) = self.notice.take() {
+                    self.dispatch(Msg::NoticeLapsed { notice, text });
+                }
+            } else {
+                ctx.request_repaint_after(*at - now);
+            }
+        }
+    }
+
     pub fn dispatch(&mut self, msg: Msg) {
+        if !matches!(
+            &msg,
+            Msg::WindowMoveOver { .. } | Msg::WindowDragMove(_) | Msg::RenameText { .. }
+        ) {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        let confirmed = match (&msg, &self.view.overlays.confirm) {
+            (Msg::ConfirmAnswer(true), Some(Ask::Stop(env, s))) => {
+                Some((env.clone(), s.id.clone()))
+            }
+            _ => None,
+        };
         for effect in step(&mut self.view, msg) {
             match effect {
                 Effect::Host {
@@ -113,6 +182,60 @@ impl State {
                         link.send(request);
                     }
                 }
+                Effect::Host {
+                    environment,
+                    request: Request::Stop { session },
+                } if confirmed
+                    .as_ref()
+                    .is_some_and(|(env, id)| env == &environment && *id == session.id)
+                    && environment == self.view.hosts.environment =>
+                {
+                    if let Some(link) = &self.link {
+                        link.send(Request::Stop { session });
+                    }
+                }
+                Effect::PerformKey(action, key) => self.dispatch(Msg::Perform {
+                    action,
+                    key: Some(key),
+                    probe: Box::default(),
+                }),
+                Effect::Perform(action) => self.dispatch(Msg::Perform {
+                    action,
+                    key: None,
+                    probe: Box::default(),
+                }),
+                Effect::Notice(text) => self.dispatch(Msg::Notice(text)),
+                Effect::PreviewSoon(id) => {
+                    self.preview = Some((Instant::now() + Duration::from_millis(120), id))
+                }
+                Effect::LapseNotice {
+                    notice,
+                    text,
+                    after,
+                } => self.notice = Some((Instant::now() + after, notice, text)),
+                Effect::FilterFocus(on) => self.dispatch(match self.view.sidebar.panel {
+                    Panel::Tree => Msg::TreeFiltering(on),
+                    Panel::Agents => Msg::SidebarFiltering(on),
+                }),
+                Effect::KeepContent(kept) => {
+                    if let Some(file) = &self.state_file {
+                        let tmp = file.with_extension("tmp");
+                        if let Err(e) = std::fs::write(&tmp, content::kept_text(&kept))
+                            .and_then(|_| std::fs::rename(tmp, file))
+                        {
+                            self.problem = Some(e.to_string());
+                        }
+                    }
+                }
+                Effect::KeepPanes {
+                    environment,
+                    sessions,
+                    terminals,
+                } => self.retain.push(crate::pane_router::Live {
+                    environment,
+                    sessions,
+                    terminals,
+                }),
                 Effect::Host { request, .. } => unsupported(&request),
                 other => unsupported(&other),
             }

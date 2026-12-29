@@ -10,7 +10,10 @@ use tsumugi_core::overlay::context_menu::{Reach, Target};
 use tsumugi_core::settings::Settings;
 use tsumugi_core::tree;
 use tsumugi_model::github::{Listing, Standing};
-use tsumugi_model::project::Project;
+#[cfg(test)]
+use tsumugi_window_shared::summary::card_meta;
+use tsumugi_window_shared::summary::{project_tree, session_meta, short_dir};
+
 use tsumugi_model::{EnvironmentId, InboxItem, LocalIssue, TerminalSession, Tree};
 
 use super::signals::{use_row_content, use_row_focus};
@@ -393,17 +396,6 @@ fn short(path: &Path) -> String {
     tsumugi_core::picker::short(path, &crate::paths::home())
 }
 
-/// What the second line of a two-line row says after its agent's icon: its
-/// code, then where it runs or who started it.
-pub(crate) fn card_meta(parts: [Option<String>; 2]) -> String {
-    parts
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ")
-}
-
 /// The second line of a two-line row: the icon of the agent that runs it,
 /// `text`, then `children`.
 #[component]
@@ -425,44 +417,12 @@ pub(crate) fn CardMeta(
     }
 }
 
-/// A directory by its own name and the one it is in.
-pub(crate) fn short_dir(path: &Path) -> String {
-    let mut parts: Vec<_> = path
-        .components()
-        .rev()
-        .take(2)
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    parts.reverse();
-    parts.join("/")
-}
-
 /// What a row of work to keep an eye on says beside its name and under it.
 struct Card {
     word: String,
     tone: &'static str,
     agent: Option<AgentNamed>,
     meta: String,
-}
-
-/// How a session's second line reads. In the whole tree, which lists a
-/// session by where it runs, it says who started it; under the active work,
-/// which lists it under its starter, where it runs.
-fn session_meta(tree: &Tree, session: &tsumugi_model::Session, nested: bool) -> String {
-    let started = (!nested)
-        .then(|| match &session.requester {
-            Some(requester) => Some(format!("Requested by {}", requester.name)),
-            None => session.parent.and_then(|by| {
-                tree.sessions()
-                    .find(|(_, s)| s.delegation == Some(by))
-                    .map(|(_, s)| format!("Started by {}", s.name))
-            }),
-        })
-        .flatten();
-    card_meta([
-        session.code.as_ref().map(ToString::to_string),
-        Some(started.unwrap_or_else(|| short_dir(&session.cwd))),
-    ])
 }
 
 /// What rows share: the tree's structure, the sessions' states and the
@@ -1613,35 +1573,6 @@ fn status_class(status: tsumugi_model::WorktreeStatus) -> String {
         "standing-pill status-chip {}",
         tsumugi_core::tone::worktree_status(status).class()
     )
-}
-
-/// The part of `tree`, of the environment keeping the projects, the
-/// project `id` lists, the workspaces of its tasks' folders too, for its row
-/// to count all its work there.
-fn project_tree(tree: &Tree, projects: &[Project], issues: &[LocalIssue], id: &str) -> Tree {
-    let tasks: Vec<std::path::PathBuf> = issues
-        .iter()
-        .filter(|i| i.project.as_deref() == Some(id))
-        .map(|i| i.dir.clone())
-        .collect();
-    let roots: Vec<&std::path::Path> = projects
-        .iter()
-        .filter(|p| p.id == id && !p.archived)
-        .flat_map(|p| p.repositories.iter())
-        .filter(|m| m.environment.is_none())
-        .map(|m| m.path.as_path())
-        .collect();
-    Tree {
-        workspaces: tree
-            .workspaces
-            .iter()
-            .filter(|ws| {
-                roots.contains(&ws.root.as_path())
-                    || tasks.iter().any(|dir| ws.root.starts_with(dir))
-            })
-            .cloned()
-            .collect(),
-    }
 }
 
 #[cfg(test)]

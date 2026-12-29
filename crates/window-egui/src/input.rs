@@ -64,3 +64,16 @@ pub fn key(key: Key, m: Modifiers) -> tsumugi_model::Key {
         meta: m.mac_cmd,
     }
 }
+
+pub fn message(code: Key, m: Modifiers) -> tsumugi_core::msg::Msg {
+    use tsumugi_core::msg::Msg;
+    if m == Modifiers::default()
+        && let Ok(n @ 1..=9) = code.name().parse::<usize>()
+    {
+        return Msg::TabShow(n - 1);
+    }
+    Msg::Key {
+        key: key(code, m),
+        probe: Box::default(),
+    }
+}
