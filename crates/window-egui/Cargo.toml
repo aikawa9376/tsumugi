@@ -11,6 +11,7 @@ name = "tsumugi-egui"
 path = "src/main.rs"
 
 [dependencies]
+arto-frontend = "0.46.0"
 base64.workspace = true
 pulldown-cmark.workspace = true
 image.workspace = true

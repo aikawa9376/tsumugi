@@ -14,6 +14,7 @@ mod chrome;
 mod client;
 mod conversation;
 mod details;
+mod diagrams;
 mod emoji;
 mod everyday;
 mod forms;
