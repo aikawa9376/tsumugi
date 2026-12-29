@@ -11,8 +11,11 @@ use tsumugi_core::{
     icons::Icon, msg::Msg, sidebar::Panel, standing::Tone, state::ViewState, tree::nav::Item,
 };
 
+/// What every part of the window draws with.
 pub struct Draw<'a> {
     pub state: &'a State,
+    /// None where the window has no GPU, as in a test.
+    pub gpu: Option<&'a eframe::egui_wgpu::RenderState>,
     pub theme: &'a Theme,
     pub pictures: &'a mut Pictures,
     pub out: &'a mut Vec<Msg>,

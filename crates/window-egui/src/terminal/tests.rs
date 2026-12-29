@@ -89,15 +89,31 @@ fn one_terminal_keystroke_consumes_its_text_without_selecting_a_tab() {
         },
         egui::Event::Text("1".into()),
     ];
-    let mut times = Vec::new();
-    assert!(input(
-        &egui::Context::default(),
-        &mut state,
-        &mut events,
-        &mut times,
-        Instant::now()
-    ));
+    let mut router = pane_router::Router::default();
+    let mut out = Vec::new();
+    events.retain(|event| !router.input(&state, event, &mut out));
     assert!(events.is_empty());
-    assert_eq!(times.len(), 1);
+    assert!(matches!(out.as_slice(),[Msg::Key{key,..}] if key.key=="1"));
     assert_eq!(state.view.content.active(), Some(&shown));
+}
+
+#[test]
+fn a_conversation_keeps_its_keys() {
+    let mut state = State::default();
+    let tab = Tab::Session(
+        state.view.hosts.environment.clone(),
+        tsumugi_model::daemon::hex(1),
+    );
+    state.view.content.windows.open_tab(tab.clone());
+    state.dispatch(Msg::SessionConversation { tab, shown: true });
+    state.view.content.focus = Area::Console;
+    let mut pane = Viewer::default();
+    let tab = state.view.content.active().unwrap();
+    assert!(!pane_router::Pane::input(
+        &mut pane,
+        &state,
+        tab,
+        &egui::Event::Text("x".into()),
+        &mut Vec::new()
+    ));
 }

@@ -15,7 +15,7 @@ use eframe::{
     egui_wgpu::RenderState,
 };
 use felis_render_core::SelectionRange;
-pub use keys::{input, shortcuts};
+pub use keys::shortcuts;
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap},
@@ -178,14 +178,23 @@ impl Hub {
         }
     }
 }
-impl pane_router::Pane for Hub {
+#[derive(Default)]
+pub struct Viewer {
+    hub: Hub,
+    paired_text: bool,
+}
+impl pane_router::Pane for Viewer {
+    fn input(&mut self, state: &State, tab: &Tab, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
+        keys::input(state, tab, event, out, &mut self.paired_text)
+    }
+
     fn retain(
         &mut self,
         env: &EnvironmentId,
         sessions: &BTreeSet<String>,
         terminals: &BTreeSet<u128>,
     ) {
-        self.0.borrow_mut().entries.retain(|tab, _| {
+        self.hub.0.borrow_mut().entries.retain(|tab, _| {
             tab.environment() != env
                 || match tab {
                     Tab::Session(_, s) => sessions.contains(s),
@@ -197,16 +206,18 @@ impl pane_router::Pane for Hub {
     fn show(
         &mut self,
         ui: &mut egui::Ui,
-        view: &ViewState,
         id: WindowId,
         tab: &Tab,
-        out: &mut Vec<Msg>,
+        draw: &mut crate::sidebar::Draw<'_>,
     ) -> bool {
+        let view = &draw.state.view;
+        let out = &mut *draw.out;
+        self.hub = draw.state.terminals.clone();
         let Some(n) = number(tab) else { return false };
         if view.content.conversation(tab) || tab.environment() != &view.hosts.environment {
             return false;
         }
-        let mut store = self.0.borrow_mut();
+        let mut store = self.hub.0.borrow_mut();
         let Store {
             context,
             entries,

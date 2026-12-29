@@ -79,16 +79,17 @@ impl Hub {
     }
 }
 
-pub fn input(
-    ctx: &egui::Context,
-    state: &mut State,
-    events: &mut Vec<Event>,
-    times: &mut Vec<Instant>,
-    now: Instant,
+pub(super) fn input(
+    state: &State,
+    tab: &Tab,
+    event: &Event,
+    out: &mut Vec<Msg>,
+    paired_text: &mut bool,
 ) -> bool {
     let view = &state.view;
+    let paired = std::mem::take(paired_text);
     if view.content.focus != Area::Console
-        || target(view).is_none()
+        || target(view) != Some(tab)
         || view.tree.filtering
         || view.sidebar.filtering
         || view.overlays.rename.is_some()
@@ -96,83 +97,60 @@ pub fn input(
     {
         return false;
     }
-    if egui::Popup::is_any_open(ctx) {
-        return true;
-    }
-    let mut incoming = std::mem::take(events).into_iter().peekable();
-    while let Some(event) = incoming.next() {
-        if state.view.content.focus != Area::Console || state.view.overlays.confirm.is_some() {
-            events.push(event);
-            continue;
-        }
-        let Some(tab) = target(&state.view) else {
-            events.push(event);
-            continue;
-        };
-        let key = match event {
-            Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } => {
-                times.push(now);
-                let mut k = crate::input::key(key, modifiers);
-                if let Some(Event::Text(t)) = incoming.peek()
-                    && !modifiers.ctrl
-                    && !modifiers.mac_cmd
-                {
-                    k.key = t.clone();
-                    incoming.next();
-                }
-                k
-            }
-            Event::Copy | Event::Cut => {
-                if let Some(e) = state.terminals.0.borrow().entries.get(tab) {
-                    if let Some(r) = &e.reader {
-                        r.copy();
-                    } else if let (Some(p), Some(range)) = (&e.pane, e.selection) {
-                        ctx.copy_text(selected(&p.screen(), range));
-                    }
-                }
-                continue;
-            }
-            Event::Ime(ImeEvent::Preedit { text, .. }) => {
-                if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
-                    e.compose(text);
-                }
-                continue;
-            }
-            Event::Paste(_) | Event::Text(_) | Event::Ime(ImeEvent::Commit(_)) => {
-                let pasted = matches!(event, Event::Paste(_));
-                let (Event::Paste(text) | Event::Text(text) | Event::Ime(ImeEvent::Commit(text))) =
-                    event
-                else {
-                    unreachable!()
-                };
-                if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
-                    e.compose(String::new());
-                    if state.view.console.reading
-                        && let Some(r) = &e.reader
-                    {
-                        r.input(text.replace('<', "<LT>"));
-                        continue;
-                    }
-                }
-                if !text.is_empty() {
-                    state.dispatch(Msg::Text { text, pasted });
-                }
-                continue;
-            }
-            _ => {
-                events.push(event);
-                continue;
-            }
-        };
-        state.dispatch(Msg::Key {
+    match event {
+        Event::Key {
             key,
-            probe: Box::default(),
-        });
+            pressed: true,
+            modifiers,
+            ..
+        } => {
+            *paired_text = !modifiers.ctrl && !modifiers.mac_cmd;
+            out.push(Msg::Key {
+                key: crate::input::key(*key, *modifiers),
+                probe: Box::default(),
+            });
+        }
+        Event::Text(text) if paired && matches!(out.last(), Some(Msg::Key { .. })) => {
+            // Winit reports the logical key and the resulting keyboard-layout text separately.
+            if let Some(Msg::Key { key, .. }) = out.last_mut() {
+                key.key.clone_from(text);
+            }
+        }
+        Event::Copy | Event::Cut => {
+            let store = state.terminals.0.borrow();
+            if let Some(e) = store.entries.get(tab) {
+                if let Some(r) = &e.reader {
+                    r.copy();
+                } else if let (Some(p), Some(range), Some(s)) =
+                    (&e.pane, e.selection, &store.context)
+                {
+                    s.ctx.copy_text(selected(&p.screen(), range));
+                }
+            }
+        }
+        Event::Ime(ImeEvent::Preedit { text, .. }) => {
+            if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
+                e.compose(text.clone());
+            }
+        }
+        Event::Paste(text) | Event::Text(text) | Event::Ime(ImeEvent::Commit(text)) => {
+            if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
+                e.compose(String::new());
+                if view.console.reading
+                    && let Some(r) = &e.reader
+                {
+                    r.input(text.replace('<', "<LT>"));
+                    return true;
+                }
+            }
+            if !text.is_empty() {
+                out.push(Msg::Text {
+                    text: text.clone(),
+                    pasted: matches!(event, Event::Paste(_)),
+                });
+            }
+        }
+        _ => return false,
     }
     true
 }

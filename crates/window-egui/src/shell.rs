@@ -1,6 +1,10 @@
 use super::*;
 impl App {
-    pub(super) fn shell(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn shell(
+        &mut self,
+        ui: &mut egui::Ui,
+        gpu: Option<&eframe::egui_wgpu::RenderState>,
+    ) {
         let hosts = &self.state.hosts;
         let work = hosts.joined(&hosts.environment, &self.state.readings);
         let configured = work.as_ref().and_then(|w| w.config.configured.as_ref());
@@ -18,12 +22,17 @@ impl App {
         }
         let mut draw = sidebar::Draw {
             state: &self.state,
+            gpu,
             theme: &self.theme,
             pictures: &mut self.pictures,
             out: &mut out,
         };
+        draw.state
+            .terminals
+            .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
         self.sidebar.show(ui, &mut draw);
         self.tabs.show(ui, &mut draw, &mut self.router);
+        self.state.terminals.end();
         sidebar::confirm(ui.ctx(), &self.state.view, &mut out);
         if !out.is_empty() {
             for msg in out {

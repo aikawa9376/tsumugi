@@ -44,23 +44,31 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
-        if self.demo.is_some() || self.state.view.overlays.confirm.is_some() {
+        if self.demo.is_some()
+            || self.state.view.overlays.confirm.is_some()
+            || egui::Popup::is_any_open(ctx)
+        {
             return;
         }
         let mut editing = ctx.memory(|m| {
             m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
-        });
+        }) || self.router.editing(ctx);
+        let mut out = Vec::new();
         let mut skip_text = false;
         terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
-        if !editing && terminal::input(ctx, &mut self.state, &mut raw.events, &mut self.keys, now) {
-            return;
-        }
         raw.events.retain(|event| {
             if matches!(event, egui::Event::Text(_)) && std::mem::take(&mut skip_text) {
                 return false;
             }
             if self.state.view.overlays.confirm.is_some() {
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
+            }
+            if !editing
+                && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
+                && self.router.input(&self.state, event, &mut out)
+            {
+                self.keys.push(now);
+                return false;
             }
             if let egui::Event::Key {
                 key,
@@ -94,6 +102,9 @@ impl eframe::App for App {
             }
             editing || !matches!(event, egui::Event::Text(_))
         });
+        for msg in out {
+            self.state.dispatch(msg);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -120,14 +131,7 @@ impl eframe::App for App {
                     self.state.receive();
                     self.state.timers(ui.ctx());
                     self.state.publish();
-                    self.state.terminals.begin(
-                        ui.ctx(),
-                        frame.wgpu_render_state(),
-                        &self.state,
-                        &self.palette,
-                    );
-                    self.shell(ui);
-                    self.state.terminals.end();
+                    self.shell(ui, frame.wgpu_render_state());
                 }
             });
         if ui.ctx().will_discard() {
@@ -183,12 +187,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 (client::State::open(ctx.clone())?, None)
             };
-            let router = pane_router::Router::default().with_terminal(state.terminals.clone());
             Ok(Box::new(App {
                 state,
                 demo,
                 input: Default::default(),
-                router,
+                router: Default::default(),
                 tabs: Default::default(),
                 sidebar: Default::default(),
                 pictures: Default::default(),
