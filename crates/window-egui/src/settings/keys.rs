@@ -12,13 +12,18 @@ use std::time::{Duration, Instant};
 use tsumugi_core::{
     actions::Action,
     keymap::{
-        Chord, Context, Error, Keymap,
+        Chord, Context, Keymap,
         by_action::{self, ActionKeys, Bound},
         edit,
     },
 };
 use tsumugi_protocol::FileText;
 use tsumugi_window_shared::client_keys;
+
+/// What an edit of the file came to, its refusal in words.
+fn told<E: std::fmt::Display>(edited: Result<String, E>) -> Result<String, String> {
+    edited.map_err(|why| why.to_string())
+}
 
 /// How long recording keys waits for another before it ends.
 const RECORD_WAIT: Duration = Duration::from_secs(2);
@@ -191,7 +196,7 @@ fn titles(areas: &[Context]) -> String {
 fn label(action: &str) -> String {
     action
         .parse::<Action>()
-        .map(|a| a.label().to_string())
+        .map(|a| a.label())
         .unwrap_or_default()
 }
 
@@ -203,13 +208,13 @@ fn read_file() -> String {
 }
 
 impl Keys {
-    fn apply(&mut self, next: Result<String, Error>) {
+    fn apply(&mut self, next: Result<String, String>) {
         match next {
             Ok(text) => {
                 self.failed = client_keys::save(&text).err();
                 (self.text, self.form) = (text, None);
             }
-            Err(why) => self.failed = Some(why.to_string()),
+            Err(why) => self.failed = Some(why),
         }
     }
 
@@ -305,7 +310,7 @@ impl Keys {
                 });
             });
         if reset {
-            self.apply(edit::reset_all(&self.text));
+            self.apply(told(edit::reset_all(&self.text)));
         }
         self.confirm_reset &= !(reset || keep);
     }
@@ -349,7 +354,7 @@ impl Keys {
         theme: &Theme,
         map: &Keymap,
         item: &ActionKeys,
-        next: &mut Option<Result<String, Error>>,
+        next: &mut Option<Result<String, String>>,
     ) {
         let action = &item.action;
         let changed = if item.changed { " · changed" } else { "" };
@@ -376,12 +381,12 @@ impl Keys {
                 }
                 let away = format!("Take {} away from {}", bound.keys, item.label);
                 if small(ui, "×", &away) {
-                    *next = Some(by_action::remove(
+                    *next = Some(told(by_action::remove(
                         &self.text,
                         action,
                         &bound.keys,
                         &bound.areas,
-                    ));
+                    )));
                 }
             }
             if item.keys.is_empty() {
@@ -403,7 +408,7 @@ impl Keys {
             }
             let back = format!("Back to tsumugi's keys for {}", item.label);
             if item.changed && small(ui, "Reset", &back) {
-                *next = Some(by_action::reset(&self.text, action));
+                *next = Some(told(by_action::reset(&self.text, action)));
             }
         });
         let Some(Form::Action {
@@ -473,7 +478,7 @@ impl Keys {
             cancel |= button(ui, theme, Weight::Plain, "Cancel", true);
         });
         if save {
-            *next = edited;
+            *next = edited.map(told);
         }
         if cancel {
             self.form = None;
@@ -543,7 +548,7 @@ impl Keys {
                                 None => ("Remove", format!("Take {keys} away")),
                             };
                             if small(ui, name, &hover) {
-                                next = Some(edit::reset(&self.text, area, keys));
+                                next = Some(told(edit::reset(&self.text, area, keys)));
                             }
                         }
                     });
@@ -553,7 +558,7 @@ impl Keys {
                         let row = format!("{keys}   {}  ({action}) · taken away", label(&action));
                         note(ui, theme, &row);
                         if small(ui, "Restore", &format!("Restore {keys}")) {
-                            next = Some(edit::reset(&self.text, area, keys));
+                            next = Some(told(edit::reset(&self.text, area, keys)));
                         }
                     });
                 }
@@ -582,7 +587,7 @@ impl Keys {
         ui: &mut Ui,
         theme: &Theme,
         map: &Keymap,
-        next: &mut Option<Result<String, Error>>,
+        next: &mut Option<Result<String, String>>,
     ) {
         let Some(Form::Area {
             ctx,
@@ -636,16 +641,16 @@ impl Keys {
             }
         });
         if save {
-            *next = Some(edit::rebind(
+            *next = Some(told(edit::rebind(
                 &self.text,
                 area,
                 was.as_deref(),
                 &typed,
                 action,
-            ));
+            )));
         }
         if delete && let Some(old) = was {
-            *next = Some(edit::unbind(&self.text, area, old));
+            *next = Some(told(edit::unbind(&self.text, area, old)));
         }
         if cancel {
             self.form = None;
