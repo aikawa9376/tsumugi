@@ -2,11 +2,19 @@
 //! (#542).
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui;
-use tsumugi_core::{effect::Effect, host::Link, msg::Msg, overlay::Holder, state::ViewState};
+use tsumugi_core::{
+    effect::Effect,
+    host::Link,
+    msg::Msg,
+    overlay::{self, Holder},
+    state::ViewState,
+};
 use tsumugi_protocol::{Ask, Version};
 use tsumugi_window_shared::link::failure;
 
 mod bot;
+mod linking;
+mod naming;
 mod project;
 // Its sheets arrive one by one.
 #[allow(dead_code)]
@@ -24,6 +32,8 @@ struct Stage {
     editing: bool,
     bot: Option<bot::Form>,
     project: Option<project::Form>,
+    naming: naming::Form,
+    linking: linking::Form,
 }
 
 impl Part for Stage {
@@ -39,16 +49,24 @@ impl Part for Stage {
                 });
                 None
             }
-            other => Some(other),
+            other => naming::effect(state, other),
         }
     }
 
     fn draws(&self, _view: &ViewState, holder: Holder) -> bool {
-        matches!(holder, Holder::BotSheet | Holder::ProjectSheet)
+        matches!(
+            holder,
+            Holder::BotSheet | Holder::ProjectSheet | Holder::Naming | Holder::Linking
+        )
     }
 
     fn input(&mut self, state: &State, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
-        parts::input(self.editing, &state.view, event, out)
+        // The core reads no key of these two: Enter and Escape are egui's.
+        let typing = matches!(
+            overlay::holder(&state.view),
+            Some(Holder::Naming | Holder::Linking)
+        );
+        !typing && parts::input(self.editing, &state.view, event, out)
     }
 
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
@@ -73,6 +91,8 @@ impl Part for Stage {
         if let Some(form) = &mut self.project {
             form.show(ctx, draw, &mut self.editing);
         }
+        self.naming.show(ctx, draw, &mut self.editing);
+        self.linking.show(ctx, draw, &mut self.editing);
     }
 }
 
