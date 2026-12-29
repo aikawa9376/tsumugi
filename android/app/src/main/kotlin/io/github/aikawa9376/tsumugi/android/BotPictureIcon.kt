@@ -29,7 +29,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal const val PICTURE_PX = 128
-internal const val BOT_ICON_DP = 20
+internal const val BOT_ICON_INLINE_DP = 24
+internal const val BOT_ICON_TITLE_DP = 28
+internal const val BOT_ICON_LIST_DP = 36
+internal const val BOT_ICON_PREVIEW_DP = 44
 
 internal fun botSymbolDp(sizeDp: Int): Int =
     if (sizeDp <= 20) sizeDp * 3 / 4 else sizeDp * 2 / 3
@@ -37,7 +40,7 @@ internal fun botSymbolDp(sizeDp: Int): Int =
 internal fun BotPicture.ink(darkTheme: Boolean): Int =
     (if (darkTheme) dark else light).toInt() or 0xff000000.toInt()
 
-private fun BotPicture.render(path: String?, darkTheme: Boolean, sizeDp: Int = BOT_ICON_DP): Bitmap {
+private fun BotPicture.render(path: String?, darkTheme: Boolean, sizeDp: Int): Bitmap {
     val side = PICTURE_PX.toFloat()
     val radius = side / 5
     val image = Bitmap.createBitmap(PICTURE_PX, PICTURE_PX, Bitmap.Config.ARGB_8888)
@@ -79,19 +82,19 @@ internal fun Context.botIcon(
 }
 
 @Composable
-internal fun BotPictureIcon(machine: String?, bot: String, supplied: BotPicture? = null) {
+internal fun BotPictureIcon(machine: String?, bot: String, sizeDp: Int, supplied: BotPicture? = null) {
     val pictures = (LocalContext.current.applicationContext as? TsumugiApplication)?.botPictures
     val revision = machine?.let { pictures?.revision(it) }
     val picture = supplied ?: machine?.let { pictures?.picture(it, bot) } ?: return
     val dark = isSystemInDarkTheme()
-    var image by remember(machine, picture, dark) {
-        mutableStateOf(picture.render(null, dark).asImageBitmap())
+    var image by remember(machine, picture, dark, sizeDp) {
+        mutableStateOf(picture.render(null, dark, sizeDp).asImageBitmap())
     }
     val path = machine?.let { pictures?.path(it, picture) }
     if (path != null) {
-        LaunchedEffect(path, picture, dark, revision) {
-            image = withContext(Dispatchers.IO) { picture.render(path, dark).asImageBitmap() }
+        LaunchedEffect(path, picture, dark, revision, sizeDp) {
+            image = withContext(Dispatchers.IO) { picture.render(path, dark, sizeDp).asImageBitmap() }
         }
     }
-    Image(image, contentDescription = null, modifier = Modifier.size(BOT_ICON_DP.dp))
+    Image(image, contentDescription = null, modifier = Modifier.size(sizeDp.dp))
 }

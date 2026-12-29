@@ -10,6 +10,11 @@ use tsumugi_model::{
 };
 use tsumugi_protocol::{Answer, Ask, BOT_PICTURES, WorkSnapshot};
 
+pub(crate) const TAB: u16 = 18;
+pub(crate) const ROW: u16 = 20;
+pub(crate) const DETAIL: u16 = 28;
+pub(crate) const HERO: u16 = 48;
+
 type Key = (EnvironmentId, String);
 
 #[derive(Default)]

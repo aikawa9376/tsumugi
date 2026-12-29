@@ -504,7 +504,7 @@ fn Sheet(asked: tsumugi_core::overlay::BotSheet) -> Element {
                     if let Some(bot) = &kept {
                         span { "Picture" }
                         div { class: "bot-picture-controls",
-                            {crate::bot_picture::picture(&environment, bot, 36)}
+                            {crate::bot_picture::picture(&environment, bot, crate::bot_picture::HERO)}
                             if pictures {
                                 Button { disabled: busy(), onclick: choose_picture, "Choose image…" }
                                 Button { disabled: busy() || bot.picture.is_none(), onclick: automatic, "Use automatic" }

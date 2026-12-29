@@ -26,7 +26,7 @@ pub(crate) fn BotHomeWindow(
                 (
                     b.name.clone(),
                     b.description.clone(),
-                    crate::bot_picture::picture(&environment, b, 32),
+                    crate::bot_picture::picture(&environment, b, crate::bot_picture::HERO),
                 )
             })
             .unwrap_or_else(|| (bot.clone(), String::new(), rsx! {}))

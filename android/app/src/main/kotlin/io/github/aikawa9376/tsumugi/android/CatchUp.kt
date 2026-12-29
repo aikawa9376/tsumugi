@@ -395,7 +395,7 @@ internal fun CatchUpScreen(
                         modifier = modifier,
                         supportingContent = { Text(question.reason) },
                     ) {
-                        WithBotPicture(machine.key, target.botId(shown.sessions)) {
+                        WithBotPicture(machine.key, target.botId(shown.sessions), BOT_ICON_INLINE_DP) {
                             Text(question.name)
                         }
                     }
@@ -440,7 +440,7 @@ internal fun CatchUpScreen(
                             }
                         },
                     ) {
-                        WithBotPicture(machine.key, target.botId(shown.sessions)) {
+                        WithBotPicture(machine.key, target.botId(shown.sessions), BOT_ICON_INLINE_DP) {
                             Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }

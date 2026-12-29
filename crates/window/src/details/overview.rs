@@ -111,7 +111,7 @@ pub(super) fn SessionHead(live_input_ms: Option<u64>, now_ms: u64) -> Element {
                 }
             }
             if let Some(bot) = &bot {
-                div { {crate::bot_picture::picture(&environment, bot, 16)} " {bot.name}" }
+                div { {crate::bot_picture::picture(&environment, bot, crate::bot_picture::ROW)} " {bot.name}" }
                 super::parts::BotActions { environment: environment.clone(), bot: bot.clone(), running: true }
             }
         }
@@ -348,7 +348,7 @@ pub(super) fn GroupedRows(
                                     && let Some(tab) = &row.target {
                                     {let hosts = app.hosts.read();
                                      match crate::bot_picture::of_tab(hosts.work(tab.environment()), tab) {
-                                         Some(bot) => crate::bot_picture::picture(tab.environment(), bot, 16),
+                                         Some(bot) => crate::bot_picture::picture(tab.environment(), bot, crate::bot_picture::ROW),
                                          None => rsx! { IconView { icon: r.icon, size: 13 } },
                                      }}
                                 } else if let Some(thumb) = &r.thumb {

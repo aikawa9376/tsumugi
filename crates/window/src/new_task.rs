@@ -249,7 +249,7 @@ fn BotPicker(
     });
     let label = |at: usize| match at.checked_sub(1).and_then(|i| bots.get(i)) {
         Some(bot) => {
-            rsx! { {crate::bot_picture::picture(&environment, bot, 16)} span { class: "model-picker-name", "{bot.name}" } }
+            rsx! { {crate::bot_picture::picture(&environment, bot, crate::bot_picture::ROW)} span { class: "model-picker-name", "{bot.name}" } }
         }
         None => rsx! { span { class: "model-picker-name", "No bot" } },
     };
