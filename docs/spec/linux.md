@@ -15,7 +15,9 @@ under the chosen prefix. Background service registration is a separate action.
 The main workspace uses one themed header in place of Linux's native title and
 menu bars. The Tsumugi button opens the retained application menu. The header
 supports moving, minimizing, maximizing/restoring and closing the window;
-its edges and corners support resizing. macOS keeps its native decorations.
+its edges and corners support resizing. Settings also replaces the native title
+and menu bars with a header you can drag to move the window or use to close it.
+macOS keeps its native decorations.
 Embedded Neovims find the runtime belonging to their executable, independently
 of an editor from which Tsumugi was launched.
 
