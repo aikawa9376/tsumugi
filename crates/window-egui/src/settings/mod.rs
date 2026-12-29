@@ -12,8 +12,10 @@ mod appearance;
 mod console;
 mod general;
 mod leader;
+mod machines;
 mod profiles;
 mod programs;
+mod serving;
 mod suggestions;
 mod usage_guard;
 mod values;
@@ -31,6 +33,8 @@ enum Pane {
     Appearance,
     Window,
     Console,
+    Serving,
+    Machines,
 }
 
 /// The pages of the machine edited, in the order they are listed under its
@@ -43,7 +47,13 @@ const MACHINE: [Pane; 5] = [
     Pane::Suggestions,
 ];
 /// The pages of this computer, for every machine.
-const EVERY_MACHINE: [Pane; 3] = [Pane::Appearance, Pane::Window, Pane::Console];
+const EVERY_MACHINE: [Pane; 5] = [
+    Pane::Appearance,
+    Pane::Window,
+    Pane::Console,
+    Pane::Serving,
+    Pane::Machines,
+];
 
 impl Pane {
     fn title(self) -> &'static str {
@@ -56,6 +66,8 @@ impl Pane {
             Pane::Appearance => "Appearance",
             Pane::Window => "Window",
             Pane::Console => "Console panel",
+            Pane::Serving => "Accept connections",
+            Pane::Machines => "Machines",
         }
     }
 
@@ -68,6 +80,8 @@ impl Pane {
             Pane::Suggestions => Icon::MessageQuestion,
             Pane::Appearance => Icon::SunMoon,
             Pane::Console => Icon::Terminal,
+            Pane::Serving => Icon::UsersGroup,
+            Pane::Machines => Icon::Server,
         }
     }
 
@@ -79,6 +93,8 @@ impl Pane {
     /// Where what it changes is kept, and for what.
     fn kept(self) -> &'static str {
         match self {
+            Pane::Serving => "This computer, for other computers to work on.",
+            Pane::Machines => "Kept on this computer; every window lists their work.",
             Pane::Appearance => {
                 "Saved on this computer for all machines, and written into each one's work settings."
             }
@@ -97,6 +113,9 @@ struct Window {
     drafts: Drafts,
     console: console::Fonts,
     agents: profiles::Agents,
+    machines: machines::Machines,
+    /// Made when its page is first shown, as it reads this computer's files.
+    served: Option<Box<serving::Served>>,
 }
 
 #[derive(Default)]
@@ -120,6 +139,8 @@ impl Part for Stage {
                     drafts: Drafts::default(),
                     console: Default::default(),
                     agents: Default::default(),
+                    machines: Default::default(),
+                    served: None,
                 });
             }
         }
@@ -330,6 +351,8 @@ impl Window {
             Pane::Appearance => appearance::show(ui, &mut cx, &now),
             Pane::Window => window::show(ui, &mut cx, &now),
             Pane::Console => console::show(ui, &mut cx, &now, &mut self.console),
+            Pane::Serving => self.served.get_or_insert_default().show(ui, &mut cx),
+            Pane::Machines => self.machines.show(ui, &mut cx),
         }
         let changes = cx.changes;
         self.values.change(draw.state, &self.env, changes, draw.out);

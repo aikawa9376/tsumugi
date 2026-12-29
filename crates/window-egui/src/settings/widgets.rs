@@ -356,3 +356,23 @@ impl Cx<'_, '_> {
         to
     }
 }
+
+impl Cx<'_, '_> {
+    /// Runs `work` off the window's thread, sends what it comes to and wakes
+    /// the window.
+    pub fn spawn<T: Send + 'static>(
+        &self,
+        ui: &Ui,
+        send: &std::sync::mpsc::Sender<T>,
+        work: impl Future<Output = T> + Send + 'static,
+    ) {
+        let Some(runtime) = &self.draw.state.runtime else {
+            return;
+        };
+        let (send, ctx) = (send.clone(), ui.ctx().clone());
+        runtime.spawn(async move {
+            let _ = send.send(work.await);
+            ctx.request_repaint();
+        });
+    }
+}
