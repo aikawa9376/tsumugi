@@ -81,6 +81,9 @@ internal data class ConsoleSource(val session: SessionKey, val generation: Strin
 internal class ConsoleActions(
     val read: suspend (ConsoleSource) -> ConsoleReadOutcome,
     val send: suspend (ConsoleSource, List<ConsoleKey>) -> ConsoleSendOutcome,
+    val sendText: suspend (ConsoleSource, String, Boolean) -> ConsoleSendOutcome,
+    val keyAllowed: (ConsoleKey, Boolean) -> Boolean,
+    val textAllowed: (String, Boolean) -> Boolean,
 )
 
 /** What the session sheet needs to open the console view, and what the view reads through. */
@@ -90,7 +93,11 @@ internal class SessionConsole(
     val machine: String?,
     val generation: String?,
     val actions: ConsoleActions,
+    val inputSupported: Boolean = false,
 ) {
+    fun allows(key: RescueKey) = actions.keyAllowed(key.key, inputSupported)
+    fun allows(text: String) = actions.textAllowed(text, inputSupported)
+
     /** Reads and keys go only while the connection is live and the work machine takes them. */
     val available: Boolean get() = supported && live
 
@@ -162,9 +169,15 @@ internal enum class RescueKey(val label: String, val key: ConsoleKey, val confir
     Esc("Esc", ConsoleKey.ESC),
     Up("↑", ConsoleKey.UP),
     Down("↓", ConsoleKey.DOWN),
+    Left("←", ConsoleKey.LEFT),
+    Right("→", ConsoleKey.RIGHT),
     Tab("Tab", ConsoleKey.TAB),
+    BackTab("Shift+Tab", ConsoleKey.BACK_TAB),
+    Space("Space", ConsoleKey.SPACE),
+    Backspace("BS", ConsoleKey.BACKSPACE),
     Enter("Enter", ConsoleKey.ENTER),
     CtrlC("Ctrl+C", ConsoleKey.CTRL_C, confirms = true),
+    CtrlD("Ctrl+D", ConsoleKey.CTRL_D, confirms = true),
 }
 
 /** A span's colours as `0xRRGGBB`, with the console's own where the span names none. */

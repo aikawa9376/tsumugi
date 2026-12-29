@@ -2,6 +2,12 @@ package io.github.aikawa9376.tsumugi.android
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -144,19 +150,22 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
         }
     }
     val scope = rememberCoroutineScope()
-    var confirming by remember { mutableStateOf(false) }
-    val send = { key: RescueKey ->
-        if (source != null && actions != null && view.canSend(available)) {
-            view = view.sending()
-            scope.launch {
-                val outcome = actions.send(source, listOf(key.key))
-                view = view.sent(outcome)
-                // What was sent may have reached the console even when unconfirmed: read it again
-                // to see, but never send it again by itself.
-                if (outcome == ConsoleSendOutcome.Sent || outcome is ConsoleSendOutcome.Unconfirmed) {
-                    delay(CONSOLE_KEY_SETTLE_MS)
-                    refresh++
-                }
+    var confirming by remember(source) { mutableStateOf<RescueKey?>(null) }
+    var draft by remember(source) { mutableStateOf("") }
+    fun send(key: RescueKey? = null, submit: Boolean = true) {
+        if (source == null || console == null || !view.canSend(available)) return
+        val text = draft
+        if (key == null && !console.allows(text)) return
+        if (key != null && !console.allows(key)) return
+        view = view.sending()
+        scope.launch {
+            val outcome = if (key != null) console.actions.send(source, listOf(key.key))
+            else console.actions.sendText(source, text, submit)
+            view = view.sent(outcome)
+            if (outcome == ConsoleSendOutcome.Sent || outcome is ConsoleSendOutcome.Unconfirmed) {
+                if (key == null && draft == text) draft = ""
+                delay(CONSOLE_KEY_SETTLE_MS)
+                refresh++
             }
         }
     }
@@ -214,30 +223,74 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                     )
                 }
                 HorizontalDivider()
-                RescueKeys(enabled = view.canSend(available)) { key ->
-                    if (key.confirms) confirming = true else send(key)
+                val enabled = view.canSend(available)
+                RescueKeys(console, enabled) { key ->
+                    if (key.confirms) confirming = key else send(key)
+                }
+                if (console?.inputSupported == true) {
+                    val allowed = remember(console, draft) { console.allows(draft) }
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier.weight(1f),
+                            enabled = available,
+                            readOnly = view.sending,
+                            singleLine = true,
+                            isError = draft.isNotEmpty() && !allowed,
+                            placeholder = { Text("Input") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, autoCorrectEnabled = false),
+                            keyboardActions = KeyboardActions(onSend = { send() }),
+                        )
+                        Button(onClick = { send() }, enabled = enabled && allowed, contentPadding = PaddingValues(8.dp)) {
+                            Text("Send + Enter")
+                        }
+                        FilledTonalButton(
+                            onClick = { send(submit = false) },
+                            enabled = enabled && allowed,
+                            contentPadding = PaddingValues(8.dp),
+                        ) { Text("Paste only") }
+                    }
+                    if (draft.isNotEmpty() && !allowed) {
+                        Text(
+                            "Use up to 4096 UTF-8 bytes. Only tabs and newlines may be control characters.",
+                            Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                } else if (available) {
+                    Text(
+                        "Update the work machine for text and extra keys.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }
     }
 
-    if (confirming) {
+    confirming?.let { key ->
         AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Send Ctrl+C?") },
+            onDismissRequest = { confirming = null },
+            title = { Text("Send ${key.label}?") },
             text = {
                 Text(
-                    "This interrupts the program running in this console and can end the agent. " +
-                        "Check the screen before sending it.",
+                    if (key == RescueKey.CtrlD) "This can signal the end of input and close the agent."
+                    else "This interrupts the running program and can end the agent.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    confirming = false
-                    send(RescueKey.CtrlC)
-                }) { Text("Send Ctrl+C", color = MaterialTheme.colorScheme.error) }
+                    confirming = null
+                    send(key)
+                }) { Text("Send ${key.label}", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
         )
     }
 }
@@ -277,17 +330,17 @@ private fun ConsoleScreenView(screen: ConsoleScreen?, stale: Boolean, modifier: 
 }
 
 @Composable
-private fun RescueKeys(enabled: Boolean, onKey: (RescueKey) -> Unit) {
+private fun RescueKeys(console: SessionConsole?, enabled: Boolean, onKey: (RescueKey) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (key in RescueKey.entries) {
             FilledTonalButton(
                 onClick = { onKey(key) },
-                enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
+                enabled = enabled && remember(console, key) { console?.allows(key) == true },
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = if (key.confirms) {
                     ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
