@@ -43,6 +43,8 @@ pub struct State {
     /// When the prompt on its way is taken back, and its number.
     compose: Option<(Instant, u64)>,
     started: Option<mpsc::Receiver<crate::conversation::draft::Started>>,
+    pub report: std::cell::RefCell<crate::chrome::sheets::Reading>,
+    pub moved: crate::chrome::sheets::Moved,
     pub glimpse: std::cell::RefCell<crate::chrome::lists::Glimpse>,
     /// Asks of the host still to be answered, each with what it leads to.
     asks: Vec<mpsc::Receiver<Vec<Msg>>>,
@@ -436,6 +438,8 @@ impl State {
                 } if environment == self.view.hosts.environment => {
                     self.catch_up(view, epoch, operation)
                 }
+                Effect::ScrollKeysHelp(lines) => self.moved.lines(lines),
+                Effect::ScrollReport(scroll) => self.moved.by(scroll),
                 Effect::SavedCommand(done) if self.saved_command(&done) => {}
                 Effect::Copy { text, done } => {
                     if let Some((ctx, ..)) = &self.home {
@@ -530,7 +534,12 @@ impl State {
         let unseen = overlay::holding(&view.overlays, &view.picker, &view.chrome)
             .into_iter()
             .any(|h| match h {
-                Holder::Menu | Holder::Rename | Holder::Confirm | Holder::Switcher => false,
+                Holder::Menu
+                | Holder::KeysHelp
+                | Holder::Report
+                | Holder::Rename
+                | Holder::Confirm
+                | Holder::Switcher => false,
                 Holder::LocalIssues => !read,
                 Holder::Picker => !picking,
                 _ => true,
@@ -539,6 +548,7 @@ impl State {
             let old = std::mem::take(&mut view.overlays);
             view.overlays = overlay::Overlays {
                 menu: old.menu,
+                report: old.report,
                 confirm: old.confirm,
                 rename: old.rename,
                 switcher: old.switcher,
@@ -550,7 +560,6 @@ impl State {
                 ..Default::default()
             };
             view.picker.open = view.picker.open.take().filter(|_| picking);
-            view.chrome.keys_help = None;
         }
         unseen
     }

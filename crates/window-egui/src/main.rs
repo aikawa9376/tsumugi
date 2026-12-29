@@ -69,9 +69,10 @@ impl eframe::App for App {
             if self.state.view.overlays.confirm.is_some() {
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
             }
-            // A menu and an issue being read hold the keys.
+            // A menu and a sheet being read hold the keys.
             let over = &self.state.view.overlays;
-            if over.menu.is_some() || over.local_issues.is_some() {
+            let help = self.state.view.chrome.keys_help.is_some();
+            if over.menu.is_some() || over.local_issues.is_some() || over.report.is_some() || help {
                 if let egui::Event::Key {
                     key,
                     modifiers,

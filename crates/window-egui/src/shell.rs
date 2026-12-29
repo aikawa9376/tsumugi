@@ -34,6 +34,7 @@ impl App {
         self.tabs.show(ui, &mut draw, &mut self.router);
         self.state.terminals.end();
         chrome::issue::show(ui.ctx(), &mut draw);
+        chrome::sheets::show(ui.ctx(), &mut draw);
         chrome::picker::show(ui.ctx(), &mut draw);
         chrome::menu::show(ui.ctx(), &mut draw);
         sidebar::confirm(ui.ctx(), &self.state.view, &mut out);

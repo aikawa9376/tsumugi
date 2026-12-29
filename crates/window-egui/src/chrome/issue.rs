@@ -43,15 +43,15 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
             egui::ScrollArea::vertical()
                 .max_height((room.y - 220.).max(120.))
                 .auto_shrink([false, true])
-                .show(ui, |ui| body(ui, issue, draw));
+                .show(ui, |ui| body(ui, &issue.body, draw));
         });
     if response.should_close() {
         draw.out.push(Msg::LocalIssuesClose);
     }
 }
 
-fn body(ui: &mut egui::Ui, issue: &LocalIssue, draw: &Draw<'_>) {
-    let doc = document::parse(&issue.body);
+pub(super) fn body(ui: &mut egui::Ui, text: &str, draw: &Draw<'_>) {
+    let doc = document::parse(text);
     let ink = Ink {
         link: draw.theme.var("--accent"),
     };
