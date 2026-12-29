@@ -10,6 +10,7 @@ publish = false
 fontdb = "0.24.0"
 ttf-parser = "0.25.1"
 serde.workspace = true
+qrcodegen.workspace = true
 sha2.workspace = true
 tsumugi-sys.workspace = true
 tracing.workspace = true

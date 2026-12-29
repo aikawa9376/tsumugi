@@ -13,6 +13,8 @@ pub mod link;
 pub mod logins;
 pub mod model_pick;
 pub mod prompt;
+pub mod qr;
+pub mod serving;
 pub mod settings_edit;
 pub mod themes;
 
