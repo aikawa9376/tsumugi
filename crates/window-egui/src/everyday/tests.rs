@@ -57,3 +57,16 @@ fn close_targets_the_viewport() {
     );
     assert!(stage.close);
 }
+
+#[test]
+fn a_busy_home_chat_requires_confirmation() {
+    let msg = chat(
+        Default::default(),
+        "bot".into(),
+        "Ada".into(),
+        Answer::BotChatWaits {
+            what: Default::default(),
+        },
+    );
+    assert!(matches!(msg.as_slice(), [Msg::Confirm(_)]));
+}

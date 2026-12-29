@@ -4,7 +4,7 @@ use crate::{chrome, client::State, part::Part, sidebar::Draw};
 use eframe::egui;
 use std::{fs, path::PathBuf};
 use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
-use tsumugi_protocol::{Ask, Request};
+use tsumugi_protocol::{Answer, Ask, Request};
 use tsumugi_window_shared::layout::{Kept, Layout};
 
 mod alerts;
@@ -55,6 +55,29 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::NewBotChat {
+                environment,
+                id,
+                name,
+                force,
+            } if environment == state.view.hosts.environment => state.ask(
+                Ask::OpenBotChat {
+                    id: id.clone(),
+                    fresh: true,
+                    force,
+                },
+                move |ans| chat(environment, id, name, ans),
+            ),
+            Effect::SessionDismissReplyWait { environment, id }
+                if environment == state.view.hosts.environment =>
+            {
+                state.ask(Ask::DismissReplyWait { session: id }, |ans| {
+                    tsumugi_window_shared::link::failure(ans)
+                        .map(Msg::Notice)
+                        .into_iter()
+                        .collect()
+                })
+            }
             Effect::CloseWindow => self.close = true,
             Effect::OpenWindow => {
                 if let Err(e) = another() {
@@ -191,4 +214,31 @@ fn another() -> std::io::Result<()> {
         .spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+fn chat(
+    environment: tsumugi_model::EnvironmentId,
+    id: String,
+    name: String,
+    answer: Answer,
+) -> Vec<Msg> {
+    match answer {
+        Answer::Done => vec![],
+        Answer::BotChatReserved => vec![Msg::Notice(format!(
+            "{name}'s Home Chat is in a turn; it switches to a new Home Chat when this turn ends"
+        ))],
+        Answer::BotChatWaits { what } => vec![Msg::Confirm(Box::new(
+            tsumugi_core::overlay::confirm::Ask::NewBotChat {
+                environment,
+                id,
+                name,
+                what,
+            },
+        ))],
+        other => vec![Msg::Notice(format!(
+            "Could not open a new Home Chat for {name}: {}. Try New Home Chat again.",
+            tsumugi_window_shared::link::failure(other)
+                .unwrap_or_else(|| "Unexpected host answer".into())
+        ))],
+    }
 }
