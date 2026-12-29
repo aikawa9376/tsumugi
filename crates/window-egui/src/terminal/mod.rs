@@ -227,6 +227,16 @@ impl pane_router::Pane for Viewer {
             ..
         } = &mut *store;
         let Some(s) = context else { return false };
+        let bg = s.palette.background;
+        ui.painter().rect_filled(
+            background_bounds(
+                ui.clip_rect(),
+                ui.available_rect_before_wrap(),
+                ui.ctx().pixels_per_point(),
+            ),
+            0.,
+            egui::Color32::from_rgb(bg.r, bg.g, bg.b),
+        );
         if content::runs_nothing(&view.hosts, tab) {
             entries.remove(tab);
             if let Some((message, tail)) = content::exit_of(&view.hosts, tab) {
@@ -597,4 +607,11 @@ fn dimensions([w, h]: [u32; 2], [x, y]: [u32; 2], scale: f32) -> Size {
         cell_width: x as f64 / scale as f64,
         cell_height: y as f64 / scale as f64,
     }
+}
+
+fn background_bounds(clip: Rect, area: Rect, scale: f32) -> Rect {
+    let mut bounds = area.expand(4.).intersect(clip);
+    // The split draws its focus rule before the pane.
+    bounds.min.y += scale.recip();
+    bounds
 }

@@ -117,3 +117,13 @@ fn a_conversation_keeps_its_keys() {
         &mut Vec::new()
     ));
 }
+
+#[test]
+fn background_extends_to_split_padding_below_the_focus_rule() {
+    let clip = Rect::from_min_size(egui::pos2(10., 20.), vec2(400., 300.));
+    let pane = clip.shrink(4.);
+    let fill = background_bounds(clip, pane, 2.);
+    assert_eq!(fill.left(), clip.left());
+    assert_eq!(fill.bottom(), clip.bottom());
+    assert_eq!(fill.top(), 20.5);
+}
