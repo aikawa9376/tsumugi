@@ -1,8 +1,10 @@
+//! The elements picked on a page and the notes written on them.
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(super) struct Element {
+pub struct Element {
     pub url: String,
     pub title: String,
     pub selector: String,
@@ -42,13 +44,13 @@ const WAITING: usize = 20;
 /// An element the user picked, with the number the page gave it so that its
 /// marker can be drawn and taken away again.
 #[derive(Debug, PartialEq)]
-pub(super) struct Pick {
+pub struct Pick {
     pub key: u64,
     pub element: Element,
 }
 
 #[derive(Default)]
-pub(super) struct Selection {
+pub struct Selection {
     /// Whether the page is taking picks.
     pub armed: bool,
     /// Whether a pick is sent to the prompt as it is, without an
@@ -92,7 +94,7 @@ impl Selection {
 /// What the user wants of the element: a change made, or a question
 /// answered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Intent {
+pub enum Intent {
     #[default]
     Change,
     Question,
@@ -108,7 +110,7 @@ impl Intent {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Note {
+pub struct Note {
     pub id: u64,
     /// The number the page gave the element, for its marker.
     pub key: u64,
@@ -140,7 +142,7 @@ impl Note {
 
 /// The prompt text for `notes`: a short summary of each element, or, with
 /// `details`, everything the page told of it.
-pub(super) fn instructions(notes: &[Note], details: bool) -> Result<String, &'static str> {
+pub fn instructions(notes: &[Note], details: bool) -> Result<String, &'static str> {
     if notes.is_empty()
         || notes
             .iter()

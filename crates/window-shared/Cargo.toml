@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 fontdb = "0.24.0"
+image.workspace = true
 ttf-parser = "0.25.1"
 serde.workspace = true
 qrcodegen.workspace = true

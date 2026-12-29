@@ -14,7 +14,7 @@ const EVERY: Duration = Duration::from_millis(100);
 
 /// What a wait waits for, all of it at once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct Conditions {
+pub struct Conditions {
     pub selector: Option<String>,
     pub state: Option<ElementState>,
     pub text: Option<String>,
@@ -29,7 +29,7 @@ impl Conditions {
 
     /// Whether the page itself has anything to say of the conditions: the
     /// address alone is the window's to judge.
-    pub(super) fn asks_page(&self) -> bool {
+    pub fn asks_page(&self) -> bool {
         self.selector.is_some() || self.text.is_some() || self.load.is_some()
     }
 
@@ -64,7 +64,7 @@ impl Conditions {
 
     /// The script that tells what the page itself can say of the conditions;
     /// the address is the window's to match, not the page's.
-    pub(super) fn script(&self) -> String {
+    pub fn script(&self) -> String {
         let asked = json!({
             "selector": self.selector,
             "state": self.state.map(|state| match state {
@@ -82,7 +82,7 @@ impl Conditions {
     }
 
     /// Whether the page's address, as the agent writes it, is as asked.
-    pub(super) fn address_holds(&self, address: &str) -> bool {
+    pub fn address_holds(&self, address: &str) -> bool {
         self.url
             .as_deref()
             .is_none_or(|pattern| url_matches(pattern, address))
@@ -91,7 +91,7 @@ impl Conditions {
 
 /// What a `wait` command comes to.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Plan {
+pub enum Plan {
     /// Nothing is waited for: only a pause.
     Pause(Duration),
     Until {
@@ -101,7 +101,7 @@ pub(super) enum Plan {
 }
 
 /// What to do for `command`, which is a wait.
-pub(super) fn plan(command: &BrowserCommand) -> Option<Plan> {
+pub fn plan(command: &BrowserCommand) -> Option<Plan> {
     let BrowserCommand::Wait {
         selector,
         state,
@@ -132,7 +132,7 @@ pub(super) fn plan(command: &BrowserCommand) -> Option<Plan> {
 
 /// Whether `address` matches `pattern`: `*` stands for anything but a slash,
 /// `**` for anything, and every other character for itself.
-pub(super) fn url_matches(pattern: &str, address: &str) -> bool {
+pub fn url_matches(pattern: &str, address: &str) -> bool {
     fn at(pattern: &[char], address: &[char]) -> bool {
         match pattern.split_first() {
             None => address.is_empty(),
@@ -158,7 +158,7 @@ pub(super) fn url_matches(pattern: &str, address: &str) -> bool {
 /// Look at the conditions every moment until `met` says they hold, which
 /// answers with how they stand; give up when `timeout` has passed, naming
 /// what was waited for.
-pub(super) async fn until<F, Fut>(
+pub async fn until<F, Fut>(
     conditions: &Conditions,
     timeout: Duration,
     mut met: F,
@@ -192,7 +192,7 @@ where
 
 /// What the answer of the page's script says of the conditions: whether they
 /// hold.
-pub(super) fn held(answer: &Value) -> bool {
+pub fn held(answer: &Value) -> bool {
     answer["met"].as_bool().unwrap_or(false)
 }
 
