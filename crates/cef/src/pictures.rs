@@ -93,12 +93,12 @@ pub fn send(stream: &mut UnixStream, file: &File, tell: &crate::Tell) -> io::Res
         let mut msg: libc::msghdr = std::mem::zeroed();
         msg.msg_iov = &mut vec;
         msg.msg_iovlen = 1;
-        msg.msg_control = std::ptr::from_mut(&mut control).cast();
         msg.msg_controllen = libc::CMSG_SPACE(4) as _;
         control.header.cmsg_len = libc::CMSG_LEN(4) as _;
         control.header.cmsg_level = libc::SOL_SOCKET;
         control.header.cmsg_type = libc::SCM_RIGHTS;
         control.data[0] = file.as_raw_fd();
+        msg.msg_control = std::ptr::from_mut(&mut control).cast();
         if libc::sendmsg(stream.as_raw_fd(), &msg, libc::MSG_NOSIGNAL) != 1 {
             return Err(io::Error::last_os_error());
         }

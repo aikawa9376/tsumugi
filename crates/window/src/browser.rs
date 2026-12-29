@@ -949,6 +949,7 @@ fn BrowserView(
             match target(&entered, |port| app.forward_port(&navigating, port)) {
                 Ok(url) => match page.view.load_url(&url) {
                     Ok(()) => {
+                        page.view.focus_after_address();
                         error.set(String::new());
                         retention::type_into(id, None);
                         typed.set(remember_address(&page.home, &url, |local| {

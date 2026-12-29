@@ -346,6 +346,13 @@ impl Drop for View {
 }
 
 impl PageView for View {
+    fn focus_after_address(&self) {
+        if let Some((_, host)) = &*self.page.place.borrow()
+            && host.window() == 0
+        {
+            host.area().grab_focus();
+        }
+    }
     fn url(&self) -> Result<String, String> {
         Ok(self.page.address.borrow().clone())
     }

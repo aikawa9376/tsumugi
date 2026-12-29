@@ -52,6 +52,7 @@ pub(super) trait PageView {
     /// The address of the page, empty or `about:blank` for none.
     fn url(&self) -> Result<String, String>;
     fn load_url(&self, url: &str) -> Result<(), String>;
+    fn focus_after_address(&self) {}
     /// Load the page again. After its process ended this starts another.
     fn reload(&self) -> Result<(), String>;
     /// Load the page again, asking the network for it and what it draws on

@@ -274,15 +274,16 @@ fn open(link: &Arc<Link>, ask: Ask) {
         }
         given.set_list(Some(&CefString::from(SCRIPTS)), Some(&mut list));
     }
+    let mut settings = BrowserSettings::default();
+    if crate::wayland() {
+        windowless_settings(&mut settings)
+    }
     let made = context.is_some()
         && browser_host_create_browser(
             Some(&inside(parent, size)),
             Some(&mut own.client()),
             Some(&CefString::from(BLANK)),
-            Some(&BrowserSettings {
-                windowless_frame_rate: 60,
-                ..Default::default()
-            }),
+            Some(&settings),
             given.as_mut(),
             context.as_mut(),
         ) == 1;
@@ -927,7 +928,7 @@ wrap_life_span_handler! {
             popup_features: Option<&PopupFeatures>,
             window_info: Option<&mut WindowInfo>,
             client: Option<&mut Option<Client>>,
-            _settings: Option<&mut BrowserSettings>,
+            settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
@@ -951,6 +952,7 @@ wrap_life_span_handler! {
             PAGES.with_borrow_mut(|pages| pages.open.insert(popup.key(), Page { view:paint::View::new(size), closes: true, ..Page::default() }));
             self.own.with(|opener| opener.popups.insert(popup_id, page));
             *info = inside(parent, size);
+            if crate::wayland() && let Some(settings)=settings { windowless_settings(settings); }
             *client = Some(popup.client());
             0
         }
@@ -1203,8 +1205,13 @@ mod tests {
 }
 
 #[test]
-fn windowless_pages_have_an_opaque_white_default_background(){
- let mut settings=BrowserSettings::default();
- windowless_settings(&mut settings);
- assert_eq!(settings.background_color,0xffffffff);
+fn windowless_pages_have_an_opaque_white_default_background() {
+    let mut settings = BrowserSettings::default();
+    windowless_settings(&mut settings);
+    assert_eq!(settings.background_color, 0xffffffff);
+}
+
+fn windowless_settings(settings: &mut BrowserSettings) {
+    settings.windowless_frame_rate = 60;
+    settings.background_color = 0xffffffff;
 }
