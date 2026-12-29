@@ -11,11 +11,42 @@ pub(super) struct Ready {
 }
 pub(super) struct Pending {
     ask: TerminalAsk,
+    /// Its tab opens behind the one shown.
+    behind: bool,
     result: mpsc::Receiver<Result<(TerminalSession, Ready), String>>,
 }
 
 impl Hub {
     pub(super) fn start(&self, view: &ViewState, ask: &TerminalAsk) -> bool {
+        self.start_as(view, ask, None, false)
+    }
+
+    /// Runs `script` in a terminal of its own named `label`.
+    pub fn run(
+        &self,
+        view: &ViewState,
+        place: tree::Place,
+        label: String,
+        script: String,
+        behind: bool,
+    ) -> bool {
+        let ask = TerminalAsk {
+            place,
+            runs: tsumugi_model::TerminalProgram::Command,
+            file: None,
+            opening: content::Opening::Tab,
+            focus: false,
+        };
+        self.start_as(view, &ask, Some((label, script)), behind)
+    }
+
+    fn start_as(
+        &self,
+        view: &ViewState,
+        ask: &TerminalAsk,
+        command: Option<(String, String)>,
+        behind: bool,
+    ) -> bool {
         let mut store = self.0.borrow_mut();
         let Some(s) = &store.context else {
             return false;
@@ -24,11 +55,11 @@ impl Hub {
         if env != &view.hosts.environment {
             return false;
         }
-        let base = ask
-            .file
-            .as_deref()
-            .map(content::file_name)
-            .unwrap_or_else(|| tsumugi_model::base_name(ask.runs, &[]));
+        let (base, script) = match (command, &ask.file) {
+            (Some((label, script)), _) => (label, Some(script)),
+            (None, Some(file)) => (content::file_name(file), None),
+            (None, None) => (tsumugi_model::base_name(ask.runs, &[]), None),
+        };
         let names = tree::terminals(view.hosts.work(env))
             .iter()
             .filter(|t| t.cwd == ask.place.worktree)
@@ -43,6 +74,7 @@ impl Hub {
             name: content::fresh_name(&base, &names),
             cwd: HostPath::local(&ask.place.worktree),
             program: ask.runs,
+            script,
             file: ask.file.clone(),
             cols,
             rows,
@@ -106,6 +138,7 @@ impl Hub {
         });
         store.pending.push(Pending {
             ask: ask.clone(),
+            behind,
             result,
         });
         true
@@ -164,10 +197,14 @@ impl Hub {
                         environment,
                         terminal,
                     });
-                    out.push(Msg::Show {
-                        thing,
-                        place: Some(place),
-                        how: Some(opening),
+                    out.push(if p.behind {
+                        Msg::OpenBehind(thing)
+                    } else {
+                        Msg::Show {
+                            thing,
+                            place: Some(place),
+                            how: Some(opening),
+                        }
                     });
                     if focus {
                         out.push(Msg::Focus(Area::Console));

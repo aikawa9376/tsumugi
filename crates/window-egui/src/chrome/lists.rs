@@ -8,7 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tsumugi_core::{
-    icons::Icon, msg::Msg, notices, picker::interrupted, picker::resume, picker::short,
+    icons::Icon,
+    msg::Msg,
+    notices,
+    picker::{
+        commands::{self, Editing, Field, Stage, Typed},
+        interrupted, resume, short,
+    },
 };
 use tsumugi_model::{
     InterruptedKind, Key, NoticeKind, Past, Preview, Speaker, Standing,
@@ -202,7 +208,7 @@ pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Dr
             let (icon, hue) = if it.is_session() {
                 (Icon::Message, "--hue-session")
             } else {
-                (Icon::Terminal, "--hue-terminal")
+                (Icon::Terminal2, "--hue-port")
             };
             Row {
                 icon,
@@ -273,6 +279,123 @@ pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) 
         none,
         0.6,
         draw,
+    );
+}
+
+/// The commands the project keeps, and one of them to run, write or delete.
+pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_>) {
+    let view = &draw.state.view;
+    let quiet = draw.theme.quiet;
+    let machine = draw.state.name(&list.place.environment);
+    ui.colored_label(quiet, format!("Saved commands · {machine}"));
+    let act = |ui: &mut egui::Ui, does: &str, out: &mut Vec<Msg>| {
+        ui.add_space(10.);
+        ui.horizontal(|ui| {
+            if ui.button(does).on_hover_text("Enter").clicked() {
+                out.push(Msg::PickerKey(Key::new("Enter")));
+            }
+            if ui.button("Back").on_hover_text("Esc").clicked() {
+                out.push(Msg::PickerKey(Key::new("Escape")));
+            }
+        });
+    };
+    match &list.stage {
+        Stage::List => {
+            field(ui, &list.list, draw);
+            let place = short(&list.place.worktree, &view.picker.home);
+            ui.colored_label(
+                quiet,
+                format!("Runs in {place} · Ctrl+a adds, Ctrl+e edits, Ctrl+d deletes"),
+            );
+            let rows: Vec<Row> = commands::rows(list, &view.hosts)
+                .into_iter()
+                .map(|command| Row {
+                    icon: Icon::Terminal2,
+                    ink: draw.theme.var("--hue-port"),
+                    name: command.label.clone(),
+                    about: vec![(
+                        command.command.lines().next().unwrap_or_default().into(),
+                        quiet,
+                    )],
+                    badge: String::new(),
+                    heading: None,
+                    faded: false,
+                })
+                .collect();
+            let none = "No command is saved for this project. Press Ctrl+a to add one";
+            table(
+                ui,
+                &rows,
+                list.list.cursor,
+                &list.list.query,
+                none,
+                0.6,
+                draw,
+            );
+        }
+        Stage::Run(command) => {
+            let shown = commands::preview(list, command, &view.hosts);
+            ui.strong(&shown.label);
+            code(ui, &shown.command);
+            ui.colored_label(quiet, format!("Directory  {}", shown.directory.display()));
+            ui.colored_label(quiet, format!("Runs on  {machine}"));
+            act(ui, "Run", draw.out);
+        }
+        Stage::Delete(command) => {
+            ui.strong(format!("Delete “{}”?", command.label));
+            code(ui, &command.command);
+            act(ui, "Delete", draw.out);
+        }
+        Stage::Edit(editing) => write(ui, editing, draw),
+    }
+}
+
+fn code(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(6.);
+    egui::ScrollArea::vertical()
+        .id_salt("command")
+        .max_height(240.)
+        .show(ui, |ui| ui.monospace(text));
+    ui.add_space(6.);
+}
+
+fn write(ui: &mut egui::Ui, editing: &Editing, draw: &mut Draw<'_>) {
+    let quiet = draw.theme.quiet;
+    let (mut label, mut command) = (editing.label.clone(), editing.command.clone());
+    ui.colored_label(quiet, "Label");
+    let named = ui.add(
+        egui::TextEdit::singleline(&mut label)
+            .margin(8.)
+            .desired_width(f32::INFINITY),
+    );
+    ui.colored_label(quiet, "Command");
+    let written = ui.add(
+        egui::TextEdit::multiline(&mut command)
+            .margin(8.)
+            .desired_rows(6)
+            .font(FontId::monospace(13.))
+            .desired_width(f32::INFINITY),
+    );
+    let on = match editing.field {
+        Field::Label => named,
+        Field::Command => written,
+    };
+    if !on.has_focus() {
+        on.request_focus();
+    }
+    if label != editing.label {
+        draw.out.push(Msg::CommandsTyped(Typed::Label(label)));
+    }
+    if command != editing.command {
+        draw.out.push(Msg::CommandsTyped(Typed::Command(command)));
+    }
+    if let Some(error) = &editing.error {
+        ui.colored_label(ui.visuals().error_fg_color, error);
+    }
+    ui.add_space(8.);
+    ui.colored_label(
+        quiet,
+        "Tab goes to the command, Ctrl+s keeps it, Esc goes back",
     );
 }
 

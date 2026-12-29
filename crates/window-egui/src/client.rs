@@ -13,7 +13,9 @@ use tsumugi_core::{
     effect::Effect,
     host::{Hosts, Readings},
     msg::Msg,
+    picker::commands::Do,
     state::ViewState,
+    tree::Place,
     update::step,
 };
 use tsumugi_model::{EnvironmentId, paths};
@@ -148,6 +150,39 @@ impl State {
 
     pub fn connected(&self) -> bool {
         self.link.as_ref().and_then(Link::writable_epoch).is_some()
+    }
+
+    /// Runs, keeps or deletes a saved command; whether this window can.
+    fn saved_command(&mut self, done: &Do) -> bool {
+        let (Do::Run {
+            place: Place { environment, .. },
+            ..
+        }
+        | Do::Save { environment, .. }
+        | Do::Delete { environment, .. }) = done;
+        if *environment != self.view.hosts.environment {
+            return false;
+        }
+        let ask = match done.clone() {
+            Do::Run {
+                place,
+                label,
+                script,
+                behind,
+            } => {
+                return self.terminals.run(&self.view, place, label, script, behind);
+            }
+            Do::Save { command, .. } => HostAsk::SaveCommand(command),
+            Do::Delete { id, .. } => HostAsk::DeleteSavedCommand { id },
+        };
+        self.ask(ask, |answer| match answer {
+            Answer::Done => vec![],
+            Answer::Failed { text } | Answer::Unconfirmed { text } => vec![Msg::Notice(text)],
+            _ => vec![Msg::Notice(
+                "The work host did not confirm the saved command change".into(),
+            )],
+        });
+        true
     }
 
     /// Asks the host, and does what `then` makes of its answer.
@@ -363,6 +398,7 @@ impl State {
                         _ => vec![Msg::Relist],
                     })
                 }
+                Effect::SavedCommand(done) if self.saved_command(&done) => {}
                 Effect::Copy { text, done } => {
                     if let Some((ctx, ..)) = &self.home {
                         ctx.copy_text(text);

@@ -12,8 +12,10 @@ use tsumugi_core::{
     icons::Icon,
     msg::Msg,
     picker::{
-        GoPicker, Line, ListState, Mark, Mode, Narrowing, Picking, Purpose, fuzzy::Query, go_lines,
-        short, tree_rows,
+        GoPicker, Line, ListState, Mark, Mode, Narrowing, Picking, Purpose,
+        commands::{Field, Stage},
+        fuzzy::Query,
+        go_lines, short, tree_rows,
     },
     state::ViewState,
 };
@@ -27,7 +29,7 @@ pub fn open(view: &ViewState) -> Option<&Picking> {
     view.picker
         .open
         .as_ref()
-        .filter(|picking| !matches!(picking, Picking::Commands(_) | Picking::CatchUp(_)))
+        .filter(|picking| !matches!(picking, Picking::CatchUp(_)))
 }
 
 /// A key while the picker is open: whether its field types with it, or else
@@ -35,6 +37,15 @@ pub fn open(view: &ViewState) -> Option<&Picking> {
 pub fn types(picking: &Picking, key: Key, m: egui::Modifiers) -> bool {
     let listed = match picking {
         Picking::Go(picker) => picker.mode == Mode::List,
+        Picking::Commands(list) => match &list.stage {
+            Stage::List => true,
+            Stage::Run(_) | Stage::Delete(_) => false,
+            // Enter writes a new line of the command.
+            Stage::Edit(editing) if editing.field == Field::Command => {
+                return !(m.ctrl || m.alt || m.command) && !matches!(key, Key::Escape | Key::Tab);
+            }
+            Stage::Edit(_) => true,
+        },
         _ => true,
     };
     listed
@@ -87,7 +98,8 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 Picking::Resume(list) => super::lists::resume(ui, list, draw),
                 Picking::Interrupted(list) => super::lists::interrupted(ui, list, draw),
                 Picking::Notices(list) => super::lists::notices(ui, list, draw),
-                Picking::Commands(_) | Picking::CatchUp(_) => {}
+                Picking::Commands(list) => super::lists::commands(ui, list, draw),
+                Picking::CatchUp(_) => {}
             }
         });
     if response.should_close() {
