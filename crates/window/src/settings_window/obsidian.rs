@@ -273,7 +273,7 @@ pub(super) fn VaultEditor(home: PathBuf) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_protocol::BOT_EDIT_CHECKED;
+    use tsumugi_protocol::{BOT_EDIT_CHECKED, ObsidianVaultStatus};
 
     #[test]
     fn obsidian_vault_settings_require_support_from_the_selected_host() {
