@@ -18,7 +18,7 @@ pub use runtime::{PROGRAM, Runtime, find};
 
 /// Raised with every change to the messages: a program of another build is
 /// refused rather than misunderstood.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 /// The option naming the socket to connect to.
 pub const CONNECT: &str = "tsumugi-connect";
@@ -34,6 +34,13 @@ pub type PageId = u64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Input {
+    BeginPaste(u64),
+    Paste {
+        id: u64,
+        lengths: [usize; 3],
+        #[serde(skip)]
+        data: Vec<u8>,
+    },
     Drag(Drag),
     Reply {
         id: u64,

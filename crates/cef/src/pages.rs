@@ -12,6 +12,7 @@ use tsumugi_cef::{Ask, PageId, Place, Tell};
 
 mod dialogs;
 mod paint;
+mod paste;
 use crate::devtools;
 use crate::link::{Answer, Link};
 use crate::records::{Out, Records};
@@ -22,6 +23,7 @@ pub static START: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Default)]
 struct Page {
+    paste: Option<paste::Pending>,
     dialogs: HashMap<u64, dialogs::Pending>,
     view: paint::View,
     /// None until Chromium has made it.
@@ -324,7 +326,27 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
     };
     // The window knows nothing of the document a page is prepared on.
     let nowhere = own.with(|page| page.blank.is_some()) == Some(true);
+    if matches!(
+        &ask,
+        Ask::Show { on: false, .. }
+            | Ask::Focus { on: false, .. }
+            | Ask::Close { .. }
+            | Ask::Load { .. }
+            | Ask::Reload { .. }
+            | Ask::Back { .. }
+            | Ask::Forward { .. }
+    ) {
+        own.with(|page| page.paste = None);
+    }
     match ask {
+        Ask::Input {
+            event: tsumugi_cef::Input::BeginPaste(id),
+            ..
+        } if crate::wayland() => own.begin_paste(browser, id),
+        Ask::Input {
+            event: tsumugi_cef::Input::Paste { id, lengths, data },
+            ..
+        } if crate::wayland() => own.write_paste(browser, id, lengths, data),
         Ask::Input {
             event: tsumugi_cef::Input::Reply { id, reply },
             ..
@@ -742,6 +764,11 @@ wrap_client! {
             };
             let text = |n| CefString::from(&arguments.string(n)).to_string();
             match CefString::from(&message.name()).to_string().as_str() {
+                crate::renderer::PASTE if crate::wayland() => {
+                    if let Some(frame) = frame {
+                        self.own.paste_reply(frame, &text(0));
+                    }
+                }
                 COPY if crate::wayland() && frame.as_ref().is_some_and(|f| f.is_valid() == 1) => {
                     self.own.surface(tsumugi_cef::Surface::Copy(text(0)));
                 }
@@ -786,6 +813,7 @@ wrap_display_handler! {
             url: Option<&CefString>,
         ) {
             if frame.is_some_and(|frame| frame.is_main() == 1) {
+                self.own.with(|page| page.paste = None);
                 self.own.say(&Tell::Address {
                     page: self.own.page,
                     url: url.map(CefString::to_string).unwrap_or_default(),
@@ -1120,6 +1148,13 @@ wrap_load_handler! {
             frame: Option<&mut Frame>,
             _transition_type: TransitionType,
         ) {
+            if let Some(frame) = frame.as_ref() {
+                self.own.with(|page| {
+                    if frame.is_main() == 1 || page.paste.as_ref().is_some_and(|p| p.frame == name(frame)) {
+                        page.paste = None;
+                    }
+                });
+            }
             if frame.is_some_and(|frame| frame.is_main() == 1) {
                 self.own.say(&Tell::LoadStarted { page: self.own.page });
                 if self.own.is_ready() {

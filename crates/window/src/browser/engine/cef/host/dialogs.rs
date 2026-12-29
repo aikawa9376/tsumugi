@@ -145,16 +145,17 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
                     continue;
                 }
                 let item = gtk::MenuItem::with_label(&text.replace('&', ""));
-                item.set_sensitive(enabled);
+                // Chromium only knows the contents of its private clipboard.
+                item.set_sensitive(enabled || matches!(command, 114 | 115));
                 let chosen = choice.clone();
                 item.connect_activate(move |_| chosen.set(Some(command)));
                 menu.append(&item);
             }
             let keys = keys.clone();
             menu.connect_selection_done(move |menu| {
-                if matches!(choice.get(), Some(114 | 115)) {
+                if let Some(command @ (114 | 115)) = choice.get() {
                     choice.set(None);
-                    keys.paste();
+                    keys.paste(command == 115);
                 }
                 respond(id, Reply::Command(choice.get()));
                 menu.detach();

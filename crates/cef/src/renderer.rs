@@ -10,6 +10,7 @@ use cef::*;
 pub const SCRIPTS: &str = "scripts";
 /// To the window: what a script posted.
 pub const MESSAGE: &str = "message";
+pub const PASTE: &str = "paste";
 pub const COPY: &str = "copy";
 /// To the page: a call's number and the script to run for it. Back: the
 /// number and the JSON.
@@ -26,6 +27,7 @@ const PREPARE: &str = "(post => {
 })";
 
 thread_local! {
+    static PASTES: RefCell<HashMap<String,V8Value>> = RefCell::default();
     /// The scripts of each page of this process that has some.
     static PAGES: RefCell<HashMap<i32, Vec<String>>> = RefCell::default();
     /// The `JSON.stringify` of the document in each main frame, by the frame:
@@ -95,6 +97,41 @@ fn evaluate(frame: &Frame, script: &str) -> String {
     json.unwrap_or_default()
 }
 
+fn paste(frame: &Frame, args: &ListValue) {
+    let handler = PASTES.with_borrow(|kept| kept.get(&name(frame)).cloned());
+    let (Some(context), Some(handler)) = (frame.v8_context(), handler) else {
+        return;
+    };
+    if frame.is_focused() != 1 || context.enter() != 1 {
+        return;
+    }
+    let string = |i| v8_value_create_string(Some(&CefString::from(&args.string(i))));
+    let png = if args.size() > 4 {
+        args.binary(4).and_then(|binary| {
+            let mut bytes = vec![0; binary.size()];
+            if binary.data(Some(&mut bytes), 0) != bytes.len() {
+                return None;
+            }
+            v8_value_create_array_buffer_with_copy(bytes.as_mut_ptr(), bytes.len())
+        })
+    } else {
+        v8_value_create_null()
+    };
+    if let Some(png) = png {
+        handler.execute_function(
+            None,
+            Some(&[
+                string(0),
+                string(1),
+                string(2),
+                Some(png),
+                v8_value_create_bool(args.bool(3)),
+            ]),
+        );
+    }
+    context.exit();
+}
+
 wrap_render_process_handler! {
     struct Renderer;
 
@@ -128,6 +165,16 @@ wrap_render_process_handler! {
             let (Some(browser), Some(frame), Some(context)) = (browser, frame, context) else {
                 return;
             };
+            if crate::wayland()
+                && let Some(install) = eval(context, include_str!("paste.js"))
+                && let Some(reply) = v8_value_create_function(
+                    Some(&CefString::from(PASTE)),
+                    Some(&mut Post::new(frame.clone(), PASTE)),
+                )
+                && let Some(paste) = install.execute_function(None, Some(&[Some(reply)]))
+            {
+                PASTES.with_borrow_mut(|kept| kept.insert(name(frame), paste));
+            }
             // Subframes and OAuth popups can copy, but they must not gain
             // the main document's IPC or the window's other scripts.
             if crate::wayland()
@@ -158,6 +205,7 @@ wrap_render_process_handler! {
             _context: Option<&mut V8Context>,
         ) {
             if let Some(frame) = frame {
+                PASTES.with_borrow_mut(|kept| kept.remove(&name(frame)));
                 STRINGIFY.with_borrow_mut(|kept| kept.remove(&name(frame)));
             }
         }
@@ -173,6 +221,12 @@ wrap_render_process_handler! {
                 return 0;
             };
             let arguments = message.argument_list();
+            if CefString::from(&message.name()).to_string() == PASTE {
+                if let Some(args) = arguments {
+                    paste(frame, &args);
+                }
+                return 1;
+            }
             let Some(arguments) = arguments
                 .filter(|_| CefString::from(&message.name()).to_string() == EVALUATE)
             else {

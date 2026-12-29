@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+#[cfg(test)]
 use std::io::BufReader;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -63,8 +64,8 @@ impl Link {
     }
 
     pub fn picture(&self, file: &std::fs::File, tell: &Tell) {
-        let mut out = lock(&self.out);
-        if tsumugi_cef::pictures::send(&mut out, file, tell).is_err() {
+        let out = lock(&self.out);
+        if tsumugi_cef::pictures::send(&out, file, tell).is_err() {
             let _ = out.shutdown(Shutdown::Both);
         }
     }
@@ -118,17 +119,17 @@ impl Link {
     }
 
     fn listen(self: Arc<Self>, stream: UnixStream) {
-        let mut from = BufReader::new(stream);
+        let mut from = tsumugi_cef::pictures::Requests::default();
         loop {
-            let (question, answer) = match tsumugi_cef::read(&mut from) {
-                Ok(Some(Ask::Navigate { question, allow })) => (question, Answer::Navigate(allow)),
-                Ok(Some(Ask::Popup { question, place })) => (question, Answer::Popup(place)),
-                Ok(Some(Ask::Download { question, path })) => (question, Answer::Download(path)),
-                Ok(Some(ask)) => {
+            let (question, answer) = match from.next(&stream) {
+                Ok(Ask::Navigate { question, allow }) => (question, Answer::Navigate(allow)),
+                Ok(Ask::Popup { question, place }) => (question, Answer::Popup(place)),
+                Ok(Ask::Download { question, path }) => (question, Answer::Download(path)),
+                Ok(ask) => {
                     on_ui(self.clone(), Some(ask));
                     continue;
                 }
-                Ok(None) | Err(_) => break,
+                Err(_) => break,
             };
             if let Some(place) = self.deliver(question, answer) {
                 let late = Ask::Popup {
