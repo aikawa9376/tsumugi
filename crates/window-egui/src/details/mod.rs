@@ -383,11 +383,12 @@ impl Stage {
                             }
                             Component::Readiness => self.checks(ui, draw),
                             Component::TurnSnapshots => {
+ skip_rows = true;
                                 if let Some(s) = d::shown_session(details, work.as_deref())
                                     && let Some(read) = work
                                         .and_then(|w| w.details.sessions.get(&s.id))
                                         .and_then(|sr| sr.turn_snapshots.as_ref())
-                                    && shown.worktree.as_ref() == Some(&read.worktree)
+                                    && !read.snapshots.is_empty() && shown.worktree.as_ref() == Some(&read.worktree)
                                 {
                                     self.snapshots.show(
                                         ui,
@@ -399,7 +400,6 @@ impl Stage {
                                         selected == Some(p.at),
                                         p.at,
                                     );
-                                    skip_rows = true;
                                 }
                             }
                             Component::HostProcesses => {
@@ -425,8 +425,7 @@ impl Stage {
                             }
                             Component::Timeline => {
                                 if p.rows.is_empty() && has_session {
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.add_space(8.);
+                                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8,0)).show(ui, |ui| {
                                         ui.label(
                                             RichText::new(
                                                 "No timeline yet. A session's agent records the plan and progress of its work here as it goes.",
@@ -440,14 +439,14 @@ impl Stage {
                             }
                             Component::Changes => {
                                 ui.horizontal_wrapped(|ui| {
-                                    for (label, k) in [
-                                        ("Stage / unstage", Key::Stage),
+                                    ui.spacing_mut().item_spacing.x=4.; ui.spacing_mut().button_padding.x=4.; for (label, k) in [
+                                        (stage_label(ui.available_width()), Key::Stage),
                                         ("Stage all", Key::StageAll),
                                         ("Commit", Key::Commit),
                                         ("Diff", Key::OpenDiff),
                                     ] {
-                                        let r = ui.button(label);
-                                        a11y::button(&r, label);
+                                        let name=if matches!(k,Key::Stage) {"Stage / unstage"} else {label}; let r = ui.button(RichText::new(label).size(12.)).on_hover_text(name);
+                                        a11y::button(&r, name);
                                         if r.clicked() {
                                             draw.out.push(Msg::DetailsKey(k))
                                         }
@@ -631,6 +630,14 @@ impl Stage {
                 panels::readiness_rows(ui, draw, details, work, &read, pull_thread.as_ref());
             }
         }
+    }
+}
+
+fn stage_label(width: f32) -> &'static str {
+    if width < 320. {
+        "Stage"
+    } else {
+        "Stage / unstage"
     }
 }
 

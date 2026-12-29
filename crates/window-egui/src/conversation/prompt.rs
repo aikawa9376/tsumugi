@@ -373,7 +373,8 @@ impl Editor {
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         let can = state.connected_in(tab.environment()) && !busy && !self.empty();
         ui.horizontal(|ui| {
-            self.plus(ui, draw.out);
+            ui.spacing_mut().item_spacing.x = 10.;
+            self.plus(ui, draw.out, draw.theme.var("--text-2"));
             let text = if busy {
                 "Starting…"
             } else {
@@ -522,7 +523,8 @@ impl Editor {
             && !prompt::send::waits(hosts, Some(tab))
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         ui.horizontal(|ui| {
-            self.plus(ui, draw.out);
+            ui.spacing_mut().item_spacing.x = 10.;
+            self.plus(ui, draw.out, draw.theme.var("--text-2"));
             if prompt::queue::offers_side_chat(hosts, tab)
                 && ui
                     .add_enabled(
@@ -623,16 +625,20 @@ impl Card {
         let mut ask = None;
 
         let frame = egui::Frame::new()
-            .fill(theme.var("--ground"))
-            .stroke((1., theme.accent.gamma_multiply(0.6)))
-            .corner_radius(CornerRadius::same(8))
-            .inner_margin(egui::Margin::symmetric(10, 8));
+            .fill(theme.var("--raised"))
+            .stroke((1., theme.var("--wait")))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(16, 8));
         frame.show(ui, |ui| {
             // Card header + key hints
             ui.horizontal(|ui| {
                 let (slot, _) = ui.allocate_exact_size(vec2(15., 15.), egui::Sense::hover());
-                pictures.icon(ui, Icon::MessageQuestion, slot, theme.accent);
-                ui.label(RichText::new(&head).font(theme::bold(13.)));
+                pictures.icon(ui, Icon::MessageQuestion, slot, theme.var("--wait"));
+                ui.label(
+                    RichText::new(&head)
+                        .font(theme::bold(12.))
+                        .color(theme.var("--wait")),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.colored_label(theme.var("--text-2"), "keys back");
                     theme::keycap(ui, "Esc", theme);
@@ -695,12 +701,12 @@ impl Card {
                             format!("{n}. {}  —  {}", opt.label, opt.about)
                         };
                         let bg = if picked {
-                            theme.var("--accent-tint")
+                            theme.var("--wait-tint")
                         } else {
                             theme.var("--raised")
                         };
                         let stroke = if picked {
-                            (1., theme.accent)
+                            (1., theme.var("--wait"))
                         } else {
                             (1., theme.var("--line"))
                         };
@@ -710,6 +716,14 @@ impl Card {
                             .corner_radius(6.)
                             .min_size(vec2(ui.available_width(), 26.));
                         let r = ui.add_enabled(!busy, btn);
+                        if r.hovered() || r.has_focus() {
+                            ui.painter().rect_stroke(
+                                r.rect,
+                                6.,
+                                (1., theme.var("--wait")),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                         crate::a11y::toggle(&r, picked, &opt.label);
                         if r.clicked() {
                             self.draft.pick(read, at, n);

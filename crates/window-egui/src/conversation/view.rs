@@ -1270,8 +1270,8 @@ impl View {
                     painter.rect(
                         rect.translate(origin),
                         12,
-                        draw.theme.var("--accent-tint"),
-                        (1., draw.theme.var("--accent").gamma_multiply(0.4)),
+                        draw.theme.var("--raised"),
+                        (1., draw.theme.var("--line")),
                         StrokeKind::Inside,
                     );
                 }
@@ -2263,9 +2263,8 @@ impl View {
                 .size(12.5)
                 .color(draw.theme.var("--text-2")),
         )
-        .fill(draw.theme.var("--raised"))
-        .stroke((1., draw.theme.var("--line-strong")))
-        .corner_radius(14);
+        .frame(false)
+        .corner_radius(6);
         let resp = ui.add_enabled(!loading, button);
         crate::a11y::button(&resp, label);
         if resp.clicked() {

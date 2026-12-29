@@ -324,7 +324,7 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     };
     let extra = queue + card_height + editor.extra();
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
-    let mut foot = rect.shrink(8.);
+    let mut foot = rect.shrink(14.);
     foot.min.y = foot.max.y - h;
     if !foot.is_positive() {
         return rect;

@@ -56,3 +56,9 @@ fn github_status_letters_match_old_window() {
     assert_eq!(panels::gh_status_letter("renamed"), "R");
     assert_eq!(panels::gh_status_letter("modified"), "M");
 }
+
+#[test]
+fn narrow_code_actions_keep_the_full_label_for_wider_panels() {
+    assert_eq!(stage_label(240.), "Stage");
+    assert_eq!(stage_label(400.), "Stage / unstage");
+}
