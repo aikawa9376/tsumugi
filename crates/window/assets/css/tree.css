@@ -69,7 +69,7 @@
 .tree-summary { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; height: 18px; overflow: hidden; max-width: 65%; min-width: 0; }
 .tree-summary .tree-total { order: 1; }
 .tree-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font: 500 var(--ui-font-caption)/18px var(--sans); font-variant-numeric: tabular-nums; }
-.tree-total { color: var(--text-2); background: var(--raised); }
+.tree-total { color: var(--text-2); }
 /* The environments the tree is not at stand back, so the one at hand reads first. */
 .list-row.elsewhere { opacity: 0.55; }
 /* A pull request's or an issue's title gives way last: who opened it shrinks first. */
@@ -122,8 +122,9 @@
 .row-card, .list-row.row-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); height: auto; padding-top: 5px; padding-bottom: 5px; border-block: 2px solid transparent; border-radius: var(--radius-md); background-color: var(--surface-faint); background-clip: padding-box; }
 .list-row.row-card:hover { background-color: var(--track); }
 .list-row.row-card.shown { background-color: var(--accent-tint-soft); }
-.row-card.selected, .list-row.row-card.selected, .app-panel.focused .list-row.row-card.selected { background-color: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
 .row-card.tinted, .list-row.row-card.tinted { background-color: var(--wait-tint); }
+.row-card.selected, .list-row.row-card.selected { background-color: var(--raised); }
+.app-panel.focused .row-card.selected, .app-panel.focused .list-row.row-card.selected { background-color: var(--select); }
 .row-card-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .row-card-name, .list-row .row-card-name { font-weight: 600; color: var(--text); }
 .row-card-state { flex: none; font-size: var(--ui-font-tiny); font-weight: 600; }

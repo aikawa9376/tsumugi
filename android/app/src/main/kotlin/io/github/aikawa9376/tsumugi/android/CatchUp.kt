@@ -167,6 +167,12 @@ internal sealed interface CatchUpDestination {
     data class Report(val id: ULong) : CatchUpDestination
 }
 
+internal fun CatchUpDestination?.botId(sessions: Map<String, SessionEntry>): String? = when (this) {
+    is CatchUpDestination.Question -> sessions[session.session]?.botId
+    is CatchUpDestination.Session -> sessions[id]?.botId
+    else -> null
+}
+
 internal fun CatchUpQuestion.destination(machine: String) =
     CatchUpDestination.Question(SessionKey(machine, session))
 
@@ -388,7 +394,11 @@ internal fun CatchUpScreen(
                     ListItem(
                         modifier = modifier,
                         supportingContent = { Text(question.reason) },
-                    ) { Text(question.name) }
+                    ) {
+                        WithBotPicture(machine.key, target.botId(shown.sessions)) {
+                            Text(question.name)
+                        }
+                    }
                 }
                 items(group.lessons, key = { "lesson/${it.id}" }) { lesson ->
                     LessonCard(lesson, source?.let { s -> { edit: LessonEdit? -> actions.settleLesson(LessonAsk(machine.key, s, lesson.id, edit)) } })
@@ -429,7 +439,11 @@ internal fun CatchUpScreen(
                                 event.trigger?.let { TriggerRun(it, onOpen) }
                             }
                         },
-                    ) { Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    ) {
+                        WithBotPicture(machine.key, target.botId(shown.sessions)) {
+                            Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
