@@ -342,7 +342,13 @@ impl Sidebar {
                                 ui.painter().circle_filled(rect.center(), 3., color);
                             } else {
                                 let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
-                                draw.pictures.icon(ui, *icon, mark, color);
+                                let ink = crate::working_mark::ink(
+                                    ui,
+                                    mark,
+                                    color,
+                                    *tone == Tone::Working && view.sidebar.totals.active() > 0,
+                                );
+                                draw.pictures.icon(ui, *icon, mark, ink);
                             }
                             ui.add(words(text, color));
                         }
