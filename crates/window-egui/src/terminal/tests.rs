@@ -50,6 +50,7 @@ fn session_and_shell_resolve_different_namespaces() {
 }
 
 #[test]
+#[cfg(not(target_os="macos"))]
 fn vim_control_letters_stay_keys_and_shift_uses_clipboard() {
     use egui::{Key, Modifiers};
     for key in [Key::C, Key::V, Key::X] {
@@ -154,4 +155,15 @@ fn prompt_keys_do_not_start_a_terminal_for_unknown_sessions() {
 #[test]
 fn returning_to_live_needs_no_visible_terminal() {
     assert!(Hub::default().effect(&ViewState::default(), &Effect::ConsoleLive));
+}
+
+#[cfg(target_os="macos")]
+#[test]
+fn mac_clipboard_shortcuts_leave_control_letters_to_vim() {
+    for key in [egui::Key::C,egui::Key::X,egui::Key::V] {
+        for grid in [true,false] {
+            assert!(keys::clipboard(key,egui::Modifiers::CTRL,grid).is_none());
+            assert!(keys::clipboard(key,egui::Modifiers::MAC_CMD,grid).is_some());
+        }
+    }
 }
