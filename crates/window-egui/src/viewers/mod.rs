@@ -341,8 +341,11 @@ fn local(path: &Path, page: usize, pdf_w: u32) -> Read {
         Format::Pdf => {
             #[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
             {
-                let pages =
-                    pdf::page_count(path).ok_or(if cfg!(target_os = "macos") { "Cannot count PDF pages with PDFKit" } else { "Cannot count PDF pages with Ghostscript" })?;
+                let pages = pdf::page_count(path).ok_or(if cfg!(target_os = "macos") {
+                    "Cannot count PDF pages with PDFKit"
+                } else {
+                    "Cannot count PDF pages with Ghostscript"
+                })?;
                 let png = pdf::page_png(path, page, pdf_w).ok_or("Cannot render this PDF page")?;
                 image(&png, pages)
             }
