@@ -187,7 +187,7 @@ internal fun MessagePictures(paths: List<String>, stamps: Map<String, ULong>) {
         itemsIndexed(paths, key = { index, path -> "$index:$path" }) { index, path ->
             val stamp = stamps[path]
             val thumb by produceState(loader.cached(path, stamp), loader, path, stamp) {
-                value = loader.thumbnail(path, stamp)
+                loader.thumbnail(path, stamp)?.let { value = it }
             }
             Surface(
                 modifier = Modifier.size(88.dp).clickable { shown = path },
