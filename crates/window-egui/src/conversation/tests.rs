@@ -337,3 +337,13 @@ fn attachments_keep_their_order_without_duplicates() {
         vec![std::path::PathBuf::from("b.png"), "a.png".into()]
     );
 }
+
+#[test]
+fn a_side_chat_cannot_consume_later_edits() {
+    let mut e = super::prompt::Editor::default();
+    e.text.push_str("first");
+    let taken = e.taken();
+    e.text.push_str(" second");
+    e.consume_side(taken);
+    assert_eq!(e.text, "first second");
+}

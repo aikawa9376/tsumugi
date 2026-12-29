@@ -150,3 +150,57 @@ mod clipboard {
 }
 #[cfg(target_os = "linux")]
 pub use clipboard::{paste, receive};
+
+impl Editor {
+    pub fn consume_side(&mut self, taken: Taken) {
+        if self.text == taken.text && self.images == taken.images {
+            if let Some(field) = &self.field {
+                field.consume(taken.text);
+            }
+            self.text.clear();
+            self.images.clear();
+        }
+    }
+}
+impl Editors {
+    pub fn side(&self, state: &State, tab: Tab, item: Option<u64>, out: &mut Vec<Msg>) {
+        let Tab::Session(env, session) = tab.clone() else {
+            return;
+        };
+        if env != state.view.hosts.environment || !state.connected() {
+            out.push(Msg::SideChatAnswered(Err("Host unavailable".into())));
+            return;
+        }
+        let mut editors = self.0.borrow_mut();
+        let editor = editors.entry(tab).or_default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let taken = editor.taken();
+        let ask = if let Some(item) = item {
+            Ask::StartBotSideChatFromQueued { session, item }
+        } else {
+            if editor.empty() {
+                out.push(Msg::SideChatAnswered(Err(
+                    "Write a prompt or attach an image first".into(),
+                )));
+                return;
+            }
+            editor.side = Some(rx);
+            Ask::StartBotSideChat {
+                session,
+                text: taken.sent_text(),
+                images: taken.pictures(),
+            }
+        };
+        state.ask(ask, move |answer| {
+            let result = match answer {
+                Answer::BotChat { session } => {
+                    let _ = tx.send(taken);
+                    Ok(Tab::Session(env, session))
+                }
+                other => Err(tsumugi_window_shared::link::failure(other)
+                    .unwrap_or_else(|| "The host returned no side chat".into())),
+            };
+            vec![Msg::SideChatAnswered(result)]
+        });
+    }
+}

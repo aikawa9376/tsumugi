@@ -269,7 +269,15 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
         });
     let cell = editor.field.as_ref().map_or(17., |f| f.cell);
     let rows = prompt::rows(lines, settings.prompt_min_rows, settings.prompt_max_rows);
-    let extra = if pending { 180. } else { 0. } + editor.extra();
+    let queue =
+        if tsumugi_core::prompt::queue::card(&state.hosts, &state.readings, &state.prompt, tab)
+            .is_some()
+        {
+            124.
+        } else {
+            0.
+        };
+    let extra = queue + if pending { 180. } else { 0. } + editor.extra();
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
     let mut foot = rect.shrink(8.);
     foot.min.y = foot.max.y - h;

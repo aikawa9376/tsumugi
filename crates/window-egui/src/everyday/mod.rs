@@ -48,6 +48,26 @@ pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
 impl Part for Stage {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::SideChat(tab, item) => state.editors.side(state, tab, item, out),
+            Effect::SendQueuedNow {
+                tab,
+                session,
+                agent,
+            } => {
+                if tab.environment() != &state.view.hosts.environment || !state.connected() {
+                    out.push(Msg::QueuedNowAnswered {
+                        tab,
+                        failed: Some("Host unavailable".into()),
+                    });
+                } else {
+                    state.ask(Ask::SendQueuedNow { session, agent }, move |answer| {
+                        vec![Msg::QueuedNowAnswered {
+                            tab,
+                            failed: tsumugi_window_shared::link::failure(answer),
+                        }]
+                    });
+                }
+            }
             Effect::OpenAttachMenu(input) => chrome::menu::open(
                 self.plus.or(self.anchor).unwrap_or_default(),
                 Target::Attach(input),

@@ -37,7 +37,6 @@ impl History {
 
 enum Action {
     Submit,
-    Now,
     Reply(String, u64),
 }
 #[derive(Default)]
@@ -52,6 +51,7 @@ pub struct Editor {
     pub field: Option<super::nvim::Field>,
     /// The core asked for what is written, to send it.
     pub sending: bool,
+    pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
 }
@@ -144,7 +144,6 @@ impl Editor {
         };
         match action {
             Action::Submit => self.finish(answer),
-            Action::Now => self.error = failure(answer),
             Action::Reply(session, wait) => {
                 self.error = failure(answer);
                 if self.error.is_none()
@@ -348,6 +347,12 @@ impl Editor {
         let Some((_, s)) = hosts.session(env, session) else {
             return;
         };
+        if let Some(rx) = &self.side
+            && let Ok(taken) = rx.try_recv()
+        {
+            self.consume_side(taken);
+            self.side = None;
+        }
         self.receive();
         if let Some(error) = &self.error {
             ui.label(error);
@@ -385,24 +390,30 @@ impl Editor {
         if let Some(queue) =
             prompt::queue::card(&state.hosts, &state.readings, &state.view.prompt, tab)
         {
-            for line in queue.queued {
-                ui.label(line);
-            }
-            if queue.send_now
-                && ui
-                    .add_enabled(ready, egui::Button::new("Send now"))
-                    .clicked()
-            {
-                self.ask(
-                    ui,
-                    state,
-                    Action::Now,
-                    Ask::SendQueuedNow {
-                        session: session.clone(),
-                        agent: s.agent,
-                    },
-                );
-            }
+            egui::ScrollArea::vertical().max_height(90.).show(ui, |ui| {
+                for (i, line) in queue.queued.into_iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if let Some(Some(item)) = queue.side_chats.get(i)
+                            && ui
+                                .add_enabled(ready, egui::Button::new("Side chat"))
+                                .clicked()
+                        {
+                            draw.out.push(Msg::SideChat(tab.clone(), Some(*item)));
+                        }
+                        ui.add(egui::Label::new(line).truncate());
+                    });
+                }
+            });
+            ui.horizontal(|ui| {
+                if queue.send_now
+                    && ui
+                        .add_enabled(ready && !queue.sending, egui::Button::new("Send now"))
+                        .clicked()
+                {
+                    draw.out.push(Msg::SendQueuedNow(tab.clone()));
+                }
+                ui.label(queue.failed.unwrap_or(queue.note));
+            });
         }
         let busy = self.waiting.is_some();
         self.attachments(ui, draw, tab, busy);
@@ -423,6 +434,16 @@ impl Editor {
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         ui.horizontal(|ui| {
             self.plus(ui, draw.out);
+            if prompt::queue::offers_side_chat(hosts, tab)
+                && ui
+                    .add_enabled(
+                        can && !prompt::queue::side_chat_busy(&state.prompt, tab),
+                        egui::Button::new("Side chat"),
+                    )
+                    .clicked()
+            {
+                draw.out.push(Msg::SideChat(tab.clone(), None));
+            }
             ui.colored_label(draw.theme.var("--text-2"), format!("→ {}", s.name));
             if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
                 ui.add(egui::Label::new(line).truncate());
