@@ -4,12 +4,14 @@ use eframe::egui;
 use std::{fs, path::PathBuf};
 use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
 
+mod alerts;
 #[cfg(test)]
 mod tests;
 
 #[derive(Default)]
 struct Stage {
     restored: bool,
+    alerts: alerts::Alerts,
     anchor: Option<egui::Pos2>,
 }
 
@@ -43,6 +45,10 @@ pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
 impl Part for Stage {
     fn effect(&mut self, _state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
+                self.alerts.pending.extend(told)
+            }
+            Effect::KeepMutes(mutes) => save("notice-mutes.json", mutes.to_json(), out),
             Effect::OpenTreeMenu(row) => chrome::menu::open(
                 self.anchor.unwrap_or(egui::pos2(32., 96.)),
                 Target::Row(row),
@@ -54,8 +60,15 @@ impl Part for Stage {
         None
     }
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        self.alerts.show(ctx, draw.state);
         self.anchor = ctx.data(|d| d.get_temp(anchor()));
         if !std::mem::replace(&mut self.restored, true) {
+            draw.out.extend(
+                fs::read(path("notice-mutes.json"))
+                    .ok()
+                    .and_then(|b| tsumugi_core::notices::Mutes::from_json(&b).ok())
+                    .map(Msg::MutesRestored),
+            );
             draw.out.extend(
                 fs::read(path("tree-organize.json"))
                     .ok()

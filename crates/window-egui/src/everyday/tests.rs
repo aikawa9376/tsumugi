@@ -11,3 +11,10 @@ fn a_kept_tree_returns_with_the_same_order() {
     assert!(matches!(restored,Msg::OrganizeRestored(t) if t.pinned_count()==1));
     assert!(restore_tree(b"bad").is_none());
 }
+
+#[test]
+fn the_legacy_window_or_a_focused_window_keeps_the_preview_quiet() {
+    assert!(alerts::eligible(false, 0));
+    assert!(!alerts::eligible(false, 1));
+    assert!(!alerts::eligible(true, 0));
+}

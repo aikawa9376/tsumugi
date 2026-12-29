@@ -51,6 +51,31 @@ pub fn notify_waiting(name: &str, why: &str) -> impl std::future::Future<Output 
     }
 }
 
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+#[cfg(unix)]
+use tsumugi_model::paths::window_socket;
+/// The numbers of the windows open in `windows`, lowest first: those whose
+/// socket takes a connection.
+#[cfg(unix)]
+pub fn open_numbers(windows: &Path) -> Vec<u32> {
+    let mut numbers: Vec<u32> = std::fs::read_dir(windows)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".sock")?.parse().ok())
+        .filter(|n| UnixStream::connect(window_socket(windows, *n)).is_ok())
+        .collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// None: no window here answers on a socket.
+#[cfg(windows)]
+pub fn open_numbers(_: &Path) -> Vec<u32> {
+    Vec::new()
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -62,20 +62,7 @@ pub fn ask(socket: &Path, request: &Request) -> std::io::Result<Response> {
     serde_json::from_str(&reply).map_err(std::io::Error::other)
 }
 
-/// The numbers of the windows open in `windows`, lowest first: those whose
-/// socket takes a connection.
-#[cfg(unix)]
-pub fn open_numbers(windows: &Path) -> Vec<u32> {
-    let mut numbers: Vec<u32> = std::fs::read_dir(windows)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".sock")?.parse().ok())
-        .filter(|n| UnixStream::connect(window_socket(windows, *n)).is_ok())
-        .collect();
-    numbers.sort_unstable();
-    numbers
-}
+pub use tsumugi_window_shared::alerts::open_numbers;
 
 /// What a window here stands in for a socket with.
 #[cfg(windows)]
@@ -85,12 +72,6 @@ pub struct Listener;
 #[cfg(windows)]
 pub fn ask(_: &Path, _: &Request) -> std::io::Result<Response> {
     Err(std::io::ErrorKind::Unsupported.into())
-}
-
-/// None: no window here answers on a socket.
-#[cfg(windows)]
-pub fn open_numbers(_: &Path) -> Vec<u32> {
-    Vec::new()
 }
 
 /// Ask each window open in `windows`, lowest number first, until one gives
