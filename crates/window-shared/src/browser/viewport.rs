@@ -9,14 +9,14 @@ use tsumugi_core::content::BrowserId;
 
 /// A size a page can be shown at, as Chrome's device toolbar names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Preset {
+pub struct Preset {
     pub id: &'static str,
     pub label: &'static str,
     pub width: u32,
     pub height: u32,
 }
 
-pub(super) const PRESETS: [Preset; 7] = [
+pub const PRESETS: [Preset; 7] = [
     Preset {
         id: "mobile-s",
         label: "Mobile S — 320 × 568",
@@ -67,7 +67,7 @@ thread_local! {
     static CHOSEN: RefCell<HashMap<BrowserId, &'static str>> = RefCell::new(HashMap::new());
 }
 
-pub(super) fn prune(open: &[BrowserId]) {
+pub fn prune(open: &[BrowserId]) {
     CHOSEN.with(|chosen| {
         chosen
             .borrow_mut()
@@ -76,20 +76,20 @@ pub(super) fn prune(open: &[BrowserId]) {
 }
 
 /// The preset by this id.
-pub(super) fn preset(id: &str) -> Option<Preset> {
+pub fn preset(id: &str) -> Option<Preset> {
     PRESETS.iter().copied().find(|p| p.id == id)
 }
 
 /// What an agent's device name means: a preset, or the page's room again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Device {
+pub enum Device {
     Preset(Preset),
     Responsive,
 }
 
 impl Device {
     /// The id `choose` takes.
-    pub(super) fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Self::Preset(preset) => preset.id,
             Self::Responsive => "responsive",
@@ -99,7 +99,7 @@ impl Device {
 
 /// The device `name` names, by a preset's id (`mobile-m`) or by its name
 /// without its size (`Mobile M`), in any case; or `Responsive`.
-pub(super) fn device(name: &str) -> Result<Device, String> {
+pub fn device(name: &str) -> Result<Device, String> {
     let wanted = name.trim().to_ascii_lowercase();
     let same = |other: &str| {
         let squash = |text: &str| {
@@ -130,13 +130,13 @@ pub(super) fn device(name: &str) -> Result<Device, String> {
 }
 
 /// The id of the preset the page `page` is shown at, or none for its room.
-pub(super) fn chosen(page: BrowserId) -> Option<&'static str> {
+pub fn chosen(page: BrowserId) -> Option<&'static str> {
     CHOSEN.with(|chosen| chosen.borrow().get(&page).copied())
 }
 
 /// Show `page` at the preset by this id, or at the size of its room when none
 /// is.
-pub(super) fn choose(page: BrowserId, id: &str) {
+pub fn choose(page: BrowserId, id: &str) {
     CHOSEN.with(|chosen| {
         let mut chosen = chosen.borrow_mut();
         match preset(id) {
@@ -149,7 +149,7 @@ pub(super) fn choose(page: BrowserId, id: &str) {
 /// Where the page is drawn in `room`, as `[x, y, width, height]`: at the
 /// size `preset` says, as far as the room holds it, centred across and at
 /// the top.
-pub(super) fn fit(room: [f64; 4], preset: Option<Preset>) -> [f64; 4] {
+pub fn fit(room: [f64; 4], preset: Option<Preset>) -> [f64; 4] {
     let Some(preset) = preset else {
         return room;
     };

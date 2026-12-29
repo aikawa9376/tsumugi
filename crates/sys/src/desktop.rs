@@ -124,6 +124,43 @@ pub fn read_clipboard() -> io::Result<Option<Clip>> {
     })
 }
 
+/// The clipboard in the forms a page chooses among, each empty when it is not
+/// offered.
+#[derive(Debug, Default)]
+pub struct Formats {
+    pub text: String,
+    pub html: String,
+    /// The image's type and bytes.
+    pub image: Option<(String, Vec<u8>)>,
+}
+
+pub fn read_clipboard_formats() -> io::Result<Formats> {
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty());
+    let types = String::from_utf8_lossy(&read_using(paste_command(wayland, None))?).into_owned();
+    let types: Vec<&str> = types.lines().map(str::trim).collect();
+    let read = |mime: &str| read_using(paste_command(wayland, Some(mime)));
+    let text = |mime: &str| read(mime).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let plain = TEXT_TYPES.iter().find(|t| types.contains(*t));
+    let images: Vec<&str> = types
+        .iter()
+        .copied()
+        .filter(|t| t.starts_with("image/"))
+        .collect();
+    let image = match wanted(&images) {
+        Some(Wanted::Image(mime)) => Some((mime.to_owned(), read(mime)?)),
+        _ => None,
+    };
+    Ok(Formats {
+        text: plain.map_or(Ok(String::new()), |mime| text(mime))?,
+        html: if types.contains(&"text/html") {
+            text("text/html")?
+        } else {
+            String::new()
+        },
+        image,
+    })
+}
+
 /// Translate the window's open/reveal/edit requests to a freedesktop opener.
 pub fn open_command(args: &[OsString]) -> Option<Command> {
     let target = match args {

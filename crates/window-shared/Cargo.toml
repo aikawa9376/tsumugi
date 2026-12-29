@@ -7,6 +7,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+serde.workspace = true
+sha2.workspace = true
 tracing.workspace = true
 tsumugi-connect.workspace = true
 tsumugi-core.workspace = true

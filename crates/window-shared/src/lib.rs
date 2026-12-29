@@ -1,5 +1,6 @@
 //! Desktop client facilities shared by the window front ends.
 pub mod bot_picture;
+pub mod browser;
 pub mod console_read;
 pub mod dialog;
 pub mod environments;

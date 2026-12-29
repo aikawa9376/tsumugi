@@ -6,6 +6,8 @@
 //! connects and says it is ready. A window's pages end with its connection.
 
 #[cfg(target_os = "linux")]
+pub mod launch;
+#[cfg(target_os = "linux")]
 pub mod pictures;
 mod runtime;
 

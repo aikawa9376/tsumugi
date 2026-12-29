@@ -2,13 +2,14 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use dioxus::prelude::ReadableExt;
 use tsumugi_core::content::{BrowserId, Opening, Tab};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::tree::nav::Page as Listed;
 use tsumugi_model::EnvironmentId;
+use tsumugi_window_shared::browser::closed::Closed;
 
 use crate::bridge::AppCtx;
 
@@ -99,57 +100,11 @@ pub(crate) fn reopen(app: AppCtx, environment: EnvironmentId, worktree: PathBuf)
     }
 }
 
-/// How many closed pages a worktree keeps to reopen.
-const KEPT: usize = 10;
-
-struct Page {
-    environment: EnvironmentId,
-    worktree: PathBuf,
-    url: String,
-}
-
-/// The pages closed in this run of the window, the last closed at the end.
-#[derive(Default)]
-pub(super) struct Closed(Vec<Page>);
-
-impl Closed {
-    /// Keep the page of `environment` under `worktree`, closed at `url`. A
-    /// page that shows nothing yet is not worth coming back to.
-    pub(super) fn close(&mut self, environment: EnvironmentId, worktree: PathBuf, url: String) {
-        if url.is_empty() || url == "about:blank" {
-            return;
-        }
-        let same = |p: &Page| p.environment == environment && p.worktree == worktree;
-        if self.0.iter().filter(|p| same(p)).count() >= KEPT
-            && let Some(oldest) = self.0.iter().position(same)
-        {
-            self.0.remove(oldest);
-        }
-        self.0.push(Page {
-            environment,
-            worktree,
-            url,
-        });
-    }
-
-    /// The address of the page closed last under `worktree` of
-    /// `environment`, which is no longer kept.
-    pub(super) fn reopen(
-        &mut self,
-        environment: &EnvironmentId,
-        worktree: &Path,
-    ) -> Option<String> {
-        let at = self
-            .0
-            .iter()
-            .rposition(|p| p.environment == *environment && p.worktree == worktree)?;
-        Some(self.0.remove(at).url)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+    use tsumugi_window_shared::browser::closed::KEPT;
 
     fn env(name: &str) -> EnvironmentId {
         EnvironmentId::new(name)

@@ -10,7 +10,7 @@ use tsumugi_core::content::BrowserId;
 use tsumugi_model::EnvironmentId;
 
 /// What the profile every page starts in is called.
-pub(super) const DEFAULT: &str = "Default";
+pub const DEFAULT: &str = "Default";
 
 /// How long a profile's name can be.
 const LONGEST: usize = 40;
@@ -24,7 +24,7 @@ thread_local! {
     static MADE: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn prune(open: &[BrowserId]) {
+pub fn prune(open: &[BrowserId]) {
     CHOSEN.with(|chosen| {
         chosen
             .borrow_mut()
@@ -33,12 +33,12 @@ pub(super) fn prune(open: &[BrowserId]) {
 }
 
 /// The profile page `id` is in, unless it is the default one.
-pub(super) fn chosen(id: BrowserId) -> Option<String> {
+pub fn chosen(id: BrowserId) -> Option<String> {
     CHOSEN.with(|chosen| chosen.borrow().get(&id).cloned())
 }
 
 /// Put page `id` in `profile`, the default one for none.
-pub(super) fn choose(id: BrowserId, profile: Option<String>) {
+pub fn choose(id: BrowserId, profile: Option<String>) {
     CHOSEN.with(|chosen| {
         let mut chosen = chosen.borrow_mut();
         match profile {
@@ -50,13 +50,13 @@ pub(super) fn choose(id: BrowserId, profile: Option<String>) {
 
 /// Put page `id` in the profile page `from` is in, as a page opened from it
 /// goes on as the same user.
-pub(super) fn inherit(from: BrowserId, id: BrowserId) {
+pub fn inherit(from: BrowserId, id: BrowserId) {
     choose(id, chosen(from));
 }
 
 /// The name a profile asked for goes by: `typed` without the space around
 /// it, if nothing else is called alike. Case does not tell two names apart.
-pub(super) fn named(typed: &str, existing: &[String]) -> Result<String, &'static str> {
+pub fn named(typed: &str, existing: &[String]) -> Result<String, &'static str> {
     let name = typed.trim();
     if name.is_empty() {
         return Err("Name the profile");
@@ -78,7 +78,7 @@ pub(super) fn named(typed: &str, existing: &[String]) -> Result<String, &'static
 /// the default profile's is the environment's own, as it was before profiles
 /// were, so what a user signed in to stays signed in. A name is length-
 /// prefixed so that no environment and name read as another pair.
-pub(super) fn digest(environment: &EnvironmentId, profile: Option<&str>) -> [u8; 32] {
+pub fn digest(environment: &EnvironmentId, profile: Option<&str>) -> [u8; 32] {
     let mut hash = Sha256::new();
     match profile {
         None => hash.update(environment.to_string().as_bytes()),
@@ -96,11 +96,7 @@ pub(super) fn digest(environment: &EnvironmentId, profile: Option<&str>) -> [u8;
 
 /// The folder under `root` that holds the website data of `profile` in
 /// `environment`.
-pub(super) fn directory(
-    root: &Path,
-    environment: &EnvironmentId,
-    profile: Option<&str>,
-) -> PathBuf {
+pub fn directory(root: &Path, environment: &EnvironmentId, profile: Option<&str>) -> PathBuf {
     root.join(
         digest(environment, profile)
             .iter()
@@ -126,11 +122,11 @@ fn write(path: &Path, names: &[String]) -> std::io::Result<()> {
 }
 
 fn file() -> PathBuf {
-    crate::paths::data_dir().join("tsumugi/browser-profiles.json")
+    tsumugi_model::paths::data_dir().join("tsumugi/browser-profiles.json")
 }
 
 /// The profiles made, in the order they were made.
-pub(super) fn made() -> Vec<String> {
+pub fn made() -> Vec<String> {
     MADE.with(|made| {
         made.borrow_mut()
             .get_or_insert_with(|| read(&file()))
@@ -139,7 +135,7 @@ pub(super) fn made() -> Vec<String> {
 }
 
 /// Make a profile called `typed`, and keep it.
-pub(super) fn make(typed: &str) -> Result<String, String> {
+pub fn make(typed: &str) -> Result<String, String> {
     make_in(&file(), typed)
 }
 

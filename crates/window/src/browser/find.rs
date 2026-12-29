@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use serde::Deserialize;
 use tsumugi_core::content::WindowId;
 
 use super::Page;
 use super::engine::PageView;
 use crate::icons::{Icon, IconView};
+use tsumugi_window_shared::browser::find::Outcome;
 
 pub(super) const SCRIPT: &str = include_str!("../../assets/js/browser-find.js");
 
@@ -32,25 +32,6 @@ pub(super) fn take(window: WindowId) -> bool {
         asked.retain(|w| *w != window);
         was
     })
-}
-
-/// What a search found.
-#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
-pub(super) struct Outcome {
-    found: bool,
-    total: usize,
-    ordinal: usize,
-}
-
-impl Outcome {
-    /// What the bar says of it.
-    pub(super) fn label(&self) -> String {
-        match (self.found, self.total, self.ordinal) {
-            (_, 0, _) | (false, ..) => "No matches".into(),
-            (true, total, 0) => format!("{total} matches"),
-            (true, total, at) => format!("{at} of {total}"),
-        }
-    }
 }
 
 /// Show the next match of `query` in the page `view` shows, or the previous
@@ -210,31 +191,6 @@ pub(super) fn Bar(window: WindowId, page: Searched, find: Find) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn outcome(found: bool, total: usize, ordinal: usize) -> Outcome {
-        Outcome {
-            found,
-            total,
-            ordinal,
-        }
-    }
-
-    #[test]
-    fn the_bar_says_how_far_through_the_matches_the_one_shown_is() {
-        assert_eq!(outcome(true, 12, 3).label(), "3 of 12");
-        assert_eq!(outcome(true, 12, 0).label(), "12 matches");
-        assert_eq!(outcome(false, 0, 0).label(), "No matches");
-        assert_eq!(outcome(false, 4, 0).label(), "No matches");
-    }
-
-    #[test]
-    fn what_the_script_answers_is_read() {
-        let answer = r#"{"found":true,"total":5,"ordinal":2}"#;
-        assert_eq!(
-            serde_json::from_str::<Outcome>(answer).unwrap(),
-            outcome(true, 5, 2)
-        );
-    }
 
     #[test]
     fn a_search_is_taken_once_by_the_window_it_was_asked_of() {
