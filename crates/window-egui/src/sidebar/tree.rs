@@ -121,6 +121,10 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
         ),
         Item::InTask(..) | Item::InProject(..) | Item::Gathered(..) => unreachable!(),
     };
+    // Its folder looks like a repository's.
+    if matches!(item.own(), Item::Project(..)) {
+        row.hue = Some("--hue-project");
+    }
     row.name = name;
     row.icon = icon;
     if let Item::Session(_, id) | Item::Waiting(_, id) = chat.as_ref().unwrap_or(item.own())

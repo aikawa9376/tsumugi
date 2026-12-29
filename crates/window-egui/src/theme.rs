@@ -9,6 +9,7 @@ use eframe::egui::{
     text::{LayoutJob, TextWrapping},
 };
 use fontdb::{Database, Family, Query};
+use tsumugi_core::icons::Icon;
 use tsumugi_term::{Palette, Rgb};
 use tsumugi_window_shared::themes;
 
@@ -65,6 +66,18 @@ pub fn emoji_font() -> Option<(PathBuf, u32)> {
 }
 static EMOJI: OnceLock<Option<(PathBuf, u32)>> = OnceLock::new();
 
+/// The colour of the kind of thing `icon` stands for. The icon alone carries
+/// it: arrows and totals stay quiet, so that a state is what stands out.
+pub fn kind(icon: Icon) -> Option<&'static str> {
+    Some(match icon {
+        Icon::LayoutDashboard => "--hue-project",
+        Icon::Folder | Icon::FolderOpen | Icon::GitBranch => "--hue-repo",
+        Icon::Message => "--hue-session",
+        Icon::Terminal2 | Icon::World | Icon::Link => "--hue-port",
+        Icon::File | Icon::FilePencil => "--hue-issue",
+        _ => return None,
+    })
+}
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Bold".into()))
 }
@@ -279,5 +292,16 @@ mod tests {
         assert_eq!(css("#fff"), Some(Color32::WHITE));
         assert_eq!(css("rgba(0,0,0,0.5)"), Some(Color32::from_black_alpha(128)));
         assert_eq!(css("red"), None);
+    }
+
+    #[test]
+    fn the_kinds_of_things_have_colours_of_their_own_and_arrows_none() {
+        let theme = Theme::apply(&egui::Context::default(), &Palette::default());
+        let kinds = [Icon::Folder, Icon::Message, Icon::Terminal2, Icon::File].map(kind);
+        let colours: std::collections::HashSet<_> =
+            kinds.iter().map(|name| theme.vars[name.unwrap()]).collect();
+        assert_eq!(colours.len(), kinds.len());
+        assert!(theme.vars.contains_key("--hue-project"));
+        assert_eq!(kind(Icon::ChevronDown), None);
     }
 }

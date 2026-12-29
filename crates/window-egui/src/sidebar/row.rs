@@ -62,6 +62,7 @@ pub struct Row {
     pub fold: bool,
     pub counts: Vec<Count>,
     pub agent: Option<tsumugi_model::Agent>,
+    pub hue: Option<&'static str>,
     depth: usize,
 }
 impl Row {
@@ -79,6 +80,7 @@ impl Row {
             fold: false,
             counts: Vec::new(),
             agent: None,
+            hue: None,
             depth: depth.min(12),
         }
     }
@@ -176,8 +178,11 @@ impl Row {
             };
             painter.circle_filled(center, size, colour);
         } else {
-            draw.pictures
-                .icon(ui, mark.unwrap_or(self.icon), icon, colour);
+            let ink = match (mark, self.hue.or_else(|| theme::kind(self.icon))) {
+                (None, Some(hue)) => theme.var(hue),
+                _ => colour,
+            };
+            draw.pictures.icon(ui, mark.unwrap_or(self.icon), icon, ink);
         }
         if let Some(bot) = &self.portrait {
             let size = bot_picture::ROW as f32;

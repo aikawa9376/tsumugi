@@ -164,7 +164,9 @@ impl Bar {
                                     draw.pictures
                                         .portrait(ui, draw.state, portrait, draw.theme, slot);
                                 } else {
-                                    draw.pictures.icon(ui, entry.icon, slot, draw.theme.quiet);
+                                    let ink = theme::kind(entry.icon)
+                                        .map_or(draw.theme.quiet, |hue| draw.theme.var(hue));
+                                    draw.pictures.icon(ui, entry.icon, slot, ink);
                                 }
                                 if let Some(tone) = entry.tone {
                                     ui.painter().circle_filled(
