@@ -8,7 +8,7 @@ use crate::link::{RemotePhase, RemoteStatus};
 
 /// How a page reaches its address.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Route {
+pub enum Route {
     /// Straight from this computer.
     Here,
     /// Through a forward to the loopback of the work machine `host`.
@@ -17,7 +17,7 @@ pub(super) enum Route {
 
 impl Route {
     /// Whether the page's address is out of reach now.
-    pub(super) fn is_away(&self) -> bool {
+    pub fn is_away(&self) -> bool {
         matches!(
             self,
             Self::Through {
@@ -30,7 +30,7 @@ impl Route {
 
 /// The port of the loopback address `url`, which is the loopback of the work
 /// machine for an environment on one.
-pub(super) fn loopback_port(url: &str) -> Option<u16> {
+pub fn loopback_port(url: &str) -> Option<u16> {
     let (_, rest) = url.split_once("://")?;
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (host, port) = rest[..end].rsplit_once(':')?;
@@ -41,7 +41,7 @@ pub(super) fn loopback_port(url: &str) -> Option<u16> {
 /// How a page of an environment that stands as `status` with its work
 /// machine reaches `url`: only the loopback of a work machine is reached
 /// through it.
-pub(super) fn route(status: Option<&RemoteStatus>, url: &str) -> Route {
+pub fn route(status: Option<&RemoteStatus>, url: &str) -> Route {
     match status {
         Some(status) if loopback_port(url).is_some() => Route::Through {
             host: status.host.clone(),
@@ -53,7 +53,7 @@ pub(super) fn route(status: Option<&RemoteStatus>, url: &str) -> Route {
 
 /// How a page is loaded again.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Reload<'a> {
+pub enum Reload<'a> {
     /// As it is: its address does not depend on a forward.
     InPlace,
     /// At `home`, the work machine's own address, through a forward made
@@ -65,7 +65,7 @@ pub(super) enum Reload<'a> {
 /// the view shows nothing (`blank`) or something. A forward is gone with the
 /// connection that made it, so a page loaded through one, and one that never
 /// loaded for lack of one, are loaded at their address again.
-pub(super) fn reload(home: &str, blank: bool) -> Reload<'_> {
+pub fn reload(home: &str, blank: bool) -> Reload<'_> {
     if home.is_empty() || (!blank && loopback_port(home).is_none()) {
         Reload::InPlace
     } else {
@@ -78,19 +78,19 @@ pub(super) fn reload(home: &str, blank: bool) -> Reload<'_> {
 /// address of a page that went through it must still be told as the work
 /// machine's own.
 #[derive(Debug, Default)]
-pub(super) struct Ports(HashMap<u16, u16>);
+pub struct Ports(HashMap<u16, u16>);
 
 impl Ports {
     /// `url` as the environment itself writes it. `work_port` says which
     /// port of the work machine a forwarded `local` one reaches while it is
     /// connected.
-    pub(super) fn shown(&mut self, url: &str, work_port: impl Fn(u16) -> Option<u16>) -> String {
+    pub fn shown(&mut self, url: &str, work_port: impl Fn(u16) -> Option<u16>) -> String {
         if let Some(local) = loopback_port(url)
             && let Some(work) = work_port(local)
         {
             self.0.insert(local, work);
         }
-        super::shown_address(url, |local| {
+        super::address::shown_address(url, |local| {
             work_port(local).or_else(|| self.0.get(&local).copied())
         })
     }
