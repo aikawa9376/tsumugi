@@ -1,6 +1,6 @@
 use super::*;
 use egui::{Event, ImeEvent};
-use tsumugi_model::Key;
+
 use tsumugi_nvim::notation;
 
 fn target(view: &ViewState) -> Option<&Tab> {
@@ -121,19 +121,14 @@ pub fn input(ctx: &egui::Context, state: &mut State, events: &mut Vec<Event>) ->
                 k
             }
             Event::Copy | Event::Cut => {
-                if matches!(event, Event::Copy)
-                    && let Some(e) = state.terminals.0.borrow().entries.get(tab)
-                    && let (Some(p), Some(range)) = (&e.pane, e.selection)
-                {
-                    ctx.copy_text(selected(&p.screen(), range));
-                    continue;
+                if let Some(e) = state.terminals.0.borrow().entries.get(tab) {
+                    if let Some(r) = &e.reader {
+                        r.copy();
+                    } else if let (Some(p), Some(range)) = (&e.pane, e.selection) {
+                        ctx.copy_text(selected(&p.screen(), range));
+                    }
                 }
-                Key::new(if matches!(event, Event::Copy) {
-                    "c"
-                } else {
-                    "x"
-                })
-                .ctrl()
+                continue;
             }
             Event::Ime(ImeEvent::Preedit { text, .. }) => {
                 if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
@@ -173,4 +168,63 @@ pub fn input(ctx: &egui::Context, state: &mut State, events: &mut Vec<Event>) ->
         });
     }
     true
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Clipboard {
+    Copy,
+    Cut,
+    Paste,
+}
+pub(super) fn clipboard(k: egui::Key, m: egui::Modifiers, terminal: bool) -> Option<Clipboard> {
+    use egui::Key::*;
+    if m.alt {
+        return None;
+    }
+    if k == Insert {
+        if m.shift {
+            return Some(Clipboard::Paste);
+        }
+        if m.ctrl {
+            return Some(Clipboard::Copy);
+        }
+    }
+    if m.mac_cmd || m.ctrl && (m.shift || !terminal) {
+        match k {
+            C => Some(Clipboard::Copy),
+            X => Some(Clipboard::Cut),
+            V => Some(Clipboard::Paste),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, editing: bool) {
+    let terminal = !editing
+        && state.view.content.focus == Area::Console
+        && target(&state.view).is_some()
+        && tsumugi_core::overlay::holder(&state.view).is_none();
+    events.retain_mut(|e| {
+        let Event::Key {
+            key,
+            modifiers,
+            pressed: true,
+            ..
+        } = e
+        else {
+            return true;
+        };
+        match clipboard(*key, *modifiers, terminal) {
+            Some(Clipboard::Copy) => *e = Event::Copy,
+            Some(Clipboard::Cut) => *e = Event::Cut,
+            Some(Clipboard::Paste) => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                return false;
+            }
+            None => {}
+        }
+        true
+    });
 }

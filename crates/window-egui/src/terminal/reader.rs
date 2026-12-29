@@ -8,13 +8,14 @@ use tsumugi_nvim::{Embedded, Event};
 use unicode_segmentation::UnicodeSegmentation;
 
 enum Command {
+    Copy,
     Input(String),
     Resize(u16, u16),
 }
 enum Update {
     Frame(Screen, bool),
     Lines(usize),
-    Top(usize),
+    Top(usize, usize),
     Copy(String),
     Action(String),
     End(String),
@@ -25,6 +26,7 @@ pub(super) struct Reader {
     screen: Option<Screen>,
     normal: bool,
     top: usize,
+    left: usize,
     lines: usize,
     dims: (u16, u16),
 }
@@ -78,13 +80,14 @@ impl Reader {
                     tokio::select!{
                         cmd=commands.recv()=>match cmd{
                             None=>{let _=n.quit().await;break;}
+                            Some(Command::Copy)=>if let Ok(Some(text))=n.selection(false).await{publish(Update::Copy(text));},
                             Some(Command::Input(k))=>n.input(&k).await.map_err(|e|e.to_string())?,
                             Some(Command::Resize(x,y))=>n.resize(x,y).await.map_err(|e|e.to_string())?,
                         },
                         ev=rx.recv()=>match ev{
                             None=>break,
                             Some(Event::Redraw)=>{let state=n.state();publish(Update::Frame(state.screen(),state.mode()=="normal"));}
-                            Some(Event::Scrolled{top,..})=>publish(Update::Top(top)),
+                            Some(Event::Scrolled{top,left})=>publish(Update::Top(top,left)),
                             Some(Event::Yank{text,..})=>publish(Update::Copy(text)),
                             Some(Event::Action(name))=>publish(Update::Action(name)),
                             _=>{}
@@ -107,6 +110,7 @@ impl Reader {
             screen: None,
             normal: true,
             top: 0,
+            left: 0,
             lines: 0,
         }
     }
@@ -127,6 +131,16 @@ impl Reader {
     }
     pub fn input(&self, keys: String) {
         let _ = self.send.send(Command::Input(keys));
+    }
+    pub fn copy(&self) {
+        let _ = self.send.send(Command::Copy);
+    }
+    pub fn click(&self, p: &Pane, col: usize, row: usize) {
+        if let Some(y) =
+            (self.top + row).checked_sub(self.lines.saturating_sub(p.dims().1 as usize))
+        {
+            p.click(self.left + col, y);
+        }
     }
     pub fn scroll(&self, lines: i32, p: &Pane) {
         if p.takes_mouse()
@@ -161,7 +175,10 @@ impl Reader {
                     self.screen = Some(screen);
                     self.normal = normal;
                 }
-                Update::Top(top) => self.top = top,
+                Update::Top(top, left) => {
+                    self.top = top;
+                    self.left = left;
+                }
                 Update::Lines(lines) => self.lines = lines,
                 Update::Copy(text) => ui.ctx().copy_text(text),
                 Update::Action(name) => {

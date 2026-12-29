@@ -56,3 +56,13 @@ fn launch_and_release_do_not_grant_permission_to_end_a_session() {
     assert!(crate::client::allowed(&Request::TerminalClosed { id: 42 }));
     assert!(!crate::client::allowed(&Request::Relist));
 }
+
+#[test]
+fn vim_control_letters_stay_keys_and_shift_uses_clipboard() {
+    use egui::{Key, Modifiers};
+    for key in [Key::C, Key::V, Key::X] {
+        assert!(keys::clipboard(key, Modifiers::CTRL, true).is_none());
+        assert!(keys::clipboard(key, Modifiers::CTRL | Modifiers::SHIFT, true).is_some());
+        assert!(keys::clipboard(key, Modifiers::CTRL, false).is_some());
+    }
+}

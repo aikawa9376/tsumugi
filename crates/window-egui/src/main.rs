@@ -51,6 +51,7 @@ impl eframe::App for App {
             m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
         });
         let mut skip_text = false;
+        terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
         if !editing && terminal::input(ctx, &mut self.state, &mut raw.events) {
             return;
         }
@@ -158,6 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::read()?;
     let native = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
+        clipboard_shortcuts: false,
         viewport: egui::ViewportBuilder::default()
             .with_app_id("tsumugi-egui")
             .with_inner_size([1200., 800.]),

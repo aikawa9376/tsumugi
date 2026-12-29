@@ -15,7 +15,7 @@ use eframe::{
     egui_wgpu::RenderState,
 };
 use felis_render_core::SelectionRange;
-pub use keys::input;
+pub use keys::{input, shortcuts};
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap},
@@ -463,8 +463,12 @@ impl Entry {
                     return;
                 }
             }
-            if r.clicked() && self.reader.is_none() && p.takes_mouse() {
-                p.click(col, row);
+            if r.clicked() && p.takes_mouse() {
+                if let Some(r) = &self.reader {
+                    r.click(p, col, row)
+                } else {
+                    p.click(col, row);
+                }
             }
             if let Some(from) = self.drag
                 && (r.dragged() || r.drag_stopped())
