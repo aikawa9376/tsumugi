@@ -142,6 +142,15 @@ pub(crate) fn use_active_frame() -> Memo<u64> {
     use_context::<ActiveFrame>().0
 }
 
+fn visible_consoles<'a>(
+    woke: &mut Vec<Tab>,
+    shown: impl IntoIterator<Item = &'a Tab>,
+    conversation: impl Fn(&Tab) -> bool,
+) {
+    let consoles: Vec<_> = shown.into_iter().filter(|tab| !conversation(tab)).collect();
+    woke.retain(|tab| consoles.contains(&tab));
+}
+
 /// Coalesce wakeups into at most one redraw a frame, and only for the panes
 /// on screen; another pane is drawn afresh when it is shown. The images a
 /// console drew are kept, and a shell that has exited has its windows
@@ -155,7 +164,7 @@ async fn redraw_woken(
     mut woken: mpsc::UnboundedReceiver<Tab>,
 ) {
     let mut drawn_at = None;
-    while let Some(woke) = next_wakeups(&mut woken, &mut drawn_at, |tab| {
+    while let Some(mut woke) = next_wakeups(&mut woken, &mut drawn_at, |tab| {
         panes.borrow().get(tab).is_some_and(|p| p.grid_watched())
     })
     .await
@@ -183,14 +192,17 @@ async fn redraw_woken(
                 close_shell(app, &panes, environment, *id);
             }
         }
-        let on_screen = app
-            .content
-            .peek()
-            .windows
-            .current()
-            .is_some_and(|t| t.windows().iter().any(|w| woke.contains(&w.shows)));
-        if on_screen {
-            frames.redraw(app.content.peek().active(), &woke);
+        let content = app.content.peek();
+        let Some(layout) = content.windows.current() else {
+            continue;
+        };
+        visible_consoles(
+            &mut woke,
+            layout.windows().iter().map(|w| &w.shows),
+            |tab| content.conversation(tab),
+        );
+        if !woke.is_empty() {
+            frames.redraw(content.active(), &woke);
             drawn.notify_one();
         }
     }
@@ -214,7 +226,13 @@ impl crate::shell::Ui {
 /// looks at the screen.
 pub(crate) fn use_redraws_told(app: AppCtx) {
     let frame = use_active_frame();
-    let active = use_memo(move || app.content.read().active().cloned());
+    let active = use_memo(move || {
+        let content = app.content.read();
+        content
+            .active()
+            .filter(|tab| !content.conversation(tab))
+            .cloned()
+    });
     use_effect(move || {
         let _ = frame();
         if let Some(tab @ Tab::Session(_, id)) = &*active.read() {
