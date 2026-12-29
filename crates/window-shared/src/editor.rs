@@ -102,10 +102,10 @@ pub fn install_shown(
 /// answer, the environment the instance is bound to, and whether a window
 /// of it opened, which lists every environment kept.
 #[derive(Debug)]
-pub(crate) struct Instance {
-    pub(crate) windows: PathBuf,
-    pub(crate) binding: Option<Binding>,
-    pub(crate) lists: bool,
+pub struct Instance {
+    pub windows: PathBuf,
+    pub binding: Option<Binding>,
+    pub lists: bool,
 }
 
 impl Instance {
@@ -134,7 +134,7 @@ impl Instance {
 /// first for a session of no environment, then those of each instance bound
 /// to that environment or listing it, as every window lists each environment
 /// kept unarchived.
-pub(crate) fn offered(
+pub fn offered(
     scope: Option<&str>,
     work: &str,
     own: PathBuf,
@@ -184,10 +184,10 @@ pub fn cli(args: &[String]) -> i32 {
     };
     let scope = std::env::var("TSUMUGI_ENVIRONMENT").ok();
     let work_instance =
-        std::env::var("TSUMUGI_WORK_INSTANCE").unwrap_or_else(|_| crate::paths::instance());
+        std::env::var("TSUMUGI_WORK_INSTANCE").unwrap_or_else(|_| tsumugi_model::paths::instance());
     let candidates = {
-        let instances = crate::paths::state_dir().join("tsumugi/instances");
-        let mut states = vec![crate::paths::state_dir().join("tsumugi")];
+        let instances = tsumugi_model::paths::state_dir().join("tsumugi/instances");
+        let mut states = vec![tsumugi_model::paths::state_dir().join("tsumugi")];
         states.extend(
             std::fs::read_dir(instances)
                 .into_iter()

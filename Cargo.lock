@@ -8406,6 +8406,7 @@ name = "tsumugi-window-shared"
 version = "0.0.0"
 dependencies = [
  "fontdb",
+ "libc",
  "qrcodegen",
  "serde",
  "serde_json",

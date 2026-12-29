@@ -9,6 +9,7 @@ pub mod client_settings;
 pub mod connector_callback;
 pub mod console_read;
 pub mod dialog;
+pub mod editor;
 pub mod environments;
 pub mod installed_fonts;
 pub mod issues;
@@ -31,6 +32,7 @@ pub mod schedules;
 pub mod serving;
 pub mod settings_edit;
 pub mod themes;
+pub mod window_socket;
 pub mod worktrees;
 
 pub mod summary;

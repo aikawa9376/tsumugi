@@ -181,6 +181,11 @@ impl Hub {
             }
         }
         if live != store.live {
+            // Something may have been typed into it before.
+            out.extend(
+                live.difference(&store.live)
+                    .map(|(env, id)| Msg::InputMayHold(Tab::Session(env.clone(), id.clone()))),
+            );
             store.live = live.clone();
             out.push(Msg::PanesLive(live));
         }

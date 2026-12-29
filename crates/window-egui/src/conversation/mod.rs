@@ -10,6 +10,7 @@ mod rows;
 #[cfg(test)]
 mod tests;
 mod thumb;
+pub mod tiles;
 mod view;
 use crate::{client::State, sidebar::Draw};
 use eframe::egui::{self, Key, Modifiers};
@@ -212,6 +213,18 @@ impl Editors {
             .entry(tab.clone())
             .or_default()
             .start_writing = true;
+    }
+    /// Puts `text` after what is written for `tab`.
+    pub fn add(&self, tab: &Tab, text: &str) {
+        let mut editors = self.0.borrow_mut();
+        let editor = editors.entry(tab.clone()).or_default();
+        if !editor.text.is_empty() {
+            editor.text.push('\n');
+        }
+        editor.text.push_str(text);
+        if let Some(field) = &editor.field {
+            field.replace(&editor.text);
+        }
     }
     pub fn empty(&self, tab: &Tab) -> bool {
         self.0.borrow().get(tab).is_some_and(prompt::Editor::empty)

@@ -62,7 +62,7 @@ pub fn ask(socket: &Path, request: &Request) -> std::io::Result<Response> {
     serde_json::from_str(&reply).map_err(std::io::Error::other)
 }
 
-pub use tsumugi_window_shared::alerts::open_numbers;
+pub use crate::alerts::open_numbers;
 
 /// What a window here stands in for a socket with.
 #[cfg(windows)]
@@ -128,14 +128,35 @@ fn claim_with(
     if open_numbers(windows).is_empty() {
         before_first()?;
     }
-    for number in 1.. {
+    free(windows, 1).map(Some)
+}
+
+/// The first number a window of the new program holds while the old one is
+/// what opens by default: every old window comes before it, for what the
+/// first alone does.
+pub const BESIDE: u32 = 1001;
+
+/// Claim a number from [`BESIDE`] up in `windows`.
+#[cfg(unix)]
+pub fn claim_beside(windows: &Path) -> std::io::Result<Claimed> {
+    std::fs::create_dir_all(windows)?;
+    let turn = std::fs::File::open(windows)?;
+    turn.lock()?;
+    free(windows, BESIDE)
+}
+
+/// Bind the lowest number from `first` no window answers on; the folder is
+/// locked meanwhile.
+#[cfg(unix)]
+fn free(windows: &Path, first: u32) -> std::io::Result<Claimed> {
+    for number in first.. {
         let socket = window_socket(windows, number);
         if UnixStream::connect(&socket).is_ok() {
             continue;
         }
         let _ = std::fs::remove_file(&socket);
         let listener = Listener::bind(&socket)?;
-        return Ok(Some(Claimed { number, listener }));
+        return Ok(Claimed { number, listener });
     }
     unreachable!("a number is free")
 }
@@ -182,18 +203,18 @@ pub fn open_window(new: bool) -> std::io::Result<bool> {
 }
 
 /// The number this process's window holds; 1 for one that claimed none.
-pub(crate) fn number() -> u32 {
+pub fn number() -> u32 {
     CLAIMED.get().copied().unwrap_or(1)
 }
 
 /// Where this process's window keeps `name` from one run to the next, under
 /// the number it holds.
-pub(crate) fn kept_path(name: &str) -> PathBuf {
+pub fn kept_path(name: &str) -> PathBuf {
     tsumugi_model::paths::window_state(&windows(), number()).join(name)
 }
 
 /// The socket this process's window answers on, taken once.
-pub(crate) fn take_listener() -> Option<Listener> {
+pub fn take_listener() -> Option<Listener> {
     LISTENER.lock().unwrap_or_else(|p| p.into_inner()).take()
 }
 
@@ -393,6 +414,17 @@ mod tests {
             claim(&windows, true)
         });
         assert_eq!(replacement.unwrap().unwrap().number, 1);
+    }
+
+    #[test]
+    fn a_window_beside_the_old_ones_leaves_them_the_first_numbers() {
+        let (_dir, windows) = temp_windows();
+        let beside = claim_beside(&windows).unwrap();
+        assert_eq!(beside.number, BESIDE);
+        let old = claim(&windows, true).unwrap().unwrap();
+        assert_eq!(old.number, 1);
+        assert_eq!(claim_beside(&windows).unwrap().number, BESIDE + 1);
+        assert!(first_open(&windows, old.number));
     }
 
     #[tokio::test]

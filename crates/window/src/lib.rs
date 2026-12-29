@@ -30,7 +30,7 @@ pub use tsumugi_core::file_icons;
 use tsumugi_core::fonts;
 pub use tsumugi_model::files;
 mod details;
-pub mod editor;
+pub use tsumugi_window_shared::editor;
 mod environments;
 mod feed;
 mod hosts;
@@ -95,7 +95,7 @@ mod tree;
 mod view;
 pub mod viewers;
 pub use tsumugi_core::zoom;
-mod window_socket;
+use tsumugi_window_shared::window_socket;
 
 pub use build::Build;
 pub use shell::launch;

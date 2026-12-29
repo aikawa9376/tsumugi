@@ -2,7 +2,10 @@ use crate::client::State;
 use eframe::egui;
 use std::fs::{self, File};
 use tsumugi_model::paths;
-use tsumugi_window_shared::alerts::{notify_waiting, open_numbers};
+use tsumugi_window_shared::{
+    alerts::{notify_waiting, open_numbers},
+    window_socket::BESIDE,
+};
 
 #[derive(Default)]
 pub struct Alerts {
@@ -42,7 +45,8 @@ impl Alerts {
         }
         let focused = ctx.input(|i| i.focused);
         runtime.spawn(async move {
-            let legacy = open_numbers(&paths::windows_dir(&paths::instance_state())).len();
+            let open = open_numbers(&paths::windows_dir(&paths::instance_state()));
+            let legacy = open.iter().filter(|n| **n < BESIDE).count();
             if eligible(focused, legacy) {
                 for (name, why) in pending {
                     notify_waiting(&name, &why).await

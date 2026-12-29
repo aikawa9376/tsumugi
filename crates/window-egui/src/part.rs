@@ -57,6 +57,7 @@ pub fn all() -> Vec<Box<dyn Part>> {
     vec![
         crate::everyday::part(),
         crate::work::part(),
+        crate::socket::part(),
         crate::details::part(),
         crate::review::part(),
         crate::viewers::part(),

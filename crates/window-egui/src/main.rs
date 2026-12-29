@@ -28,6 +28,7 @@ mod review;
 mod settings;
 mod shell;
 mod sidebar;
+mod socket;
 use options::Options;
 mod input;
 mod tabs;
