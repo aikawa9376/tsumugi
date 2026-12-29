@@ -326,53 +326,59 @@ impl Keys {
                 send("", &[]);
                 return;
             }
-            // Screenshots already offered as PNG need no GTK-thread decode.
             clipboard.request_contents(
-                &gdk::Atom::intern("image/png"),
-                move |clipboard, selection| match selection.length() {
-                    n if n > LIMIT as i32 => (),
-                    n if n > 0 => send("", &selection.data()),
-                    _ => other_formats(clipboard, send),
+                &gdk::Atom::intern("text/html"),
+                move |clipboard, selection| {
+                    if selection.length() > LIMIT as i32 {
+                        send("", &[]);
+                        return;
+                    }
+                    let html = if selection.length() > 0 {
+                        selection.data()
+                    } else {
+                        Vec::new()
+                    };
+                    request_png(clipboard, move |png| {
+                        let html = std::str::from_utf8(&html)
+                            .unwrap_or_default()
+                            .trim_end_matches('\0');
+                        send(html, png);
+                    });
                 },
             );
         });
     }
 }
 
-fn other_formats(clipboard: &gtk::Clipboard, send: impl FnOnce(&str, &[u8]) + 'static) {
+fn request_png(clipboard: &gtk::Clipboard, send: impl FnOnce(&[u8]) + 'static) {
     use gtk::{gdk, gio};
     use tsumugi_cef::pictures::LIMIT;
-    clipboard.request_image(move |clipboard, image| {
-        if let Some(image) = image {
-            let stream = gio::MemoryOutputStream::new_resizable();
-            let output = stream.clone();
-            image.save_to_streamv_async(
-                &stream,
-                "png",
-                &[],
-                gio::Cancellable::NONE,
-                move |result| {
-                    if result.is_ok() && output.close(gio::Cancellable::NONE).is_ok() {
-                        send("", &output.steal_as_bytes());
-                    }
-                },
-            );
-        } else {
-            clipboard.request_contents(&gdk::Atom::intern("text/html"), move |_, selection| {
-                let html = if (1..=LIMIT as i32).contains(&selection.length()) {
-                    selection.data()
-                } else {
-                    Vec::new()
-                };
-                send(
-                    std::str::from_utf8(&html)
-                        .unwrap_or_default()
-                        .trim_end_matches('\0'),
+    // Screenshots already offered as PNG need no GTK-thread decode.
+    clipboard.request_contents(
+        &gdk::Atom::intern("image/png"),
+        move |clipboard, selection| match selection.length() {
+            n if n > LIMIT as i32 => send(&[]),
+            n if n > 0 => send(&selection.data()),
+            _ => clipboard.request_image(move |_, image| {
+                let Some(image) = image else { return send(&[]) };
+                let stream = gio::MemoryOutputStream::new_resizable();
+                let output = stream.clone();
+                image.save_to_streamv_async(
+                    &stream,
+                    "png",
                     &[],
+                    gio::Cancellable::NONE,
+                    move |result| {
+                        if result.is_ok() && output.close(gio::Cancellable::NONE).is_ok() {
+                            send(&output.steal_as_bytes());
+                        } else {
+                            send(&[]);
+                        }
+                    },
                 );
-            });
-        }
-    });
+            }),
+        },
+    );
 }
 
 #[test]

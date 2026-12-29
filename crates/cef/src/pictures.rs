@@ -126,6 +126,16 @@ fn paste_size(lengths: [usize; 3]) -> Option<usize> {
         .filter(|n| (1..=LIMIT).contains(n))
 }
 
+fn offered([plain, html, png]: [usize; 3]) -> [usize; 3] {
+    if html > LIMIT.saturating_sub(plain) {
+        [plain, 0, 0]
+    } else if png > LIMIT.saturating_sub(plain).saturating_sub(html) {
+        [plain, html, 0]
+    } else {
+        [plain, html, png]
+    }
+}
+
 pub fn paste(
     page: crate::PageId,
     id: u64,
@@ -133,11 +143,15 @@ pub fn paste(
     html: &str,
     png: &[u8],
 ) -> io::Result<(Ask, File)> {
-    let lengths = [text.len(), html.len(), png.len()];
+    let lengths = offered([text.len(), html.len(), png.len()]);
     let len = paste_size(lengths).ok_or(io::ErrorKind::InvalidInput)?;
     let file = allocate(len as i32)?;
     let mut offset = 0;
-    for bytes in [text.as_bytes(), html.as_bytes(), png] {
+    for bytes in [
+        text.as_bytes(),
+        &html.as_bytes()[..lengths[1]],
+        &png[..lengths[2]],
+    ] {
         file.write_all_at(bytes, offset)?;
         offset += bytes.len() as u64;
     }

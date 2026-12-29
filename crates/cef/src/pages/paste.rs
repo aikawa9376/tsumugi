@@ -72,6 +72,8 @@ impl Own {
         {
             return;
         }
+        // Chromium decodes and re-encodes the image before acknowledging it.
+        let timeout = if payload.png.is_empty() { 1000 } else { 5000 };
         payload.send(&frame, id, false);
         self.with(|page| {
             if let Some(p) = &mut page.paste {
@@ -81,7 +83,7 @@ impl Own {
         post_delayed_task(
             ThreadId::UI,
             Some(&mut Expired::new(self.clone(), id)),
-            1000,
+            timeout,
         );
     }
 
