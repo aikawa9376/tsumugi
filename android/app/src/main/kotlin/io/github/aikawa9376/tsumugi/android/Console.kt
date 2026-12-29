@@ -120,7 +120,21 @@ internal fun consoleUnavailable(live: Boolean, supported: Boolean): String? = wh
     else -> null
 }
 
-internal fun consoleBackoff() = Backoff(4_000L, 16_000L)
+internal fun consoleFontSize(size: Int) = size.coerceIn(9, 16)
+
+internal class ConsoleBackoff(followUp: Boolean, manual: Boolean) {
+    private val normal = Backoff(4_000L, 16_000L)
+    private val early = when {
+        !followUp -> emptyList()
+        manual -> listOf(CONSOLE_KEY_SETTLE_MS, 1_000L, 2_000L)
+        else -> listOf(1_000L, 2_000L)
+    }.iterator()
+
+    fun next(changed: Boolean) = if (early.hasNext()) early.next() else normal.next(changed)
+}
+
+internal fun consoleBackoff(followUp: Boolean = false, manual: Boolean = false) =
+    ConsoleBackoff(followUp, manual)
 
 /** Time a typed key is given to show before the screen is read again. */
 internal const val CONSOLE_KEY_SETTLE_MS = 350L

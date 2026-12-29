@@ -1,16 +1,13 @@
 package io.github.aikawa9376.tsumugi.android
 
+import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,14 +18,19 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,20 +54,24 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import io.github.aikawa9376.tsumugi.core.ConsoleScreen
 import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+
+private enum class ConsoleRefresh { Open, Manual, Input }
 
 /** A terminal's own colours, which the console keeps whatever the app's theme is. */
 private const val CONSOLE_FOREGROUND = 0xD8D8DCu
@@ -73,7 +79,7 @@ private const val CONSOLE_BACKGROUND = 0x1B1B1Fu
 
 private fun rgb(value: UInt): Color = Color(0xFF000000L or value.toLong())
 
-private fun consoleText(screen: ConsoleScreen): AnnotatedString = buildAnnotatedString {
+internal fun consoleText(screen: ConsoleScreen): AnnotatedString = buildAnnotatedString {
     screen.lines.forEachIndexed { index, line ->
         if (index > 0) append('\n')
         for (span in line.spans) {
@@ -134,18 +140,35 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
     val available = console != null && console.available && source != null
     val actions = console?.actions
     var view by remember(source?.session) { mutableStateOf(ConsoleView()) }
-    var refresh by remember { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(source, available, refresh) {
-        if (!available || actions == null) return@LaunchedEffect
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val backoff = consoleBackoff()
-            while (true) {
-                view = view.reading()
-                val outcome = actions.read(source)
-                val changed = view.linesChanged(outcome)
-                view = view.read(outcome)
-                delay(backoff.next(changed))
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("console", Context.MODE_PRIVATE) }
+    var fontSize by remember(preferences) {
+        mutableIntStateOf(consoleFontSize(preferences.getInt("fontSize", 11)))
+    }
+    fun resize(delta: Int) {
+        fontSize = consoleFontSize(fontSize + delta)
+        preferences.edit().putInt("fontSize", fontSize).apply()
+    }
+    val output = remember(view.screen?.lines) { view.screen?.let(::consoleText) }
+    val refresh = remember(source) {
+        MutableSharedFlow<ConsoleRefresh>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    }
+    if (available && source != null && actions != null) {
+        ForegroundPolling(source, actions) {
+            refresh.onStart { emit(ConsoleRefresh.Open) }.collectLatest { reason ->
+                val backoff = consoleBackoff(reason != ConsoleRefresh.Open, reason == ConsoleRefresh.Manual)
+                if (reason == ConsoleRefresh.Input) delay(CONSOLE_KEY_SETTLE_MS)
+                while (true) {
+                    view = view.reading()
+                    val outcome = try {
+                        actions.read(source)
+                    } finally {
+                        view = view.copy(reading = false)
+                    }
+                    val changed = view.linesChanged(outcome)
+                    view = view.read(outcome)
+                    delay(backoff.next(changed))
+                }
             }
         }
     }
@@ -164,8 +187,7 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
             view = view.sent(outcome)
             if (outcome == ConsoleSendOutcome.Sent || outcome is ConsoleSendOutcome.Unconfirmed) {
                 if (key == null && draft == text) draft = ""
-                delay(CONSOLE_KEY_SETTLE_MS)
-                refresh++
+                refresh.tryEmit(ConsoleRefresh.Input)
             }
         }
     }
@@ -179,7 +201,7 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                 ) {
                     IconButton(onClick = onClose) { WorkspaceIcon(R.drawable.ic_x, description = "Close the console") }
                     Column(Modifier.weight(1f)) {
-                        Text("Console", style = MaterialTheme.typography.titleMedium)
+                        Text("Console", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         Text(
                             session.name,
                             style = MaterialTheme.typography.bodySmall,
@@ -187,11 +209,22 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                             maxLines = 1,
                         )
                     }
+                    IconButton(onClick = { resize(-1) }, enabled = fontSize > consoleFontSize(fontSize - 1)) {
+                        Text("A−")
+                    }
+                    IconButton(onClick = { resize(1) }, enabled = fontSize < consoleFontSize(fontSize + 1)) {
+                        Text("A+")
+                    }
+                    TextButton(
+                        onClick = { output?.let { copyToClipboard(context, it.text, "Console") } },
+                        enabled = output != null,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) { Text("Copy all", maxLines = 1) }
                     if (view.reading) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
                     IconButton(
-                        onClick = { refresh++ },
+                        onClick = { refresh.tryEmit(ConsoleRefresh.Manual) },
                         enabled = available && !view.reading,
                     ) { WorkspaceIcon(R.drawable.ic_refresh, description = "Refresh the console") }
                 }
@@ -213,7 +246,7 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                ConsoleScreenView(view.screen, view.stale(available), Modifier.weight(1f).fillMaxWidth())
+                ConsoleScreenView(output, fontSize, view.stale(available), Modifier.weight(1f).fillMaxWidth())
                 view.keyNote?.let {
                     Text(
                         it,
@@ -297,35 +330,42 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
 
 /** The rows as drawn, small and monospace; wide screens scroll sideways rather than wrap. */
 @Composable
-private fun ConsoleScreenView(screen: ConsoleScreen?, stale: Boolean, modifier: Modifier) {
+private fun ConsoleScreenView(text: AnnotatedString?, fontSize: Int, stale: Boolean, modifier: Modifier) {
     val terminal = Modifier.background(rgb(CONSOLE_BACKGROUND))
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    val shown = screen != null
-    // The prompt is at the bottom; open there once, then leave the position to the reader.
+    val scope = rememberCoroutineScope()
+    val shown = text != null
     LaunchedEffect(shown) {
         if (shown) {
             withFrameNanos { }
             vertical.scrollTo(vertical.maxValue)
         }
     }
-    if (screen == null) {
-        Column(modifier.then(terminal)) {}
-        return
-    }
-    val text = remember(screen) { consoleText(screen) }
-    Column(modifier.then(terminal).verticalScroll(vertical).horizontalScroll(horizontal)) {
-        Text(
-            text,
-            Modifier.padding(8.dp),
-            style = TextStyle(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                color = rgb(CONSOLE_FOREGROUND).copy(alpha = if (stale) 0.55f else 1f),
-            ),
-            softWrap = false,
-        )
+    Box(modifier.then(terminal)) {
+        if (text == null) return@Box
+        Column(Modifier.fillMaxSize().verticalScroll(vertical).horizontalScroll(horizontal)) {
+            SelectionContainer {
+                Text(
+                    text,
+                    Modifier.padding(8.dp),
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = fontSize.sp,
+                        lineHeight = (fontSize + 3).sp,
+                        color = rgb(CONSOLE_FOREGROUND).copy(alpha = if (stale) 0.55f else 1f),
+                    ),
+                    softWrap = false,
+                )
+            }
+        }
+        if (vertical.canScrollForward) {
+            FilledTonalButton(
+                onClick = { scope.launch { vertical.scrollTo(vertical.maxValue) } },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) { Text("Bottom") }
+        }
     }
 }
 
