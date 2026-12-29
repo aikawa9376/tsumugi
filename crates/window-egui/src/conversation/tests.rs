@@ -91,3 +91,11 @@ fn a_fresh_project_history_still_restores_the_draft() {
     e.recall(false, vec!["old".into(), "last".into()]);
     assert_eq!(e.text, "draft");
 }
+
+#[test]
+fn conversation_motion_does_not_take_modified_letters(){
+ use eframe::egui::{Key,Modifiers};
+ assert!(super::motion(Key::J,Modifiers::NONE));
+ assert!(super::motion(Key::K,Modifiers::NONE));
+ assert!(!super::motion(Key::J,Modifiers::CTRL));
+}
