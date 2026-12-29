@@ -1,6 +1,7 @@
 mod demo;
 pub use demo::Demo;
 mod gpu;
+mod grid;
 mod keys;
 mod media;
 #[cfg(unix)]
@@ -9,6 +10,7 @@ mod reader;
 mod start;
 #[cfg(test)]
 mod tests;
+mod wake;
 use crate::{client::State, pane_router};
 use eframe::{
     egui::{self, Rect, vec2},
@@ -42,6 +44,7 @@ pub struct Hub(Rc<RefCell<Store>>);
 type Checks = tokio::sync::watch::Sender<Option<(String, tsumugi_model::Agent)>>;
 #[derive(Default)]
 struct Store {
+    wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
     active: Option<Tab>,
@@ -194,6 +197,11 @@ impl pane_router::Pane for Viewer {
         sessions: &BTreeSet<String>,
         terminals: &BTreeSet<u128>,
     ) {
+        self.hub
+            .0
+            .borrow_mut()
+            .wakes
+            .retain(|tab, _| !matches!(tab,Tab::Session(e,id) if e==env && !sessions.contains(id)));
         self.hub.0.borrow_mut().entries.retain(|tab, _| {
             tab.environment() != env
                 || match tab {
@@ -210,21 +218,57 @@ impl pane_router::Pane for Viewer {
         tab: &Tab,
         draw: &mut crate::sidebar::Draw<'_>,
     ) -> bool {
-        let view = &draw.state.view;
-        let out = &mut *draw.out;
         self.hub = draw.state.terminals.clone();
         let Some(n) = number(tab) else { return false };
-        if view.content.conversation(tab) || tab.environment() != &view.hosts.environment {
+        if draw.state.view.content.conversation(tab)
+            || tab.environment() != &draw.state.view.hosts.environment
+        {
             return false;
         }
-        let mut store = self.hub.0.borrow_mut();
+        let area = ui.available_rect_before_wrap();
+        if let Some(bg) = self
+            .hub
+            .0
+            .borrow()
+            .context
+            .as_ref()
+            .map(|s| s.palette.background)
+        {
+            ui.painter().rect_filled(
+                background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point()),
+                0.,
+                egui::Color32::from_rgb(bg.r, bg.g, bg.b),
+            );
+        }
+        self.hub.0.borrow_mut().show(ui, area, id, tab, n, draw)
+    }
+}
+
+fn grid_rect(area: Rect, scale: f32) -> Rect {
+    let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
+    Rect::from_min_max(snap(area.min), snap(area.max))
+}
+
+impl Store {
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        id: WindowId,
+        tab: &Tab,
+        n: u128,
+        draw: &mut crate::sidebar::Draw<'_>,
+    ) -> bool {
+        let view = &draw.state.view;
+        let out = &mut *draw.out;
         let Store {
             context,
             entries,
             ready,
+            wakes,
             frames,
             ..
-        } = &mut *store;
+        } = self;
         let Some(s) = context else { return false };
         if content::runs_nothing(&view.hosts, tab) {
             entries.remove(tab);
@@ -232,17 +276,19 @@ impl pane_router::Pane for Viewer {
                 ui.label(message);
                 ui.monospace(tail);
             } else {
-                ui.label("Program unavailable");
+                if content::rest_of(&view.hosts, tab).is_none() {
+                    ui.label("Program unavailable");
+                }
             }
+            wake::show(ui, s, tab, content::rest_of(&view.hosts, tab), wakes);
             return true;
         }
-        let rect = ui.available_rect_before_wrap();
+        wakes.remove(tab);
+        let scale = ui.ctx().pixels_per_point();
+        let rect = grid_rect(area, scale);
         if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {
             return true;
         }
-        let scale = ui.ctx().pixels_per_point();
-        let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
-        let rect = Rect::from_min_max(snap(rect.min), snap(rect.max));
         let settings = &view.config.settings;
         let font = settings.font_size as f32 * scale;
         let family = &settings.font_family;
@@ -340,31 +386,32 @@ impl pane_router::Pane for Viewer {
             }
         }
         e.pointer(ui, rect, id, out, &p, size);
-        let mut caret = p.summary().caret;
         #[cfg(unix)]
-        let editor = e
-            .editor
-            .as_mut()
-            .and_then(|g| g.show(ui, rect, size, &e.palette, &e.preedit));
+        let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
-        let editor = None;
-        if let Some(cursor) = editor {
-            caret = cursor;
-        } else if let Some(reader) = &mut e.reader {
-            reader.show(ui, rect, size, out, &mut caret, &e.preedit);
-        } else if let Err(err) = e.display.paint(
-            ui,
-            rect,
-            &p,
-            focused,
-            settings.console.cursor_blink,
-            e.selection,
-        ) {
+        let editor: Option<Arc<Screen>> = None;
+        let pictures = editor.is_none();
+        let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
+        let caret = screen
+            .as_ref()
+            .map_or_else(|| p.summary().caret, |screen| screen.caret);
+        let source = match screen {
+            Some(screen) => gpu::Source::Editor(screen, &e.palette, &e.preedit),
+            None => gpu::Source::Live(&p, e.selection),
+        };
+        if let Err(err) = e
+            .display
+            .paint(ui, rect, source, focused, settings.console.cursor_blink)
+        {
             e.fail(err);
             ui.ctx().request_repaint();
         }
-        if editor.is_none() && e.reader.is_none() {
-            e.images.show(s, ui, rect, size, &p);
+        if pictures {
+            let offset = e
+                .reader
+                .as_ref()
+                .map_or(egui::Vec2::ZERO, reader::Reader::offset);
+            e.images.show(s, ui, rect, size, &p, offset);
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {
@@ -599,4 +646,11 @@ fn dimensions([w, h]: [u32; 2], [x, y]: [u32; 2], scale: f32) -> Size {
         cell_width: x as f64 / scale as f64,
         cell_height: y as f64 / scale as f64,
     }
+}
+
+fn background_bounds(clip: Rect, area: Rect, scale: f32) -> Rect {
+    let mut bounds = area.expand(4.).intersect(clip);
+    // The split draws its focus rule before the pane.
+    bounds.min.y += scale.recip();
+    bounds
 }

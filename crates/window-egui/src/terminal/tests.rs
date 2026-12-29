@@ -117,3 +117,37 @@ fn a_conversation_keeps_its_keys() {
         &mut Vec::new()
     ));
 }
+
+#[test]
+fn background_extends_to_split_padding_below_the_focus_rule() {
+    let clip = Rect::from_min_size(egui::pos2(10., 20.), vec2(400., 300.));
+    let pane = clip.shrink(4.);
+    let fill = background_bounds(clip, pane, 2.);
+    assert_eq!(fill.left(), clip.left());
+    assert_eq!(fill.bottom(), clip.bottom());
+    assert_eq!(fill.top(), 20.5);
+}
+
+#[test]
+fn a_prompt_shortens_the_grid_without_moving_its_origin() {
+    let full = Rect::from_min_size(egui::pos2(2., 4.), vec2(600., 500.));
+    let above = Rect::from_min_max(full.min, full.max - vec2(0., 100.));
+    let rect = grid_rect(above, 1.5);
+    assert_eq!(rect.min, full.min);
+    assert_eq!(rect.bottom(), 404.);
+}
+
+#[test]
+fn reader_pictures_follow_the_live_tail_and_horizontal_scroll() {
+    assert_eq!(reader::offset(100, 24, 70, 3), vec2(-3., 6.));
+    assert_eq!(reader::offset(101, 24, 70, 3), vec2(-3., 7.));
+    assert_eq!(reader::offset(24, 24, 2, 0), vec2(0., -2.));
+}
+
+#[test]
+fn only_hibernation_wakes_without_an_explicit_restart() {
+    use tsumugi_model::Rest;
+    assert!(wake::automatic(Some(Rest::Hibernated)));
+    assert!(!wake::automatic(Some(Rest::Exited)));
+    assert!(!wake::automatic(None));
+}
