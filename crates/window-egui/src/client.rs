@@ -549,8 +549,6 @@ impl State {
                 }
                 // Drawn from what the window holds.
                 Effect::Zoom(_) => {}
-                // The old window keeps what was read; two would undo each other.
-                Effect::KeepReads(_) => {}
                 // The editor keeps what is written until it went.
                 Effect::PromptRestore { .. } => {}
                 Effect::PreviewSoon(id) => {
@@ -625,11 +623,10 @@ impl State {
                 }
                 ref e if self.editors.effect(&self.view, e) => {}
                 ref e if self.terminals.effect(&self.view, e) => {}
+                // No live reader or editor remains to update.
+                Effect::ConsoleLive | Effect::PromptRecall { tab: None, .. } => {}
                 other => {
-                    missing |= !matches!(
-                        other,
-                        Effect::PromptShow(_) | Effect::ConsoleLive | Effect::AskInputAfter { .. }
-                    );
+                    missing = true;
                     unsupported(&other);
                 }
             }

@@ -220,6 +220,7 @@ impl Part for Stage {
             Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
                 self.alerts.pending.extend(told)
             }
+            Effect::KeepReads(reads) => save("notice-reads.json", reads.to_json(), out),
             Effect::KeepMutes(mutes) => save("notice-mutes.json", mutes.to_json(), out),
             Effect::OpenTreeMenu(row) => chrome::menu::open_for(
                 state,
@@ -250,6 +251,12 @@ impl Part for Stage {
         if !std::mem::replace(&mut self.restored, true) {
             draw.out
                 .push(Msg::PanelsKept(Layout::load(&path("layout.json"))));
+            draw.out.extend(
+                fs::read(path("notice-reads.json"))
+                    .ok()
+                    .and_then(|b| tsumugi_core::notices::Reads::from_json(&b).ok())
+                    .map(Msg::ReadsRestored),
+            );
             draw.out.extend(
                 fs::read(path("notice-mutes.json"))
                     .ok()
