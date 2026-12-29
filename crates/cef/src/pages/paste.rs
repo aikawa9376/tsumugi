@@ -3,7 +3,7 @@ use crate::renderer::PASTE;
 
 pub(super) struct Pending {
     id: u64,
-    frame: String,
+    pub(super) frame: String,
     payload: Option<Payload>,
 }
 
@@ -45,6 +45,18 @@ impl Own {
             payload: None,
         });
         self.with(|page| page.paste = pending);
+        // Chromium lets a page write its clipboard for only some seconds after
+        // the last key or click it saw, and the paste key is kept from it.
+        if let Some(host) = browser.host() {
+            for type_ in [KeyEventType::RAWKEYDOWN, KeyEventType::KEYUP] {
+                host.send_key_event(Some(&KeyEvent {
+                    type_,
+                    windows_key_code: 0x87, // F24
+                    native_key_code: 202,
+                    ..Default::default()
+                }));
+            }
+        }
     }
 
     pub(super) fn write_paste(
