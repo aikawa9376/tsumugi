@@ -14,14 +14,14 @@ use tsumugi_protocol::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub enum Kind {
     Remote,
     Stdio,
 }
 
 /// How a header or an environment variable is given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum How {
+pub enum How {
     Plain,
     Secret,
     Inherit,
@@ -30,7 +30,7 @@ pub(super) enum How {
 /// A header or an environment variable being edited. For a secret, `value`
 /// is only what is being given now: empty keeps the one held.
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct Line {
+pub struct Line {
     pub name: String,
     pub how: How,
     pub value: String,
@@ -64,7 +64,7 @@ impl Line {
 
 /// Whether the value of a secret line is given now, held, or missing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SecretState {
+pub enum SecretState {
     /// A value is typed and is sent with the save.
     Given,
     /// None is typed and the work host holds one, which stays.
@@ -74,7 +74,7 @@ pub(super) enum SecretState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Form {
+pub struct Form {
     pub id: String,
     /// No entry of this id is kept yet.
     pub is_new: bool,
@@ -362,7 +362,7 @@ impl Form {
 }
 
 /// `name` as a name a server may have, as far as it can be made one.
-pub(super) fn template_name(name: &str) -> String {
+pub fn template_name(name: &str) -> String {
     let mapped: String = name
         .to_ascii_lowercase()
         .chars()

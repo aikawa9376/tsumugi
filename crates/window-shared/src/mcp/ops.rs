@@ -14,23 +14,23 @@ use tsumugi_protocol::{
 
 use tsumugi_core::host::Link;
 
-pub(crate) fn oauth(link: Option<&Link>) -> bool {
+pub fn oauth(link: Option<&Link>) -> bool {
     matches!(link,Some(Link::Ready{version}) if *version>=tsumugi_protocol::MCP_OAUTH)
 }
 
 /// Whether the work host keeps MCP servers: it speaks protocol 64.
-pub(super) fn speaks(link: Option<&Link>) -> bool {
+pub fn speaks(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= MCP_SERVERS)
 }
 
 /// Whether the work host keeps a server's scope; an older one drops it.
-pub(crate) fn scopes_supported(link: Option<&Link>) -> bool {
+pub fn scopes_supported(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= BOT_MCP_SERVERS)
 }
 
 /// Whether the page can be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Gate {
+pub enum Gate {
     Ready,
     /// The work machine cannot be reached now.
     Offline,
@@ -40,7 +40,7 @@ pub(crate) enum Gate {
     TooOld,
 }
 
-pub(crate) fn gate(link: Option<&Link>, online: bool) -> Gate {
+pub fn gate(link: Option<&Link>, online: bool) -> Gate {
     if !online {
         Gate::Offline
     } else if speaks(link) {
@@ -54,7 +54,7 @@ pub(crate) fn gate(link: Option<&Link>, online: bool) -> Gate {
 
 /// A change to the list, each one a save of the whole list.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Op {
+pub enum Op {
     /// Add the entry, or replace the one of its id, with its secrets.
     Upsert(Box<McpServerEdit>),
     Switch {
@@ -80,7 +80,7 @@ fn keep(view: &McpServerView) -> McpServerEdit {
 }
 
 /// The whole list as it is after `op`, to save.
-pub(super) fn edits_after(list: &McpServerList, op: &Op) -> Vec<McpServerEdit> {
+pub fn edits_after(list: &McpServerList, op: &Op) -> Vec<McpServerEdit> {
     let mut edits: Vec<McpServerEdit> = list.servers.iter().map(keep).collect();
     match op {
         Op::Upsert(edit) => match edits.iter().position(|e| e.server.id == edit.server.id) {
@@ -99,7 +99,7 @@ pub(super) fn edits_after(list: &McpServerList, op: &Op) -> Vec<McpServerEdit> {
 }
 
 /// The ask that saves `op` on `list`, with what the user confirmed.
-pub(super) fn save_ask(list: &McpServerList, op: &Op, reviewed: Vec<McpReviewed>) -> Ask {
+pub fn save_ask(list: &McpServerList, op: &Op, reviewed: Vec<McpReviewed>) -> Ask {
     Ask::SaveMcpServers {
         expected_revision: list.revision.clone(),
         servers: edits_after(list, op),
@@ -108,7 +108,7 @@ pub(super) fn save_ask(list: &McpServerList, op: &Op, reviewed: Vec<McpReviewed>
 }
 
 /// What the user confirmed by seeing `reviews`: each fingerprint, by id.
-pub(super) fn reviewed_by(reviews: &[McpReview]) -> Vec<McpReviewed> {
+pub fn reviewed_by(reviews: &[McpReview]) -> Vec<McpReviewed> {
     reviews
         .iter()
         .map(|review| McpReviewed {
@@ -120,7 +120,7 @@ pub(super) fn reviewed_by(reviews: &[McpReview]) -> Vec<McpReviewed> {
 
 /// What an answer to a save comes to.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Saved {
+pub enum Saved {
     /// Kept; the list is as it stands now.
     Done(McpServerList),
     /// Not sent again until the user has seen these and said yes.
@@ -140,7 +140,7 @@ pub(super) enum Saved {
     Failed(String),
 }
 
-pub(super) fn saved(answer: Answer) -> Saved {
+pub fn saved(answer: Answer) -> Saved {
     match answer {
         Answer::McpServersSaved(list) => Saved::Done(*list),
         Answer::McpServersRefused(refused) => {
@@ -172,7 +172,7 @@ pub(super) fn saved(answer: Answer) -> Saved {
 /// What a row says of how its server stands, which the switch and the
 /// Confirm button follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Standing {
+pub enum Standing {
     Off,
     /// On, and confirmed as it is: it is started.
     On,
@@ -180,7 +180,7 @@ pub(super) enum Standing {
     Waiting,
 }
 
-pub(super) fn standing(view: &McpServerView) -> Standing {
+pub fn standing(view: &McpServerView) -> Standing {
     if !view.server.enabled {
         Standing::Off
     } else if view.server.reviewed.as_deref() == Some(view.fingerprint.as_str()) {
@@ -201,14 +201,14 @@ impl Standing {
 }
 
 /// Where a server goes and how, as a row says it.
-pub(super) fn summary(transport: &McpTransport) -> String {
+pub fn summary(transport: &McpTransport) -> String {
     match transport {
         McpTransport::Remote { url, .. } => url.clone(),
         McpTransport::Stdio { command, args, .. } => command_line(command, args),
     }
 }
 
-pub(super) fn origin_text(origin: &McpOrigin) -> String {
+pub fn origin_text(origin: &McpOrigin) -> String {
     match origin {
         McpOrigin::Custom => "Custom".into(),
         McpOrigin::Registry { name, version, .. } => format!("Registry · {name} {version}"),
@@ -217,7 +217,7 @@ pub(super) fn origin_text(origin: &McpOrigin) -> String {
 
 /// What the page says of who is given the servers: the `given` agents, and
 /// the others that are not.
-pub(super) fn agents_note(given: &[Agent]) -> String {
+pub fn agents_note(given: &[Agent]) -> String {
     let join = |agents: Vec<&str>| match agents.as_slice() {
         [] => String::new(),
         [only] => (*only).to_owned(),
@@ -244,13 +244,13 @@ pub(super) fn agents_note(given: &[Agent]) -> String {
 
 /// How a probe's answer is shown: its text, and whether it is good news.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tone {
+pub enum Tone {
     Good,
     Warn,
     Bad,
 }
 
-pub(super) fn probe_text(status: &McpProbeStatus) -> (Tone, String) {
+pub fn probe_text(status: &McpProbeStatus) -> (Tone, String) {
     match status {
         McpProbeStatus::Reachable {
             server_name,
@@ -311,14 +311,14 @@ pub(super) fn probe_text(status: &McpProbeStatus) -> (Tone, String) {
 }
 
 /// What a probe's answer comes to, or why it was not one.
-pub(super) fn probed(answer: Answer) -> Result<McpProbeStatus, String> {
+pub fn probed(answer: Answer) -> Result<McpProbeStatus, String> {
     match answer {
         Answer::McpProbed { status, .. } => Ok(status),
         other => Err(crate::link::refusal(other)),
     }
 }
 
-pub(super) fn registry_error_text(error: &McpRegistryError) -> String {
+pub fn registry_error_text(error: &McpRegistryError) -> String {
     match error {
         McpRegistryError::QueryTooShort { min } => {
             format!("Type at least {min} characters to search")
@@ -337,7 +337,7 @@ pub(super) fn registry_error_text(error: &McpRegistryError) -> String {
 
 /// A confirmation as the dialog shows it, in lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ReviewText {
+pub struct ReviewText {
     pub name: String,
     pub is_new: bool,
     pub provider: String,
@@ -350,7 +350,7 @@ pub(super) struct ReviewText {
     pub kept: Option<String>,
 }
 
-pub(super) fn review_text(review: &McpReview) -> ReviewText {
+pub fn review_text(review: &McpReview) -> ReviewText {
     let provider = match &review.provider {
         McpProvider::Custom => "Custom: written by you, not from the registry".to_owned(),
         McpProvider::Registry {

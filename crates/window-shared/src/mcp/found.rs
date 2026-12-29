@@ -6,7 +6,7 @@ use tsumugi_protocol::{DiscoveredMcpServer, McpDiscoveryProblem, McpSource};
 
 /// The tool and, where it says, the project of a source, as the page names
 /// it.
-pub(super) fn source_label(source: &McpSource) -> String {
+pub fn source_label(source: &McpSource) -> String {
     match source {
         McpSource::ClaudeUser => "Claude Code · user".into(),
         McpSource::ClaudeProject { project } => format!("Claude Code · project {project}"),
@@ -37,7 +37,7 @@ fn rank(source: &McpSource) -> u8 {
 
 /// What was found in one file, or what stopped it being read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Group<'a> {
+pub struct Group<'a> {
     pub label: String,
     pub path: &'a str,
     pub servers: Vec<&'a DiscoveredMcpServer>,
@@ -46,7 +46,7 @@ pub(super) struct Group<'a> {
 
 /// The finds, a group to each file in the order of the tools, and with them
 /// the files that could not be read.
-pub(super) fn groups<'a>(
+pub fn groups<'a>(
     found: &'a [DiscoveredMcpServer],
     problems: &'a [McpDiscoveryProblem],
 ) -> Vec<Group<'a>> {

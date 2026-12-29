@@ -11,6 +11,7 @@ pub mod launch;
 pub mod layout;
 pub mod link;
 pub mod logins;
+pub mod mcp;
 pub mod model_pick;
 pub mod prompt;
 pub mod qr;
