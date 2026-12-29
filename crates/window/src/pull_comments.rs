@@ -10,7 +10,7 @@ use tsumugi_model::github::PullKey;
 use tsumugi_protocol::{
     Answer, Ask, PULL_REQUEST_COMMENTS, PullRequestComment, PullRequestCommentDelivery,
     PullRequestCommentKind, PullRequestCommentSelection, PullRequestCommentSide,
-    PullRequestCommentsDraft, WorkSnapshot,
+    PullRequestCommentsDraft,
 };
 
 use crate::bridge::AppCtx;
