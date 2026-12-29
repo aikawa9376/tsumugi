@@ -1,0 +1,260 @@
+//! The picker that goes to a session or starts one. It only draws: what is
+//! listed and what a key does are the core's.
+use crate::{
+    pictures::Portrait,
+    sidebar::Draw,
+    theme::{self, Theme},
+};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Key, Rect, Role, Sense, WidgetInfo, pos2, text::LayoutJob, vec2,
+};
+use tsumugi_core::{
+    icons::Icon,
+    msg::Msg,
+    picker::{
+        GoPicker, Line, Mark, Mode, Narrowing, Picking, Purpose, fuzzy::Query, go_lines, short,
+        tree_rows,
+    },
+    state::ViewState,
+};
+use tsumugi_window_shared::bot_picture;
+
+const LINE: f32 = 32.;
+const PAD: f32 = 10.;
+
+/// The picker this window draws, when it is the one open.
+pub fn open(view: &ViewState) -> Option<&GoPicker> {
+    match &view.picker.open {
+        Some(Picking::Go(picker)) => Some(picker),
+        _ => None,
+    }
+}
+
+/// A key while the picker is open: whether its field types with it, or else
+/// the picker takes it.
+pub fn types(picker: &GoPicker, key: Key, m: egui::Modifiers) -> bool {
+    picker.mode == Mode::List
+        && !(m.ctrl || m.alt || m.command)
+        && !matches!(
+            key,
+            Key::Enter
+                | Key::Escape
+                | Key::Tab
+                | Key::ArrowUp
+                | Key::ArrowDown
+                | Key::PageUp
+                | Key::PageDown
+        )
+}
+
+fn mark(mark: Mark) -> (Icon, Option<&'static str>) {
+    match mark {
+        Mark::Session => (Icon::Message, Some("--hue-session")),
+        Mark::Directory => (Icon::Folder, Some("--hue-repo")),
+        Mark::Clone => (Icon::FolderDown, Some("--hue-repo")),
+        Mark::Worktree | Mark::Branch => (Icon::GitBranch, Some("--hue-repo")),
+        Mark::NewWorktree => (Icon::FolderPlus, Some("--hue-repo")),
+        Mark::Project => (Icon::LayoutDashboard, Some("--hue-project")),
+        Mark::Bot => (Icon::Message, Some("--hue-bot")),
+        Mark::Resource => (Icon::Link, Some("--hue-port")),
+        Mark::Scratch => (Icon::Notes, None),
+        Mark::Owner => (Icon::BrandGithub, None),
+        Mark::Help => (Icon::InfoCircle, None),
+        Mark::File => (Icon::File, None),
+        Mark::Action => (Icon::Keyboard, None),
+        Mark::Conversation => (Icon::Search, None),
+        Mark::BotFile => (Icon::FileText, None),
+        Mark::Pair => (Icon::Server, None),
+    }
+}
+
+pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
+    let view = &draw.state.view;
+    let Some(picker) = open(view) else {
+        return;
+    };
+    let title = match picker.purpose {
+        Purpose::Go => "Search sessions, directories and more",
+        Purpose::Add => "Add a directory to the tree",
+        Purpose::Shell => "Open a shell in a directory",
+        Purpose::Neovim => "Open Neovim in a directory",
+        Purpose::Attach(_) => "Attach a file of the worktree or a resource",
+    };
+    let room = ctx.content_rect().size();
+    let response = egui::Modal::new(egui::Id::unique("picker"))
+        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(14.))
+        .show(ctx, |ui| {
+            ui.set_width((room.x - 80.).min(760.));
+            ui.colored_label(draw.theme.quiet, title);
+            if picker.mode == Mode::List {
+                field(ui, picker, draw);
+                scopes(ui, picker, draw);
+            }
+            ui.add_space(4.);
+            egui::ScrollArea::vertical()
+                .max_height((room.y * 0.6).max(160.))
+                .min_scrolled_height((room.y * 0.6).max(160.))
+                .auto_shrink([false, false])
+                .show(ui, |ui| match picker.mode {
+                    Mode::List => lines(ui, picker, draw),
+                    Mode::Tree => tree(ui, picker, draw),
+                });
+        });
+    if response.should_close() {
+        draw.out.push(Msg::PickerClose);
+    }
+}
+
+fn field(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
+    let mut query = picker.list.query.clone();
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut query)
+            .id(egui::Id::unique("picker-query"))
+            .font(FontId::proportional(16.))
+            .margin(8.)
+            .desired_width(f32::INFINITY),
+    );
+    if !field.has_focus() {
+        field.request_focus();
+    }
+    if query != picker.list.query {
+        draw.out.push(Msg::PickerQuery(query));
+    }
+}
+
+fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
+    if picker.purpose.directories_only() || picker.scopes.len() < 2 {
+        return;
+    }
+    let shown = picker.aim().scope;
+    ui.horizontal_wrapped(|ui| {
+        for (i, scope) in picker.scopes.iter().enumerate() {
+            let button = ui.selectable_label(i == shown, &scope.name);
+            if button.on_hover_text(&scope.prefix).clicked() {
+                draw.out.push(Msg::PickerScope(i));
+            }
+        }
+    });
+}
+
+/// A row to click, filled while the cursor is on it and kept in sight as the
+/// cursor moves.
+fn line(ui: &mut egui::Ui, i: usize, on: bool, name: &str, theme: &Theme) -> (Rect, bool) {
+    let size = vec2(ui.available_width(), LINE);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, on, name));
+    if on || response.hovered() {
+        let fill = if on { "--select" } else { "--track" };
+        ui.painter().rect_filled(rect, 6, theme.var(fill));
+    }
+    let id = egui::Id::unique("picker-cursor");
+    if on && ui.data(|d| d.get_temp::<usize>(id)) != Some(i) {
+        ui.data_mut(|d| d.insert_temp(id, i));
+        ui.scroll_to_rect(rect, None);
+    }
+    (rect, response.clicked())
+}
+
+fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
+    ui.spacing_mut().item_spacing.y = 0.;
+    let view = &draw.state.view;
+    let query = Query::new(&Narrowing::new(picker.aim().query).text);
+    let rows = go_lines(picker, &view.picker.home, &view.hosts, &view.tree);
+    if rows.is_empty() {
+        ui.weak("Nothing matches");
+    }
+    for (i, row) in rows.iter().enumerate() {
+        if let Some(heading) = row.heading {
+            ui.add_space(8.);
+            ui.colored_label(draw.theme.quiet, heading);
+        }
+        let (rect, clicked) = line(ui, i, i == picker.list.cursor, &row.name, draw.theme);
+        if clicked {
+            draw.out.push(Msg::PickerChoose(i));
+        }
+        if ui.is_rect_visible(rect) {
+            paint(ui, rect, row, &query, draw);
+        }
+    }
+}
+
+fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Draw<'_>) {
+    let theme = draw.theme;
+    let y = rect.center().y;
+    if let Some(offer) = &row.bot {
+        let size = bot_picture::ROW as f32;
+        let slot = Rect::from_center_size(pos2(rect.left() + PAD + 8., y), vec2(size, size));
+        let portrait = Portrait::new(&offer.environment, &offer.bot);
+        draw.pictures
+            .portrait(ui, draw.state, &portrait, theme, slot);
+    } else {
+        let (icon, hue) = mark(row.mark);
+        let slot = Rect::from_center_size(pos2(rect.left() + PAD + 8., y), vec2(16., 16.));
+        let ink = hue.map_or(theme.quiet, |h| theme.var(h));
+        draw.pictures.icon(ui, icon, slot, ink);
+    }
+    let badge = ui.painter().text(
+        pos2(rect.right() - PAD, y),
+        Align2::RIGHT_CENTER,
+        &row.badge,
+        FontId::proportional(12.),
+        theme.quiet,
+    );
+    let mut job = LayoutJob::default();
+    let mut say = |text: &str, ink: Color32, font: FontId| {
+        for part in query.highlight_path(text) {
+            let ink = if part.matched { theme.accent } else { ink };
+            let format = egui::text::TextFormat::simple(font.clone(), ink);
+            job.append(&part.text, 0., format);
+        }
+    };
+    let ink = ui.visuals().text_color();
+    let font = match row.mark {
+        Mark::Directory | Mark::Clone | Mark::File => FontId::monospace(14.),
+        _ => FontId::proportional(14.),
+    };
+    say(&crate::emoji::plain(&row.name), ink, font);
+    if let Some(place) = &row.place {
+        say("  ", ink, FontId::proportional(12.));
+        say(place, theme.quiet, FontId::proportional(12.));
+    }
+    let left = rect.left() + PAD + 28.;
+    job.wrap = egui::text::TextWrapping::truncate_at_width((badge.left() - PAD - left).max(1.));
+    let galley = ui.painter().layout_job(job);
+    ui.painter()
+        .galley(pos2(left, y - galley.size().y * 0.5), galley, ink);
+}
+
+fn tree(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
+    ui.spacing_mut().item_spacing.y = 0.;
+    let work = draw.state.view.hosts.work(&picker.environment);
+    for (i, row) in tree_rows(picker, work).into_iter().enumerate() {
+        let name = if row.depth == 0 {
+            short(&row.path, &picker.home)
+        } else {
+            tsumugi_core::content::file_name(&row.path)
+        };
+        let on = picker.filer.cursor() == Some(&row);
+        let (rect, clicked) = line(ui, i, on, &name, draw.theme);
+        let left = rect.left() + PAD + row.depth as f32 * 16.;
+        let icon = if picker.filer.is_expanded(&row) {
+            Icon::FolderOpen
+        } else {
+            Icon::Folder
+        };
+        let slot = Rect::from_center_size(pos2(left + 8., rect.center().y), vec2(16., 16.));
+        draw.pictures
+            .icon(ui, icon, slot, draw.theme.var("--hue-repo"));
+        let ink = ui.visuals().text_color();
+        let font = FontId::monospace(13.);
+        let name = theme::line(ui.painter(), &name, font, ink, rect.right() - left - 28.);
+        ui.painter().galley(
+            pos2(left + 26., rect.center().y - name.size().y * 0.5),
+            name,
+            ink,
+        );
+        if clicked {
+            draw.out.push(Msg::PickerDir(row.path));
+        }
+    }
+}

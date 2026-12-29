@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tsumugi_core::{
-    content,
+    content::{self, Opening},
     overlay::{self, Holder, confirm::Ask},
     sidebar::Panel,
 };
@@ -208,7 +208,8 @@ impl State {
             _ => None,
         };
         self.terminals.probe_message(&self.view, &mut msg);
-        let asked = matches!(&msg, Msg::MenuRun { .. });
+        let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
+            || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
         let mut missing = false;
         for effect in step(&mut self.view, msg) {
             match effect {
@@ -248,6 +249,11 @@ impl State {
                     probe: Box::default(),
                 }),
                 Effect::Notice(text) => self.dispatch(Msg::Notice(text)),
+                Effect::OpenFile {
+                    environment,
+                    path,
+                    how: Opening::Existing,
+                } => self.dispatch(Msg::OpenFile(environment, path)),
                 Effect::PreviewSoon(id) => {
                     self.preview = Some((Instant::now() + Duration::from_millis(120), id))
                 }
@@ -326,12 +332,14 @@ impl State {
     /// hold the keys unseen. Whether there was any.
     fn put_away_unseen(&mut self) -> bool {
         let read = crate::chrome::issue::open(&self.view).is_some();
+        let picking = crate::chrome::picker::open(&self.view).is_some();
         let view = &mut self.view;
         let unseen = overlay::holding(&view.overlays, &view.picker, &view.chrome)
             .into_iter()
             .any(|h| match h {
                 Holder::Menu | Holder::Rename | Holder::Confirm | Holder::Switcher => false,
                 Holder::LocalIssues => !read,
+                Holder::Picker => !picking,
                 _ => true,
             });
         if unseen {
@@ -348,7 +356,7 @@ impl State {
                 ended_asked: old.ended_asked,
                 ..Default::default()
             };
-            view.picker.open = None;
+            view.picker.open = view.picker.open.take().filter(|_| picking);
             view.chrome.keys_help = None;
         }
         unseen

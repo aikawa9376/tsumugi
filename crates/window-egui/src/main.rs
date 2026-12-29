@@ -83,6 +83,23 @@ impl eframe::App for App {
                 }
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
             }
+            // The picker's field types; every other key is the picker's.
+            if let Some(picker) = chrome::picker::open(&self.state.view) {
+                if let egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed,
+                    ..
+                } = event
+                {
+                    let types = chrome::picker::types(picker, *key, *modifiers);
+                    if *pressed && !types {
+                        out.push(Msg::PickerKey(input::key(*key, *modifiers)));
+                    }
+                    return types;
+                }
+                return true;
+            }
             if conversation::input(&self.state, event, &mut out, &mut self.paired) {
                 self.keys.push(now);
                 return false;
