@@ -165,3 +165,22 @@ fn number_keys_select_zero_based_tab_slots() {
         matches!(input::message(Key::J,Modifiers::default()), Msg::Key{key,..} if key.key=="j")
     );
 }
+
+#[test]
+fn agents_mode_yields_to_the_filter_and_returns_after_editing() {
+    let mut state = client::State::default();
+    state.dispatch(Msg::SidebarPanel(Panel::Agents));
+    assert_eq!(chrome::status_bar::mode(&state.view), "AGENTS");
+    state.dispatch(input::message(Key::Slash, Modifiers::default()));
+    assert_eq!(chrome::status_bar::mode(&state.view), "FIND");
+    state.dispatch(Msg::SidebarFiltering(false));
+    assert_eq!(chrome::status_bar::mode(&state.view), "AGENTS");
+}
+
+#[test]
+fn a_stop_request_cannot_pass_the_ordinary_host_allowlist() {
+    let session = tsumugi_model::testing::session("active").build();
+    assert!(!client::allowed(&tsumugi_protocol::Request::Stop {
+        session: Box::new(session)
+    }));
+}

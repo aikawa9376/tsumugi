@@ -10,6 +10,8 @@ impl App {
             self.palette = palette;
             ui.ctx().request_repaint();
         }
+        chrome::header::show(ui, &self.state, &self.theme);
+        chrome::status_bar::show(ui, &self.state, &self.theme);
         let mut out = Vec::new();
         for live in self.state.retain.drain(..) {
             self.router.retain(live);

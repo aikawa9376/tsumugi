@@ -8309,6 +8309,7 @@ dependencies = [
 name = "tsumugi-window-egui"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "eframe",
  "felis-grid",
  "felis-protocol",
@@ -8316,6 +8317,8 @@ dependencies = [
  "felis-render-wgpu 0.2.0",
  "felis-vt",
  "fontdb",
+ "image",
+ "resvg",
  "tokio",
  "tsumugi-core",
  "tsumugi-model",

@@ -8,6 +8,7 @@ use tsumugi_model::paths;
 use tsumugi_term::Palette;
 use tsumugi_window_shared::themes::palette_of;
 
+mod chrome;
 mod client;
 mod options;
 mod pane_router;
