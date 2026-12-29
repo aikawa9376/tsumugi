@@ -9,16 +9,16 @@ use tsumugi_model::EnvironmentId;
 
 /// The environment a link asks for, and the way to its work host.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Route {
+pub struct Route {
     /// The environment the work along the route belongs to.
-    pub(crate) environment: EnvironmentId,
-    pub(crate) scope: Option<String>,
-    pub(crate) toward: Result<Toward, String>,
+    pub environment: EnvironmentId,
+    pub scope: Option<String>,
+    pub toward: Result<Toward, String>,
 }
 
 /// Where a link's work host is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Toward {
+pub enum Toward {
     /// On this machine, listening at `host`, its terminal host at
     /// `terminal`, both serving the instance `work`.
     Local {
@@ -32,7 +32,7 @@ pub(crate) enum Toward {
 
 impl Toward {
     /// This process's instance's own work host and terminal host.
-    pub(crate) fn own() -> Toward {
+    pub fn own() -> Toward {
         Toward::Local {
             host: tsumugi_model::paths::work_host_socket(),
             terminal: tsumugi_model::paths::terminal_host_socket(),
@@ -44,7 +44,7 @@ impl Toward {
 impl Route {
     /// The route this process's instance has selected: its environment's
     /// binding, or else the target `execution` names with no environment.
-    pub(crate) fn selected(execution: &Path) -> Route {
+    pub fn selected(execution: &Path) -> Route {
         let own = Toward::own();
         match tsumugi_connect::environments::active() {
             Ok(Some(binding)) => Route::bound(
@@ -64,7 +64,7 @@ impl Route {
 
     /// The route `binding` names, from the instance `instance` whose own
     /// work host is `own`, with instances' folders under `state`.
-    pub(crate) fn bound(binding: &Binding, instance: &str, state: &Path, own: Toward) -> Route {
+    pub fn bound(binding: &Binding, instance: &str, state: &Path, own: Toward) -> Route {
         let toward = match &binding.target {
             Target::Local => {
                 let work = binding.work_instance.as_deref().unwrap_or("default");
@@ -91,7 +91,7 @@ impl Route {
     /// The route to `environment`, shown in a window of the instance
     /// `instance` beside its own, as that instance's binding to it would
     /// name it.
-    pub(crate) fn shown(
+    pub fn shown(
         environment: &Environment,
         instance: &str,
         state: &Path,
@@ -107,7 +107,7 @@ impl Route {
 
     /// The route an instance without an environment takes to `target`, its
     /// own work host being `own`.
-    pub(crate) fn unbound(target: Result<Target, String>, own: Toward) -> Route {
+    pub fn unbound(target: Result<Target, String>, own: Toward) -> Route {
         Route {
             environment: EnvironmentId::unbound(),
             scope: None,

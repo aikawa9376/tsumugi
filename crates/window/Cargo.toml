@@ -8,6 +8,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+tsumugi-window-shared = { path = "../window-shared" }
 tracing.workspace = true
 tsumugi-sys.workspace = true
 tsumugi-connect.workspace = true

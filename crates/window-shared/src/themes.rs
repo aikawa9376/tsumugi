@@ -12,6 +12,24 @@ pub struct Window {
     pub dark: bool,
 }
 
+pub struct Colours {
+    pub panel: Rgb,
+    pub text: Rgb,
+    pub quiet: Rgb,
+    pub accent: Rgb,
+    pub dark: bool,
+}
+
+pub fn colours(p: &Palette) -> Colours {
+    Colours {
+        panel: p.background,
+        text: p.foreground,
+        quiet: mix(p.background, p.foreground, 0.72),
+        accent: legible(p.ansi[4], p.background, p.foreground),
+        dark: p.is_dark(),
+    }
+}
+
 /// The window's colours drawn from a palette: its background for the panels,
 /// raised parts and lines a little toward its foreground, the ground a little
 /// away from it, quieter text toward the background, the states in its own
@@ -19,10 +37,15 @@ pub struct Window {
 /// to the quiet text, the accent in its blue, and each kind
 /// of thing in one of its colours toned toward the quiet text.
 pub fn window(p: &Palette) -> Window {
-    let (bg, fg) = (p.background, p.foreground);
+    let Colours {
+        panel: bg,
+        text: fg,
+        quiet,
+        accent,
+        dark,
+    } = colours(p);
     let toward = |amount: f64| mix(bg, fg, amount).hex();
     let away = mix(bg, Rgb::new(0, 0, 0), 0.25);
-    let dark = p.is_dark();
     // On a light background the ground darkens less, or it reads as a border.
     let ground = if dark { away } else { mix(bg, fg, -0.04) };
     // Dark lines on a light ground stand out more than light lines on a
@@ -30,12 +53,10 @@ pub fn window(p: &Palette) -> Window {
     let line = |amount: f64| toward(if dark { amount } else { amount * 0.65 });
     let (wait, run, done, fail, coord) = (p.ansi[3], p.ansi[4], p.ansi[2], p.ansi[1], p.ansi[5]);
     let shell = mix(p.ansi[5], p.ansi[1], 0.5);
-    let quiet = mix(bg, fg, 0.72);
     let dropped = legible(mix(fail, quiet, 0.5), bg, fg);
     // The accent is the theme's own blue: the one colour that marks
     // where you are. The kinds are many and side by side, so each is drawn a
     // little toward the quiet text to stay among the theme's tones.
-    let accent = legible(p.ansi[4], bg, fg);
     let kind = |colour: Rgb| legible(mix(colour, quiet, 0.15), bg, fg);
     let kinds = [
         (
@@ -271,6 +292,25 @@ pub fn css(window: &Window) -> String {
     out
 }
 
+/// The palette of `colours`, as the host read them.
+pub fn palette_of(colours: &tsumugi_protocol::Colours) -> Palette {
+    match colours {
+        tsumugi_protocol::Colours::Theme { text } => {
+            Palette::from_ghostty(text).unwrap_or_default()
+        }
+        tsumugi_protocol::Colours::Own | tsumugi_protocol::Colours::Unreadable { .. } => {
+            Palette::default()
+        }
+    }
+}
+
+#[test]
+fn native_and_web_accents_match() {
+    let p = Palette::default();
+    let native = colours(&p);
+    assert!(window(&p).vars.contains(&("--accent", native.accent.hex())));
+}
+
 #[cfg(test)]
 mod tests {
     use tsumugi_term::Rgb;
@@ -298,7 +338,7 @@ mod tests {
 
     #[test]
     fn until_a_theme_is_read_the_window_is_drawn_as_nightfox_draws_it() {
-        let tokens = include_str!("../assets/css/tokens.css");
+        let tokens = include_str!("../../window/assets/css/tokens.css");
         let w = window(&Palette::default());
         for (name, value) in w.vars.iter().filter(|(n, _)| !n.starts_with("--ansi-")) {
             let declared = format!("{name}: {value};");

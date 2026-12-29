@@ -460,7 +460,9 @@ impl AppCtx {
             Effect::LapseCompose { asked, after } => {
                 self.later(after, Msg::ComposeLapsed(asked));
             }
-            Effect::KeepLayout(layout) => layout.save(),
+            Effect::KeepLayout(layout) => {
+                layout.save(&crate::window_socket::kept_path("layout.json"))
+            }
             Effect::ScrollKeysHelp(lines) => crate::keys_help_view::scroll(lines),
             Effect::LapseNotice {
                 notice,

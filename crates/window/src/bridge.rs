@@ -215,7 +215,9 @@ pub(crate) fn use_app() -> AppCtx {
             &links,
             &mut events,
             [
-                Msg::PanelsKept(Layout::load()),
+                Msg::PanelsKept(Layout::load(&crate::window_socket::kept_path(
+                    "layout.json",
+                ))),
                 Msg::WindowFocused(dioxus::desktop::window().is_focused()),
                 Msg::Opened {
                     home: home(),

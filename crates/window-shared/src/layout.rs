@@ -10,13 +10,9 @@ use tsumugi_model::paths::state_dir;
 /// A layout kept in the state folder from one run to the next.
 pub trait Kept: Sized {
     /// The layout kept from the last run, or as designed.
-    fn load() -> Self;
+    fn load(path: &std::path::Path) -> Self;
     /// Keep the layout for the next run; failing that, it is only lost.
-    fn save(&self);
-}
-
-fn path() -> PathBuf {
-    crate::window_socket::kept_path("layout.json")
+    fn save(&self, path: &std::path::Path);
 }
 
 /// Where the one window kept its layout before there could be several.
@@ -25,16 +21,15 @@ fn shared_path() -> PathBuf {
 }
 
 impl Kept for Layout {
-    fn load() -> Self {
-        std::fs::read_to_string(path())
+    fn load(path: &std::path::Path) -> Self {
+        std::fs::read_to_string(path)
             .or_else(|_| std::fs::read_to_string(shared_path()))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default()
     }
 
-    fn save(&self) {
-        let path = path();
+    fn save(&self, path: &std::path::Path) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }

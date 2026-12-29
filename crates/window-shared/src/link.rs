@@ -20,10 +20,10 @@ mod events;
 mod links;
 mod remote;
 mod route;
-pub(crate) use events::Events;
-pub(crate) use links::*;
-pub(crate) use remote::{Phase as RemotePhase, Status as RemoteStatus, journal_root};
-pub(crate) use route::*;
+pub use events::Events;
+pub use links::*;
+pub use remote::{Phase as RemotePhase, Status as RemoteStatus, journal_root};
+pub use route::*;
 
 #[derive(Clone)]
 enum Sending {
@@ -32,10 +32,10 @@ enum Sending {
 }
 
 /// What an ask in flight is answered when the host goes before answering.
-pub(crate) const GONE: &str = "The work host went away before it answered; try again";
+pub const GONE: &str = "The work host went away before it answered; try again";
 
 /// A connection-bound ask reached no connection on which it could be sent.
-pub(crate) const NOT_SENT: &str = "The work host disconnected before the request was sent";
+pub const NOT_SENT: &str = "The work host disconnected before the request was sent";
 
 struct Outgoing {
     request: Request,
@@ -81,14 +81,14 @@ const STARTING: Duration = Duration::from_secs(5);
 /// The work host the window works with: where it listens, and how it is
 /// started.
 #[derive(Debug, Clone)]
-pub(crate) struct To {
-    pub(crate) socket: PathBuf,
-    pub(crate) program: PathBuf,
-    pub(crate) args: Vec<String>,
+pub struct To {
+    pub socket: PathBuf,
+    pub program: PathBuf,
+    pub args: Vec<String>,
     /// Variables set for it, or taken from what it inherits where `None`.
-    pub(crate) env: Vec<(String, Option<String>)>,
+    pub env: Vec<(String, Option<String>)>,
     /// This build, which a host kept has to be of.
-    pub(crate) build: String,
+    pub build: String,
 }
 
 struct Waiter {
@@ -102,7 +102,7 @@ type Waiting = Arc<Mutex<HashMap<u64, Waiter>>>;
 
 /// The window's end of the link, shared by the windows it opens beside it.
 #[derive(Clone)]
-pub(crate) struct Link {
+pub struct Link {
     requests: Sending,
     asked: Arc<AtomicU64>,
     waiting: Waiting,
@@ -117,7 +117,7 @@ impl Link {
     /// `local` says for the socket it listens at, its terminal host's and
     /// the instance both serve, a remote one keeping the changes it sends
     /// in the journal at `journal`.
-    pub(crate) fn selected(
+    pub fn selected(
         route: Route,
         local: impl FnOnce(PathBuf, &Path, &str) -> To,
         journal: PathBuf,
@@ -139,30 +139,30 @@ impl Link {
         }
     }
 
-    pub(crate) fn daemon(&self) -> tsumugi_term::Daemon {
+    pub fn daemon(&self) -> tsumugi_term::Daemon {
         self.daemon.clone()
     }
-    pub(crate) fn remote_status(&self) -> Option<RemoteStatus> {
+    pub fn remote_status(&self) -> Option<RemoteStatus> {
         match &self.requests {
             Sending::Local(_) => None,
             Sending::Remote(sender) => Some(sender.status()),
         }
     }
-    pub(crate) fn retry_remote(&self) {
+    pub fn retry_remote(&self) {
         if let Sending::Remote(sender) = &self.requests {
             sender.retry();
         }
     }
     /// Reach the work machine at `address` from now on; nothing for a link
     /// to this computer.
-    pub(crate) fn move_remote(&self, address: &str) {
+    pub fn move_remote(&self, address: &str) {
         if let Sending::Remote(sender) = &self.requests {
             sender.move_to(address);
         }
     }
     /// The port of this computer's loopback that reaches `port` of the work
     /// machine, for a link to one; none of this computer's reaches its own.
-    pub(crate) fn forward_port(&self, port: u16) -> Result<u16, String> {
+    pub fn forward_port(&self, port: u16) -> Result<u16, String> {
         match &self.requests {
             Sending::Remote(sender) => sender.forward_port(port),
             Sending::Local(_) => Ok(port),
@@ -170,18 +170,18 @@ impl Link {
     }
     /// The port of the work machine that `local` of this computer reaches
     /// through a forward; none for a link to this computer.
-    pub(crate) fn work_port(&self, local: u16) -> Option<u16> {
+    pub fn work_port(&self, local: u16) -> Option<u16> {
         match &self.requests {
             Sending::Remote(sender) => sender.work_port(local),
             Sending::Local(_) => None,
         }
     }
-    pub(crate) fn query_remote(&self, stamp: tsumugi_protocol::MutationStamp) {
+    pub fn query_remote(&self, stamp: tsumugi_protocol::MutationStamp) {
         if let Sending::Remote(sender) = &self.requests {
             sender.query(stamp);
         }
     }
-    pub(crate) fn resolve_remote(
+    pub fn resolve_remote(
         &self,
         stamp: tsumugi_protocol::MutationStamp,
         checked: bool,
@@ -197,7 +197,7 @@ impl Link {
             }
         }
     }
-    pub(crate) fn remote_draft(
+    pub fn remote_draft(
         &self,
         stamp: tsumugi_protocol::MutationStamp,
         forget: bool,
@@ -218,8 +218,22 @@ impl Link {
     /// its terminal host at `terminal`, on a thread of its own: the link,
     /// what the host tells the window, and what is told once the window has
     /// first been sent the work.
-    pub(crate) fn open(
+    pub fn open(
         to: To,
+        terminal: PathBuf,
+        scope: Option<String>,
+    ) -> (Link, Events, std::sync::mpsc::Receiver<()>) {
+        Self::local(Endpoint::Managed(to), terminal, scope)
+    }
+
+    /// A preview may reconnect, but must never start or replace a host.
+    pub fn observe(socket: PathBuf, terminal: PathBuf, scope: Option<String>) -> (Link, Events) {
+        let (link, events, _) = Self::local(Endpoint::Existing(socket), terminal, scope);
+        (link, events)
+    }
+
+    fn local(
+        to: Endpoint,
         terminal: PathBuf,
         scope: Option<String>,
     ) -> (Link, Events, std::sync::mpsc::Receiver<()>) {
@@ -263,7 +277,7 @@ impl Link {
     }
 
     /// Send `request`, now or once the host answers again.
-    pub(crate) fn send(&self, request: Request) {
+    pub fn send(&self, request: Request) {
         // A link whose thread is gone has nothing to send through.
         match &self.requests {
             Sending::Local(sender) => {
@@ -278,7 +292,7 @@ impl Link {
 
     /// Tell the host the environment is called `name`, unless the link
     /// already told it so.
-    pub(crate) fn call(&self, name: &str) {
+    pub fn call(&self, name: &str) {
         let mut called = lock(&self.called);
         if called.as_deref() != Some(name) {
             *called = Some(name.into());
@@ -287,19 +301,19 @@ impl Link {
     }
 
     /// Ask `ask`, now or once the host answers again, and what came of it.
-    pub(crate) fn ask(&self, ask: Ask) -> impl Future<Output = Answer> + use<> {
+    pub fn ask(&self, ask: Ask) -> impl Future<Output = Answer> + use<> {
         self.ask_with_prompt(ask, None)
     }
 
-    pub(crate) fn catch_up_connection(&self) -> Option<tsumugi_core::catch_up::Connection> {
+    pub fn catch_up_connection(&self) -> Option<tsumugi_core::catch_up::Connection> {
         self.epoch.catch_up()
     }
 
-    pub(crate) fn watch_connection(&self) -> watch::Receiver<(u64, Option<bool>)> {
+    pub fn watch_connection(&self) -> watch::Receiver<(u64, Option<bool>)> {
         self.epoch.0.subscribe()
     }
 
-    pub(crate) async fn ask_catch_up_on(
+    pub async fn ask_catch_up_on(
         &self,
         epoch: u64,
         operation: tsumugi_core::catch_up::Operation,
@@ -337,21 +351,21 @@ impl Link {
     }
 
     /// A batch may only keep sending on the connection it began on.
-    pub(crate) fn writable_epoch(&self) -> Option<u64> {
+    pub fn writable_epoch(&self) -> Option<u64> {
         if self.remote_status().is_some_and(|status| !status.writable) {
             return None;
         }
         self.epoch.current()
     }
 
-    pub(crate) async fn ask_on(&self, epoch: u64, ask: Ask) -> Option<Answer> {
+    pub async fn ask_on(&self, epoch: u64, ask: Ask) -> Option<Answer> {
         if self.writable_epoch() != Some(epoch) {
             return None;
         }
         Some(self.ask_through(ask, None, Some(epoch)).await)
     }
 
-    pub(crate) fn ask_with_prompt(
+    pub fn ask_with_prompt(
         &self,
         ask: Ask,
         prompt: Option<tsumugi_connect::journal::PromptContext>,
@@ -414,7 +428,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Why an ask answered `answer` is not done, to an ask that is only done or
 /// failed; nothing when it is done.
-pub(crate) fn failure(answer: Answer) -> Option<String> {
+pub fn failure(answer: Answer) -> Option<String> {
     match answer {
         Answer::Done => None,
         answer => Some(refusal(answer)),
@@ -423,7 +437,7 @@ pub(crate) fn failure(answer: Answer) -> Option<String> {
 
 /// Why `answer`, not the one an ask waited for, is not it: what the host
 /// said when it failed, and otherwise the answer itself.
-pub(crate) fn refusal(answer: Answer) -> String {
+pub fn refusal(answer: Answer) -> String {
     match answer {
         Answer::Failed { text } => text,
         answer => format!("the work host answered {answer:?}"),
@@ -458,9 +472,14 @@ impl Shown {
     }
 }
 
+enum Endpoint {
+    Managed(To),
+    Existing(PathBuf),
+}
+
 /// The link's own thread.
 struct Keep {
-    to: To,
+    to: Endpoint,
     scope: Option<String>,
     asked: mpsc::UnboundedReceiver<Outgoing>,
     epoch: Arc<ConnectionEpoch>,
@@ -489,13 +508,17 @@ impl Keep {
         }
     }
 
-    /// A connection to a work host of this build, started where none
-    /// answers and replaced where one of another build does.
     async fn connect(&self) -> Result<Connection, String> {
-        ensure(&self.to)
-            .await
-            .map_err(|e| format!("cannot start the work host: {e}"))?;
-        Connection::open_in(&self.to.socket, self.scope.as_deref())
+        let socket = match &self.to {
+            Endpoint::Existing(socket) => socket,
+            Endpoint::Managed(to) => {
+                ensure(to)
+                    .await
+                    .map_err(|e| format!("cannot start the work host: {e}"))?;
+                &to.socket
+            }
+        };
+        Connection::open_in(socket, self.scope.as_deref())
             .await
             .map_err(|e| format!("cannot reach the work host: {e}"))
     }
