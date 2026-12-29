@@ -259,6 +259,7 @@ pub const ONCE_SCHEDULE: Version = Version(96);
 /// The first host that takes SetBotPicture and ReadBotPicture.
 pub const BOT_PICTURES: Version = Version(97);
 pub const BOT_DRAWING: Version = Version(99);
+pub const SESSION_CONSOLE_INPUT: Version = Version(100);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -334,6 +335,7 @@ pub const SPOKEN: &[Version] = &[
     ONCE_SCHEDULE,
     BOT_PICTURES,
     BOT_DRAWING,
+    SESSION_CONSOLE_INPUT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -411,6 +413,12 @@ impl Hello {
 
     pub fn supports_mobile_effort(&self, negotiated: Version) -> bool {
         negotiated >= MOBILE_EFFORT && self.speaks.contains(&MOBILE_EFFORT)
+    }
+
+    pub fn supports_session_console_input(&self, negotiated: Version) -> bool {
+        self.supports_session_console(negotiated)
+            && negotiated >= SESSION_CONSOLE_INPUT
+            && self.speaks.contains(&SESSION_CONSOLE_INPUT)
     }
 
     pub fn supports_session_console(&self, negotiated: Version) -> bool {

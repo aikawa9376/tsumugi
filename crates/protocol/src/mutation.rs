@@ -86,6 +86,7 @@ impl Ask {
                 | Self::RefineVoiceInput { .. }
                 | Self::InterruptSession { .. }
                 | Self::ReadSessionScreen { .. }
+                // SendSessionText stays stamped so replay cannot submit a command twice.
                 | Self::SendSessionKeys { .. }
                 | Self::Cloned { .. }
                 | Self::Apply { .. }

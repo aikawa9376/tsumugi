@@ -6,9 +6,20 @@ use serde::{Deserialize, Serialize};
 /// The most keys one [`crate::Ask::SendSessionKeys`] carries.
 pub const MAX_SESSION_KEYS: usize = 8;
 
-/// A key a phone may send to a session's console. The set is closed, so a
-/// phone cannot type text into a console that shows a dialog, or send a key
-/// that is not meant to free a session that stands still.
+pub fn validate_session_text(text: &str) -> Result<(), &'static str> {
+    if text.is_empty() || text.len() > 4096 {
+        return Err("Send between 1 and 4096 bytes of console text");
+    }
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err("Console text may contain only tabs and newlines as control characters");
+    }
+    Ok(())
+}
+
+/// A key a phone may send to a session's console.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKey {
@@ -21,6 +32,10 @@ pub enum SessionKey {
     Enter,
     /// Stops what the program runs; the phone confirms it before it sends it.
     CtrlC,
+    Backspace,
+    Space,
+    BackTab,
+    CtrlD,
 }
 
 /// The screen of a session's console, as the work host read it.
