@@ -91,3 +91,9 @@ can pause output to check idle load. Use `--rate N` for 1–240 lines per
 second (default 60). Logs count terminal submissions separately from UI
 passes. Frame and key timings end when the UI has been built, before display
 presentation. The demo uses no session data.
+
+## macOS preview
+
+The native menu bar, PDF viewer and clipboard integration are written but
+have never been built or run on macOS. File dialogs and the built-in browser
+report that they are unavailable.
