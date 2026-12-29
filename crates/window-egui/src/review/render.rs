@@ -1,0 +1,629 @@
+//! Drawing helpers for the diff review: file headers, diff lines with
+//! word-level change marks, fold bars, and the files/guide sidebar.
+use crate::{a11y, sidebar::Draw, theme};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Rect, Sense, StrokeKind, Ui, pos2,
+    text::{LayoutJob, TextFormat, TextWrapping},
+    vec2,
+};
+use std::collections::{BTreeSet, HashMap};
+use tsumugi_core::{
+    diff_view::{self, GuideHeading},
+    icons::Icon,
+};
+use tsumugi_model::{
+    repository::{Change, DiffKind, DiffLine},
+    review::{self as notes, GuideKind},
+};
+
+pub(super) const LINE_H: f32 = 20.;
+pub(super) const FILE_H: f32 = 28.;
+pub(super) const FOLD_H: f32 = 22.;
+
+/// How a line stands in the review.
+pub(super) struct Look {
+    pub lead: bool,
+    pub marked: bool,
+    pub noted: bool,
+}
+
+/// What was clicked on a file header.
+#[derive(Default)]
+pub(super) struct HeaderClick {
+    pub select: bool,
+    pub fold: bool,
+    pub viewed: bool,
+}
+
+pub(super) fn plain(s: &str) -> String {
+    let mut t = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.next() == Some('[') {
+                for x in chars.by_ref() {
+                    if ('@'..='~').contains(&x) {
+                        break;
+                    }
+                }
+            }
+        } else {
+            t.push(c);
+        }
+    }
+    t
+}
+
+/// Added and removed line counts per file in a diff stream.
+pub(super) fn file_stats(lines: &[DiffLine]) -> HashMap<String, (usize, usize)> {
+    let mut stats = HashMap::new();
+    for (path, range) in diff_view::parts(lines) {
+        let mut added = 0usize;
+        let mut removed = 0usize;
+        for l in &lines[range] {
+            match l.kind {
+                DiffKind::Added => added += 1,
+                DiffKind::Removed => removed += 1,
+                _ => {}
+            }
+        }
+        stats.insert(path, (added, removed));
+    }
+    stats
+}
+
+/// Colour variable name for a git file status string (`A`, `D`, `M`, `R`, `??`).
+pub(super) fn status_var(status: &str) -> &'static str {
+    let trimmed = status.trim();
+    if trimmed == "??" || trimmed.starts_with('A') {
+        "--done"
+    } else if trimmed.contains('D') {
+        "--fail"
+    } else if trimmed.contains('R') || trimmed.contains('C') {
+        "--coord"
+    } else if trimmed.contains('M') {
+        "--wait"
+    } else {
+        "--text-3"
+    }
+}
+
+pub(super) fn guide_group(kind: Option<GuideKind>) -> &'static str {
+    match kind {
+        Some(GuideKind::Core) => "Core",
+        Some(GuideKind::Supporting) => "Supporting",
+        Some(GuideKind::Glue | GuideKind::Test) => "Glue and tests",
+        None => "",
+    }
+}
+
+/// A file heading in the diff stream: fold chevron, file icon, path, `+N -M`
+/// counts, and a viewed toggle button.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn file_header(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    path: &str,
+    counts: (usize, usize),
+    collapsed: bool,
+    viewed: bool,
+    look: Look,
+    draw: &mut Draw<'_>,
+) -> HeaderClick {
+    let theme = draw.theme;
+    let mut out = HeaderClick::default();
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| {
+        let status = if viewed { "viewed" } else { "file" };
+        egui::WidgetInfo::selected(
+            egui::Role::ListItem,
+            true,
+            look.lead,
+            format!("{path}, {status}"),
+        )
+    });
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let ground = if look.lead || r.hovered() {
+        theme.var("--select")
+    } else {
+        theme.var("--panel")
+    };
+    painter.rect_filled(rect, 0., ground);
+    let border = (1., theme.var("--line"));
+    painter.hline(rect.x_range(), rect.top().round(), border);
+    painter.hline(rect.x_range(), (rect.bottom() - 0.5).round(), border);
+    if look.lead || look.noted {
+        let edge = if look.lead {
+            theme.accent
+        } else {
+            theme.var("--wait")
+        };
+        painter.rect_filled(rect.with_max_x(rect.left() + 3.), 0., edge);
+    }
+
+    let y = rect.center().y;
+    let mut left_x = rect.left() + 8.;
+
+    // Fold chevron button.
+    let fold_rect = Rect::from_center_size(pos2(left_x + 9., y), vec2(20., 20.));
+    let fold_r = ui.interact(fold_rect, ui.id().with(("fold", path)), Sense::click());
+    a11y::button_for(&fold_r, if collapsed { "Expand" } else { "Fold" }, path);
+    if fold_r.hovered() {
+        painter.rect_filled(fold_rect, 4., theme.var("--raised"));
+    }
+    let chevron = if collapsed {
+        Icon::ChevronRight
+    } else {
+        Icon::ChevronDown
+    };
+    draw.pictures.icon(
+        ui,
+        chevron,
+        Rect::from_center_size(fold_rect.center(), vec2(12., 12.)),
+        theme.quiet,
+    );
+    if fold_r.clicked() {
+        out.fold = true;
+    }
+    left_x = fold_rect.right() + 4.;
+
+    // File icon (coloured by kind).
+    let icon_rect = Rect::from_center_size(pos2(left_x + 7., y), vec2(14., 14.));
+    let icon_ink = theme.var(theme::kind(Icon::File).unwrap_or("--text-2"));
+    draw.pictures.icon(ui, Icon::File, icon_rect, icon_ink);
+    left_x = icon_rect.right() + 6.;
+
+    // Right side: viewed toggle, then -M and +N counts.
+    let mut right_x = rect.right() - 10.;
+    let viewed_label = if viewed { "viewed" } else { "Viewed" };
+    let viewed_w = if viewed { 72. } else { 56. };
+    let viewed_rect = Rect::from_min_max(
+        pos2((right_x - viewed_w).max(left_x + 20.), rect.top() + 4.),
+        pos2(right_x, rect.bottom() - 4.),
+    );
+    let viewed_r = ui
+        .interact(viewed_rect, ui.id().with(("viewed", path)), Sense::click())
+        .on_hover_text("Viewed: folds the file until its diff changes (V)");
+    a11y::toggle(&viewed_r, viewed, &format!("Mark {path} viewed"));
+    if viewed {
+        painter.rect_filled(viewed_rect, 4., theme.var("--done-tint"));
+        painter.rect_stroke(
+            viewed_rect,
+            4.,
+            (1., theme.var("--done").gamma_multiply(0.4)),
+            StrokeKind::Inside,
+        );
+        let check_rect = Rect::from_center_size(pos2(viewed_rect.left() + 10., y), vec2(11., 11.));
+        draw.pictures
+            .icon(ui, Icon::Check, check_rect, theme.var("--done"));
+        painter.text(
+            pos2(viewed_rect.left() + 19., y),
+            Align2::LEFT_CENTER,
+            viewed_label,
+            FontId::proportional(11.5),
+            theme.var("--done"),
+        );
+    } else {
+        if viewed_r.hovered() {
+            painter.rect_filled(viewed_rect, 4., theme.var("--raised"));
+            painter.rect_stroke(
+                viewed_rect,
+                4.,
+                (1., theme.var("--line-strong")),
+                StrokeKind::Inside,
+            );
+        }
+        painter.text(
+            viewed_rect.center(),
+            Align2::CENTER_CENTER,
+            viewed_label,
+            FontId::proportional(11.5),
+            if viewed_r.hovered() {
+                theme.var("--text")
+            } else {
+                theme.var("--text-3")
+            },
+        );
+    }
+    if viewed_r.clicked() {
+        out.viewed = true;
+    }
+    right_x = viewed_rect.left() - 10.;
+
+    let stat_font = FontId::monospace(11.5);
+    let (added, removed) = counts;
+    if removed > 0 && right_x > left_x + 50. {
+        let g = painter.layout_no_wrap(
+            format!("-{removed}"),
+            stat_font.clone(),
+            theme.var("--fail"),
+        );
+        right_x -= g.size().x;
+        painter.galley(pos2(right_x, y - g.size().y * 0.5), g, Color32::WHITE);
+        right_x -= 6.;
+    }
+    if added > 0 && right_x > left_x + 50. {
+        let g = painter.layout_no_wrap(format!("+{added}"), stat_font, theme.var("--done"));
+        right_x -= g.size().x;
+        painter.galley(pos2(right_x, y - g.size().y * 0.5), g, Color32::WHITE);
+        right_x -= 10.;
+    }
+
+    // File path truncated cleanly to what remains.
+    let path_w = (right_x - left_x).max(0.);
+    let galley = theme::line(
+        &painter,
+        path,
+        theme::bold(13.),
+        theme.var("--text"),
+        path_w,
+    );
+    painter.galley(
+        pos2(left_x, (y - galley.size().y * 0.5).round()),
+        galley,
+        Color32::WHITE,
+    );
+
+    if r.clicked() && !out.fold && !out.viewed {
+        out.select = true;
+    }
+    out
+}
+
+/// Unchanged lines fold bar drawn above a hunk (`⋯ N unchanged lines`).
+pub(super) fn fold_bar(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    hidden: u32,
+    path: &str,
+    theme: &theme::Theme,
+) -> bool {
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    let label = format!("⋯ {hidden} unchanged lines");
+    a11y::button_for(&r, "Unfold", &format!("{path}: {hidden} unchanged lines"));
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    if r.hovered() {
+        painter.rect_filled(rect, 0., theme.var("--select"));
+    } else {
+        painter.rect_filled(rect, 0., theme.var("--surface-faint"));
+    }
+    let line_col = theme.var("--line");
+    painter.hline(rect.x_range(), rect.top().round(), (1., line_col));
+    painter.hline(
+        rect.x_range(),
+        (rect.bottom() - 0.5).round(),
+        (1., line_col),
+    );
+    painter.text(
+        pos2(rect.left() + 14., rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(11.5),
+        if r.hovered() {
+            theme.var("--text")
+        } else {
+            theme.var("--text-3")
+        },
+    );
+    r.on_hover_text("Show the whole file (z a)").clicked()
+}
+
+/// One line of the diff (unified or one side of two-column view): its line
+/// numbers, then its text with optional word-level change marks.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn diff_line(
+    ui: &mut Ui,
+    size: egui::Vec2,
+    of: &DiffLine,
+    number: notes::Numbers,
+    single_number: Option<Option<u32>>,
+    marks: &[(usize, usize)],
+    look: Look,
+    theme: &theme::Theme,
+) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let ink = theme.var(match of.kind {
+        DiffKind::Added => "--done",
+        DiffKind::Removed => "--fail",
+        DiffKind::File => "--text",
+        DiffKind::Hunk => "--coord",
+        _ => "--text-2",
+    });
+    let ground = match of.kind {
+        DiffKind::Added | DiffKind::Removed => ink.gamma_multiply(0.08),
+        DiffKind::File => theme.var("--raised"),
+        _ => Color32::TRANSPARENT,
+    };
+    painter.rect_filled(rect, 0., ground);
+    if look.marked {
+        painter.rect_filled(rect, 0., theme.accent.gamma_multiply(0.18));
+    } else if look.lead || r.hovered() {
+        painter.rect_filled(rect, 0., theme.var("--select"));
+    }
+    if look.lead || look.noted {
+        let edge = if look.lead {
+            theme.accent
+        } else {
+            theme.var("--wait")
+        };
+        painter.rect_filled(rect.with_max_x(rect.left() + 3.), 0., edge);
+    }
+
+    let y = rect.center().y;
+    let mono = FontId::monospace(12.);
+    let quiet = theme.var("--text-3");
+    let mut x = rect.left() + 8.;
+    if !matches!(of.kind, DiffKind::File) {
+        match single_number {
+            Some(n) => {
+                x += 34.;
+                if let Some(n) = n {
+                    painter.text(pos2(x, y), Align2::RIGHT_CENTER, n, mono.clone(), quiet);
+                }
+            }
+            None => {
+                for n in [number.old, number.new] {
+                    x += 34.;
+                    if let Some(n) = n {
+                        painter.text(pos2(x, y), Align2::RIGHT_CENTER, n, mono.clone(), quiet);
+                    }
+                }
+            }
+        }
+        x += 10.;
+    }
+
+    let font = if of.kind == DiffKind::File {
+        theme::bold(13.)
+    } else {
+        mono
+    };
+
+    if matches!(of.kind, DiffKind::Added | DiffKind::Removed) && !marks.is_empty() {
+        let mut job = LayoutJob::default();
+        job.wrap = TextWrapping {
+            max_width: f32::INFINITY,
+            max_rows: 1,
+            ..Default::default()
+        };
+        let highlight = ink.gamma_multiply(0.32);
+        for (piece, changed) in diff_view::pieces(&of.text, marks) {
+            let mut fmt = TextFormat::simple(font.clone(), ink);
+            if changed {
+                fmt.background = highlight;
+            }
+            let expanded = piece.replace('\t', "    ");
+            job.append(&expanded, 0., fmt);
+        }
+        let galley = painter.layout_job(job);
+        painter.galley(
+            pos2(x, (y - galley.size().y * 0.5).round()),
+            galley,
+            Color32::WHITE,
+        );
+        r.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &of.text)
+        });
+    } else {
+        let text = if of.kind == DiffKind::Difft {
+            plain(&of.text)
+        } else {
+            of.text.clone()
+        };
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &text));
+        let text = text.replace('\t', "    ");
+        painter.text(pos2(x, y), Align2::LEFT_CENTER, text, font, ink);
+    }
+    r
+}
+
+/// Empty partner cell in two-column view.
+pub(super) fn empty_cell(ui: &mut Ui, size: egui::Vec2, theme: &theme::Theme) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 0., theme.var("--surface-faint"));
+}
+
+/// The Files sidebar list, styled like the old window's `.diff-files`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn file_list(
+    ui: &mut Ui,
+    changes: Option<&[Change]>,
+    stream_files: &[(String, std::ops::Range<usize>)],
+    stats: &HashMap<String, (usize, usize)>,
+    viewed: &BTreeSet<String>,
+    current: Option<&str>,
+    draw: &mut Draw<'_>,
+) -> Option<String> {
+    let theme = draw.theme;
+    let mut picked = None;
+    let total = changes.map_or(stream_files.len(), <[Change]>::len);
+    let counted = match changes {
+        Some(list) => list.iter().filter(|c| viewed.contains(&c.path)).count(),
+        None => stream_files
+            .iter()
+            .filter(|(p, _)| viewed.contains(p))
+            .count(),
+    };
+    ui.add_space(4.);
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        let text = if total == 0 {
+            "No changes".to_owned()
+        } else {
+            format!("{counted} of {total} viewed")
+        };
+        ui.label(
+            egui::RichText::new(text)
+                .size(11.5)
+                .color(theme.var("--text-3")),
+        );
+    });
+    ui.add_space(4.);
+
+    let mut draw_row = |ui: &mut Ui,
+                        path: &str,
+                        shown: &str,
+                        status: Option<&str>,
+                        draw: &mut Draw<'_>| {
+        let is_selected = current == Some(path);
+        let is_viewed = viewed.contains(path);
+        let counts = stats.get(path).copied().unwrap_or((0, 0));
+        let width = ui.available_width();
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 24.), Sense::click());
+        a11y::tree_row(&r, is_selected, shown, is_viewed.then_some("viewed"));
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        if is_selected || r.hovered() {
+            painter.rect_filled(rect, 0., theme.var("--select"));
+        }
+        if is_selected {
+            painter.rect_filled(
+                rect.with_max_x(rect.left() + 2.),
+                0.,
+                theme.var("--focus-border"),
+            );
+        }
+        let y = rect.center().y;
+        let mut left_x = rect.left() + 8.;
+        if let Some(st) = status {
+            let st_text = st.trim();
+            painter.text(
+                pos2(left_x + 7., y),
+                Align2::CENTER_CENTER,
+                st_text,
+                FontId::monospace(11.),
+                theme.var(status_var(st)),
+            );
+            left_x += 20.;
+        } else {
+            let icon_rect = Rect::from_center_size(pos2(left_x + 6., y), vec2(12., 12.));
+            let icon_ink = theme.var(theme::kind(Icon::File).unwrap_or("--text-2"));
+            draw.pictures.icon(ui, Icon::File, icon_rect, icon_ink);
+            left_x += 18.;
+        }
+
+        let mut right_x = rect.right() - 8.;
+        if is_viewed {
+            let check = Rect::from_center_size(pos2(right_x - 6., y), vec2(12., 12.));
+            draw.pictures
+                .icon(ui, Icon::Check, check, theme.var("--done"));
+            right_x -= 16.;
+        }
+        let stat_font = FontId::monospace(10.5);
+        if counts.1 > 0 && right_x > left_x + 64. {
+            let g = painter.layout_no_wrap(
+                format!("-{}", counts.1),
+                stat_font.clone(),
+                theme.var("--fail"),
+            );
+            right_x -= g.size().x;
+            painter.galley(pos2(right_x, y - g.size().y * 0.5), g, Color32::WHITE);
+            right_x -= 4.;
+        }
+        if counts.0 > 0 && right_x > left_x + 64. {
+            let g =
+                painter.layout_no_wrap(format!("+{}", counts.0), stat_font, theme.var("--done"));
+            right_x -= g.size().x;
+            painter.galley(pos2(right_x, y - g.size().y * 0.5), g, Color32::WHITE);
+            right_x -= 6.;
+        }
+
+        let name_w = (right_x - left_x).max(0.);
+        let ink = theme.var(if is_selected {
+            "--text"
+        } else if is_viewed {
+            "--text-3"
+        } else {
+            "--text-2"
+        });
+        let galley = theme::line(&painter, shown, FontId::proportional(12.5), ink, name_w);
+        painter.galley(
+            pos2(left_x, (y - galley.size().y * 0.5).round()),
+            galley,
+            Color32::WHITE,
+        );
+        if r.on_hover_text(shown).clicked() {
+            picked = Some(path.to_owned());
+        }
+    };
+
+    if let Some(list) = changes {
+        for change in list {
+            let shown = change.shown();
+            draw_row(ui, &change.path, &shown, Some(&change.status), draw);
+        }
+    } else {
+        for (path, _) in stream_files {
+            draw_row(ui, path, path, None, draw);
+        }
+    }
+    picked
+}
+
+/// The Guide table of contents in the left sidebar.
+pub(super) fn guide_list(
+    ui: &mut Ui,
+    sections: &[GuideHeading],
+    active: Option<usize>,
+    draw: &mut Draw<'_>,
+) -> Option<(usize, bool)> {
+    let theme = draw.theme;
+    let mut picked = None;
+    for (i, section) in sections.iter().enumerate() {
+        let group = guide_group(section.kind);
+        if !group.is_empty() && (i == 0 || guide_group(sections[i - 1].kind) != group) {
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                ui.label(
+                    egui::RichText::new(group)
+                        .font(theme::bold(11.))
+                        .color(theme.var("--text-3")),
+                );
+            });
+            ui.add_space(2.);
+        }
+        let is_active = active == Some(section.id);
+        let width = ui.available_width();
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 40.), Sense::click());
+        let meta = format!(
+            "Files {} · Hunks {} · {}/{} viewed",
+            section.files, section.hunks, section.viewed, section.files
+        );
+        a11y::tree_row(&r, is_active, &section.title, Some(&meta));
+        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        if is_active || r.hovered() {
+            painter.rect_filled(rect, 0., theme.var("--select"));
+        }
+        if is_active {
+            painter.rect_filled(
+                rect.with_max_x(rect.left() + 2.),
+                0.,
+                theme.var("--focus-border"),
+            );
+        }
+        let left_x = rect.left() + 8.;
+        let inner_w = (rect.width() - 16.).max(0.);
+        let title_g = theme::line(
+            &painter,
+            &section.title,
+            theme::bold(12.5),
+            theme.var("--text"),
+            inner_w,
+        );
+        painter.galley(pos2(left_x, rect.top() + 5.), title_g, Color32::WHITE);
+        let meta_g = theme::line(
+            &painter,
+            &meta,
+            FontId::proportional(11.),
+            theme.var("--text-3"),
+            inner_w,
+        );
+        painter.galley(pos2(left_x, rect.top() + 22.), meta_g, Color32::WHITE);
+        if r.clicked() {
+            picked = Some((section.id, section.folded));
+        }
+    }
+    picked
+}

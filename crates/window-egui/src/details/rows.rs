@@ -142,6 +142,11 @@ fn meter(painter: &egui::Painter, track: Rect, share: f32, ink: Color32, theme: 
 
 /// A value to read, its name in a column of its own.
 pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
+    fact_with_note(ui, draw, key, value, None);
+}
+
+/// A value to read with an optional hover tooltip and click-to-copy control.
+pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note: Option<&str>) {
     let theme = draw.theme;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.;
@@ -153,11 +158,61 @@ pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
             ui.set_min_width(KEY);
             ui.add(egui::Label::new(label).truncate());
         });
-        let value = egui::RichText::new(value)
+        let value_text = egui::RichText::new(value)
             .size(13.)
             .color(theme.var("--text"));
-        ui.add(egui::Label::new(value).wrap().selectable(true));
+        let r = ui.add(egui::Label::new(value_text).wrap().selectable(true));
+        if let Some(note) = note {
+            r.on_hover_text(note);
+        }
     });
+}
+
+/// A fact whose value is drawn as a state badge, optionally with a note and
+/// a "Dismiss" button (returning `true` if clicked).
+pub fn fact_badge(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    key: &str,
+    value: &str,
+    tone: &str,
+    note: Option<&str>,
+    can_dismiss: bool,
+) -> bool {
+    let theme = draw.theme;
+    let mut dismissed = false;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(8.);
+        let label = egui::RichText::new(key)
+            .size(12.)
+            .color(theme.var("--text-3"));
+        ui.allocate_ui(vec2(KEY, 18.), |ui| {
+            ui.set_min_width(KEY);
+            ui.add(egui::Label::new(label).truncate());
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.;
+            super::panels::state_badge(ui, theme, value, tone);
+            if can_dismiss {
+                let r = ui
+                    .add(egui::Button::new(egui::RichText::new("Dismiss").size(11.5)))
+                    .on_hover_text("Dismiss reply wait");
+                crate::a11y::button(&r, "Dismiss reply wait");
+                if r.clicked() {
+                    dismissed = true;
+                }
+            }
+            if let Some(note) = note {
+                ui.label(
+                    egui::RichText::new(note)
+                        .size(11.5)
+                        .color(theme.var("--text-3")),
+                );
+            }
+        });
+    });
+    dismissed
 }
 
 /// How much of something is used: its name and value over a bar.
@@ -200,7 +255,7 @@ pub fn gauge(
 }
 
 /// The colour a class of the panel names, as `state-glyph run`.
-fn toned(draw: &Draw<'_>, tone: &str) -> Option<Color32> {
+pub(super) fn tone_color(theme: &theme::Theme, tone: &str) -> Option<Color32> {
     let name = match tone.rsplit(' ').next()? {
         "run" | "working" => "--run",
         "wait" | "waiting" => "--wait",
@@ -210,7 +265,11 @@ fn toned(draw: &Draw<'_>, tone: &str) -> Option<Color32> {
         "idle" => "--text-3",
         _ => return None,
     };
-    Some(draw.theme.var(name))
+    Some(theme.var(name))
+}
+
+fn toned(draw: &Draw<'_>, tone: &str) -> Option<Color32> {
+    tone_color(draw.theme, tone)
 }
 
 /// The colour of the icons in a section whose rows are all of one kind.
@@ -382,6 +441,8 @@ pub fn part(
     let view = &draw.state.view;
     let shown = &view.details.shown;
     let from = shown.worktree.clone().unwrap_or_default();
+    let work = shown.joined(&draw.state.hosts, &draw.state.readings);
+    let session = d::shown_session(&view.details, work.as_deref()).cloned();
     let mut lines: Vec<(usize, Line)> = Vec::new();
     let mut facts: Vec<(usize, (String, String))> = Vec::new();
     for (at, entry) in part.rows.iter().enumerate() {
@@ -401,7 +462,11 @@ pub fn part(
             };
             let name = match group {
                 Group::Branch | Group::Changed => format!("{} · {count} changed", group.title()),
-                _ => group.title().into(),
+                _ => part
+                    .said
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| group.title().into()),
             };
             lines.push((
                 at,
@@ -473,8 +538,72 @@ pub fn part(
                 }
             }
             (Some(_), _) => {
-                if let Some((at, line)) = lines.next() {
-                    click(ui, draw, part.at + at, line, selected, follow);
+                if let Some((local, line)) = lines.next() {
+                    let entry = part.rows.get(local);
+                    let task_id = match entry {
+                        Some(Entry::Overview(row)) if row.target.is_none() => row.task.clone(),
+                        _ => None,
+                    };
+                    let at = part.at + local;
+                    let on = selected == Some(at);
+                    let r = line.show(ui, draw, on);
+                    if follow && on {
+                        r.scroll_to_me(None);
+                    }
+                    if r.clicked() {
+                        if let Some(id) = task_id {
+                            draw.out
+                                .push(Msg::LocalIssueShow(shown.environment.clone(), id));
+                        } else {
+                            draw.out.extend([
+                                Msg::Focus(tsumugi_core::content::Area::Details),
+                                Msg::DetailsClick(at),
+                            ]);
+                        }
+                    }
+                    if let Some(Entry::Operation(op)) = entry {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(24.);
+                            for (label, key) in
+                                [("Continue", d::Key::Resume), ("Abort", d::Key::Abort)]
+                            {
+                                let br = ui.button(label);
+                                crate::a11y::button(&br, label);
+                                if br.clicked() {
+                                    draw.out.push(Msg::DetailsKey(key));
+                                }
+                            }
+                            if op.conflicts > 0 {
+                                let br = ui.button("Resolve with agent");
+                                crate::a11y::button(&br, "Resolve conflicts with agent");
+                                if br.clicked() {
+                                    draw.out.push(Msg::DetailsKey(d::Key::Resolve));
+                                }
+                            }
+                        });
+                    }
+                    let kill_target = match entry {
+                        Some(Entry::Process(p)) if !p.zombie => {
+                            session.as_ref().map(|s| (s.clone(), p.clone()))
+                        }
+                        Some(Entry::Port(p)) if !p.process.zombie => {
+                            session.as_ref().map(|s| (s.clone(), p.process.clone()))
+                        }
+                        Some(Entry::Listener(p, owner)) if !p.process.zombie => {
+                            Some((owner.session(), p.process.clone()))
+                        }
+                        _ => None,
+                    };
+                    if let Some((owner_session, process)) = kill_target
+                        && r.secondary_clicked()
+                        && let Some(ask) = tsumugi_core::overlay::confirm::Ask::kill_process(
+                            &shown.environment,
+                            Some(&owner_session),
+                            Some(&Entry::Process(process)),
+                        )
+                    {
+                        draw.out.push(Msg::Confirm(Box::new(ask)));
+                    }
                 }
             }
             _ => break,

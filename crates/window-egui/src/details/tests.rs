@@ -1,4 +1,6 @@
 use super::*;
+use tsumugi_protocol::{TurnSnapshot, TurnSnapshotKind};
+
 #[test]
 fn issue_and_task_follow_the_same_record() {
     let env = Default::default();
@@ -8,4 +10,49 @@ fn issue_and_task_follow_the_same_record() {
     ] {
         assert_eq!(issue_id(&row), Some("t"));
     }
+}
+
+#[test]
+fn only_the_state_badge_offers_to_dismiss_a_reply() {
+    assert!(panels::dismiss_on("State", true));
+    assert!(!panels::dismiss_on("Git", true));
+    assert!(!panels::dismiss_on("State", false));
+}
+
+#[test]
+fn a_description_folds_to_its_first_line() {
+    assert_eq!(
+        panels::summed_up("fix: a\n\nwhy it is\nneeded\n"),
+        ("fix: a", Some("why it is\nneeded"))
+    );
+    assert_eq!(panels::summed_up("fix: a\n"), ("fix: a", None));
+    assert_eq!(panels::summed_up("fix: a\n\n  \n"), ("fix: a", None));
+}
+
+#[test]
+fn turn_snapshot_comparison_and_titles() {
+    let start = TurnSnapshot {
+        number: 0,
+        kind: TurnSnapshotKind::Start,
+        commit: "aaa".into(),
+        at_ms: 100,
+    };
+    let turn = TurnSnapshot {
+        number: 2,
+        kind: TurnSnapshotKind::Turn,
+        commit: "bbb".into(),
+        at_ms: 200,
+    };
+    assert_eq!(panels::snapshot_title(&start), "Before the first turn");
+    assert_eq!(panels::snapshot_title(&turn), "Turn snapshot 2");
+    assert!(panels::snapshot_comparison(Some(&start), Some(&start)).is_none());
+    assert!(panels::snapshot_comparison(Some(&start), Some(&turn)).is_some());
+}
+
+#[test]
+fn github_status_letters_match_old_window() {
+    assert_eq!(panels::gh_status_letter("added"), "A");
+    assert_eq!(panels::gh_status_letter("removed"), "D");
+    assert_eq!(panels::gh_status_letter("renamed"), "R");
+    assert_eq!(panels::gh_status_letter("modified"), "M");
 }

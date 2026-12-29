@@ -1,4 +1,5 @@
 use super::*;
+
 #[test]
 fn picture_keeps_its_proportions_at_fit_and_zoom() {
     let image = egui::vec2(800., 400.);
@@ -9,15 +10,85 @@ fn picture_keeps_its_proportions_at_fit_and_zoom() {
         egui::vec2(500., 250.)
     );
 }
+
 #[test]
 fn log_opens_on_the_error_or_the_tail() {
     assert_eq!(log_offset(Some(10), 20., 100.), 150.);
     assert_eq!(log_offset(Some(1), 20., 100.), 0.);
     assert_eq!(log_offset(None, 20., 100.), f32::MAX);
 }
+
 #[test]
 fn markdown_zoom_scales_body_text_within_bounds() {
     assert_eq!(markdown_size(Zoom::FIT), 15.);
     assert!(markdown_size(Zoom::FIT.zoom_in()) > 15.);
     assert!(markdown_size(Zoom::FIT.zoom_out()) < 15.);
+}
+
+#[test]
+fn format_detection_distinguishes_svg_csv_notebook_pdf_and_video() {
+    assert_eq!(Format::of(Path::new("diagram.svg")), Format::Svg);
+    assert_eq!(Format::of(Path::new("data.csv")), Format::Csv(','));
+    assert_eq!(Format::of(Path::new("data.tsv")), Format::Csv('\t'));
+    assert_eq!(Format::of(Path::new("analysis.ipynb")), Format::Notebook);
+    assert_eq!(Format::of(Path::new("paper.pdf")), Format::Pdf);
+    assert_eq!(Format::of(Path::new("clip.mp4")), Format::Movie);
+    assert_eq!(Format::of(Path::new("index.html")), Format::Html);
+    assert_eq!(Format::of(Path::new("README.md")), Format::Markdown);
+    assert_eq!(Format::of(Path::new("main.rs")), Format::Plain);
+}
+
+#[test]
+fn csv_parser_handles_quotes_escapes_and_tsv() {
+    let csv = "name,note\n\"Alice\",\"hello, \"\"world\"\"\"\nBob,plain\n";
+    let rows = formats::parse_csv(csv, ',');
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], vec!["name", "note"]);
+    assert_eq!(rows[1], vec!["Alice", "hello, \"world\""]);
+    assert_eq!(rows[2], vec!["Bob", "plain"]);
+
+    let tsv = formats::parse_csv("a\tb\n1\t2\n", '\t');
+    assert_eq!(tsv, vec![vec!["a", "b"], vec!["1", "2"]]);
+}
+
+#[test]
+fn notebook_parser_reads_markdown_code_outputs_and_errors() {
+    let raw = r##"{
+        "cells": [
+            {"cell_type": "markdown", "source": ["# Title"]},
+            {
+                "cell_type": "code",
+                "execution_count": 3,
+                "source": ["print(1 + 1)\n"],
+                "outputs": [
+                    {"output_type": "stream", "text": ["2\n"]},
+                    {"output_type": "error", "ename": "ValueError", "evalue": "bad", "traceback": []}
+                ]
+            }
+        ]
+    }"##;
+    let nb = formats::parse_notebook(raw).unwrap();
+    assert_eq!(nb.cells.len(), 2);
+    assert_eq!(nb.cells[0].kind, CellKind::Markdown);
+    assert_eq!(nb.cells[1].kind, CellKind::Code);
+    assert_eq!(nb.cells[1].execution, Some(3));
+    assert_eq!(nb.cells[1].outputs.len(), 2);
+}
+
+#[test]
+fn find_matches_uses_smart_case_and_parse_line_number_clamps() {
+    let text = "Alpha\nbeta\nALPHA\n";
+    let lines = index_lines(text);
+    assert_eq!(formats::find_matches(text, &lines, "alpha"), vec![0, 2]);
+    assert_eq!(formats::find_matches(text, &lines, "ALPHA"), vec![2]);
+    assert_eq!(formats::parse_line_number("1", 10), Some(0));
+    assert_eq!(formats::parse_line_number("99", 10), Some(9));
+    assert_eq!(formats::parse_line_number("abc", 10), None);
+}
+
+#[test]
+fn svg_renders_to_image_with_aspect_ratio() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="red"/></svg>"#;
+    let img = formats::render_svg(svg, 400).unwrap();
+    assert_eq!(img.size, [400, 200]);
 }

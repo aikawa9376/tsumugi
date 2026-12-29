@@ -1,53 +1,87 @@
 //! A review keeps line addresses even when the display pairs removals and additions.
-use crate::{client::State, pane_router, part::Part, sidebar::Draw};
+use crate::{a11y, client::State, pane_router, part::Part, sidebar::Draw};
 use eframe::egui::{self, ScrollArea, Ui};
-use std::{collections::HashMap, sync::mpsc};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::mpsc,
+};
 use tsumugi_core::{
     content::{Tab, WindowId},
-    diff_view::{self, Choice, DiffMode, GuideLayout, Row},
+    diff_view::{self, Choice, DiffMode, GuideLayout, Row, Way},
     msg::Msg,
     review::{self, Go, Mode, Reading},
     viewers::{Diff, Review, ViewerAction as V},
 };
 use tsumugi_model::{
-    repository::{DiffKind, DiffLine, Listing, Rev, Spot},
-    review::{self as notes, Judged},
+    repository::{Change, DiffKind, DiffLine, Listing, Rev, Spot},
+    review::{self as notes, Freshness, Judged},
 };
-use tsumugi_protocol::{Answer, Ask};
+use tsumugi_protocol::{Answer, Ask, GitOp};
+
 mod cards;
 mod effects;
+mod render;
 pub(crate) use effects::Actions;
 #[cfg(test)]
 mod tests;
+
+use render::{FILE_H, FOLD_H, LINE_H, Look};
+
 pub fn part() -> Box<dyn Part> {
     Box::<effects::Stage>::default()
 }
 
 #[derive(Default)]
 pub struct Pane(HashMap<(WindowId, Tab), Page>);
+
 #[derive(Default)]
 struct Page {
     pane: review::Pane,
     prepared: Prepared,
     comments: Vec<Judged>,
     threads: Vec<tsumugi_model::github::LineThread>,
+    viewed_marks: Vec<notes::Viewed>,
+    local_folded: BTreeSet<String>,
+    local_expanded: BTreeSet<String>,
+    toggled_sections: HashSet<usize>,
+    searching: Option<String>,
+    sought: String,
+    armed_discard: bool,
     pending: Vec<mpsc::Receiver<Answer>>,
+    staging: Option<(mpsc::Receiver<Answer>, &'static str)>,
     sent: Option<(mpsc::Receiver<Answer>, review::Preview)>,
     started: bool,
     last: Option<usize>,
 }
+
 #[derive(Default)]
 struct Prepared {
     source: Vec<DiffLine>,
+    full: Vec<DiffLine>,
+    unfolded_key: Vec<(String, usize)>,
     stamp: Option<(usize, u64)>,
     draft: Option<notes::GuideDraft>,
+    collapsed: BTreeSet<String>,
+    viewed_set: BTreeSet<String>,
+    toggled_sections: HashSet<usize>,
+    digests: HashMap<String, String>,
+    stats: HashMap<String, (usize, usize)>,
     layout: GuideLayout,
+    word_marks: Vec<Vec<(usize, usize)>>,
+    folds: HashMap<usize, u32>,
     numbers: Vec<notes::Numbers>,
     rows: Vec<Row>,
     addresses: Vec<usize>,
     files: Vec<(String, std::ops::Range<usize>)>,
+    two_cols: bool,
+    prefix_y: Vec<f32>,
     github: Vec<Judged>,
+    all_comments: Vec<Judged>,
+    standing: Vec<bool>,
+    ending_at: Vec<(usize, usize)>,
+    outdated: Vec<usize>,
 }
+
 fn addresses(rows: &[Row], n: usize) -> Vec<usize> {
     let mut result = vec![0; n];
     for (at, row) in rows.iter().enumerate() {
@@ -62,22 +96,70 @@ fn addresses(rows: &[Row], n: usize) -> Vec<usize> {
     }
     result
 }
-fn plain(s: &str) -> String {
-    let mut t = String::new();
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            for x in chars.by_ref() {
-                if x == 'm' {
-                    break;
-                }
+
+/// Cumulative y-offsets for each displayed row (excluding comment cards),
+/// accounting for taller file headers and preceding unchanged-line fold bars.
+fn build_prefix_y(
+    lines: &[DiffLine],
+    rows: &[Row],
+    folds: &HashMap<usize, u32>,
+    two: bool,
+) -> Vec<f32> {
+    let count = if two { rows.len() } else { lines.len() };
+    let mut prefix = Vec::with_capacity(count + 1);
+    let mut y = 0.;
+    prefix.push(y);
+    for at in 0..count {
+        let row = if two { rows[at] } else { Row::Whole(at) };
+        let mut h = LINE_H;
+        if let Row::Whole(i) = row {
+            if folds.contains_key(&i) {
+                h += FOLD_H;
             }
+            if lines[i].kind == DiffKind::File {
+                h = FILE_H + if folds.contains_key(&i) { FOLD_H } else { 0. };
+            }
+        }
+        y += h;
+        prefix.push(y);
+    }
+    prefix
+}
+
+/// Binary search for the first slot `r in 0..=count` whose bottom reaches `top`.
+fn first_visible(count: usize, top: f32, slot_bottom: impl Fn(usize) -> f32) -> usize {
+    let mut lo = 0usize;
+    let mut hi = count;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if slot_bottom(mid) < top {
+            lo = mid + 1;
         } else {
-            t.push(c)
+            hi = mid;
         }
     }
-    t
+    lo
 }
+
+fn splice_unfolded(base: &[DiffLine], unfolded_whole: &[(String, Vec<DiffLine>)]) -> Vec<DiffLine> {
+    if unfolded_whole.is_empty() {
+        return base.to_vec();
+    }
+    let mut out = base.to_vec();
+    for (path, whole) in unfolded_whole {
+        let heading = |l: &DiffLine| l.kind == DiffKind::File;
+        let Some(start) = out.iter().position(|l| heading(l) && &l.text == path) else {
+            continue;
+        };
+        let end = out[start + 1..]
+            .iter()
+            .position(heading)
+            .map_or(out.len(), |k| start + 1 + k);
+        out.splice(start..end, whole.iter().cloned());
+    }
+    out
+}
+
 fn ask(state: &State, request: Ask) -> mpsc::Receiver<Answer> {
     let (tx, rx) = mpsc::channel();
     state.ask(request, move |answer| {
@@ -85,76 +167,6 @@ fn ask(state: &State, request: Ask) -> mpsc::Receiver<Answer> {
         Vec::new()
     });
     rx
-}
-/// How a line stands in the review.
-struct Look {
-    lead: bool,
-    marked: bool,
-    noted: bool,
-}
-
-/// One line of the diff: its numbers, then its text over the colour of its
-/// kind, from the left and cut where the room ends.
-fn line(
-    ui: &mut Ui,
-    size: egui::Vec2,
-    of: &DiffLine,
-    number: notes::Numbers,
-    look: Look,
-    theme: &crate::theme::Theme,
-) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
-    let text = plain(&of.text);
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &text));
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    let ink = theme.var(match of.kind {
-        DiffKind::Added => "--done",
-        DiffKind::Removed => "--fail",
-        DiffKind::File => "--text",
-        DiffKind::Hunk => "--coord",
-        _ => "--text-2",
-    });
-    let ground = match of.kind {
-        DiffKind::Added | DiffKind::Removed => ink.gamma_multiply(0.08),
-        DiffKind::File => theme.var("--raised"),
-        _ => egui::Color32::TRANSPARENT,
-    };
-    painter.rect_filled(rect, 0., ground);
-    if look.marked {
-        painter.rect_filled(rect, 0., theme.accent.gamma_multiply(0.18));
-    } else if look.lead || r.hovered() {
-        painter.rect_filled(rect, 0., theme.var("--select"));
-    }
-    if look.lead || look.noted {
-        let edge = if look.lead {
-            theme.accent
-        } else {
-            theme.var("--wait")
-        };
-        painter.rect_filled(rect.with_max_x(rect.left() + 3.), 0., edge);
-    }
-    let y = rect.center().y;
-    let mono = egui::FontId::monospace(12.);
-    let mut x = rect.left() + 12.;
-    if !matches!(of.kind, DiffKind::File) {
-        for n in [number.old, number.new] {
-            x += 32.;
-            if let Some(n) = n {
-                let at = egui::pos2(x, y);
-                let quiet = theme.var("--text-3");
-                painter.text(at, egui::Align2::RIGHT_CENTER, n, mono.clone(), quiet);
-            }
-        }
-        x += 10.;
-    }
-    let font = if of.kind == DiffKind::File {
-        crate::theme::bold(13.)
-    } else {
-        mono
-    };
-    let text = text.replace('\t', "    ");
-    painter.text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, text, font, ink);
-    r
 }
 
 /// A line shown away from a review.
@@ -165,18 +177,74 @@ pub(crate) fn plain_line(ui: &mut Ui, of: &DiffLine, theme: &crate::theme::Theme
         noted: false,
     };
     let size = egui::vec2(ui.available_width(), 18.);
-    line(ui, size, of, Default::default(), look, theme);
+    render::diff_line(ui, size, of, Default::default(), None, &[], look, theme);
 }
 
 fn edit_id(id: WindowId) -> egui::Id {
     egui::Id::unique(("review-comment", id))
 }
+
+fn search_id(id: WindowId) -> egui::Id {
+    egui::Id::unique(("review-search", id))
+}
+
+fn rebuild_comment_index(cache: &mut Prepared, local_comments: &[Judged], rev: &Rev, two: bool) {
+    cache.all_comments = local_comments
+        .iter()
+        .chain(&cache.github)
+        .cloned()
+        .collect();
+    let lines = &cache.layout.lines;
+    let reading = Reading::numbered(
+        lines,
+        "",
+        rev,
+        &cache.all_comments,
+        cache.numbers.as_slice().into(),
+    );
+    let idx = reading.index();
+    cache.standing = idx.standing;
+    let count = if two { cache.rows.len() } else { lines.len() };
+    let place = |i: usize| {
+        if two {
+            cache.addresses.get(i).copied().unwrap_or(count)
+        } else {
+            i
+        }
+    };
+    cache.ending_at.clear();
+    let mut id_to_idx: HashMap<(bool, u64), usize> =
+        HashMap::with_capacity(cache.all_comments.len());
+    for (k, c) in cache.all_comments.iter().enumerate() {
+        id_to_idx.insert((c.comment.is_github(), c.comment.id), k);
+    }
+    if !cache.all_comments.is_empty() {
+        for i in 0..lines.len() {
+            for note in idx.ending_at(i) {
+                if let Some(&k) = id_to_idx.get(&(note.comment.is_github(), note.comment.id)) {
+                    cache.ending_at.push((place(i), k));
+                }
+            }
+        }
+    }
+    cache.ending_at.sort_by_key(|&(row, k)| (row, k));
+    cache.outdated.clear();
+    for note in reading.outdated() {
+        if note.freshness == Freshness::Outdated
+            && let Some(&k) = id_to_idx.get(&(note.comment.is_github(), note.comment.id))
+        {
+            cache.outdated.push(k);
+        }
+    }
+}
+
 impl pane_router::Pane for Pane {
     fn editing(&self, ctx: &egui::Context) -> bool {
         self.0
             .keys()
-            .any(|(id, _)| ctx.memory(|m| m.has_focus(edit_id(*id))))
+            .any(|(id, _)| ctx.memory(|m| m.has_focus(edit_id(*id)) || m.has_focus(search_id(*id))))
     }
+
     fn show(&mut self, ui: &mut Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool {
         let Tab::Diff {
             environment,
@@ -214,7 +282,9 @@ impl pane_router::Pane for Pane {
                     view.columns.two_at(ui.available_width() as f64),
                 ),
             ] {
-                if ui.selectable_label(on, title).clicked() {
+                let r = ui.selectable_label(on, title);
+                a11y::toggle(&r, on, title);
+                if r.clicked() {
                     actions.push(V::Diff(Diff::Choose(if title == "Files" && guided {
                         Choice::Mode
                     } else {
@@ -227,9 +297,16 @@ impl pane_router::Pane for Pane {
                     ("Comment", Review::Comment),
                     ("Review & send", Review::Send),
                 ] {
-                    if ui.button(title).clicked() {
+                    let r = ui.button(title);
+                    a11y::button(&r, title);
+                    if r.clicked() {
                         actions.push(V::Review(action))
                     }
+                }
+                let find_r = ui.button("Find");
+                a11y::button(&find_r, "Find in diff");
+                if find_r.clicked() {
+                    actions.push(V::Diff(Diff::Search));
                 }
             }
         });
@@ -243,10 +320,9 @@ impl pane_router::Pane for Pane {
                 false
             }
             V::Close
-                if !self
-                    .0
-                    .get(&(id, tab.clone()))
-                    .is_some_and(|p| !matches!(p.pane.mode, Mode::Browsing)) =>
+                if !self.0.get(&(id, tab.clone())).is_some_and(|p| {
+                    !matches!(p.pane.mode, Mode::Browsing) || p.searching.is_some()
+                }) =>
             {
                 draw.out
                     .push(Msg::Window(tsumugi_core::actions::Action::WindowQuit));
@@ -270,7 +346,7 @@ impl pane_router::Pane for Pane {
             ui.spinner();
             return true;
         };
-        let lines = match &read.listing {
+        let base_lines = match &read.listing {
             Ok(Listing::Diff(l)) => l,
             Err(e) => {
                 ui.label(e);
@@ -278,16 +354,31 @@ impl pane_router::Pane for Pane {
             }
             _ => return true,
         };
+        let listed_changes: Option<&[Change]> = work
+            .details
+            .repository(worktree, &Spot::Files(rev.clone()))
+            .and_then(|r| match &r.listing {
+                Ok(Listing::Files(files)) => Some(files.as_slice()),
+                _ => None,
+            });
         let windows = &state.view.content.windows;
         self.0
             .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         let page = self.0.entry((id, tab.clone())).or_default();
+        let mut comments_changed = false;
         let mut threads_changed = false;
+        let mut viewed_changed = false;
         if !page.started || actions.contains(&V::Reload) {
             page.started = true;
             page.pending.push(ask(
                 state,
                 Ask::Review {
+                    worktree: worktree.clone(),
+                },
+            ));
+            page.pending.push(ask(
+                state,
+                Ask::Viewed {
                     worktree: worktree.clone(),
                 },
             ));
@@ -310,11 +401,17 @@ impl pane_router::Pane for Pane {
         page.pending.retain(|rx| match rx.try_recv() {
             Ok(Answer::Review { comments }) => {
                 page.comments = comments;
+                comments_changed = true;
                 false
             }
             Ok(Answer::LineThreads { threads }) => {
                 page.threads = threads;
                 threads_changed = true;
+                false
+            }
+            Ok(Answer::Viewed { marks }) => {
+                page.viewed_marks = marks;
+                viewed_changed = true;
                 false
             }
             Ok(Answer::Failed { text } | Answer::Unconfirmed { text }) => {
@@ -324,6 +421,16 @@ impl pane_router::Pane for Pane {
             Err(mpsc::TryRecvError::Empty) => true,
             _ => false,
         });
+        if let Some((rx, ok_word)) = page.staging.take() {
+            match rx.try_recv() {
+                Ok(Answer::Done) => page.pane.notice = Some(ok_word.into()),
+                Ok(Answer::Failed { text } | Answer::Unconfirmed { text }) => {
+                    page.pane.notice = Some(text);
+                }
+                Err(mpsc::TryRecvError::Empty) => page.staging = Some((rx, ok_word)),
+                _ => page.pane.notice = Some("The work host did not answer".into()),
+            }
+        }
         if let Some((rx, preview)) = page.sent.take() {
             match rx.try_recv() {
                 Ok(Answer::Done) => {
@@ -342,22 +449,89 @@ impl pane_router::Pane for Pane {
                     .sending(false, Some("The host did not confirm delivery".into())),
             }
         }
+
+        // Collect unfolded whole-file listings so they can be spliced into the diff stream.
+        let unfolded_paths = if guided || structural.is_some() {
+            Vec::new()
+        } else {
+            state
+                .view
+                .content
+                .diff_views
+                .unfolded(environment, worktree)
+        };
+        let mut unfolded_whole: Vec<(String, Vec<DiffLine>)> = Vec::new();
+        if let Some(files) = listed_changes {
+            for path in &unfolded_paths {
+                if let Some(ch) = files.iter().find(|f| &f.path == path)
+                    && let Some(Ok(Listing::Diff(whole))) = work
+                        .details
+                        .repository(worktree, &Spot::Whole(rev.clone(), ch.clone()))
+                        .map(|r| &r.listing)
+                {
+                    unfolded_whole.push((path.clone(), whole.clone()));
+                }
+            }
+        }
+        let unfolded_key: Vec<(String, usize)> = unfolded_whole
+            .iter()
+            .map(|(p, l)| (p.clone(), l.len()))
+            .collect();
+
         let guide = state.view.ai.review_guide(environment, worktree, rev);
         let draft = guide.filter(|_| guided).map(|g| &g.guide.draft);
         let cache = &mut page.prepared;
-        let stamp = (lines.as_ptr() as usize, work.seq.0);
-        let changed = cache.stamp.is_none()
-            || (cache.stamp != Some(stamp) && cache.source != *lines)
-            || cache.draft.as_ref() != draft;
+        let stamp = (base_lines.as_ptr() as usize, work.seq.0);
+        let source_changed = cache.stamp.is_none()
+            || (cache.stamp != Some(stamp) && cache.source != *base_lines)
+            || cache.unfolded_key != unfolded_key;
         cache.stamp = Some(stamp);
-        if changed {
-            cache.source.clone_from(lines);
+        if source_changed {
+            cache.source.clone_from(base_lines);
+            cache.unfolded_key = unfolded_key;
+            cache.full = splice_unfolded(base_lines, &unfolded_whole);
+            cache.digests = diff_view::file_digests(&cache.full);
+            cache.stats = render::file_stats(&cache.full);
+        }
+
+        let seen = diff_view::viewed(&cache.digests, rev, &page.viewed_marks);
+        let mut collapsed = BTreeSet::new();
+        for p in &seen {
+            if !page.local_expanded.contains(p) {
+                collapsed.insert(p.clone());
+            }
+        }
+        for p in &page.local_folded {
+            collapsed.insert(p.clone());
+        }
+
+        let layout_changed = source_changed
+            || viewed_changed
+            || cache.draft.as_ref() != draft
+            || cache.viewed_set != seen
+            || cache.collapsed != collapsed
+            || cache.toggled_sections != page.toggled_sections;
+
+        let two = view.columns.two_at(ui.available_width() as f64) && structural.is_none();
+        let two_changed = cache.two_cols != two;
+
+        if layout_changed {
             cache.draft = draft.cloned();
+            cache.viewed_set = seen.clone();
+            cache.collapsed = collapsed.clone();
+            cache.toggled_sections = page.toggled_sections.clone();
             cache.layout = if let Some(d) = draft {
-                GuideLayout::new(lines, d, &Default::default(), |_| false)
+                GuideLayout::new(&cache.full, d, &seen, |sid| {
+                    page.toggled_sections.contains(&sid)
+                })
             } else {
+                let folded_lines = if structural.is_some() || collapsed.is_empty() {
+                    cache.full.clone()
+                } else {
+                    diff_view::fold_viewed(&cache.full, &collapsed)
+                };
                 GuideLayout {
-                    lines: lines.clone(),
+                    lines: folded_lines,
                     ..Default::default()
                 }
             };
@@ -366,30 +540,50 @@ impl pane_router::Pane for Pane {
             cache.addresses = addresses(&cache.rows, shown.len());
             cache.numbers = notes::numbered(shown);
             cache.files = diff_view::parts(shown);
-            page.pane.clear_selection();
-            if let Spot::Diff(_, f) | Spot::Lines(_, f) = spot.as_ref()
-                && let Some((_, r)) = cache.files.iter().find(|(path, _)| *path == f.path)
-            {
-                page.pane.place(r.start)
+            cache.word_marks = if structural.is_some() {
+                vec![Vec::new(); shown.len()]
+            } else {
+                diff_view::word_marks(shown)
+            };
+            cache.folds = if guided || structural.is_some() {
+                HashMap::new()
+            } else {
+                diff_view::folds(shown).into_iter().collect()
+            };
+            if source_changed {
+                page.pane.clear_selection();
+                if let Spot::Diff(_, f) | Spot::Lines(_, f) = spot.as_ref()
+                    && let Some((_, r)) = cache.files.iter().find(|(path, _)| *path == f.path)
+                {
+                    page.pane.place(r.start)
+                }
+                page.last = None;
             }
-            page.last = None;
         }
+        if layout_changed || two_changed {
+            cache.two_cols = two;
+            cache.prefix_y = build_prefix_y(&cache.layout.lines, &cache.rows, &cache.folds, two);
+        }
+        if layout_changed || threads_changed {
+            cache.github = review::github_threads(&cache.layout.lines, "", rev, &page.threads);
+        }
+        if layout_changed || comments_changed || threads_changed || two_changed {
+            rebuild_comment_index(cache, &page.comments, rev, two);
+        }
+
         let lines = &cache.layout.lines;
-        if changed || threads_changed {
-            cache.github = review::github_threads(lines, "", rev, &page.threads)
-        }
         let pane = &mut page.pane;
         let resume = state.view.resume.of(environment, worktree, rev);
         if guided {
             ui.horizontal_wrapped(|ui| {
-                if ui
-                    .button(if guide.is_some() {
-                        "Regenerate guide"
-                    } else {
-                        "Generate guide"
-                    })
-                    .clicked()
-                {
+                let gen_label = if guide.is_some() {
+                    "Regenerate guide"
+                } else {
+                    "Generate guide"
+                };
+                let r = ui.button(gen_label);
+                a11y::button(&r, gen_label);
+                if r.clicked() {
                     let (environment, worktree, rev) = fields();
                     draw.out.push(Msg::GenerateReviewGuide {
                         environment,
@@ -473,18 +667,72 @@ impl pane_router::Pane for Pane {
                 }
             });
         }
+
+        let reading = Reading::numbered(
+            lines,
+            "",
+            rev,
+            &cache.all_comments,
+            cache.numbers.as_slice().into(),
+        );
+        let initial_cursor = pane.cursor(&reading);
+        let current_path = if let Some(f) = structural {
+            Some(f.path.as_str())
+        } else if initial_cursor < lines.len() {
+            let p = reading.path_at(initial_cursor);
+            (!p.is_empty()).then_some(p)
+        } else {
+            None
+        };
+        let active_section = if guided {
+            cache
+                .layout
+                .sections
+                .iter()
+                .find(|s| s.range.contains(&initial_cursor))
+                .map(|s| s.id)
+        } else {
+            None
+        };
+
+        let mut toggle_section: Option<usize> = None;
         if view.files || guided || view.uses_structural() {
+            let panel_frame = egui::Frame::NONE
+                .fill(draw.theme.var("--side"))
+                .stroke((1., draw.theme.var("--divider")));
             egui::Panel::left(("review-list", id))
-                .default_size(225.)
+                .default_size(240.)
+                .min_size(140.)
+                .frame(panel_frame)
                 .show(ui, |ui| {
-                    ScrollArea::vertical().show(ui, |ui| {
-                        if let Some(d) = draft {
-                            crate::details::markdown(ui, &d.summary, draw);
-                            for s in &cache.layout.sections {
-                                if ui.button(&s.title).clicked() {
-                                    pane.place(s.range.start);
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            if let Some(d) = draft {
+                                if !d.summary.is_empty() {
+                                    ui.add_space(6.);
+                                    egui::Frame::NONE
+                                        .inner_margin(egui::Margin::symmetric(8, 4))
+                                        .show(ui, |ui| {
+                                            crate::details::markdown(ui, &d.summary, draw);
+                                        });
+                                }
+                                if let Some((sid, folded)) = render::guide_list(
+                                    ui,
+                                    &cache.layout.sections,
+                                    active_section,
+                                    draw,
+                                ) {
+                                    if folded {
+                                        toggle_section = Some(sid);
+                                    }
+                                    if let Some(s) =
+                                        cache.layout.sections.iter().find(|s| s.id == sid)
+                                    {
+                                        pane.place(s.range.start);
+                                    }
                                     if let Some(position) =
-                                        tsumugi_core::review_resume::section_position(d, s.id)
+                                        tsumugi_core::review_resume::section_position(d, sid)
                                     {
                                         let (environment, worktree, rev) = fields();
                                         draw.out.push(Msg::MoveReviewPosition {
@@ -495,36 +743,33 @@ impl pane_router::Pane for Pane {
                                         })
                                     }
                                 }
-                                ui.weak(&s.explanation);
-                            }
-                        }
-                        if view.uses_structural() {
-                            if let Some(Ok(Listing::Files(files))) = work
-                                .details
-                                .repository(worktree, &Spot::Files(rev.clone()))
-                                .map(|r| &r.listing)
-                            {
-                                for f in files {
-                                    if ui
-                                        .selectable_label(structural == Some(f), &f.path)
-                                        .clicked()
+                            } else if let Some(picked) = render::file_list(
+                                ui,
+                                listed_changes,
+                                &cache.files,
+                                &cache.stats,
+                                &seen,
+                                current_path,
+                                draw,
+                            ) {
+                                if view.uses_structural() {
+                                    if let Some(ch) = listed_changes
+                                        .and_then(|fs| fs.iter().find(|f| f.path == picked))
                                     {
                                         draw.out.push(Msg::OpenDiff {
                                             environment: environment.clone(),
                                             worktree: worktree.clone(),
-                                            spot: Spot::Diff(rev.clone(), f.clone()),
+                                            spot: Spot::Diff(rev.clone(), ch.clone()),
                                             neovim: false,
                                             line: None,
-                                        })
+                                        });
                                     }
-                                }
-                            }
-                        } else {
-                            for (path, r) in &cache.files {
-                                if ui.button(path).clicked() {
+                                } else if let Some((_, r)) =
+                                    cache.files.iter().find(|(p, _)| *p == picked)
+                                {
                                     pane.place(r.start);
                                     if let Some(position) = draft.and_then(|d| {
-                                        tsumugi_core::review_resume::path_position(d, path)
+                                        tsumugi_core::review_resume::path_position(d, &picked)
                                     }) {
                                         let (environment, worktree, rev) = fields();
                                         draw.out.push(Msg::MoveReviewPosition {
@@ -536,12 +781,20 @@ impl pane_router::Pane for Pane {
                                     }
                                 }
                             }
-                        }
-                    });
+                        });
                 });
         }
-        let comments: Vec<_> = page.comments.iter().chain(&cache.github).cloned().collect();
-        let reading = Reading::numbered(lines, "", rev, &comments, cache.numbers.as_slice().into());
+        if let Some(sid) = toggle_section {
+            if !page.toggled_sections.remove(&sid) {
+                page.toggled_sections.insert(sid);
+            }
+            ui.ctx().request_repaint();
+        }
+
+        let mut toggle_viewed_path: Option<String> = None;
+        let mut toggle_fold_path: Option<String> = None;
+        let mut unfold_path: Option<String> = None;
+
         let tree = tsumugi_core::tree::listed(Some(work.work()));
         let destinations: Vec<_> = tree
             .worktrees()
@@ -550,11 +803,18 @@ impl pane_router::Pane for Pane {
             .collect();
         let mut send = false;
         for a in actions {
+            if a != V::Diff(Diff::Discard) {
+                page.armed_discard = false;
+            }
             match (&pane.mode, a) {
                 (Mode::Writing { .. }, _) => (),
                 (Mode::Previewing(_), V::Close) => pane.cancel(),
-                (Mode::Previewing(_), V::ScrollDown) => pane.choose(1, destinations.len()),
-                (Mode::Previewing(_), V::ScrollUp) => pane.choose(-1, destinations.len()),
+                (Mode::Previewing(_), V::ScrollDown | V::ScrollHalfDown) => {
+                    pane.choose(1, destinations.len())
+                }
+                (Mode::Previewing(_), V::ScrollUp | V::ScrollHalfUp) => {
+                    pane.choose(-1, destinations.len())
+                }
                 (Mode::Previewing(_), V::Review(Review::Send)) => send = true,
                 (_, V::Review(Review::Draft)) => {
                     let prompt = notes::prompt(&page.comments);
@@ -568,6 +828,9 @@ impl pane_router::Pane for Pane {
                     }
                 }
                 (Mode::Previewing(_), _) => (),
+                (_, V::Close) if page.searching.is_some() => {
+                    page.searching = None;
+                }
                 (_, V::ScrollDown) => pane.go(&reading, Go::By(1)),
                 (_, V::ScrollUp) => pane.go(&reading, Go::By(-1)),
                 (_, V::ScrollHalfDown) => pane.go(&reading, Go::By(12)),
@@ -577,21 +840,211 @@ impl pane_router::Pane for Pane {
                 (_, V::Diff(Diff::Hunk(w))) => pane.go(&reading, Go::Hunk(w)),
                 (_, V::Diff(Diff::File(w))) => pane.go(&reading, Go::File(w)),
                 (_, V::Diff(Diff::Note(w))) => pane.go(&reading, Go::Note(w)),
+                (_, V::Diff(Diff::Search)) => {
+                    page.searching = Some(page.sought.clone());
+                }
+                (_, V::Diff(Diff::Found(way))) => {
+                    let here = pane.cursor(&reading).min(lines.len().saturating_sub(1));
+                    match diff_view::find(lines, here, &page.sought, way) {
+                        Some(at) => pane.place(at),
+                        None if page.sought.is_empty() => {
+                            pane.notice = Some("Search with /".into());
+                        }
+                        None => {
+                            pane.notice = Some(format!("Not found: {}", page.sought));
+                        }
+                    }
+                }
+                (_, V::Diff(Diff::Viewed)) if structural.is_none() => {
+                    let at = pane.cursor(&reading);
+                    if at < lines.len() {
+                        let p = reading.path_at(at);
+                        if !p.is_empty() {
+                            toggle_viewed_path = Some(p.to_owned());
+                        }
+                    }
+                }
+                (_, V::Diff(Diff::Unfold)) if structural.is_none() => {
+                    if guided {
+                        pane.notice = Some("Switch to Files to unfold the whole file".into());
+                    } else {
+                        let at = pane.cursor(&reading);
+                        if at < lines.len() {
+                            let p = reading.path_at(at);
+                            if !p.is_empty() {
+                                unfold_path = Some(p.to_owned());
+                            }
+                        }
+                    }
+                }
+                (_, V::Diff(Diff::Neovim)) => {
+                    let at = pane.cursor(&reading);
+                    let path = if at < lines.len() {
+                        let p = reading.path_at(at);
+                        (!p.is_empty()).then(|| p.to_owned())
+                    } else {
+                        structural.map(|f| f.path.clone())
+                    };
+                    let line = if at < lines.len() {
+                        let (src, off) = if guided && at < cache.layout.indices.len() {
+                            (&cache.full, cache.layout.indices[at])
+                        } else {
+                            (lines, at)
+                        };
+                        diff_view::new_line_at(src, off)
+                    } else {
+                        None
+                    };
+                    if let Some(p) = path {
+                        let change = listed_changes
+                            .and_then(|fs| fs.iter().find(|f| f.path == p).cloned())
+                            .unwrap_or(Change {
+                                status: "M".into(),
+                                path: p,
+                                from: None,
+                            });
+                        draw.out.push(Msg::OpenDiff {
+                            environment: environment.clone(),
+                            worktree: worktree.clone(),
+                            spot: Spot::Diff(rev.clone(), change),
+                            neovim: true,
+                            line,
+                        });
+                    }
+                }
+                (_, V::Diff(d @ (Diff::Stage | Diff::Unstage | Diff::Discard)))
+                    if structural.is_none() =>
+                {
+                    if *rev != Rev::WorkingCopy {
+                        pane.notice = Some("Stage from what is not committed: t shows it".into());
+                    } else if pane.cursor(&reading) >= lines.len() {
+                        pane.notice = Some("Choose lines of the diff".into());
+                    } else if d == Diff::Discard && !page.armed_discard {
+                        page.armed_discard = true;
+                        pane.notice = Some(
+                            "Press X again to discard these lines from the worktree; it cannot be undone"
+                                .into(),
+                        );
+                    } else {
+                        page.armed_discard = false;
+                        let (first, last) = pane.span(&reading);
+                        let reverse = d != Diff::Stage;
+                        let patch_fn = if guided {
+                            diff_view::patch_guided
+                        } else {
+                            diff_view::patch
+                        };
+                        match patch_fn(lines, first, last, reverse) {
+                            Ok(patch) => {
+                                let ok_word = match d {
+                                    Diff::Stage => "Staged",
+                                    Diff::Unstage => "Unstaged",
+                                    _ => "Discarded",
+                                };
+                                let rx = ask(
+                                    state,
+                                    Ask::Git {
+                                        worktree: worktree.clone(),
+                                        op: GitOp::Apply {
+                                            patch,
+                                            index: d != Diff::Discard,
+                                            reverse,
+                                        },
+                                    },
+                                );
+                                page.staging = Some((rx, ok_word));
+                            }
+                            Err(why) => pane.notice = Some(why.words().into()),
+                        }
+                    }
+                }
                 (_, V::Review(r)) if structural.is_none() => match r {
                     Review::Comment => pane.comment(&reading),
                     Review::Edit => pane.edit(&reading),
                     Review::Select => pane.select(&reading),
                     Review::Delete => changes.extend(pane.delete(&reading)),
                     Review::Resolve => changes.extend(pane.resolve(&reading)),
-                    Review::Take => changes.extend(pane.take(&reading)),
+                    Review::Take => {
+                        if let Some(c) = pane.take(&reading) {
+                            changes.push(c);
+                            pane.notice = Some("Taken into your review".into());
+                        }
+                    }
                     Review::Send => pane.preview(&page.comments),
                     Review::Draft => (),
                 },
                 _ => (),
             }
         }
+
+        // Inline search bar for the diff.
+        if let Some(mut query) = page.searching.take() {
+            let mut keep = true;
+            let mut jump_way: Option<Way> = None;
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Find:")
+                        .size(12.)
+                        .color(draw.theme.var("--text-2")),
+                );
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut query)
+                        .id(search_id(id))
+                        .hint_text("Search diff…")
+                        .desired_width(220.),
+                );
+                a11y::field(&edit, "Search diff");
+                if !edit.has_focus() {
+                    edit.request_focus();
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    keep = false;
+                } else if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    jump_way = Some(if ui.input(|i| i.modifiers.shift) {
+                        Way::Prev
+                    } else {
+                        Way::Next
+                    });
+                    edit.request_focus();
+                }
+                let prev_r = ui.button("Prev");
+                a11y::button(&prev_r, "Previous match");
+                if prev_r.clicked() {
+                    jump_way = Some(Way::Prev);
+                }
+                let next_r = ui.button("Next");
+                a11y::button(&next_r, "Next match");
+                if next_r.clicked() {
+                    jump_way = Some(Way::Next);
+                }
+                let close_r = ui.button("Close");
+                a11y::button(&close_r, "Close search");
+                if close_r.clicked() {
+                    keep = false;
+                }
+            });
+            if let Some(way) = jump_way {
+                page.sought = query.clone();
+                let here = pane.cursor(&reading).min(lines.len().saturating_sub(1));
+                match diff_view::find(lines, here, &page.sought, way) {
+                    Some(at) => pane.place(at),
+                    None if !page.sought.is_empty() => {
+                        pane.notice = Some(format!("Not found: {}", page.sought));
+                    }
+                    None => {}
+                }
+            }
+            if keep {
+                page.searching = Some(query);
+            }
+        }
+
         if let Some(n) = &pane.notice {
-            ui.label(n);
+            ui.label(
+                egui::RichText::new(n)
+                    .size(12.)
+                    .color(draw.theme.var("--text-2")),
+            );
         }
         let mut cancel = false;
         match &mut pane.mode {
@@ -601,7 +1054,7 @@ impl pane_router::Pane for Pane {
                     ui.label(&preview.text);
                 });
                 if let Some(error) = &preview.error {
-                    ui.label(error);
+                    ui.label(egui::RichText::new(error).color(draw.theme.var("--fail")));
                 }
                 ui.horizontal_wrapped(|ui| {
                     for (i, s) in destinations.iter().enumerate() {
@@ -643,41 +1096,35 @@ impl pane_router::Pane for Pane {
         if cancel {
             pane.cancel()
         }
+
         let cursor = pane.cursor(&reading);
         let span = pane.span(&reading);
-        let two = view.columns.two_at(ui.available_width() as f64) && structural.is_none();
         let count = if two { cache.rows.len() } else { lines.len() };
         let target = if two {
             cache.addresses.get(cursor).copied()
         } else {
             Some(cursor)
         };
-        let height = 20.;
         ui.spacing_mut().item_spacing.y = 0.;
         let width = ui.available_width();
-        // What stands between the rows: the comments under the lines they end
-        // at, those whose lines are gone after the last, and the box one is
-        // written in.
         let place = |i: usize| match two {
             true => cache.addresses.get(i).copied().unwrap_or(count),
             false => i,
         };
-        let mut cards: Vec<cards::Card<'_>> = Vec::new();
-        if !comments.is_empty() {
-            let ending = reading.index();
-            for i in 0..lines.len() {
-                for note in ending.ending_at(i) {
-                    cards.push(cards::Card::of(
-                        ui,
-                        note,
-                        place(i),
-                        false,
-                        width,
-                        draw.theme,
-                    ));
-                }
+
+        // Build cards only for existing comments (O(comments), never O(lines)).
+        let mut cards: Vec<cards::Card<'_>> = Vec::with_capacity(
+            cache.ending_at.len()
+                + cache.outdated.len()
+                + usize::from(matches!(pane.mode, Mode::Writing { .. })),
+        );
+        for &(row, k) in &cache.ending_at {
+            if let Some(note) = cache.all_comments.get(k) {
+                cards.push(cards::Card::of(ui, note, row, false, width, draw.theme));
             }
-            for (at, note) in reading.outdated().into_iter().enumerate() {
+        }
+        for (at, &k) in cache.outdated.iter().enumerate() {
+            if let Some(note) = cache.all_comments.get(k) {
                 let on = cursor == lines.len() + at;
                 cards.push(cards::Card::of(ui, note, count, on, width, draw.theme));
             }
@@ -686,63 +1133,240 @@ impl pane_router::Pane for Pane {
             cards.push(cards::Card::writing(place(span.1).min(count)));
         }
         cards.sort_by_key(|card| card.row);
-        let top = |row: usize| {
-            let above = cards.iter().take_while(|c| c.row < row);
-            row as f32 * height + above.map(|c| c.height).sum::<f32>()
+
+        let mut card_prefix = Vec::with_capacity(cards.len() + 1);
+        card_prefix.push(0.0f32);
+        for card in &cards {
+            card_prefix.push(card_prefix.last().copied().unwrap_or(0.) + card.height);
+        }
+        let total_cards_h = card_prefix.last().copied().unwrap_or(0.);
+        let row_top = |r: usize| -> f32 {
+            let base = cache
+                .prefix_y
+                .get(r)
+                .copied()
+                .unwrap_or_else(|| cache.prefix_y.last().copied().unwrap_or(0.));
+            let before = cards.partition_point(|c| c.row < r);
+            base + card_prefix[before]
         };
+        let total_h = cache.prefix_y.last().copied().unwrap_or(0.) + total_cards_h;
+        let slot_bottom = |r: usize| -> f32 { if r < count { row_top(r + 1) } else { total_h } };
+
         let mut area = ScrollArea::vertical().auto_shrink([false, false]);
         if page.last != Some(cursor) {
-            let at = target.unwrap_or(count);
-            let offset = (top(at) - ui.available_height() * 0.35).max(0.);
+            let at = target.unwrap_or(count).min(count);
+            let offset = (row_top(at) - ui.available_height() * 0.35).max(0.);
             area = area.vertical_scroll_offset(offset);
         }
         page.last = Some(cursor);
+
         let mut clicked = None;
         let mut said = cards::Said::default();
-        area.show_viewport(ui, |ui, seen| {
-            ui.set_height(top(count + 1) - height);
+        area.show_viewport(ui, |ui, viewport| {
+            ui.set_height(total_h.max(1.));
             let origin = ui.min_rect().min;
-            let mut above = 0.;
-            let mut next = cards.iter().peekable();
-            for at in 0..=count {
-                let y = at as f32 * height + above;
-                if at < count && y + height >= seen.top() && y <= seen.bottom() {
+            let first = first_visible(count, viewport.top(), slot_bottom);
+            for at in first..=count {
+                let y = row_top(at);
+                if y > viewport.bottom() {
+                    break;
+                }
+                let mut row_h = 0.;
+                if at < count {
                     let row = if two { cache.rows[at] } else { Row::Whole(at) };
-                    let mut cell = |i: Option<usize>, x: f32, width: f32| {
-                        let Some(i) = i else { return };
-                        let look = Look {
-                            lead: i == cursor,
-                            marked: span.0 != span.1 && (span.0..=span.1).contains(&i),
-                            noted: !reading.standing_on(i).is_empty(),
-                        };
-                        let size = egui::vec2(width, height);
-                        let rect = egui::Rect::from_min_size(origin + egui::vec2(x, y), size);
-                        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                        let r = line(&mut ui, size, &lines[i], cache.numbers[i], look, draw.theme);
-                        if r.clicked() {
-                            clicked = Some(i)
+                    let mut line_y = y;
+                    if let Row::Whole(i) = row
+                        && let Some(&hidden) = cache.folds.get(&i)
+                    {
+                        let fold_size = egui::vec2(width, FOLD_H);
+                        let fold_rect =
+                            egui::Rect::from_min_size(origin + egui::vec2(0., line_y), fold_size);
+                        let mut fold_ui = ui.new_child(egui::UiBuilder::new().max_rect(fold_rect));
+                        let path = reading.path_at(i);
+                        if render::fold_bar(&mut fold_ui, fold_size, hidden, path, draw.theme) {
+                            unfold_path = Some(path.to_owned());
                         }
+                        line_y += FOLD_H;
+                        row_h += FOLD_H;
+                    }
+                    let make_look = |i: usize| Look {
+                        lead: i == cursor,
+                        marked: span.0 != span.1 && (span.0..=span.1).contains(&i),
+                        noted: cache.standing.get(i).copied().unwrap_or(false),
                     };
-                    let half = (width * 0.5).floor();
                     match row {
-                        Row::Whole(i) => cell(Some(i), 0., width),
+                        Row::Whole(i) if lines[i].kind == DiffKind::File => {
+                            let h = FILE_H;
+                            let size = egui::vec2(width, h);
+                            let rect =
+                                egui::Rect::from_min_size(origin + egui::vec2(0., line_y), size);
+                            let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            let path = &lines[i].text;
+                            let counts = cache.stats.get(path).copied().unwrap_or((0, 0));
+                            let is_viewed = seen.contains(path);
+                            let is_collapsed = collapsed.contains(path);
+                            let hc = render::file_header(
+                                &mut row_ui,
+                                size,
+                                path,
+                                counts,
+                                is_collapsed,
+                                is_viewed,
+                                make_look(i),
+                                draw,
+                            );
+                            if hc.fold {
+                                toggle_fold_path = Some(path.clone());
+                            }
+                            if hc.viewed {
+                                toggle_viewed_path = Some(path.clone());
+                            }
+                            if hc.select {
+                                clicked = Some(i);
+                            }
+                            row_h += h;
+                        }
+                        Row::Whole(i) => {
+                            let size = egui::vec2(width, LINE_H);
+                            let rect =
+                                egui::Rect::from_min_size(origin + egui::vec2(0., line_y), size);
+                            let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            let marks = cache.word_marks.get(i).map_or(&[][..], Vec::as_slice);
+                            let r = render::diff_line(
+                                &mut row_ui,
+                                size,
+                                &lines[i],
+                                cache.numbers[i],
+                                None,
+                                marks,
+                                make_look(i),
+                                draw.theme,
+                            );
+                            if r.clicked() {
+                                clicked = Some(i);
+                            }
+                            row_h += LINE_H;
+                        }
                         Row::Pair(a, b) => {
-                            cell(a, 0., half);
-                            cell(b, half, half)
+                            let half = (width * 0.5).floor();
+                            let right_w = (width - half).max(0.);
+                            let left_rect = egui::Rect::from_min_size(
+                                origin + egui::vec2(0., line_y),
+                                egui::vec2(half, LINE_H),
+                            );
+                            let mut left_ui =
+                                ui.new_child(egui::UiBuilder::new().max_rect(left_rect));
+                            if let Some(i) = a {
+                                let marks = cache.word_marks.get(i).map_or(&[][..], Vec::as_slice);
+                                let r = render::diff_line(
+                                    &mut left_ui,
+                                    egui::vec2(half, LINE_H),
+                                    &lines[i],
+                                    cache.numbers[i],
+                                    Some(cache.numbers[i].old),
+                                    marks,
+                                    make_look(i),
+                                    draw.theme,
+                                );
+                                if r.clicked() {
+                                    clicked = Some(i);
+                                }
+                            } else {
+                                render::empty_cell(
+                                    &mut left_ui,
+                                    egui::vec2(half, LINE_H),
+                                    draw.theme,
+                                );
+                            }
+                            let right_rect = egui::Rect::from_min_size(
+                                origin + egui::vec2(half, line_y),
+                                egui::vec2(right_w, LINE_H),
+                            );
+                            let mut right_ui =
+                                ui.new_child(egui::UiBuilder::new().max_rect(right_rect));
+                            if let Some(i) = b {
+                                let marks = cache.word_marks.get(i).map_or(&[][..], Vec::as_slice);
+                                let r = render::diff_line(
+                                    &mut right_ui,
+                                    egui::vec2(right_w, LINE_H),
+                                    &lines[i],
+                                    cache.numbers[i],
+                                    Some(cache.numbers[i].new),
+                                    marks,
+                                    make_look(i),
+                                    draw.theme,
+                                );
+                                if r.clicked() {
+                                    clicked = Some(i);
+                                }
+                            } else {
+                                render::empty_cell(
+                                    &mut right_ui,
+                                    egui::vec2(right_w, LINE_H),
+                                    draw.theme,
+                                );
+                            }
+                            ui.painter().vline(
+                                (origin.x + half).round(),
+                                (origin.y + line_y)..=(origin.y + line_y + LINE_H),
+                                (1., draw.theme.var("--line")),
+                            );
+                            row_h += LINE_H;
                         }
                     }
                 }
-                while let Some(card) = next.next_if(|c| c.row == at) {
-                    let below = if at < count { height } else { 0. };
-                    let from = origin + egui::vec2(0., at as f32 * height + above + below);
-                    above += card.height;
+                let mut card_y = y + row_h;
+                let start_card = cards.partition_point(|c| c.row < at);
+                for card in &cards[start_card..] {
+                    if card.row != at {
+                        break;
+                    }
+                    let from = origin + egui::vec2(0., card_y);
                     let rect = egui::Rect::from_min_size(from, egui::vec2(width, card.height));
                     if ui.clip_rect().intersects(rect) || card.note.is_none() {
                         card.show(ui, rect, &mut pane.mode, edit_id(id), draw.theme, &mut said);
                     }
+                    card_y += card.height;
                 }
             }
         });
+
+        if let Some(path) = toggle_fold_path {
+            if seen.contains(&path) {
+                if !page.local_expanded.remove(&path) {
+                    page.local_expanded.insert(path);
+                }
+            } else if !page.local_folded.remove(&path) {
+                page.local_folded.insert(path);
+            }
+            ui.ctx().request_repaint();
+        }
+        if let Some(path) = toggle_viewed_path {
+            let is_viewed = seen.contains(&path);
+            page.local_expanded.remove(&path);
+            page.local_folded.remove(&path);
+            let digest = cache.digests.get(&path).cloned().unwrap_or_default();
+            let mark = notes::Viewed {
+                rev: rev.clone(),
+                path,
+                digest,
+            };
+            page.pending.push(ask(
+                state,
+                Ask::MarkViewed {
+                    worktree: worktree.clone(),
+                    mark,
+                    viewed: !is_viewed,
+                },
+            ));
+        }
+        if let Some(path) = unfold_path {
+            draw.out.push(Msg::DiffUnfold {
+                environment: environment.clone(),
+                worktree: worktree.clone(),
+                path,
+            });
+        }
         if said.cancel {
             pane.cancel()
         } else if said.save {

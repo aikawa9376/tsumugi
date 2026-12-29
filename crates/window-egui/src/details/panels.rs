@@ -1,0 +1,1489 @@
+//! Dedicated panels and opened-row views for the right-hand Details panel:
+//! session/bot/project heads, turn snapshots (compare + rewind), GitHub cards
+//! and lists, readiness checks with actions, host process usage, and opened
+//! process/subagent/message/prompt/task views.
+use crate::{a11y, client::State, pictures::Portrait, sidebar::Draw, theme};
+use eframe::egui::{self, Color32, FontId, RichText, Sense, StrokeKind, Ui, vec2};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+use tsumugi_core::{
+    actions::Action,
+    content::{Area, Tab},
+    details::{
+        self as d, CheckTone, Component, Entry, Placed, ReadinessAction, TaskDetail, subagent,
+    },
+    host::Work,
+    icons::Icon,
+    msg::Msg,
+    overlay::confirm,
+    tree::nav::Item as NavItem,
+};
+use tsumugi_model::{
+    EnvironmentId, Process, PullState, Session, State as SessionState,
+    github::{Item as GhItem, Listing as GhListing, Outcome, PullStage, Review, Thread},
+    repository::{Rev, Revision, Spot},
+    subagents::{Agent as SubAgent, Standing as SubStanding, Step as SubStep},
+    time::{ago, parse_utc},
+    timeline::Status as TaskStatus,
+};
+use tsumugi_protocol::{
+    Answer, Ask, HostProcessUsage, ReadinessRead, TurnSnapshot, TurnSnapshotKind, TurnSnapshotsRead,
+};
+
+use super::{head, markdown, rows};
+
+/// State for the Turn Snapshots panel (compare & rewind).
+#[derive(Default)]
+pub(super) struct SnapshotPanel {
+    key: Option<(String, PathBuf)>,
+    from: Option<u64>,
+    to: Option<u64>,
+    confirm: Option<u64>,
+    pending: Option<mpsc::Receiver<Answer>>,
+    feedback: Option<String>,
+    pub(super) focus_requested: bool,
+}
+
+impl SnapshotPanel {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        session: &Session,
+        read: &TurnSnapshotsRead,
+        environment: &EnvironmentId,
+        now: u64,
+        selected: bool,
+        base: usize,
+    ) {
+        let key = (session.id.clone(), read.worktree.clone());
+        if self.key.as_ref() != Some(&key) {
+            self.key = Some(key);
+            self.from = None;
+            self.to = None;
+            self.confirm = None;
+            self.pending = None;
+            self.feedback = None;
+        }
+        if let Some(rx) = self.pending.take() {
+            match rx.try_recv() {
+                Ok(Answer::Done) => self.feedback = Some("Turn snapshot applied.".into()),
+                Ok(Answer::Failed { text } | Answer::Unconfirmed { text }) => {
+                    self.feedback = Some(text);
+                }
+                Ok(_) => {
+                    self.feedback = Some("The work host did not answer the rewind request".into());
+                }
+                Err(mpsc::TryRecvError::Empty) => self.pending = Some(rx),
+                Err(_) => {
+                    self.feedback = Some("The work host did not answer the rewind request".into());
+                }
+            }
+        }
+
+        let theme = draw.theme;
+        let chosen = |number| read.snapshots.iter().find(|p| Some(p.number) == number);
+        let target = chosen(self.to).or_else(|| read.snapshots.last());
+        let source = chosen(self.from).or_else(|| read.snapshots.iter().rev().nth(1));
+
+        let head_line = rows::Line {
+            icon: Some((Icon::Clock, theme.var("--text-3"))),
+            name: "Turn snapshots".into(),
+            strong: true,
+            ..rows::Line::default()
+        };
+        let head_r = head_line.show(ui, draw, selected);
+        if head_r.clicked() {
+            draw.out
+                .extend([Msg::Focus(Area::Details), Msg::DetailsClick(base)]);
+        }
+
+        let (Some(source), Some(target)) = (source, target) else {
+            ui.horizontal(|ui| {
+                ui.add_space(8.);
+                ui.label(
+                    RichText::new("No turn snapshots yet")
+                        .size(12.)
+                        .color(theme.var("--text-3")),
+                );
+            });
+            return;
+        };
+
+        let busy = self.pending.is_some();
+        let disabled = busy
+            || !matches!(
+                session.state,
+                SessionState::Idle | SessionState::Done | SessionState::Failed
+            );
+        let display = |point: &TurnSnapshot| {
+            format!(
+                "{} · {}",
+                snapshot_title(point),
+                ago(now.saturating_sub(point.at_ms))
+            )
+        };
+        let target_num = target.number;
+        let source_num = source.number;
+        let compare = snapshot_comparison(Some(source), Some(target));
+
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.;
+                ui.label(
+                    RichText::new("Compare from")
+                        .size(11.5)
+                        .color(theme.var("--text-3")),
+                );
+                let mut chosen_from = source_num;
+                egui::ComboBox::from_id_salt(("turn-snap-from", &session.id))
+                    .width(ui.available_width())
+                    .selected_text(display(source))
+                    .show_ui(ui, |ui| {
+                        for point in read.snapshots.iter().rev() {
+                            ui.selectable_value(&mut chosen_from, point.number, display(point));
+                        }
+                    });
+                if chosen_from != source_num {
+                    self.from = Some(chosen_from);
+                }
+
+                ui.label(
+                    RichText::new("Compare to or rewind to")
+                        .size(11.5)
+                        .color(theme.var("--text-3")),
+                );
+                let target_id = ui.id().with(("turn-snap-target", &session.id));
+                let mut first_target_r: Option<egui::Response> = None;
+                egui::ScrollArea::vertical()
+                    .id_salt(("turn-snap-list", &session.id))
+                    .max_height(120.)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for point in read.snapshots.iter().rev() {
+                            let is_on = point.number == target_num;
+                            let r = ui.selectable_label(is_on, display(point));
+                            a11y::toggle(&r, is_on, &display(point));
+                            if is_on && first_target_r.is_none() {
+                                first_target_r = Some(r.clone());
+                            }
+                            if r.clicked() && !is_on {
+                                self.to = Some(point.number);
+                                self.confirm = None;
+                            }
+                        }
+                    });
+                if self.focus_requested {
+                    self.focus_requested = false;
+                    if let Some(r) = &first_target_r {
+                        r.scroll_to_me(Some(egui::Align::Center));
+                        r.request_focus();
+                    } else {
+                        ui.memory_mut(|m| m.request_focus(target_id));
+                    }
+                }
+
+                if self.confirm == Some(target_num) {
+                    ui.label(
+                        RichText::new(format!(
+                            "Restore the files from {}? Your current files will be saved as a snapshot.",
+                            snapshot_title(target)
+                        ))
+                        .size(12.)
+                        .color(theme.var("--wait")),
+                    );
+                    ui.horizontal(|ui| {
+                        let cancel_r = ui.button("Cancel");
+                        a11y::button(&cancel_r, "Cancel rewind");
+                        if cancel_r.clicked() {
+                            self.confirm = None;
+                        }
+                        let confirm_btn = egui::Button::new(
+                            RichText::new("Confirm rewind").color(theme.var("--fail")),
+                        );
+                        let confirm_r = ui.add_enabled(!disabled, confirm_btn);
+                        a11y::button(&confirm_r, "Confirm rewind");
+                        if confirm_r.clicked() && *environment == draw.state.hosts.environment {
+                            let (tx, rx) = mpsc::channel();
+                            draw.state.ask(
+                                Ask::RewindTurn {
+                                    session: session.id.clone(),
+                                    worktree: read.worktree.clone(),
+                                    number: target_num,
+                                },
+                                move |answer| {
+                                    let _ = tx.send(answer);
+                                    Vec::new()
+                                },
+                            );
+                            self.pending = Some(rx);
+                            self.confirm = None;
+                            self.feedback = None;
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        let cmp_r = ui.add_enabled(compare.is_some(), egui::Button::new("Compare"));
+                        a11y::button(&cmp_r, "Compare turn snapshots");
+                        if cmp_r.clicked()
+                            && let Some(spot) = compare
+                        {
+                            draw.out.push(Msg::OpenDiff {
+                                environment: environment.clone(),
+                                worktree: read.worktree.clone(),
+                                spot,
+                                neovim: false,
+                                line: None,
+                            });
+                        }
+                        let rewind_tip = if disabled && !busy {
+                            "Wait for the agent to finish its turn"
+                        } else {
+                            "Rewind to the selected snapshot"
+                        };
+                        let rw_r = ui
+                            .add_enabled(!disabled, egui::Button::new("Rewind"))
+                            .on_hover_text(rewind_tip);
+                        a11y::button(&rw_r, "Rewind to selected snapshot");
+                        if rw_r.clicked() {
+                            self.confirm = Some(target_num);
+                        }
+                    });
+                }
+
+                if busy {
+                    ui.label(
+                        RichText::new("Rewinding worktree…")
+                            .size(12.)
+                            .color(theme.var("--text-2")),
+                    );
+                } else if let Some(text) = &self.feedback {
+                    ui.label(RichText::new(text).size(12.).color(theme.var("--text-2")));
+                }
+            });
+    }
+}
+
+pub(super) fn snapshot_comparison(
+    from: Option<&TurnSnapshot>,
+    to: Option<&TurnSnapshot>,
+) -> Option<Spot> {
+    let (from, to) = (from?, to?);
+    (from.number != to.number)
+        .then(|| Spot::Files(Rev::Range(from.commit.clone(), to.commit.clone())))
+}
+
+pub(super) fn snapshot_title(point: &TurnSnapshot) -> String {
+    match point.kind {
+        TurnSnapshotKind::Start => "Before the first turn".into(),
+        TurnSnapshotKind::Turn => format!("Turn snapshot {}", point.number),
+        TurnSnapshotKind::BeforeRewind => format!("Before rewind ({})", point.number),
+    }
+}
+
+/// Cached GitHub thread read for the details panel's GitHub components.
+#[derive(Default)]
+pub(super) struct GithubCache {
+    key: Option<(EnvironmentId, PathBuf, GhListing, u64)>,
+    next: Option<Instant>,
+    rx: Option<mpsc::Receiver<Answer>>,
+    thread: Option<Result<Thread, String>>,
+}
+
+impl GithubCache {
+    pub(super) fn get(
+        &mut self,
+        ctx: &egui::Context,
+        state: &State,
+        environment: &EnvironmentId,
+        root: &Path,
+        listing: GhListing,
+        number: u64,
+    ) -> Option<&Result<Thread, String>> {
+        if *environment != state.hosts.environment {
+            return None;
+        }
+        let key = (environment.clone(), root.to_path_buf(), listing, number);
+        let now = Instant::now();
+        let changed = self.key.as_ref() != Some(&key);
+        if changed {
+            self.key = Some(key);
+            self.thread = None;
+            self.rx = None;
+            self.next = None;
+        }
+        if self.next.is_none_or(|n| now >= n) && self.rx.is_none() {
+            let (tx, rx) = mpsc::channel();
+            state.ask(
+                Ask::GitHubThread {
+                    repository: root.to_path_buf(),
+                    listing,
+                    number,
+                },
+                move |answer| {
+                    let _ = tx.send(answer);
+                    Vec::new()
+                },
+            );
+            self.rx = Some(rx);
+            self.next = Some(now + Duration::from_secs(60));
+        }
+        if let Some(rx) = self.rx.take() {
+            match rx.try_recv() {
+                Ok(Answer::Thread { thread }) => self.thread = Some(Ok(*thread)),
+                Ok(Answer::Failed { text }) => {
+                    if !matches!(self.thread, Some(Ok(_))) {
+                        self.thread = Some(Err(text));
+                    }
+                }
+                Ok(_) => {
+                    if !matches!(self.thread, Some(Ok(_))) {
+                        self.thread = Some(Err("Could not read GitHub thread".into()));
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => self.rx = Some(rx),
+                Err(_) => {}
+            }
+        }
+        if let Some(next) = self.next {
+            ctx.request_repaint_after(next.saturating_duration_since(now));
+        }
+        self.thread.as_ref()
+    }
+}
+
+pub(super) fn dismiss_on(label: &str, enabled: bool) -> bool {
+    enabled && label == "State"
+}
+
+/// Renders `Component::Session` (matching old `SessionHead` without duplicating
+/// the "working" status word).
+pub(super) fn session_head(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    details: &d::Details,
+    work: Option<Work<'_>>,
+    now: u64,
+) {
+    let state = draw.state;
+    let shown = &details.shown;
+    let Some(s) = d::shown_session(details, work.as_deref()) else {
+        if let Some(path) = &shown.worktree {
+            let home = &state.view.picker.home;
+            let text = d::directory_drawn(path, Some(home));
+            rows::fact(ui, draw, "Folder", &text);
+        }
+        return;
+    };
+    head(ui, draw, &s.name);
+    let stats = d::stats(details, work).unwrap_or_default();
+    let machine =
+        (shown.environment != state.hosts.environment).then(|| state.name(&shown.environment));
+    let home = machine
+        .is_none()
+        .then_some(state.view.picker.home.as_path());
+    let place = d::shown_place(details, work, machine, home);
+    let replies = tsumugi_core::tree::replies(work.as_deref());
+    let dismiss = state.hosts.can_dismiss_reply(&shown.environment, &s.id);
+    let facts = d::head_facts(s, &stats, s.last_input_ms, now, replies, &place);
+    for f in facts {
+        if let Some(tone) = f.tone {
+            let can_dismiss = dismiss_on(f.label, dismiss);
+            if rows::fact_badge(
+                ui,
+                draw,
+                f.label,
+                &f.value,
+                tone,
+                f.note.as_deref(),
+                can_dismiss,
+            ) {
+                draw.out.push(Msg::SessionDismissReplyWait {
+                    environment: shown.environment.clone(),
+                    id: s.id.clone(),
+                });
+            }
+        } else {
+            rows::fact_with_note(ui, draw, f.label, &f.value, f.note.as_deref());
+        }
+    }
+    if let Some(w) = work.as_deref()
+        && let Some(bot) = tsumugi_model::bot::running_as(&w.tree.projects, &w.tree.local_issues, s)
+    {
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            ui.add_space(8.);
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(20.), Sense::hover());
+            draw.pictures.portrait(
+                ui,
+                state,
+                &Portrait::new(&shown.environment, bot),
+                draw.theme,
+                rect,
+            );
+            ui.label(RichText::new(&bot.name).size(12.5).strong());
+        });
+        bot_actions(ui, draw, &shown.environment, bot, true);
+    }
+}
+
+pub(super) fn bot_head(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    details: &d::Details,
+    work: Option<Work<'_>>,
+) {
+    let shown = &details.shown;
+    let Some(w) = work.as_deref() else {
+        return;
+    };
+    let Some(bot) = shown.bot(w) else {
+        return;
+    };
+    let project = w
+        .tree
+        .projects
+        .iter()
+        .find(|p| p.id == bot.project)
+        .map_or(bot.project.as_str(), |p| p.name.as_str());
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(28.), Sense::hover());
+        draw.pictures.portrait(
+            ui,
+            draw.state,
+            &Portrait::new(&shown.environment, bot),
+            draw.theme,
+            rect,
+        );
+        head(ui, draw, &bot.name);
+    });
+    if let Some(role) = &bot.role {
+        rows::fact(ui, draw, "Role", role);
+    }
+    if !bot.description.trim().is_empty() {
+        rows::fact(ui, draw, "Description", bot.description.trim());
+    }
+    rows::fact(ui, draw, "Project", project);
+    rows::fact_badge(ui, draw, "Home Chat", "Not started", "idle", None, false);
+    bot_actions(ui, draw, &shown.environment, bot, false);
+}
+
+fn bot_actions(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    environment: &EnvironmentId,
+    bot: &tsumugi_model::bot::Bot,
+    running: bool,
+) {
+    ui.add_space(4.);
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(8.);
+        if !running {
+            let r = ui.button("Start Home Chat");
+            a11y::button(&r, "Start Home Chat");
+            if r.clicked() {
+                draw.out.push(Msg::OpenRow {
+                    item: NavItem::Bot(environment.clone(), bot.project.clone(), bot.id.clone()),
+                    how: None,
+                    take_keys: true,
+                });
+            }
+        }
+        let edit_r = ui.button("Edit Bot");
+        a11y::button(&edit_r, "Edit Bot");
+        if edit_r.clicked() {
+            draw.out.push(Msg::EditBot(
+                environment.clone(),
+                bot.project.clone(),
+                bot.id.clone(),
+            ));
+        }
+        if running {
+            for (label, path) in [("SOUL.md", bot.soul()), ("MEMORY.md", bot.memory())] {
+                let r = ui.button(label);
+                a11y::button_for(&r, "Open", label);
+                if r.clicked() {
+                    draw.out.push(Msg::OpenFile(environment.clone(), path));
+                }
+            }
+        }
+    });
+}
+
+pub(super) fn project_head(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    details: &d::Details,
+    work: Option<Work<'_>>,
+) {
+    let shown = &details.shown;
+    let Some(project) = work.as_deref().and_then(|w| shown.project(w)) else {
+        return;
+    };
+    head(ui, draw, &project.name);
+    let (status, tone) = if project.archived {
+        ("Archived", "idle")
+    } else {
+        ("Active", "done")
+    };
+    rows::fact_badge(ui, draw, "Status", status, tone, None, false);
+    if !project.description.trim().is_empty() {
+        rows::fact(ui, draw, "Description", project.description.trim());
+    }
+    let folder = project.folder.display().to_string();
+    if !folder.is_empty() {
+        let home = (shown.environment == draw.state.hosts.environment)
+            .then_some(draw.state.view.picker.home.as_path());
+        let label = d::directory_drawn(&project.folder, home);
+        rows::fact_with_note(ui, draw, "Folder", &label, Some(&folder));
+    }
+    ui.add_space(4.);
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        let r = ui.button("Edit Project");
+        a11y::button(&r, "Edit Project");
+        if r.clicked() {
+            draw.out.push(Msg::EditProject(
+                shown.environment.clone(),
+                project.id.clone(),
+            ));
+        }
+    });
+}
+
+/// Renders `Component::Change`: the current commit/revision summary row that
+/// switches to `Component::Changes`.
+pub(super) fn change_line(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    details: &d::Details,
+    work: Option<Work<'_>>,
+) {
+    let Some(change) = d::working_copy(details, work).and_then(|v| d::change_line(&v)) else {
+        return;
+    };
+    let line = rows::Line {
+        icon: Some((Icon::GitCommit, draw.theme.var("--run"))),
+        name: change.subject.clone(),
+        badge: Some(change.short),
+        tag: change.files,
+        title: change.subject,
+        ..rows::Line::default()
+    };
+    if line.show(ui, draw, false).clicked() {
+        draw.out.push(Msg::DetailsShowComponent(Component::Changes));
+    }
+}
+
+/// A description's first line, and what follows it past blank lines, if any.
+pub(super) fn summed_up(description: &str) -> (&str, Option<&str>) {
+    let (first, rest) = description.split_once('\n').unwrap_or((description, ""));
+    let rest = rest.trim();
+    (first, (!rest.is_empty()).then_some(rest))
+}
+
+/// Foldable commit/revision description block used inside `Component::Changes`.
+pub(super) fn revision_description(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    revision: &Revision,
+    unfolded: &mut bool,
+) {
+    let theme = draw.theme;
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Description")
+                        .size(11.5)
+                        .color(theme.var("--text-3")),
+                );
+                ui.label(
+                    RichText::new(&revision.short)
+                        .monospace()
+                        .size(11.)
+                        .color(theme.var("--text-2")),
+                )
+                .on_hover_text(&revision.id);
+            });
+            if revision.description.is_empty() {
+                ui.label(
+                    RichText::new("(no description)")
+                        .size(12.)
+                        .color(theme.var("--text-3")),
+                );
+            } else {
+                let (first, rest) = summed_up(&revision.description);
+                if let Some(rest) = rest {
+                    let toggle_r = ui.horizontal(|ui| {
+                        let icon = if *unfolded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        };
+                        let (ir, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
+                        draw.pictures.icon(ui, icon, ir, theme.quiet);
+                        ui.label(RichText::new(first).size(12.5).color(theme.var("--text")))
+                    });
+                    let r = toggle_r.response.interact(Sense::click());
+                    a11y::toggle(&r, *unfolded, "Toggle full description");
+                    if r.clicked() {
+                        *unfolded = !*unfolded;
+                    }
+                    if *unfolded {
+                        ui.label(
+                            RichText::new(rest)
+                                .monospace()
+                                .size(11.5)
+                                .color(theme.var("--text-2")),
+                        );
+                    }
+                } else {
+                    ui.label(RichText::new(first).size(12.5).color(theme.var("--text")));
+                }
+            }
+        });
+}
+
+/// Renders `Component::HostProcesses` (work-host subprocess spawn telemetry).
+pub(super) fn host_processes(ui: &mut Ui, draw: &mut Draw<'_>, usage: Option<&HostProcessUsage>) {
+    let theme = draw.theme;
+    let recent: u64 = usage.map_or(0, |u| u.counts.iter().map(|r| r.recent).sum());
+    let state_word = match usage {
+        None => "No reading".to_owned(),
+        Some(u) => u
+            .idle_secs
+            .map_or_else(|| "Active".to_owned(), |secs| format!("Idle · {secs}s")),
+    };
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (ir, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
+                draw.pictures.icon(ui, Icon::Activity, ir, theme.quiet);
+                ui.label(RichText::new("Host processes").font(theme::bold(12.5)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(&state_word)
+                            .size(11.5)
+                            .color(theme.var("--text-2")),
+                    );
+                });
+            });
+            if let Some(u) = usage {
+                if u.idle_warning {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("High while idle")
+                                .size(11.)
+                                .color(theme.var("--wait")),
+                        );
+                        ui.label(
+                            RichText::new(format!("{recent} launches / 60s"))
+                                .size(11.)
+                                .color(theme.var("--text-2")),
+                        );
+                    });
+                }
+                if u.counts.is_empty() {
+                    ui.label(
+                        RichText::new("No launches since startup")
+                            .size(11.5)
+                            .color(theme.var("--text-3")),
+                    );
+                } else {
+                    egui::Grid::new("host-process-counts")
+                        .num_columns(3)
+                        .spacing([12., 2.])
+                        .show(ui, |ui| {
+                            for h in ["Launches", "Last 60s", "Since start"] {
+                                ui.label(RichText::new(h).size(11.).color(theme.var("--text-3")));
+                            }
+                            ui.end_row();
+                            for row in &u.counts {
+                                ui.label(RichText::new(&row.kind).size(12.));
+                                ui.label(
+                                    RichText::new(row.recent.to_string()).monospace().size(11.5),
+                                );
+                                ui.label(
+                                    RichText::new(row.total.to_string()).monospace().size(11.5),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                }
+                if let Some(us) = u.cpu_us {
+                    ui.label(
+                        RichText::new(format!(
+                            "Child CPU since start · {:.1} ms",
+                            us as f64 / 1000.
+                        ))
+                        .size(11.5)
+                        .color(theme.var("--text-3")),
+                    );
+                }
+            }
+        });
+}
+
+/// Renders `Component::Readiness` rows with tone icons and clickable actions.
+pub(super) fn readiness_rows(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    details: &d::Details,
+    work: Option<Work<'_>>,
+    read: &ReadinessRead,
+    thread: Option<&Thread>,
+) {
+    let environment = &details.shown.environment;
+    let Some(worktree) = details.shown.worktree.as_ref() else {
+        return;
+    };
+    let open_threads = thread.and_then(|t| t.open_review_threads);
+    let report = d::readiness(details, work, read, open_threads);
+    let Some((_, title)) = report.summary_with_warnings(read.task_overlaps.len()) else {
+        return;
+    };
+    let pull = d::branch_pull(details, work.as_deref());
+    let theme = draw.theme;
+    ui.collapsing(title, |ui| {
+        for row in report.rows {
+            let (icon, tone_var) = match row.tone {
+                CheckTone::Blocker => (Icon::X, "--fail"),
+                CheckTone::Warning => (Icon::AlertTriangle, "--wait"),
+                CheckTone::Pending => (Icon::Loader, "--run"),
+                CheckTone::Okay => (Icon::Check, "--done"),
+            };
+            let msg = match row.action {
+                Some(ReadinessAction::Changes) => {
+                    Some(Msg::DetailsShowComponent(Component::Changes))
+                }
+                Some(ReadinessAction::Gate(resource)) => work.as_deref().and_then(|w| {
+                    w.tree
+                        .terminals
+                        .iter()
+                        .find(|t| t.resource == Some(resource))
+                        .map(|t| Msg::Show {
+                            thing: Tab::Terminal(environment.clone(), t.id),
+                            place: None,
+                            how: None,
+                        })
+                }),
+                Some(ReadinessAction::GithubChecks(names)) => {
+                    let check_tab = thread.and_then(|t| {
+                        let (root, number) = pull.as_ref()?;
+                        t.checks
+                            .iter()
+                            .find(|c| names.iter().any(|n| n == &c.name))
+                            .and_then(|c| {
+                                Tab::check_log(environment.clone(), root.clone(), *number, c)
+                            })
+                    });
+                    check_tab
+                        .map(|thing| Msg::Show {
+                            thing,
+                            place: None,
+                            how: None,
+                        })
+                        .or_else(|| {
+                            pull.as_ref().map(|(root, number)| Msg::OpenRow {
+                                item: NavItem::GitHubItem(
+                                    environment.clone(),
+                                    root.clone(),
+                                    GhListing::Pulls,
+                                    *number,
+                                ),
+                                how: None,
+                                take_keys: true,
+                            })
+                        })
+                }
+                Some(ReadinessAction::LocalReview) => {
+                    let rev = read
+                        .local_review
+                        .as_ref()
+                        .and_then(|r| r.first.clone())
+                        .unwrap_or(Rev::WorkingCopy);
+                    Some(Msg::OpenDiff {
+                        environment: environment.clone(),
+                        worktree: worktree.clone(),
+                        spot: Spot::Files(rev),
+                        neovim: false,
+                        line: None,
+                    })
+                }
+                Some(ReadinessAction::GithubReview) => d::branch(details, work)
+                    .and_then(|b| b.comparison.merge_base)
+                    .map(|base| Msg::OpenDiff {
+                        environment: environment.clone(),
+                        worktree: worktree.clone(),
+                        spot: Spot::Files(Rev::Base(base)),
+                        neovim: false,
+                        line: None,
+                    })
+                    .or_else(|| {
+                        pull.as_ref().map(|(root, number)| Msg::OpenRow {
+                            item: NavItem::GitHubItem(
+                                environment.clone(),
+                                root.clone(),
+                                GhListing::Pulls,
+                                *number,
+                            ),
+                            how: None,
+                            take_keys: true,
+                        })
+                    }),
+                Some(ReadinessAction::Cleanup(path)) => Some(Msg::OpenWorktreeCleanup {
+                    environment: environment.clone(),
+                    path,
+                }),
+                None => None,
+            };
+            let line = rows::Line {
+                icon: Some((icon, theme.var(tone_var))),
+                name: row.label.to_owned(),
+                tag: row.text,
+                ..rows::Line::default()
+            };
+            let r = line.show(ui, draw, false);
+            if r.clicked()
+                && let Some(msg) = msg
+            {
+                draw.out.push(msg);
+            }
+        }
+    });
+}
+
+/// Renders the opened row detail views (Process, Subagent, Note, Prompt, Task).
+pub(super) fn opened_process(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    process: &Process,
+    session: Option<&Session>,
+    environment: &EnvironmentId,
+) {
+    head(ui, draw, &process.name);
+    rows::fact(ui, draw, "PID", &process.pid.to_string());
+    let parent = process
+        .parent
+        .map_or_else(|| "Unknown".into(), |p| p.to_string());
+    rows::fact(ui, draw, "Parent", &parent);
+    let mem = format!("{:.1} MiB", process.memory as f64 / (1024. * 1024.));
+    rows::fact(ui, draw, "Memory", &mem);
+    if let Some(cwd) = &process.cwd {
+        rows::fact(ui, draw, "Directory", &cwd.display().to_string());
+    }
+    ui.add_space(4.);
+    egui::Frame::NONE
+        .fill(draw.theme.var("--raised"))
+        .corner_radius(6.)
+        .inner_margin(8.)
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(RichText::new(&process.command).monospace().size(12.))
+                    .wrap()
+                    .selectable(true),
+            );
+        });
+    ui.add_space(6.);
+    if process.zombie {
+        ui.label(
+            RichText::new(format!(
+                "Already exited (zombie). Parent PID {parent} must reap it."
+            ))
+            .size(12.)
+            .color(draw.theme.var("--text-3")),
+        );
+    } else if let Some(s) = session {
+        let btn = egui::Button::new(RichText::new("Kill…").color(draw.theme.var("--fail")));
+        let r = ui.add(btn);
+        a11y::button_for(&r, "Kill process", &process.name);
+        if r.clicked()
+            && let Some(ask) = confirm::Ask::kill_process(
+                environment,
+                Some(s),
+                Some(&Entry::Process(process.clone())),
+            )
+        {
+            draw.out.push(Msg::Confirm(Box::new(ask)));
+        }
+    }
+}
+
+pub(super) fn opened_subagent(ui: &mut Ui, draw: &mut Draw<'_>, agent: &SubAgent, now: u64) {
+    let theme = draw.theme;
+    let (label, tag) = d::shown_agent(agent, now);
+    let kind = subagent::badge(agent.kind.as_deref());
+    let (tone_class, icon) = d::agent_glyph(agent.standing);
+    head(ui, draw, &label);
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        let (ir, _) = ui.allocate_exact_size(vec2(13., 13.), Sense::hover());
+        let ink = rows::tone_color(theme, tone_class).unwrap_or(theme.quiet);
+        draw.pictures.icon(ui, icon, ir, ink);
+        ui.label(RichText::new(&tag).size(12.).color(theme.var("--text-2")));
+        badge_chip(ui, theme, &kind);
+    });
+    if let Some(started) = subagent::started_as(agent) {
+        section_label(ui, theme, "Started as");
+        markdown(ui, started, draw);
+    }
+    if !agent.prompt.trim().is_empty() {
+        section_label(ui, theme, "Prompt");
+        markdown(ui, &agent.prompt, draw);
+    }
+    if let Some(text) = subagent::report(agent) {
+        section_label(ui, theme, "Report");
+        markdown(ui, text, draw);
+    }
+    let steps = subagent::shown_steps(agent);
+    if !steps.is_empty() {
+        let title = if agent.standing == SubStanding::Running {
+            "Doing"
+        } else {
+            "Steps"
+        };
+        section_label(ui, theme, title);
+        for step in steps {
+            match step {
+                SubStep::Tool { name, about } => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_space(8.);
+                        ui.label(
+                            RichText::new(name)
+                                .monospace()
+                                .size(11.5)
+                                .color(theme.var("--coord")),
+                        );
+                        ui.label(RichText::new(about).size(12.).color(theme.var("--text-2")));
+                    });
+                }
+                SubStep::Said(text) => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_space(8.);
+                        ui.label(RichText::new(text).size(12.).color(theme.var("--text")));
+                    });
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn opened_note(ui: &mut Ui, draw: &mut Draw<'_>, note: &d::Note, now: u64) {
+    head(ui, draw, note.summary());
+    section_label(ui, draw.theme, &note.tag(now));
+    markdown(ui, &note.body, draw);
+}
+
+pub(super) fn opened_prompt(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    prompt: &tsumugi_model::links::Prompt,
+    now: u64,
+) {
+    let summary = prompt.text.lines().next().unwrap_or("Prompt");
+    head(ui, draw, summary);
+    let when = prompt
+        .at_ms
+        .map(|at| ago(now.saturating_sub(at)))
+        .unwrap_or_default();
+    let label = if when.is_empty() {
+        format!("Turn {}", prompt.turn)
+    } else {
+        format!("Turn {} · {when}", prompt.turn)
+    };
+    section_label(ui, draw.theme, &label);
+    markdown(ui, &prompt.text, draw);
+}
+
+pub(super) fn opened_task(ui: &mut Ui, draw: &mut Draw<'_>, detail: &TaskDetail) {
+    head(ui, draw, &detail.task.title);
+    let (word, tone) = match detail.status {
+        TaskStatus::Pending => ("Pending", "idle"),
+        TaskStatus::InProgress => ("In progress", "run"),
+        TaskStatus::Completed => ("Completed", "done"),
+        TaskStatus::Blocked => ("Blocked", "fail"),
+    };
+    rows::fact_badge(ui, draw, "Status", word, tone, None, false);
+    if detail.leaves > 0 {
+        rows::fact(
+            ui,
+            draw,
+            "Progress",
+            &format!("{}/{} steps", detail.leaves_done, detail.leaves),
+        );
+    }
+    for text in [&detail.task.description, &detail.task.note]
+        .into_iter()
+        .flatten()
+    {
+        if !text.trim().is_empty() {
+            ui.add_space(4.);
+            markdown(ui, text, draw);
+        }
+    }
+}
+
+/// Renders the GitHub components (`Github`, `GithubShow`, `GithubOpen`,
+/// `GithubStart`, `GithubConversation`, `GithubFiles`, `GithubChecks`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn github_component(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    component: Component,
+    placed: &Placed,
+    environment: &EnvironmentId,
+    root: &Path,
+    listing: GhListing,
+    number: u64,
+    cache: &mut GithubCache,
+    now: u64,
+) {
+    let state = draw.state;
+    let work = state.hosts.work(environment);
+    let repo = tsumugi_core::tree::github(work, root);
+    let slug = repo.map(|r| r.slug.as_str()).unwrap_or_default();
+    let item = repo.and_then(|r| r.item(listing, number));
+    let nav_item = NavItem::GitHubItem(environment.clone(), root.to_path_buf(), listing, number);
+    match component {
+        Component::GithubShow => {
+            let label = placed.title.as_deref().unwrap_or("Show thread");
+            let r = ui.button(label);
+            a11y::button(&r, label);
+            if r.clicked() {
+                draw.out.push(Msg::OpenRow {
+                    item: nav_item,
+                    how: None,
+                    take_keys: true,
+                });
+            }
+        }
+        Component::GithubOpen => {
+            let label = placed.title.as_deref().unwrap_or("Open on GitHub");
+            let url = item.map(|i| i.url.clone());
+            let r = ui.add_enabled(url.is_some(), egui::Button::new(label));
+            a11y::button(&r, label);
+            if r.clicked()
+                && let Some(url) = url
+            {
+                draw.out.push(Msg::OpenLink {
+                    environment: environment.clone(),
+                    url,
+                    modifier: false,
+                });
+            }
+        }
+        Component::GithubStart => {
+            let label = placed.title.as_deref().unwrap_or("Start session");
+            let r = ui.button(label);
+            a11y::button(&r, label);
+            if r.clicked() {
+                draw.out.extend([
+                    Msg::Focus(Area::Sidebar),
+                    Msg::TreeSelect(Some(nav_item)),
+                    Msg::Perform {
+                        action: Action::SessionNew,
+                        key: None,
+                        probe: Box::default(),
+                    },
+                ]);
+            }
+        }
+        Component::GithubConversation => {
+            match cache.get(ui.ctx(), state, environment, root, listing, number) {
+                None => {
+                    ui.label(
+                        RichText::new("Reading…")
+                            .size(12.)
+                            .color(draw.theme.var("--text-3")),
+                    );
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).size(12.).color(draw.theme.var("--fail")));
+                }
+                Some(Ok(thread)) => {
+                    for post in std::iter::once(&thread.body).chain(&thread.said) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(6.);
+                            ui.label(
+                                RichText::new(format!("@{}", post.author)).font(theme::bold(12.)),
+                            );
+                            ui.label(
+                                RichText::new(post.did.words())
+                                    .size(11.5)
+                                    .color(draw.theme.var("--text-3")),
+                            );
+                            if let Some(at) = parse_utc(&post.at) {
+                                ui.label(
+                                    RichText::new(ago(now.saturating_sub(at)))
+                                        .size(11.)
+                                        .color(draw.theme.var("--text-3")),
+                                );
+                            }
+                        });
+                        if !post.body.trim().is_empty() {
+                            egui::Frame::NONE
+                                .inner_margin(egui::Margin::symmetric(8, 2))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(post.body.trim())
+                                            .size(12.)
+                                            .color(draw.theme.var("--text-2")),
+                                    );
+                                });
+                        }
+                        ui.add_space(4.);
+                    }
+                }
+            }
+        }
+        Component::GithubFiles => {
+            match cache.get(ui.ctx(), state, environment, root, listing, number) {
+                None => {
+                    ui.label(
+                        RichText::new("Reading…")
+                            .size(12.)
+                            .color(draw.theme.var("--text-3")),
+                    );
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).size(12.).color(draw.theme.var("--fail")));
+                }
+                Some(Ok(thread)) if thread.item.pull.is_none() => {}
+                Some(Ok(thread)) => {
+                    for f in &thread.files {
+                        let st = gh_status_letter(&f.status);
+                        let line = rows::Line {
+                            letters: vec![(
+                                st.chars().next().unwrap_or('M'),
+                                draw.theme.var(match st {
+                                    "A" => "--done",
+                                    "D" => "--fail",
+                                    "R" => "--coord",
+                                    _ => "--wait",
+                                }),
+                            )],
+                            name: f.path.clone(),
+                            mono: true,
+                            tag: format!("+{} −{}", f.additions, f.deletions),
+                            title: f.path.clone(),
+                            ..rows::Line::default()
+                        };
+                        line.show(ui, draw, false);
+                    }
+                }
+            }
+        }
+        Component::GithubChecks => {
+            let checks = match cache.get(ui.ctx(), state, environment, root, listing, number) {
+                None => {
+                    ui.label(
+                        RichText::new("Reading…")
+                            .size(12.)
+                            .color(draw.theme.var("--text-3")),
+                    );
+                    return;
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).size(12.).color(draw.theme.var("--fail")));
+                    return;
+                }
+                Some(Ok(thread)) if thread.item.pull.is_none() => return,
+                Some(Ok(thread)) => thread.checks.clone(),
+            };
+            for check in checks {
+                let (tone, icon) = outcome_glyph(check.outcome);
+                let ink = rows::tone_color(draw.theme, tone).unwrap_or(draw.theme.quiet);
+                let line = rows::Line {
+                    icon: Some((icon, ink)),
+                    name: check.name.clone(),
+                    tag: check.by.clone(),
+                    title: check.said.clone(),
+                    ..rows::Line::default()
+                };
+                if line.show(ui, draw, false).clicked() {
+                    if let Some(thing) =
+                        Tab::check_log(environment.clone(), root.to_path_buf(), number, &check)
+                    {
+                        draw.out.push(Msg::Show {
+                            thing,
+                            place: None,
+                            how: None,
+                        });
+                    } else if !check.link.is_empty() {
+                        draw.out.push(Msg::OpenLink {
+                            environment: environment.clone(),
+                            url: check.link,
+                            modifier: false,
+                        });
+                    }
+                }
+            }
+        }
+        _ => {
+            let Some(item) = item else {
+                return;
+            };
+            github_card(ui, draw, environment, root, slug, number, item, cache, now);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn github_card(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    environment: &EnvironmentId,
+    root: &Path,
+    slug: &str,
+    number: u64,
+    item: &GhItem,
+    cache: &mut GithubCache,
+    now: u64,
+) {
+    let theme = draw.theme;
+    let listing = if item.pull.is_some() {
+        GhListing::Pulls
+    } else {
+        GhListing::Issues
+    };
+    let nav_item = NavItem::GitHubItem(environment.clone(), root.to_path_buf(), listing, number);
+    let title_r = ui.add(
+        egui::Button::new(RichText::new(&item.title).font(theme::bold(14.)))
+            .frame(false)
+            .wrap(),
+    );
+    a11y::button_for(&title_r, "Show", &item.title);
+    if title_r.clicked() {
+        draw.out.push(Msg::OpenRow {
+            item: nav_item,
+            how: None,
+            take_keys: true,
+        });
+    }
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        ui.label(
+            RichText::new(format!("{slug}#{number}"))
+                .monospace()
+                .size(11.5)
+                .color(theme.var("--text-3")),
+        );
+    });
+    let (word, tone) = gh_state(item);
+    rows::fact_badge(ui, draw, "State", word, tone, None, false);
+    let when = |at: &str| parse_utc(at).map(|ms| ago(now.saturating_sub(ms)));
+    let opened = when(&item.created_at).map_or_else(
+        || format!("@{}", item.author),
+        |w| format!("@{}, {w}", item.author),
+    );
+    rows::fact(ui, draw, "Opened by", &opened);
+    if item.updated_at != item.created_at
+        && let Some(updated) = when(&item.updated_at)
+    {
+        rows::fact(ui, draw, "Updated", &updated);
+    }
+    if let Some(pull) = &item.pull {
+        rows::fact(
+            ui,
+            draw,
+            "Branch",
+            &format!("{} → {}", pull.head, pull.base),
+        );
+        let files = match pull.changed_files {
+            1 => "1 file".into(),
+            n => format!("{n} files"),
+        };
+        rows::fact(
+            ui,
+            draw,
+            "Changes",
+            &format!("+{} −{} · {files}", pull.additions, pull.deletions),
+        );
+        if pull.review.is_some() || !pull.requested.is_empty() {
+            let (r_word, r_tone) = gh_review(pull.review);
+            let req = (!pull.requested.is_empty()).then(|| {
+                let list = pull
+                    .requested
+                    .iter()
+                    .map(|n| format!("@{n}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("Requested: {list}")
+            });
+            rows::fact_badge(ui, draw, "Review", r_word, r_tone, req.as_deref(), false);
+        }
+        if pull.checks.standing().is_some() {
+            let summary = format!(
+                "✓ {}  ✗ {}  ⟳ {}",
+                pull.checks.passed, pull.checks.failed, pull.checks.pending
+            );
+            rows::fact(ui, draw, "Checks", &summary);
+            if !pull.checks.failing.is_empty() {
+                let thread_checks = cache
+                    .get(
+                        ui.ctx(),
+                        draw.state,
+                        environment,
+                        root,
+                        GhListing::Pulls,
+                        number,
+                    )
+                    .and_then(|res| res.as_ref().ok())
+                    .map(|t| t.checks.clone());
+                let checks_url = format!("{}/checks", item.url.trim_end_matches('/'));
+                for name in &pull.checks.failing {
+                    ui.horizontal(|ui| {
+                        ui.add_space(100.);
+                        let r = ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!("✗ {name}"))
+                                        .size(12.)
+                                        .color(theme.var("--fail")),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text("Read the check's log");
+                        a11y::button_for(&r, "Read check log", name);
+                        if r.clicked() {
+                            let tab = thread_checks.as_ref().and_then(|list| {
+                                list.iter().find(|c| &c.name == name).and_then(|c| {
+                                    Tab::check_log(
+                                        environment.clone(),
+                                        root.to_path_buf(),
+                                        number,
+                                        c,
+                                    )
+                                })
+                            });
+                            if let Some(thing) = tab {
+                                draw.out.push(Msg::Show {
+                                    thing,
+                                    place: None,
+                                    how: None,
+                                });
+                            } else {
+                                draw.out.push(Msg::OpenLink {
+                                    environment: environment.clone(),
+                                    url: checks_url.clone(),
+                                    modifier: false,
+                                });
+                            }
+                        }
+                    });
+                }
+            }
+        }
+    }
+    if !item.labels.is_empty() {
+        let names = item
+            .labels
+            .iter()
+            .map(|l| l.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        rows::fact(ui, draw, "Labels", &names);
+    }
+    if !item.assignees.is_empty() {
+        let list = item
+            .assignees
+            .iter()
+            .map(|n| format!("@{n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        rows::fact(ui, draw, "Assignees", &list);
+    }
+    if let Some(milestone) = &item.milestone {
+        rows::fact(ui, draw, "Milestone", milestone);
+    }
+}
+
+pub(super) fn gh_status_letter(status: &str) -> &'static str {
+    match status {
+        "added" => "A",
+        "removed" => "D",
+        "renamed" => "R",
+        _ => "M",
+    }
+}
+
+fn outcome_glyph(outcome: Outcome) -> (&'static str, Icon) {
+    let icon = match outcome {
+        Outcome::Failed => Icon::X,
+        Outcome::Pending => Icon::Loader,
+        Outcome::Passed => Icon::Check,
+        Outcome::Skipped => Icon::SquareMinus,
+    };
+    (tsumugi_core::tone::check(outcome).class(), icon)
+}
+
+fn gh_state(item: &GhItem) -> (&'static str, &'static str) {
+    let stage = item.pull_stage(PullState::Open).unwrap_or(PullStage::Open);
+    (
+        tsumugi_core::pull_change::stage_label(stage),
+        tsumugi_core::tone::pull_stage(stage).class(),
+    )
+}
+
+fn gh_review(review: Option<Review>) -> (&'static str, &'static str) {
+    let (word, tone) = tsumugi_core::tone::review(review);
+    (word, tone.class())
+}
+
+fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
+    ui.add_space(6.);
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        ui.label(
+            RichText::new(title)
+                .font(theme::bold(11.5))
+                .color(theme.var("--text-3")),
+        );
+    });
+}
+
+fn badge_chip(ui: &mut Ui, theme: &theme::Theme, text: &str) {
+    egui::Frame::NONE
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(4.)
+        .inner_margin(egui::Margin::symmetric(5, 1))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(text)
+                    .font(FontId::proportional(11.))
+                    .color(theme.var("--text-2")),
+            );
+        });
+}
+
+/// Renders a coloured pill badge, matching `.state-badge`.
+pub(super) fn state_badge(ui: &mut Ui, theme: &theme::Theme, text: &str, tone: &str) {
+    let (ink_var, tint_var) = match tone.rsplit(' ').next().unwrap_or("") {
+        "run" | "working" => ("--run", "--run-tint"),
+        "wait" | "waiting" => ("--wait", "--wait-tint"),
+        "done" => ("--done", "--done-tint"),
+        "fail" | "error" => ("--fail", "--fail-tint"),
+        "coord" => ("--coord", "--coord-tint"),
+        _ => ("--text-2", "--raised"),
+    };
+    let ink = theme.var(ink_var);
+    let fill = theme.var(tint_var);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), ink);
+    let size = galley.size() + vec2(12., 4.);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, 4., fill);
+    ui.painter()
+        .rect_stroke(rect, 4., (1., ink.gamma_multiply(0.35)), StrokeKind::Inside);
+    ui.painter()
+        .galley(rect.min + vec2(6., 2.), galley, Color32::WHITE);
+}

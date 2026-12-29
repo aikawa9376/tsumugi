@@ -1,21 +1,29 @@
-//! Local documents, host pictures and Actions logs.
-use crate::{client::State, pane_router, part::Part, review::Actions, sidebar::Draw};
-use eframe::egui::{self, ScrollArea, TextureHandle, Ui, Vec2};
+//! Local documents, host pictures, SVG/PDF/CSV/Notebook/Video previews, and
+//! Actions logs, with in-file find, line numbers, go-to-line, and copy.
+use crate::{a11y, client::State, pane_router, part::Part, review::Actions, sidebar::Draw, theme};
+use eframe::egui::{
+    self, Color32, FontId, RichText, ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
+};
 use std::{collections::HashMap, path::Path, sync::mpsc};
 use tsumugi_core::{
     actions::Action,
     content::{Tab, WindowId},
     details::Source,
+    diff_view::Way,
     effect::Effect,
     msg::Msg,
     overlay::Holder,
     state::ViewState,
-    viewers::{FileKind, ViewerAction as V, Zoom},
+    viewers::{Diff, ViewerAction as V, Zoom},
 };
 use tsumugi_model::github::{Log, Write};
 use tsumugi_protocol::{Answer, Ask};
+
+mod formats;
 #[cfg(test)]
 mod tests;
+
+use formats::{CellKind, CellOutput, Format};
 
 // The renderer's own tests and platform dependencies live in the desktop crate.
 #[cfg(all(target_os = "linux", not(test)))]
@@ -59,7 +67,7 @@ impl Part for Stage {
         };
         let tab = light.shown();
         if self.light.as_ref().is_none_or(|(t, _)| t != tab) {
-            self.light = Some((tab.clone(), Page::default()))
+            self.light = Some((tab.clone(), Page::new()))
         }
         let Some((_, page)) = &mut self.light else {
             return;
@@ -80,7 +88,7 @@ impl Part for Stage {
                         ("Close", "Close lightbox", Action::LightboxClose),
                     ] {
                         let btn = ui.button(label);
-                        crate::a11y::button(&btn, name);
+                        a11y::button(&btn, name);
                         if btn.clicked() {
                             draw.out.push(Msg::LightboxAction(action))
                         }
@@ -88,10 +96,8 @@ impl Part for Stage {
                 });
                 page.load(ui, draw.state, tab);
                 page.play(ui.ctx());
-                let (rect, r) = ui.allocate_exact_size(
-                    egui::vec2(room.x, (room.y - 48.).max(1.)),
-                    egui::Sense::drag(),
-                );
+                let (rect, r) = ui
+                    .allocate_exact_size(egui::vec2(room.x, (room.y - 48.).max(1.)), Sense::drag());
                 if r.dragged() {
                     let d = r.drag_delta() / rect.size();
                     draw.out.push(Msg::LightboxPan {
@@ -107,7 +113,7 @@ impl Part for Stage {
                         texture.id(),
                         egui::Rect::from_center_size(center, size),
                         egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                        egui::Color32::WHITE,
+                        Color32::WHITE,
                     );
                 } else if let Some(e) = &page.error {
                     ui.label(e);
@@ -115,7 +121,7 @@ impl Part for Stage {
                     ui.spinner();
                 }
             });
-        crate::a11y::dialog(&modal.response, "Image viewer");
+        a11y::dialog(&modal.response, "Image viewer");
         if modal.should_close() {
             draw.out.push(Msg::LightboxAction(Action::LightboxClose))
         }
@@ -124,15 +130,28 @@ impl Part for Stage {
 
 enum Document {
     Text(String),
+    Svg {
+        image: egui::ColorImage,
+        source: String,
+    },
+    Csv {
+        text: String,
+        rows: Vec<Vec<String>>,
+    },
+    Notebook {
+        text: String,
+        notebook: formats::Notebook,
+    },
+    Video(formats::VideoInfo),
     Image(Vec<Frame>, usize),
-    Log(String, Option<usize>),
+    Log(String, Option<usize>, bool),
 }
 /// A picture, and how long it stands before the next where there are several.
 type Frame = (egui::ColorImage, std::time::Duration);
 /// How much the frames of one moving picture may take.
 const MOVING: usize = 160 << 20;
 type Read = Result<Document, String>;
-#[derive(Default)]
+
 struct Page {
     waiting: Option<mpsc::Receiver<Read>>,
     picture: Option<TextureHandle>,
@@ -144,11 +163,105 @@ struct Page {
     error: Option<String>,
     text: Option<String>,
     lines: Vec<std::ops::Range<usize>>,
+    csv_rows: Option<Vec<Vec<String>>>,
+    notebook: Option<formats::Notebook>,
+    notebook_textures: HashMap<(usize, usize), TextureHandle>,
+    video: Option<(Option<f64>, Option<(u32, u32)>)>,
     start: Option<Option<usize>>,
+    log_cut: bool,
     zoom: Zoom,
     page: usize,
     pages: usize,
+    pdf_rendered_width: u32,
+    raw_mode: bool,
+    show_lines: bool,
+    selected_line: Option<usize>,
+    pending_scroll_line: Option<usize>,
+    search_open: bool,
+    search_query: String,
+    search_cached_query: String,
+    search_matches: Vec<usize>,
+    search_cursor: usize,
+    goto_open: bool,
+    goto_input: String,
+    page_input: String,
 }
+
+impl Default for Page {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Page {
+    fn new() -> Self {
+        Self {
+            waiting: None,
+            picture: None,
+            frames: Vec::new(),
+            frame: 0,
+            since: None,
+            still: false,
+            error: None,
+            text: None,
+            lines: Vec::new(),
+            csv_rows: None,
+            notebook: None,
+            notebook_textures: HashMap::new(),
+            video: None,
+            start: None,
+            log_cut: false,
+            zoom: Zoom::default(),
+            page: 0,
+            pages: 0,
+            pdf_rendered_width: 0,
+            raw_mode: false,
+            show_lines: true,
+            selected_line: None,
+            pending_scroll_line: None,
+            search_open: false,
+            search_query: String::new(),
+            search_cached_query: String::new(),
+            search_matches: Vec::new(),
+            search_cursor: 0,
+            goto_open: false,
+            goto_input: String::new(),
+            page_input: "1".into(),
+        }
+    }
+
+    fn update_search(&mut self) {
+        if self.search_cached_query == self.search_query {
+            return;
+        }
+        self.search_cached_query = self.search_query.clone();
+        self.search_matches = match &self.text {
+            Some(text) => formats::find_matches(text, &self.lines, &self.search_query),
+            None => Vec::new(),
+        };
+        self.search_cursor = 0;
+        if let Some(&line) = self.search_matches.first() {
+            self.selected_line = Some(line);
+            self.pending_scroll_line = Some(line);
+        }
+    }
+
+    fn step_search(&mut self, way: Way) {
+        self.update_search();
+        if self.search_matches.is_empty() {
+            return;
+        }
+        let n = self.search_matches.len();
+        self.search_cursor = match way {
+            Way::Next => (self.search_cursor + 1) % n,
+            Way::Prev => (self.search_cursor + n - 1) % n,
+        };
+        let line = self.search_matches[self.search_cursor];
+        self.selected_line = Some(line);
+        self.pending_scroll_line = Some(line);
+    }
+}
+
 fn fit(size: Vec2, room: Vec2, zoom: Zoom) -> Vec2 {
     let scale = room / size;
     size * scale.x.min(scale.y).max(0.) * zoom.factor() as f32
@@ -161,10 +274,14 @@ fn log_offset(error: Option<usize>, stride: f32, height: f32) -> f32 {
 }
 fn picture(url: &str) -> Read {
     use base64::Engine;
-    let bytes = url
-        .split_once(',')
-        .and_then(|(_, data)| base64::engine::general_purpose::STANDARD.decode(data).ok())
-        .ok_or("Cannot decode this picture")?;
+    let (head, data) = url.split_once(',').ok_or("Cannot decode this picture")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| "Cannot decode this picture")?;
+    if head.contains("image/svg+xml") {
+        let img = formats::render_svg(&bytes, 1600)?;
+        return Ok(Document::Image(vec![(img, Default::default())], 1));
+    }
     image(&bytes, 1)
 }
 fn image(bytes: &[u8], pages: usize) -> Read {
@@ -210,23 +327,56 @@ fn moving(bytes: &[u8]) -> Option<Vec<Frame>> {
     }
     (frames.len() > 1).then_some(frames)
 }
-fn local(path: &Path, page: usize) -> Read {
-    match FileKind::of(path) {
-        FileKind::Pdf => {
+
+fn local(path: &Path, page: usize, pdf_w: u32) -> Read {
+    match Format::of(path) {
+        Format::Pdf => {
             #[cfg(all(target_os = "linux", not(test)))]
             {
                 let pages =
                     pdf::page_count(path).ok_or("Cannot count PDF pages with Ghostscript")?;
-                let png = pdf::page_png(path, page, 1600).ok_or("Cannot render this PDF page")?;
+                let png = pdf::page_png(path, page, pdf_w).ok_or("Cannot render this PDF page")?;
                 image(&png, pages)
             }
             #[cfg(not(all(target_os = "linux", not(test))))]
             {
-                let _ = page;
+                let _ = (page, pdf_w);
                 Err("PDF rendering is unavailable on this platform".into())
             }
         }
-        FileKind::Movie => Err("Movie playback is unavailable".into()),
+        Format::Svg => {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            let image = formats::render_svg(&bytes, 1600)?;
+            let source = String::from_utf8_lossy(&bytes).into_owned();
+            Ok(Document::Svg { image, source })
+        }
+        Format::Movie => {
+            let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+            if !metadata.is_file() {
+                return Err("Not a regular file".into());
+            }
+            Ok(Document::Video(formats::probe_video(path)))
+        }
+        Format::Csv(delimiter) => {
+            let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+            if !metadata.is_file() {
+                return Err("Not a regular file".into());
+            }
+            let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            let rows = formats::parse_csv(&text, delimiter);
+            Ok(Document::Csv { text, rows })
+        }
+        Format::Notebook => {
+            let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+            if !metadata.is_file() {
+                return Err("Not a regular file".into());
+            }
+            let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+            match formats::parse_notebook(&text) {
+                Ok(notebook) => Ok(Document::Notebook { text, notebook }),
+                Err(_) => Ok(Document::Text(text)),
+            }
+        }
         _ => {
             let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
             if !metadata.is_file() {
@@ -238,6 +388,18 @@ fn local(path: &Path, page: usize) -> Read {
         }
     }
 }
+
+fn index_lines(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut start = 0;
+    text.split_inclusive('\n')
+        .map(|line| {
+            let i = start;
+            start += line.len();
+            i..i + line.trim_end_matches(['\r', '\n']).len()
+        })
+        .collect()
+}
+
 impl Page {
     fn load(&mut self, ui: &Ui, state: &State, tab: &Tab) {
         if let Some(rx) = &self.waiting {
@@ -260,26 +422,48 @@ impl Page {
                         self.frames.clear();
                     }
                 }
-                Ok(Document::Text(text)) => self.text = Some(text),
-                Ok(Document::Log(text, error)) => {
+                Ok(Document::Svg { image, source }) => {
+                    self.picture = Some(ui.ctx().load_texture(
+                        "viewer-svg",
+                        image,
+                        Default::default(),
+                    ));
+                    self.text = Some(source);
+                }
+                Ok(Document::Csv { text, rows }) => {
+                    self.csv_rows = Some(rows);
                     self.text = Some(text);
-                    self.start = Some(error)
+                }
+                Ok(Document::Notebook { text, notebook }) => {
+                    self.notebook = Some(notebook);
+                    self.notebook_textures.clear();
+                    self.text = Some(text);
+                }
+                Ok(Document::Video(info)) => {
+                    self.video = Some((info.duration, info.dimensions));
+                    self.picture = info.poster.map(|img| {
+                        ui.ctx()
+                            .load_texture("viewer-video", img, Default::default())
+                    });
+                }
+                Ok(Document::Text(text)) => self.text = Some(text),
+                Ok(Document::Log(text, error, cut)) => {
+                    self.text = Some(text);
+                    self.start = Some(error);
+                    self.log_cut = cut;
                 }
                 Err(e) => self.error = Some(e),
             }
             if let Some(text) = &self.text {
-                let mut start = 0;
-                self.lines = text
-                    .split_inclusive('\n')
-                    .map(|line| {
-                        let i = start;
-                        start += line.len();
-                        i..i + line.trim_end_matches(['\r', '\n']).len()
-                    })
-                    .collect();
+                self.lines = index_lines(text);
+                self.search_cached_query.clear();
             }
         }
-        if self.picture.is_some() || self.text.is_some() || self.error.is_some() {
+        if self.picture.is_some()
+            || self.text.is_some()
+            || self.video.is_some()
+            || self.error.is_some()
+        {
             return;
         }
         if tab.environment() != &state.hosts.environment || !state.hosts.is_local(tab.environment())
@@ -290,7 +474,7 @@ impl Page {
         let (tx, rx) = mpsc::channel();
         self.waiting = Some(rx);
         match tab {
-            Tab::Viewer(_, path) if FileKind::of(path) == FileKind::Image => state.ask(
+            Tab::Viewer(_, path) if Format::of(path) == Format::Image => state.ask(
                 Ask::Picture {
                     path: path.clone(),
                     whole: true,
@@ -314,7 +498,9 @@ impl Page {
                 move |a| {
                     let _ = tx.send(match a {
                         Answer::CheckLog { log } => match log.log {
-                            Log::Excerpt { text, .. } => Ok(Document::Log(text, log.first_error)),
+                            Log::Excerpt { text, cut } => {
+                                Ok(Document::Log(text, log.first_error, cut))
+                            }
                             Log::Unread { why } => Err(why),
                         },
                         Answer::Failed { text } => Err(text),
@@ -329,7 +515,7 @@ impl Page {
                     .drawn
                     .iter()
                     .find(|s| {
-                        matches!(s.source,Source::Console{id:i,..} if i==*id)
+                        matches!(s.source, Source::Console { id: i, .. } if i == *id)
                             && shown.session.as_ref() == Some(session)
                     })
                     .and_then(|s| s.thumb.as_deref());
@@ -345,17 +531,18 @@ impl Page {
                 };
                 let path = path.clone();
                 let page = self.page;
+                let pdf_w = formats::pdf_width(self.zoom);
+                self.pdf_rendered_width = pdf_w;
                 let ctx = ui.ctx().clone();
                 runtime.spawn_blocking(move || {
-                    let _ = tx.send(local(&path, page));
+                    let _ = tx.send(local(&path, page, pdf_w));
                     ctx.request_repaint();
                 });
             }
             _ => (),
         }
     }
-}
-impl Page {
+
     /// Shows the frame whose turn it is, and wakes the window for the next.
     fn play(&mut self, ctx: &egui::Context) {
         let (false, Some(texture)) = (self.still || self.frames.is_empty(), &mut self.picture)
@@ -377,9 +564,33 @@ impl Page {
         ctx.request_repaint_after(*stands);
     }
 }
+
+fn search_id(id: WindowId) -> egui::Id {
+    egui::Id::unique(("viewer-search", id))
+}
+
+fn goto_id(id: WindowId) -> egui::Id {
+    egui::Id::unique(("viewer-goto", id))
+}
+
+fn page_id(id: WindowId) -> egui::Id {
+    egui::Id::unique(("viewer-page", id))
+}
+
 #[derive(Default)]
 pub struct Pane(HashMap<(WindowId, Tab), Page>);
+
 impl pane_router::Pane for Pane {
+    fn editing(&self, ctx: &egui::Context) -> bool {
+        self.0.keys().any(|(id, _)| {
+            ctx.memory(|m| {
+                m.has_focus(search_id(*id))
+                    || m.has_focus(goto_id(*id))
+                    || m.has_focus(page_id(*id))
+            })
+        })
+    }
+
     fn show(&mut self, ui: &mut Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool {
         if !matches!(
             tab,
@@ -391,47 +602,163 @@ impl pane_router::Pane for Pane {
         self.0
             .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         let page = self.0.entry((id, tab.clone())).or_default();
+        let format = match tab {
+            Tab::Viewer(_, p) => Format::of(p),
+            Tab::Drawn { .. } => Format::Image,
+            Tab::CheckLog { .. } => Format::Plain,
+            _ => Format::Plain,
+        };
         let mut actions = Actions::take(ui, id, tab);
         let mut scroll = 0.;
         let mut offset = None;
         let height = ui.available_height();
-        let old = page.page;
+        let old_page = page.page;
+        let old_pdf_w = page.pdf_rendered_width;
+
+        let has_preview_toggle = matches!(
+            format,
+            Format::Markdown | Format::Svg | Format::Csv(_) | Format::Notebook
+        );
+        let showing_text_lines = page.text.is_some()
+            && (page.raw_mode || matches!(format, Format::Plain | Format::Html));
+
         ui.horizontal_wrapped(|ui| {
-            if let Tab::CheckLog { job, .. } = tab {
+            if let Tab::CheckLog { job, number, .. } = tab {
                 ui.strong(&job.name);
-                if job.run.is_some() && ui.button("Rerun").clicked() {
+                ui.label(
+                    RichText::new(format!("PR #{number}"))
+                        .size(12.)
+                        .color(draw.theme.var("--text-3")),
+                );
+                let r = ui.button("Re-run failed jobs");
+                a11y::button(&r, "Re-run failed jobs");
+                if r.clicked() {
                     actions.push(V::Rerun)
                 }
             }
+            if has_preview_toggle && page.text.is_some() {
+                let preview_label = match format {
+                    Format::Csv(_) => "Table",
+                    Format::Notebook => "Notebook",
+                    _ => "Preview",
+                };
+                let pr = ui.selectable_label(!page.raw_mode, preview_label);
+                a11y::toggle(&pr, !page.raw_mode, preview_label);
+                if pr.clicked() {
+                    page.raw_mode = false;
+                }
+                let sr = ui.selectable_label(page.raw_mode, "Source");
+                a11y::toggle(&sr, page.raw_mode, "Source");
+                if sr.clicked() {
+                    page.raw_mode = true;
+                }
+            }
+            if format == Format::Html
+                && let Tab::Viewer(env, path) = tab
+            {
+                let br = ui.button("Open in Browser");
+                a11y::button(&br, "Open HTML file in browser");
+                if br.clicked() {
+                    draw.out.push(Msg::OpenLink {
+                        environment: env.clone(),
+                        url: formats::file_url(path),
+                        modifier: false,
+                    });
+                }
+            }
             if page.pages > 1 {
-                ui.label(format!("{} / {}", page.page + 1, page.pages));
-                if ui.button("Previous").clicked() {
+                let prev_r = ui.add_enabled(page.page > 0, egui::Button::new("Previous"));
+                a11y::button(&prev_r, "Previous page");
+                if prev_r.clicked() {
                     actions.push(V::PagePrev)
                 }
-                if ui.button("Next").clicked() {
+                let pe = ui.add(
+                    egui::TextEdit::singleline(&mut page.page_input)
+                        .id(page_id(id))
+                        .desired_width(42.),
+                );
+                a11y::field(&pe, "Go to page");
+                if pe.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    if let Some(p) = formats::parse_line_number(&page.page_input, page.pages) {
+                        page.page = p;
+                        page.page_input = (p + 1).to_string();
+                    } else {
+                        page.page_input = (page.page + 1).to_string();
+                    }
+                }
+                ui.label(format!("/ {}", page.pages));
+                let next_r = ui.add_enabled(page.page + 1 < page.pages, egui::Button::new("Next"));
+                a11y::button(&next_r, "Next page");
+                if next_r.clicked() {
                     actions.push(V::PageNext)
                 }
             }
-            let is_markdown =
-                matches!(tab, Tab::Viewer(_, p) if FileKind::of(p) == FileKind::Markdown);
-            if page.picture.is_some() || (is_markdown && page.text.is_some()) {
+            let zoomable = (page.picture.is_some() && !page.raw_mode && format != Format::Movie)
+                || (format == Format::Markdown && !page.raw_mode && page.text.is_some());
+            if zoomable {
                 for (label, name, action) in [
                     ("−", "Zoom out", V::ZoomOut),
                     ("Fit", "Reset zoom", V::ZoomFit),
                     ("+", "Zoom in", V::ZoomIn),
                 ] {
                     let btn = ui.button(label);
-                    crate::a11y::button(&btn, name);
+                    a11y::button(&btn, name);
                     if btn.clicked() {
                         actions.push(action)
                     }
                 }
                 ui.label(format!("{}%", page.zoom.percent()));
             }
-            if ui.button("Reload").clicked() {
+            if page.text.is_some() {
+                let find_r = ui.selectable_label(page.search_open, "Find");
+                a11y::toggle(&find_r, page.search_open, "Find in file");
+                if find_r.clicked() {
+                    page.search_open = !page.search_open;
+                }
+            }
+            if showing_text_lines {
+                let goto_r = ui.selectable_label(page.goto_open, "Go to line");
+                a11y::toggle(&goto_r, page.goto_open, "Go to line");
+                if goto_r.clicked() {
+                    page.goto_open = !page.goto_open;
+                }
+                let lines_r = ui.selectable_label(page.show_lines, "Lines");
+                a11y::toggle(&lines_r, page.show_lines, "Toggle line numbers");
+                if lines_r.clicked() {
+                    page.show_lines = !page.show_lines;
+                }
+            }
+            if let Some(text) = &page.text {
+                let copy_r = ui.button("Copy");
+                a11y::button(&copy_r, "Copy file contents");
+                if copy_r.clicked() {
+                    ui.ctx().copy_text(text.clone());
+                }
+                if showing_text_lines
+                    && let Some(line_idx) = page.selected_line
+                    && let Some(range) = page.lines.get(line_idx)
+                {
+                    let copy_line_r = ui.button("Copy line");
+                    a11y::button(&copy_line_r, "Copy selected line");
+                    if copy_line_r.clicked() {
+                        ui.ctx().copy_text(text[range.clone()].to_owned());
+                    }
+                }
+            }
+            if let Tab::Viewer(_, path) = tab {
+                let path_r = ui.button("Copy path");
+                a11y::button(&path_r, "Copy file path");
+                if path_r.clicked() {
+                    ui.ctx().copy_text(path.display().to_string());
+                }
+            }
+            let reload_r = ui.button("Reload");
+            a11y::button(&reload_r, "Reload file");
+            if reload_r.clicked() {
                 actions.push(V::Reload)
             }
         });
+
         for a in actions {
             match a {
                 V::ScrollUp => scroll += 22.,
@@ -440,11 +767,15 @@ impl pane_router::Pane for Pane {
                 V::ScrollHalfUp => scroll += height / 2.,
                 V::ScrollTop => offset = Some(0.),
                 V::ScrollBottom => offset = Some(f32::MAX),
-                V::CopyPath => {
-                    if let Tab::Viewer(_, p) = tab {
-                        ui.ctx().copy_text(p.display().to_string())
+                V::CopyPath => match tab {
+                    Tab::Viewer(_, p) => ui.ctx().copy_text(p.display().to_string()),
+                    Tab::CheckLog { .. } => {
+                        if let Some(text) = &page.text {
+                            ui.ctx().copy_text(text.clone());
+                        }
                     }
-                }
+                    _ => {}
+                },
                 V::ZoomIn => page.zoom = page.zoom.zoom_in(),
                 V::ZoomOut => page.zoom = page.zoom.zoom_out(),
                 V::ZoomFit => page.zoom = Zoom::FIT,
@@ -452,32 +783,179 @@ impl pane_router::Pane for Pane {
                     page.still = !page.still;
                     page.since = None
                 }
-                V::PageNext if page.page + 1 < page.pages => page.page += 1,
-                V::PagePrev => page.page = page.page.saturating_sub(1),
-                V::Reload => *page = Page::default(),
+                V::PageNext if page.page + 1 < page.pages => {
+                    page.page += 1;
+                    page.page_input = (page.page + 1).to_string();
+                }
+                V::PagePrev => {
+                    page.page = page.page.saturating_sub(1);
+                    page.page_input = (page.page + 1).to_string();
+                }
+                V::Diff(Diff::Search) if page.text.is_some() => {
+                    page.search_open = true;
+                }
+                V::Diff(Diff::Found(way)) if page.text.is_some() => {
+                    page.step_search(way);
+                }
+                V::Reload => *page = Page::new(),
                 V::Rerun => {
-                    if let Tab::CheckLog { job, .. } = tab
-                        && let Some(run) = job.run
-                    {
-                        draw.out.push(Msg::GitHubAsk(Write::Rerun { run }))
+                    if let Tab::CheckLog { job, .. } = tab {
+                        match job.run {
+                            Some(run) => draw.out.push(Msg::GitHubAsk(Write::Rerun { run })),
+                            None => draw.out.push(Msg::Notice(
+                                "This check's address does not name its Actions run, so its jobs cannot be run again here; open it on GitHub".into(),
+                            )),
+                        }
                     }
                 }
-                V::Close => draw.out.push(Msg::Window(Action::WindowQuit)),
+                V::Close => {
+                    if page.search_open {
+                        page.search_open = false;
+                    } else if page.goto_open {
+                        page.goto_open = false;
+                    } else {
+                        draw.out.push(Msg::Window(Action::WindowQuit))
+                    }
+                }
                 _ => (),
             }
         }
-        if old != page.page {
+
+        // Inline Find bar.
+        if page.search_open && page.text.is_some() {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Find:")
+                        .size(12.)
+                        .color(draw.theme.var("--text-2")),
+                );
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut page.search_query)
+                        .id(search_id(id))
+                        .hint_text("Search in file…")
+                        .desired_width(220.),
+                );
+                a11y::field(&edit, "Find in file");
+                page.update_search();
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) && edit.has_focus() {
+                    page.search_open = false;
+                } else if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let way = if ui.input(|i| i.modifiers.shift) {
+                        Way::Prev
+                    } else {
+                        Way::Next
+                    };
+                    page.step_search(way);
+                    edit.request_focus();
+                }
+                let prev_r = ui.button("Prev");
+                a11y::button(&prev_r, "Previous match");
+                if prev_r.clicked() {
+                    page.step_search(Way::Prev);
+                }
+                let next_r = ui.button("Next");
+                a11y::button(&next_r, "Next match");
+                if next_r.clicked() {
+                    page.step_search(Way::Next);
+                }
+                let count_label = if page.search_query.is_empty() {
+                    String::new()
+                } else if page.search_matches.is_empty() {
+                    "No matches".into()
+                } else {
+                    format!("{} / {}", page.search_cursor + 1, page.search_matches.len())
+                };
+                if !count_label.is_empty() {
+                    ui.label(
+                        RichText::new(count_label)
+                            .size(11.5)
+                            .color(draw.theme.var("--text-3")),
+                    );
+                }
+                let close_r = ui.button("Close");
+                a11y::button(&close_r, "Close find");
+                if close_r.clicked() {
+                    page.search_open = false;
+                }
+            });
+        }
+
+        // Inline Go-to-line bar.
+        if page.goto_open && showing_text_lines {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Line:")
+                        .size(12.)
+                        .color(draw.theme.var("--text-2")),
+                );
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut page.goto_input)
+                        .id(goto_id(id))
+                        .hint_text(format!("1..{}", page.lines.len().max(1)))
+                        .desired_width(100.),
+                );
+                a11y::field(&edit, "Go to line number");
+                let mut jump = false;
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) && edit.has_focus() {
+                    page.goto_open = false;
+                } else if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    jump = true;
+                }
+                let go_r = ui.button("Go");
+                a11y::button(&go_r, "Jump to line");
+                if go_r.clicked() {
+                    jump = true;
+                }
+                if jump
+                    && let Some(line_idx) =
+                        formats::parse_line_number(&page.goto_input, page.lines.len())
+                {
+                    page.selected_line = Some(line_idx);
+                    page.pending_scroll_line = Some(line_idx);
+                    page.goto_open = false;
+                }
+                let close_r = ui.button("Close");
+                a11y::button(&close_r, "Close go to line");
+                if close_r.clicked() {
+                    page.goto_open = false;
+                }
+            });
+        }
+
+        let pdf_zoom_changed = format == Format::Pdf
+            && old_pdf_w > 0
+            && formats::pdf_width(page.zoom) != old_pdf_w
+            && page.waiting.is_none();
+        if old_page != page.page || pdf_zoom_changed {
             page.picture = None;
             page.waiting = None;
             page.error = None;
-            offset = Some(0.)
+            if old_page != page.page {
+                offset = Some(0.);
+            }
         }
         page.load(ui, draw.state, tab);
         page.play(ui.ctx());
+
+        if page.log_cut {
+            ui.label(
+                RichText::new("Only the end of the log is shown; earlier lines were left out.")
+                    .size(11.5)
+                    .color(draw.theme.var("--text-3")),
+            );
+        }
+
         let mut area = ScrollArea::both().auto_shrink([false, false]);
-        let stride = 20. + ui.spacing().item_spacing.y;
+        let row_h = 20.;
+        let stride = row_h + ui.spacing().item_spacing.y;
         if let Some(at) = page.start.take() {
-            offset = Some(log_offset(at, stride, height))
+            offset = Some(log_offset(at, stride, height));
+            if let Some(err_line) = at {
+                page.selected_line = Some(err_line);
+            }
+        }
+        if let Some(line_idx) = page.pending_scroll_line.take() {
+            offset = Some((line_idx as f32 * stride - height * 0.35).max(0.));
         }
         if let Some(y) = offset {
             area = area.vertical_scroll_offset(y)
@@ -488,30 +966,110 @@ impl pane_router::Pane for Pane {
                 ui.scroll_with_delta(egui::vec2(0., scroll))
             }
         };
+
         if let Some(e) = &page.error {
-            ui.label(e);
-        } else if let Some(texture) = &page.picture {
+            ui.vertical(|ui| {
+                ui.label(RichText::new(e).color(draw.theme.var("--fail")));
+                if let Tab::Viewer(env, path) = tab {
+                    let open_r = ui.button("Open externally");
+                    a11y::button(&open_r, "Open file externally");
+                    if open_r.clicked() {
+                        draw.out.push(Msg::OpenLink {
+                            environment: env.clone(),
+                            url: formats::file_url(path),
+                            modifier: true,
+                        });
+                    }
+                }
+            });
+        } else if format == Format::Movie
+            && let Some((duration, dims)) = page.video
+        {
+            area.show(ui, |ui| {
+                go(ui);
+                ui.add_space(12.);
+                ui.vertical_centered(|ui| {
+                    if let Some(texture) = &page.picture {
+                        let max_room = vec2((room.x - 40.).max(120.), (room.y - 120.).max(120.));
+                        let size = fit(texture.resolution_vec2(), max_room, Zoom::FIT);
+                        ui.add(egui::Image::new((texture.id(), size)));
+                        ui.add_space(8.);
+                    }
+                    let mut meta = Vec::new();
+                    if let Some((w, h)) = dims {
+                        meta.push(format!("{w}×{h}"));
+                    }
+                    if let Some(d) = duration {
+                        meta.push(formats::format_duration(d));
+                    }
+                    if !meta.is_empty() {
+                        ui.label(
+                            RichText::new(meta.join(" · "))
+                                .size(12.5)
+                                .color(draw.theme.var("--text-2")),
+                        );
+                    }
+                    if let Tab::Viewer(env, path) = tab {
+                        let open_r = ui.button("Open in external player");
+                        a11y::button(&open_r, "Open video in external player");
+                        if open_r.clicked() {
+                            draw.out.push(Msg::OpenLink {
+                                environment: env.clone(),
+                                url: formats::file_url(path),
+                                modifier: true,
+                            });
+                        }
+                    }
+                });
+            });
+        } else if !page.raw_mode
+            && let Some(texture) = &page.picture
+            && matches!(format, Format::Image | Format::Svg | Format::Pdf)
+        {
             area.show(ui, |ui| {
                 go(ui);
                 let size = fit(texture.resolution_vec2(), room, page.zoom);
                 // In the middle of the room it leaves.
                 let space = (room - size).max(Vec2::ZERO) / 2.;
                 ui.add_space(space.y);
-                let picture = egui::Image::new((texture.id(), size)).sense(egui::Sense::click());
+                let picture = egui::Image::new((texture.id(), size)).sense(Sense::click());
                 let row = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.;
                     ui.add_space(space.x);
                     ui.add(picture)
                 });
                 let r = row.inner;
-                if r.double_clicked()
-                    && !matches!(tab,Tab::Viewer(_,p)if FileKind::of(p)==FileKind::Pdf)
-                {
+                if r.double_clicked() && format != Format::Pdf {
                     draw.out.push(Msg::LightboxOpen(tab.clone()))
                 }
             });
+        } else if !page.raw_mode
+            && format == Format::Csv(',')
+            && let Some(rows) = &page.csv_rows
+        {
+            show_csv_table(ui, area, rows, &page.search_query, draw.theme, go);
+        } else if !page.raw_mode
+            && format == Format::Csv('\t')
+            && let Some(rows) = &page.csv_rows
+        {
+            show_csv_table(ui, area, rows, &page.search_query, draw.theme, go);
+        } else if !page.raw_mode
+            && format == Format::Notebook
+            && let Some(nb) = &page.notebook
+        {
+            let ctx = ui.ctx().clone();
+            show_notebook(
+                ui,
+                area,
+                nb,
+                &mut page.notebook_textures,
+                &ctx,
+                room.x,
+                draw,
+                go,
+            );
         } else if let Some(text) = &page.text {
-            if matches!(tab,Tab::Viewer(_,p)if FileKind::of(p)==FileKind::Markdown) {
+            if !page.raw_mode && format == Format::Markdown {
                 area.show(ui, |ui| {
                     go(ui);
                     // Its words in a column in the middle.
@@ -528,22 +1086,289 @@ impl pane_router::Pane for Pane {
                     ui.add_space(20.);
                 });
             } else {
-                area.show_rows(ui, 20., page.lines.len(), |ui, rows| {
+                let total_lines = page.lines.len();
+                let digits = total_lines.max(1).to_string().len().max(3);
+                let gutter_w = digits as f32 * 8. + 16.;
+                let theme = draw.theme;
+                let query = page.search_query.clone();
+                let show_lines = page.show_lines;
+                let selected_line = page.selected_line;
+                let mut clicked_line = None;
+                let mono = FontId::monospace(12.5);
+                let ink = theme.var("--text");
+                let quiet = theme.var("--text-3");
+                let match_bg = theme.var("--wait-tint");
+                area.show_rows(ui, row_h, total_lines, |ui, rows| {
                     go(ui);
                     for i in rows {
                         let line = &text[page.lines[i].clone()];
-                        ui.horizontal(|ui| {
-                            ui.weak((i + 1).to_string());
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(line).monospace()).extend(),
+                        let is_selected = selected_line == Some(i);
+                        let row_resp = ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.;
+                            if show_lines {
+                                let (g_rect, g_r) =
+                                    ui.allocate_exact_size(vec2(gutter_w, row_h), Sense::click());
+                                if is_selected {
+                                    ui.painter().rect_filled(g_rect, 0., theme.var("--select"));
+                                } else {
+                                    ui.painter().rect_filled(g_rect, 0., theme.var("--side"));
+                                }
+                                ui.painter().vline(
+                                    g_rect.right().round(),
+                                    g_rect.y_range(),
+                                    (1., theme.var("--divider")),
+                                );
+                                ui.painter().text(
+                                    egui::pos2(g_rect.right() - 8., g_rect.center().y),
+                                    egui::Align2::RIGHT_CENTER,
+                                    i + 1,
+                                    FontId::monospace(11.5),
+                                    if is_selected { ink } else { quiet },
+                                );
+                                if g_r.clicked() {
+                                    clicked_line = Some(i);
+                                }
+                            }
+                            let job = formats::highlighted_line(
+                                line,
+                                &query,
+                                mono.clone(),
+                                ink,
+                                match_bg,
                             );
+                            let lr = ui.add(egui::Label::new(job).extend().selectable(true));
+                            if lr.clicked() {
+                                clicked_line = Some(i);
+                            }
                         });
+                        if is_selected {
+                            ui.painter().rect_filled(
+                                row_resp.response.rect,
+                                0.,
+                                theme.accent.gamma_multiply(0.10),
+                            );
+                        }
                     }
                 });
+                if let Some(i) = clicked_line {
+                    page.selected_line = Some(i);
+                }
             }
         } else {
             ui.spinner();
         }
         true
     }
+}
+
+fn show_csv_table(
+    ui: &mut Ui,
+    area: ScrollArea,
+    rows: &[Vec<String>],
+    query: &str,
+    theme: &theme::Theme,
+    go: impl FnOnce(&mut Ui),
+) {
+    if rows.is_empty() {
+        ui.label(RichText::new("Empty table").color(theme.var("--text-3")));
+        return;
+    }
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    let col_w = 150.0f32;
+    let row_h = 24.0f32;
+    let careful = query.chars().any(char::is_uppercase);
+    let needle = if careful {
+        query.to_owned()
+    } else {
+        query.to_lowercase()
+    };
+    area.show_rows(ui, row_h, rows.len(), |ui, range| {
+        go(ui);
+        for r_idx in range {
+            let row = &rows[r_idx];
+            let is_head = r_idx == 0;
+            let row_matches = !needle.is_empty()
+                && row.iter().any(|cell| {
+                    if careful {
+                        cell.contains(&needle)
+                    } else {
+                        cell.to_lowercase().contains(&needle)
+                    }
+                });
+            let total_w = 48. + cols as f32 * col_w;
+            let (rect, _) = ui.allocate_exact_size(vec2(total_w, row_h), Sense::hover());
+            let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+            if is_head {
+                painter.rect_filled(rect, 0., theme.var("--raised"));
+            } else if row_matches {
+                painter.rect_filled(rect, 0., theme.var("--wait-tint"));
+            } else if r_idx % 2 == 0 {
+                painter.rect_filled(rect, 0., theme.var("--surface-faint"));
+            }
+            painter.hline(
+                rect.x_range(),
+                rect.bottom().round(),
+                (1., theme.var("--line")),
+            );
+            let y = rect.center().y;
+            painter.text(
+                egui::pos2(rect.left() + 40., y),
+                egui::Align2::RIGHT_CENTER,
+                if is_head {
+                    "#".to_owned()
+                } else {
+                    r_idx.to_string()
+                },
+                FontId::monospace(11.),
+                theme.var("--text-3"),
+            );
+            let mut x = rect.left() + 48.;
+            let font = if is_head {
+                theme::bold(12.)
+            } else {
+                FontId::proportional(12.)
+            };
+            let ink = theme.var("--text");
+            for c in 0..cols {
+                painter.vline(x.round(), rect.y_range(), (1., theme.var("--line")));
+                let cell = row.get(c).map(String::as_str).unwrap_or("");
+                let g = theme::line(&painter, cell, font.clone(), ink, col_w - 14.);
+                painter.galley(egui::pos2(x + 7., y - g.size().y * 0.5), g, Color32::WHITE);
+                x += col_w;
+            }
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_notebook(
+    ui: &mut Ui,
+    area: ScrollArea,
+    nb: &formats::Notebook,
+    textures: &mut HashMap<(usize, usize), TextureHandle>,
+    ctx: &egui::Context,
+    room_x: f32,
+    draw: &mut Draw<'_>,
+    go: impl FnOnce(&mut Ui),
+) {
+    area.show(ui, |ui| {
+        go(ui);
+        let side = ((room_x - 860.) / 2.).max(16.);
+        let col_w = (room_x - side * 2.).max(160.);
+        ui.add_space(16.);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            ui.add_space(side);
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.spacing_mut().item_spacing.y = 10.;
+                for (ci, cell) in nb.cells.iter().enumerate() {
+                    match cell.kind {
+                        CellKind::Markdown => {
+                            crate::markdown::show(ui, &cell.source, 14., draw);
+                        }
+                        CellKind::Code | CellKind::Raw => {
+                            let label = match (cell.kind, cell.execution) {
+                                (CellKind::Code, Some(n)) => format!("In [{n}]:"),
+                                (CellKind::Code, None) => "In [ ]:".into(),
+                                _ => "Raw".into(),
+                            };
+                            egui::Frame::NONE
+                                .fill(draw.theme.var("--raised"))
+                                .stroke((1., draw.theme.var("--line")))
+                                .corner_radius(6.)
+                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(&label)
+                                                .monospace()
+                                                .size(11.)
+                                                .color(draw.theme.var("--coord")),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let cr = ui.button("Copy");
+                                                a11y::button(&cr, "Copy cell source");
+                                                if cr.clicked() {
+                                                    ctx.copy_text(cell.source.clone());
+                                                }
+                                            },
+                                        );
+                                    });
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&cell.source)
+                                                .monospace()
+                                                .size(12.5)
+                                                .color(draw.theme.var("--text")),
+                                        )
+                                        .wrap()
+                                        .selectable(true),
+                                    );
+                                });
+                            for (oi, out) in cell.outputs.iter().enumerate() {
+                                match out {
+                                    CellOutput::Text(t) => {
+                                        egui::Frame::NONE
+                                            .stroke((1., draw.theme.var("--divider")))
+                                            .corner_radius(4.)
+                                            .inner_margin(egui::Margin::symmetric(10, 6))
+                                            .show(ui, |ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(t.trim_end())
+                                                            .monospace()
+                                                            .size(12.)
+                                                            .color(draw.theme.var("--text-2")),
+                                                    )
+                                                    .wrap()
+                                                    .selectable(true),
+                                                );
+                                            });
+                                    }
+                                    CellOutput::Error(err) => {
+                                        egui::Frame::NONE
+                                            .fill(draw.theme.var("--fail-tint"))
+                                            .stroke((1., draw.theme.var("--fail")))
+                                            .corner_radius(4.)
+                                            .inner_margin(egui::Margin::symmetric(10, 6))
+                                            .show(ui, |ui| {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(err)
+                                                            .monospace()
+                                                            .size(11.5)
+                                                            .color(draw.theme.var("--fail")),
+                                                    )
+                                                    .wrap()
+                                                    .selectable(true),
+                                                );
+                                            });
+                                    }
+                                    CellOutput::Image(img) => {
+                                        let tex = textures.entry((ci, oi)).or_insert_with(|| {
+                                            ctx.load_texture(
+                                                format!("nb-{ci}-{oi}"),
+                                                img.clone(),
+                                                Default::default(),
+                                            )
+                                        });
+                                        let size = fit(
+                                            tex.resolution_vec2(),
+                                            vec2(col_w, 480.),
+                                            Zoom::FIT,
+                                        );
+                                        ui.add(egui::Image::new((tex.id(), size)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        });
+        ui.add_space(16.);
+    });
 }
