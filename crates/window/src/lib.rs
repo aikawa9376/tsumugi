@@ -9,7 +9,6 @@ mod bridge;
 mod browser;
 mod build;
 mod bundled_font;
-mod client_keys;
 mod clipboard;
 use tsumugi_core::completion;
 mod complete;
@@ -64,6 +63,7 @@ pub fn kitty_display(args: &[String]) -> i32 {
 mod picker;
 pub use tsumugi_core::tree::nav;
 use tsumugi_model::paths;
+use tsumugi_window_shared::client_keys;
 use tsumugi_window_shared::client_settings;
 use tsumugi_window_shared::installed_fonts;
 use tsumugi_window_shared::qr;

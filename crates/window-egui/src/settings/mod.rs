@@ -7,11 +7,13 @@ use tsumugi_model::EnvironmentId;
 use values::Values;
 use widgets::{Cx, Drafts};
 
+mod about;
 mod agent_options;
 mod appearance;
 mod console;
 mod details;
 mod general;
+mod keys;
 mod leader;
 mod machines;
 mod mcp;
@@ -44,6 +46,8 @@ enum Pane {
     Details,
     Serving,
     Machines,
+    Keys,
+    About,
 }
 
 /// The pages of the machine edited, in the order they are listed under its
@@ -58,11 +62,12 @@ const MACHINE: [Pane; 7] = [
     Pane::Skills,
 ];
 /// The pages of this computer, for every machine.
-const EVERY_MACHINE: [Pane; 6] = [
+const EVERY_MACHINE: [Pane; 7] = [
     Pane::Appearance,
     Pane::Window,
     Pane::Console,
     Pane::Details,
+    Pane::Keys,
     Pane::Serving,
     Pane::Machines,
 ];
@@ -81,6 +86,8 @@ impl Pane {
             Pane::Window => "Window",
             Pane::Console => "Console panel",
             Pane::Details => "Details panel",
+            Pane::Keys => "Keys",
+            Pane::About => "About",
             Pane::Serving => "Accept connections",
             Pane::Machines => "Machines",
         }
@@ -98,6 +105,8 @@ impl Pane {
             Pane::Appearance => Icon::SunMoon,
             Pane::Console => Icon::Terminal,
             Pane::Details => Icon::LayoutSidebarRight,
+            Pane::Keys => Icon::Keyboard,
+            Pane::About => Icon::InfoCircle,
             Pane::Serving => Icon::UsersGroup,
             Pane::Machines => Icon::Server,
         }
@@ -111,6 +120,7 @@ impl Pane {
     /// Where what it changes is kept, and for what.
     fn kept(self) -> &'static str {
         match self {
+            Pane::About => "",
             Pane::Mcp => {
                 "Kept on this computer, for this environment. Each change is saved at once."
             }
@@ -139,6 +149,8 @@ struct Window {
     skills: skills::Skills,
     vault: vault::Vault,
     details: details::Details,
+    keys: keys::Keys,
+    about: about::About,
     /// Made when its page is first shown, as it reads this computer's files.
     served: Option<Box<serving::Served>>,
 }
@@ -169,6 +181,8 @@ impl Part for Stage {
                     skills: Default::default(),
                     vault: Default::default(),
                     details: Default::default(),
+                    keys: Default::default(),
+                    about: Default::default(),
                     served: None,
                 });
             }
@@ -271,6 +285,8 @@ impl Window {
                         for pane in EVERY_MACHINE {
                             self.item(ui, draw, pane);
                         }
+                        ui.add_space(14.);
+                        self.item(ui, draw, Pane::About);
                     });
             });
     }
@@ -353,7 +369,9 @@ impl Window {
                         let width = ui.available_width().min(680.);
                         ui.set_width(width);
                         ui.label(RichText::new(pane.title()).font(crate::theme::bold(20.)));
-                        crate::forms::parts::note(ui, theme, pane.kept());
+                        if !pane.kept().is_empty() {
+                            crate::forms::parts::note(ui, theme, pane.kept());
+                        }
                         self.values.status(ui, theme);
                         let enabled = !pane.works() || values::writable(draw.state, &self.env);
                         ui.add_enabled_ui(enabled, |ui| self.rows(ui, draw, pane));
@@ -386,6 +404,8 @@ impl Window {
             Pane::Serving => self.served.get_or_insert_default().show(ui, &mut cx),
             Pane::Machines => self.machines.show(ui, &mut cx),
             Pane::Details => self.details.show(ui, &mut cx, &now),
+            Pane::Keys => self.keys.show(ui, &mut cx),
+            Pane::About => self.about.show(ui, &mut cx),
             Pane::Mcp => self.mcp.show(ui, &mut cx),
             Pane::Skills => self.skills.show(ui, &mut cx),
         }
