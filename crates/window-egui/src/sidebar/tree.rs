@@ -13,7 +13,10 @@ use tsumugi_core::{
         nav::{self, Item},
     },
 };
-use tsumugi_window_shared::{bot_picture, summary::session_meta};
+use tsumugi_window_shared::{
+    bot_picture,
+    summary::{heading_total, session_meta},
+};
 
 pub fn row(view: &ViewState, item: &Item) -> Row {
     let env = item.environment();
@@ -141,5 +144,6 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
         row.portrait = bot_picture::of_session(work, s).map(|b| Portrait::new(env, b));
     }
     row.counts = summary::heading(view, item);
+    row.total = heading_total(view.hosts.own().work.as_ref(), work, item.own());
     row
 }

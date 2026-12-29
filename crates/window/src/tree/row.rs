@@ -12,7 +12,7 @@ use tsumugi_core::tree;
 use tsumugi_model::github::{Listing, Standing};
 #[cfg(test)]
 use tsumugi_window_shared::summary::card_meta;
-use tsumugi_window_shared::summary::{project_tree, session_meta, short_dir};
+use tsumugi_window_shared::summary::{heading_total, project_tree, session_meta, short_dir};
 
 use tsumugi_model::{EnvironmentId, InboxItem, LocalIssue, TerminalSession, Tree};
 
@@ -674,29 +674,12 @@ pub(crate) fn TreeRow(
             String::new(),
             None,
         ),
-        Item::ProjectPart(_, id, part) => {
-            let of_project = || {
-                tasks
-                    .iter()
-                    .filter(|i| i.project.as_deref() == Some(id.as_str()) && !i.hidden)
-            };
-            let count = match part {
-                nav::ProjectPart::Tasks => of_project().filter(|i| i.was_started()).count(),
-                nav::ProjectPart::Issues => of_project().filter(|i| !i.was_started()).count(),
-                nav::ProjectPart::Repositories => project(id).map_or(0, |p| p.repositories.len()),
-                nav::ProjectPart::Bots => project(id).map_or(0, |p| p.bots.len()),
-                nav::ProjectPart::Resources => project(id).map_or(0, |p| {
-                    keeper.map_or(0, |work| {
-                        work.tree
-                            .resources
-                            .iter()
-                            .filter(|r| !p.folder.as_os_str().is_empty() && r.project == p.folder)
-                            .count()
-                    })
-                }),
-            };
-            ("group", part.name().to_string(), count.to_string(), None)
-        }
+        Item::ProjectPart(_, _, part) => (
+            "group",
+            part.name().to_string(),
+            heading_total(keeper, work, &own).map_or_else(String::new, |n| n.to_string()),
+            None,
+        ),
         Item::Task(_, id) => {
             let task = tasks.iter().find(|i| &i.id == id);
             let synced = syncs.iter().any(|s| &s.task == id && s.error.is_none());
@@ -863,24 +846,12 @@ pub(crate) fn TreeRow(
             // Marked by its state, below.
             ("", name, String::new(), None)
         }
-        Item::GitHub(_, root, listing) => {
-            let count = tree::github(work, root)
-                .and_then(|r| r.count(*listing))
-                .unwrap_or_default()
-                + if *listing == Listing::Issues {
-                    work.map_or(0, |work| {
-                        nav::issues_in(t, root, &work.tree.local_issues).len() as u64
-                    })
-                } else {
-                    0
-                };
-            let count = if count > 0 {
-                count.to_string()
-            } else {
-                String::new()
-            };
-            ("group", listing.name().to_string(), count, None)
-        }
+        Item::GitHub(_, _, listing) => (
+            "group",
+            listing.name().to_string(),
+            heading_total(keeper, work, &own).map_or_else(String::new, |n| n.to_string()),
+            None,
+        ),
         Item::GitHubItem(_, root, listing, number) => {
             let found = tree::github(work, root).and_then(|r| r.item(*listing, *number));
             pull_stage = found.and_then(|item| item.pull_stage(tsumugi_model::PullState::Open));

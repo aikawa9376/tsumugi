@@ -2,8 +2,12 @@
 
 use tsumugi_core::completion::Completions;
 use tsumugi_core::standing::{self, Replies, Standing};
-use tsumugi_core::tree::nav::{self, Heading, Item};
-use tsumugi_model::{TerminalProgram, Tree};
+use tsumugi_core::tree::{
+    self,
+    nav::{self, Heading, Item, ProjectPart},
+};
+use tsumugi_model::{TerminalProgram, Tree, github::Listing};
+use tsumugi_protocol::WorkSnapshot;
 
 use std::path::Path;
 use tsumugi_core::{
@@ -11,6 +15,55 @@ use tsumugi_core::{
     sidebar::{Counts, Identity, Row},
 };
 use tsumugi_model::{LocalIssue, project::Project};
+
+/// How many rows a heading of a project or of GitHub has, open or folded.
+/// `keeper` keeps the projects, `work` the repository.
+pub fn heading_total(
+    keeper: Option<&WorkSnapshot>,
+    work: Option<&WorkSnapshot>,
+    item: &Item,
+) -> Option<u64> {
+    let total = match item {
+        Item::ProjectPart(_, id, part) => {
+            let project = tree::listed_projects(keeper).iter().find(|p| p.id == *id);
+            let issues = |started: bool| {
+                tree::listed_issues(keeper)
+                    .iter()
+                    .filter(|i| i.project.as_deref() == Some(id.as_str()) && !i.hidden)
+                    .filter(|i| i.was_started() == started)
+                    .count()
+            };
+            match part {
+                ProjectPart::Tasks => issues(true),
+                ProjectPart::Issues => issues(false),
+                ProjectPart::Repositories => project.map_or(0, |p| p.repositories.len()),
+                ProjectPart::Bots => project.map_or(0, |p| p.bots.len()),
+                ProjectPart::Resources => project
+                    .filter(|p| !p.folder.as_os_str().is_empty())
+                    .map_or(0, |p| {
+                        tree::listed_resources(keeper)
+                            .iter()
+                            .filter(|r| r.project == p.folder)
+                            .count()
+                    }),
+            }
+        }
+        // Nothing is said of a listing with no item, or not read yet.
+        Item::GitHub(_, root, listing) => {
+            let known = tree::github(work, root)
+                .and_then(|r| r.count(*listing))
+                .unwrap_or_default();
+            let own = if *listing == Listing::Issues {
+                nav::issues_in(tree::listed(work), root, tree::listed_issues(work)).len()
+            } else {
+                0
+            };
+            return Some(known + own as u64).filter(|n| *n > 0);
+        }
+        _ => return None,
+    };
+    Some(total as u64)
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Summary {

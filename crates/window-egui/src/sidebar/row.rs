@@ -61,6 +61,8 @@ pub struct Row {
     pub heading: bool,
     pub fold: bool,
     pub counts: Vec<Count>,
+    /// How many rows a heading has.
+    pub total: Option<u64>,
     pub agent: Option<tsumugi_model::Agent>,
     pub hue: Option<&'static str>,
     depth: usize,
@@ -79,6 +81,7 @@ impl Row {
             heading: false,
             fold: false,
             counts: Vec::new(),
+            total: None,
             agent: None,
             hue: None,
             depth: depth.min(12),
@@ -226,6 +229,18 @@ impl Row {
                     status.word,
                     small.clone(),
                     colour,
+                )
+                .left()
+                - 5.;
+        }
+        if let Some(total) = self.total {
+            right = painter
+                .text(
+                    pos2(right, y),
+                    Align2::RIGHT_CENTER,
+                    total.to_string(),
+                    small.clone(),
+                    theme.quiet,
                 )
                 .left()
                 - 5.;
