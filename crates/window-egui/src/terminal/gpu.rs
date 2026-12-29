@@ -43,7 +43,7 @@ pub(super) struct Display {
     font: f32,
     pub family: String,
     pub changed: bool,
-    previous: Option<GridFrame>,
+    pub(super) previous: Option<GridFrame>,
     focused: bool,
     selection: Option<SelectionRange>,
     blink: Instant,

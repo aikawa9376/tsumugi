@@ -2,6 +2,7 @@ mod demo;
 pub use demo::Demo;
 mod gpu;
 mod keys;
+mod media;
 mod reader;
 #[cfg(test)]
 mod tests;
@@ -55,6 +56,7 @@ struct Entry {
     error: Option<String>,
     retry: Instant,
     display: gpu::Display,
+    images: media::Images,
     palette: Palette,
     reader: Option<reader::Reader>,
     drag: Option<(u16, u16)>,
@@ -208,6 +210,7 @@ impl pane_router::Pane for Hub {
         }
         let size = e.display.resize(rect, scale, font);
         if e.display.changed {
+            e.images.dirty.store(true, Ordering::Relaxed);
             p.resize(size);
             e.selection = None;
         }
@@ -228,6 +231,9 @@ impl pane_router::Pane for Hub {
         ) {
             e.fail(err);
             ui.ctx().request_repaint();
+        }
+        if e.reader.is_none() {
+            e.images.show(s, ui, rect, size, &p);
         }
         if focused && let Some((row, col)) = caret {
             let origin = rect.min
@@ -261,12 +267,16 @@ impl Entry {
         let (tx, attached) = mpsc::channel();
         let visible = Arc::new(AtomicBool::new(true));
         let on = visible.clone();
+        let images = media::Images::default();
+        let dirty = images.dirty.clone();
+        dirty.store(true, Ordering::Relaxed);
         let ctx = ctx.clone();
         let daemon = s.daemon.clone();
         let palette = s.palette.clone();
         s.runtime.spawn(async move {
             let wake = ctx.clone();
             let result = Pane::attach(&daemon, id, size, &palette, move || {
+                dirty.store(true, Ordering::Relaxed);
                 if on.load(Ordering::Relaxed) {
                     wake.request_repaint();
                 }
@@ -286,6 +296,7 @@ impl Entry {
             error: None,
             retry: Instant::now(),
             display,
+            images,
             palette: s.palette.clone(),
             reader: None,
             drag: None,
@@ -347,6 +358,21 @@ impl Entry {
                     } else {
                         p.wheel(lines, col, row)
                     }
+                }
+            }
+            if r.hovered()
+                && self.reader.is_none()
+                && ui.input(|i| i.modifiers.command)
+                && let Some(uri) = self
+                    .display
+                    .previous
+                    .as_ref()
+                    .and_then(|f| media::link(&f.screen, at))
+            {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                if r.clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(uri));
+                    return;
                 }
             }
             if r.clicked() && self.reader.is_none() && p.takes_mouse() {
