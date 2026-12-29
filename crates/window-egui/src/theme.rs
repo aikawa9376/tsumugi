@@ -307,3 +307,18 @@ mod tests {
         assert_eq!(kind(Icon::ChevronDown), None);
     }
 }
+
+pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
+    egui::Frame::NONE
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(4, 1))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(keys)
+                    .monospace()
+                    .size(11.)
+                    .color(theme.var("--text-2")),
+            );
+        });
+}
