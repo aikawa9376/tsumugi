@@ -1713,6 +1713,22 @@ mod tests {
     }
 
     #[test]
+    fn a_home_chat_uses_the_current_consultation_instead_of_its_launch_parent() {
+        let lead = tsumugi_model::SessionId::new();
+        for consulting in [false, true] {
+            let mut chat = session("chat").parent(lead).state(State::Working).build();
+            chat.home_chat = Some("bot".into());
+            chat.consulting_for = consulting.then_some(lead);
+            let work = snapshot()
+                .listed(listed().sessions([session("lead").delegation(lead).build(), chat]))
+                .build();
+            let entries = sessions(&work);
+            let chat = entries.iter().find(|e| e.session == "chat").unwrap();
+            assert_eq!(chat.parent.as_deref(), consulting.then_some("lead"));
+        }
+    }
+
+    #[test]
     fn a_session_names_the_listed_session_that_opened_it() {
         use tsumugi_model::SessionId;
         let (lead, gone) = (SessionId::new(), SessionId::new());

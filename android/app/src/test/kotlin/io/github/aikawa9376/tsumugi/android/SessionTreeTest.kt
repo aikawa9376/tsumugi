@@ -21,8 +21,13 @@ class SessionTreeTest {
     }
 
     @Test
-    fun a_home_chat_another_session_woke_is_folded_only_while_it_works() {
+    fun a_home_chat_folds_only_during_a_consultation() {
         val chat = testSession("chat", parent = lead, name = "Planner").copy(homeChat = BotAddress("p", "b"))
+        assertEquals(true, needsUser(chat.copy(prompt = Prompt.Reply(1uL))))
+        val asks = chat.copy(prompt = Prompt.AtWindow("permission prompt"))
+        assertEquals(listOf(asks), sessionSections(listOf(lead, asks)).first)
+        val cycle = lead.copy(parent = chat.session, homeChat = BotAddress("p", "a"), state = "working")
+        assertEquals(2, SessionTree(listOf(cycle, chat.copy(state = "working"))).roots().size)
         for (state in listOf("starting", "working", "background")) {
             val works = listOf(lead, chat.copy(state = state))
             assertEquals(listOf("lead"), sessionSections(works).second.map { it.session })
@@ -39,6 +44,13 @@ class SessionTreeTest {
         // A worker stays with who opened it.
         val done = worker.copy(state = "done")
         assertEquals(listOf("worker"), SessionTree(listOf(lead, done)).folded(lead).map { it.session })
+    }
+
+    @Test
+    fun working_chips_come_before_idle_workers() {
+        val idle = worker.copy(state = "idle")
+        val busy = helper.copy(state = "working")
+        assertEquals(listOf(busy, idle), chipOrder(listOf(idle, busy)))
     }
 
     @Test
