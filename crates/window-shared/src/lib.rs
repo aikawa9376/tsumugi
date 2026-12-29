@@ -14,5 +14,6 @@ pub mod pairing;
 pub mod project_sheet;
 pub mod prompt;
 pub mod themes;
+pub mod worktrees;
 
 pub mod summary;

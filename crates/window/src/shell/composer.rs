@@ -6,21 +6,11 @@ use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::hints;
 use tsumugi_core::worktree::{Composer, Field, Starts};
-use tsumugi_model::StartPoint;
+use tsumugi_window_shared::worktrees::start_kind as kind;
 
 use crate::bridge::AppCtx;
 use crate::components::{Dialog, InlineField, KeyHint, ListRow, PlaceMark};
 use crate::icons::Icon;
-
-/// What a place to start from is, said beside its name.
-fn kind(point: &StartPoint) -> String {
-    match point {
-        StartPoint::Head => "the checkout's commit".into(),
-        StartPoint::Local { .. } => "branch".into(),
-        StartPoint::Remote { remote, .. } => format!("{remote}, fetched first"),
-        StartPoint::Rev { .. } => "revision".into(),
-    }
-}
 
 #[component]
 pub(crate) fn ComposerDialog() -> Element {

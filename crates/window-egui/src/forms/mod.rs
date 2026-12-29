@@ -14,6 +14,8 @@ use tsumugi_window_shared::link::failure;
 
 mod adding;
 mod bot;
+mod cleanup;
+mod composer;
 mod linking;
 mod naming;
 mod project;
@@ -36,6 +38,8 @@ struct Stage {
     naming: naming::Form,
     linking: linking::Form,
     adding: adding::Form,
+    cleanup: cleanup::Form,
+    composer: composer::Form,
 }
 
 impl Part for Stage {
@@ -51,7 +55,9 @@ impl Part for Stage {
                 });
                 None
             }
-            other => naming::effect(state, other),
+            other => naming::effect(state, other)
+                .and_then(|effect| composer::effect(state, effect))
+                .and_then(|effect| self.cleanup.effect(state, effect)),
         }
     }
 
@@ -63,6 +69,8 @@ impl Part for Stage {
                 | Holder::Naming
                 | Holder::Linking
                 | Holder::Adding
+                | Holder::Composer
+                | Holder::Cleanup
         )
     }
 
@@ -71,6 +79,12 @@ impl Part for Stage {
             && self.adding.key(self.editing, &state.view, event)
         {
             return true;
+        }
+        if overlay::holder(&state.view) == Some(Holder::Composer) {
+            return composer::key(&state.view, event, out);
+        }
+        if overlay::holder(&state.view) == Some(Holder::Cleanup) {
+            return crate::part::held(event, out);
         }
         // The core reads no key of these two: Enter and Escape are egui's.
         let typing = matches!(
@@ -105,6 +119,8 @@ impl Part for Stage {
         self.naming.show(ctx, draw, &mut self.editing);
         self.linking.show(ctx, draw, &mut self.editing);
         self.adding.show(ctx, draw, &mut self.editing);
+        self.cleanup.show(ctx, draw);
+        self.composer.show(ctx, draw, &mut self.editing);
     }
 }
 
