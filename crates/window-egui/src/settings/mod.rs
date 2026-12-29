@@ -13,6 +13,8 @@ mod console;
 mod general;
 mod leader;
 mod machines;
+mod mcp;
+mod mcp_oauth;
 mod profiles;
 mod programs;
 mod serving;
@@ -28,6 +30,7 @@ enum Pane {
     General,
     Agents,
     Programs,
+    Mcp,
     Leader,
     Suggestions,
     Appearance,
@@ -39,10 +42,11 @@ enum Pane {
 
 /// The pages of the machine edited, in the order they are listed under its
 /// name.
-const MACHINE: [Pane; 5] = [
+const MACHINE: [Pane; 6] = [
     Pane::General,
     Pane::Agents,
     Pane::Programs,
+    Pane::Mcp,
     Pane::Leader,
     Pane::Suggestions,
 ];
@@ -60,6 +64,7 @@ impl Pane {
         match self {
             Pane::General => "General",
             Pane::Agents => "Agents",
+            Pane::Mcp => "MCP servers",
             Pane::Programs => "Programs",
             Pane::Leader => "Leader",
             Pane::Suggestions => "Prompt suggestions",
@@ -75,6 +80,7 @@ impl Pane {
         match self {
             Pane::General | Pane::Window => Icon::AdjustmentsHorizontal,
             Pane::Agents => Icon::Message,
+            Pane::Mcp => Icon::Server,
             Pane::Programs => Icon::Terminal2,
             Pane::Leader => Icon::UsersGroup,
             Pane::Suggestions => Icon::MessageQuestion,
@@ -93,6 +99,9 @@ impl Pane {
     /// Where what it changes is kept, and for what.
     fn kept(self) -> &'static str {
         match self {
+            Pane::Mcp => {
+                "Kept on this computer, for this environment. Each change is saved at once."
+            }
             Pane::Serving => "This computer, for other computers to work on.",
             Pane::Machines => "Kept on this computer; every window lists their work.",
             Pane::Appearance => {
@@ -114,6 +123,7 @@ struct Window {
     console: console::Fonts,
     agents: profiles::Agents,
     machines: machines::Machines,
+    mcp: mcp::Mcp,
     /// Made when its page is first shown, as it reads this computer's files.
     served: Option<Box<serving::Served>>,
 }
@@ -140,6 +150,7 @@ impl Part for Stage {
                     console: Default::default(),
                     agents: Default::default(),
                     machines: Default::default(),
+                    mcp: Default::default(),
                     served: None,
                 });
             }
@@ -353,6 +364,7 @@ impl Window {
             Pane::Console => console::show(ui, &mut cx, &now, &mut self.console),
             Pane::Serving => self.served.get_or_insert_default().show(ui, &mut cx),
             Pane::Machines => self.machines.show(ui, &mut cx),
+            Pane::Mcp => self.mcp.show(ui, &mut cx),
         }
         let changes = cx.changes;
         self.values.change(draw.state, &self.env, changes, draw.out);
