@@ -50,7 +50,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     }
 }
 
-pub(super) fn body(ui: &mut egui::Ui, text: &str, draw: &Draw<'_>) {
+pub(crate) fn body(ui: &mut egui::Ui, text: &str, draw: &Draw<'_>) {
     let doc = document::parse(text);
     let ink = Ink {
         link: draw.theme.var("--accent"),
