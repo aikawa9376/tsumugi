@@ -116,9 +116,29 @@ struct Frames {
     display: Signal<u64>,
     other: Signal<u64>,
     active_only: Signal<u64>,
+    conversation: Signal<u64>,
 }
 
 impl Frames {
+    fn wake<'a>(
+        &mut self,
+        active: Option<&Tab>,
+        mut woke: Vec<Tab>,
+        shown: impl IntoIterator<Item = &'a Tab>,
+        conversation: impl Fn(&Tab) -> bool,
+    ) -> bool {
+        // The conversation prompt still routes keys to an agent dialog.
+        if active.is_some_and(|tab| woke.contains(tab) && conversation(tab)) {
+            *self.conversation.write() += 1;
+        }
+        visible_consoles(&mut woke, shown, conversation);
+        if woke.is_empty() {
+            return false;
+        }
+        self.redraw(active, &woke);
+        true
+    }
+
     fn redraw(&mut self, active: Option<&Tab>, woke: &[Tab]) {
         if !active.is_some_and(|tab| woke.contains(tab)) {
             *self.other.write() += 1;
@@ -135,6 +155,9 @@ struct ActiveFrame(Memo<u64>);
 #[derive(Clone, Copy)]
 struct SplitFrame(Memo<u64>);
 
+#[derive(Clone, Copy)]
+struct ConversationWake(Signal<u64>);
+
 fn use_frames(display: Signal<u64>) -> Frames {
     let other = use_signal(|| 0);
     // Discount only wakeups confined to other splits. Direct writes to the
@@ -144,7 +167,10 @@ fn use_frames(display: Signal<u64>) -> Frames {
     let active_only = use_signal(|| 0);
     let split = use_memo(move || display() - active_only());
     use_context_provider(|| SplitFrame(split));
+    let conversation = use_signal(|| 0);
+    use_context_provider(|| ConversationWake(conversation));
     Frames {
+        conversation,
         display,
         other,
         active_only,
@@ -181,7 +207,7 @@ async fn redraw_woken(
     mut woken: mpsc::UnboundedReceiver<Tab>,
 ) {
     let mut drawn_at = None;
-    while let Some(mut woke) = next_wakeups(&mut woken, &mut drawn_at, |tab| {
+    while let Some(woke) = next_wakeups(&mut woken, &mut drawn_at, |tab| {
         panes.borrow().get(tab).is_some_and(|p| p.grid_watched())
     })
     .await
@@ -213,13 +239,12 @@ async fn redraw_woken(
         let Some(layout) = content.windows.current() else {
             continue;
         };
-        visible_consoles(
-            &mut woke,
+        if frames.wake(
+            content.active(),
+            woke,
             layout.windows().iter().map(|w| &w.shows),
             |tab| content.conversation(tab),
-        );
-        if !woke.is_empty() {
-            frames.redraw(content.active(), &woke);
+        ) {
             drawn.notify_one();
         }
     }
@@ -291,15 +316,16 @@ async fn dialog_checks<T: Clone + PartialEq>(
 }
 
 /// An agent reports no status for a dialog it opens itself, so the host
-/// looks at the visible screen.
+/// looks at the active session’s screen even while its conversation is shown.
 pub(crate) fn use_redraws_told(app: AppCtx) {
     let frame = use_active_frame();
+    let conversation = use_context::<ConversationWake>().0;
     let target = use_memo(move || {
         let content = app.content.read();
         let tab @ Tab::Session(..) = content.active()? else {
             return None;
         };
-        (!content.conversation(tab)).then(|| (tab.clone(), app.agent_of(Some(tab))))
+        Some((tab.clone(), app.agent_of(Some(tab))))
     });
     let changes = use_hook(move || {
         let (changes, receiver) = tokio::sync::watch::channel(None);
@@ -314,7 +340,7 @@ pub(crate) fn use_redraws_told(app: AppCtx) {
         changes
     });
     use_effect(move || {
-        let _ = frame();
+        let _ = (frame(), conversation());
         changes.send_replace(target());
     });
 }
