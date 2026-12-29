@@ -260,6 +260,21 @@ pub fn fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
+    egui::Frame::NONE
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(4, 1))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(keys)
+                    .monospace()
+                    .size(11.)
+                    .color(theme.var("--text-2")),
+            );
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +288,12 @@ mod tests {
             include_str!("sidebar/mod.rs"),
             include_str!("sidebar/row.rs"),
             include_str!("tabs/bar.rs"),
+            include_str!("chrome/header.rs"),
+            include_str!("chrome/status_bar.rs"),
+            include_str!("chrome/menu.rs"),
+            include_str!("chrome/picker.rs"),
+            include_str!("chrome/banner.rs"),
+            include_str!("conversation/draft.rs"),
         ]
         .concat();
         let names: Vec<_> = source
@@ -306,19 +327,4 @@ mod tests {
         assert!(theme.vars.contains_key("--hue-project"));
         assert_eq!(kind(Icon::ChevronDown), None);
     }
-}
-
-pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
-    egui::Frame::NONE
-        .stroke((1., theme.var("--line-strong")))
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(4, 1))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(keys)
-                    .monospace()
-                    .size(11.)
-                    .color(theme.var("--text-2")),
-            );
-        });
 }

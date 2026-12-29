@@ -36,6 +36,9 @@ impl App {
         let whole = ui.available_rect_before_wrap();
         if self.state.view.chrome.panels.layout.show_sidebar {
             self.sidebar.show(ui, &mut draw);
+        } else {
+            // Tabs still need finished portraits when the tree is hidden.
+            draw.pictures.receive(ui.ctx(), draw.state, false);
         }
         for part in draw.state.parts.borrow_mut().iter_mut() {
             part.side(ui, &mut draw);
