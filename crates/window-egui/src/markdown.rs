@@ -16,7 +16,7 @@ use eframe::egui::{
     cache::FrameCache, pos2, text::CCursor, text::LayoutJob, text::TextFormat,
     text_selection::LabelSelectionState, vec2,
 };
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Tag, TagEnd};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use tsumugi_core::{icons::Icon, msg::Msg};
@@ -93,7 +93,7 @@ fn parse(source: &str) -> Vec<Block> {
     let mut heading = 0;
     let mut code: Option<(Option<DiagramKind>, String)> = None;
     let mut table: Vec<Vec<Line>> = Vec::new();
-    for event in Parser::new_ext(&prepared, options) {
+    for event in math::events(&prepared, options) {
         let mut done = None;
         match event {
             Event::Start(Tag::Heading { level, .. }) => {

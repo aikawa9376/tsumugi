@@ -1,6 +1,7 @@
 //! Recognition of fenced diagram/math blocks and LaTeX math delimiters
 //! (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`) outside code.
 use super::Kind;
+use pulldown_cmark::{Event, Options, Parser};
 use std::borrow::Cow;
 
 /// The diagram or formula kind a fenced code block's info string names.
@@ -10,6 +11,22 @@ pub fn fenced_kind(info: &str) -> Option<Kind> {
         "math" => Some(Kind::DisplayMath),
         _ => None,
     }
+}
+
+/// What the parser reads in `prepared`, where two shell variables or prices
+/// on one line, as in `$HOME/bin:$PATH`, are no formula: what closes one is
+/// not followed by a letter or a digit.
+pub fn events(prepared: &str, options: Options) -> impl Iterator<Item = Event<'_>> {
+    Parser::new_ext(prepared, options)
+        .into_offset_iter()
+        .map(|(event, at)| match event {
+            Event::InlineMath(_)
+                if prepared[at.end..].starts_with(|c: char| c.is_ascii_alphanumeric()) =>
+            {
+                Event::Text(prepared[at].into())
+            }
+            event => event,
+        })
 }
 
 /// Rewrites unescaped `\(..\)` and `\[..\]` outside code blocks, inline code
@@ -208,7 +225,6 @@ fn find_latex_close(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pulldown_cmark::{Event, Options, Parser};
 
     #[test]
     fn fenced_languages_recognise_mermaid_and_math_only() {
@@ -255,6 +271,20 @@ mod tests {
         }
         assert_eq!(inline, ["f"]);
         assert!(display.is_empty());
+    }
+
+    #[test]
+    fn shell_variables_and_prices_are_no_formulas() {
+        for text in ["PATH=$HOME/bin:$PATH", "$5-$10", "$dir/$file"] {
+            let read: String = events(text, Options::ENABLE_MATH)
+                .map(|event| match event {
+                    Event::Text(t) => t.into_string(),
+                    Event::InlineMath(t) => panic!("{t} is a formula"),
+                    _ => String::new(),
+                })
+                .collect();
+            assert_eq!(read, text);
+        }
     }
 
     #[test]

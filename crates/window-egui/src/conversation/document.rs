@@ -1,5 +1,5 @@
 use crate::diagrams::{Kind as DiagramKind, math};
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -132,7 +132,7 @@ pub fn parse(source: &str) -> Document {
 
     let prepared = math::prepare(source);
     let options = Options::ENABLE_TABLES | Options::ENABLE_MATH;
-    for e in Parser::new_ext(&prepared, options) {
+    for e in math::events(&prepared, options) {
         match e {
             Event::Start(Tag::Heading { .. }) => style = Style::Heading,
             Event::Start(Tag::BlockQuote(_)) => quote += 1,
