@@ -163,6 +163,17 @@ class CatchUpTest {
         ).destination(emptyList()))
     }
 
+    @Test fun botPicturesFollowListedQuestionsAndResumedSessionsOnly() {
+        val bot = testSession(question.session, code = "f9vu").copy(botId = "bot")
+        val sessions = mapOf(bot.session to bot)
+        val resumed = event.copy(issue = null, session = "gone", sessionCode = "f9vu")
+        assertEquals("bot", question.destination("machine").botId(sessions))
+        assertEquals("bot", resumed.destination(listOf(bot)).botId(sessions))
+        assertNull(question.destination("machine").botId(mapOf(bot.session to bot.copy(botId = null))))
+        assertNull(resumed.destination(emptyList()).botId(sessions))
+        assertNull(event.destination(listOf(bot)).botId(sessions))
+    }
+
     @Test fun routesASessionThatEndedToItsSummary() {
         val failed = event.copy(issue = null, session = "gone", sessionCode = "f9vu")
         val listed = testSession("gone", code = "f9vu")

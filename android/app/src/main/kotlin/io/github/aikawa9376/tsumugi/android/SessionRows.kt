@@ -51,6 +51,7 @@ internal const val MOST_CHIPS = 4
  * left edge and the words of its caption, never an indent, tell how deep it is.
  */
 internal class SessionRows(
+    private val machine: String,
     private val tree: SessionTree,
     private val selectedId: String?,
     private val opened: List<String>,
@@ -65,7 +66,7 @@ internal class SessionRows(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ReplySwipe(session.session) {
                 SessionCard(
-                    session, selectedId == session.session, caption,
+                    machine, session, selectedId == session.session, caption,
                     below = {
                         if (folded.isNotEmpty()) {
                             WorkerStrip(folded, open) { onToggle(session.session) }

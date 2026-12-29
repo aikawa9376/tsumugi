@@ -643,6 +643,7 @@ private fun WorkContent(
                             val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)
                             paneState.SaveableStateProvider("list/${machine.key}") {
                                 SessionList(
+                                    machine = machine.key,
                                     project = project,
                                     onProject = { project = it },
                                     screen = screen,
@@ -927,6 +928,7 @@ private fun TsumugiBar(
 
 @Composable
 private fun SessionList(
+    machine: String,
     project: String?,
     onProject: (String?) -> Unit,
     screen: Screen,
@@ -943,8 +945,9 @@ private fun SessionList(
     var opened by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     val openNow by rememberUpdatedState(onOpen)
     // The rows are skipped only while this is the same object.
-    val rows = remember(page.tree, selectedId, opened) {
+    val rows = remember(machine, page.tree, selectedId, opened) {
         SessionRows(
+            machine = machine,
             tree = page.tree,
             selectedId = selectedId,
             opened = opened,
@@ -1024,6 +1027,7 @@ internal fun SectionHeading(title: String, modifier: Modifier = Modifier, kind: 
 /** A session's row: [caption] says whose worker it is, and [below] holds what folds into it. */
 @Composable
 internal fun SessionCard(
+    machine: String,
     session: SessionEntry,
     isSelected: Boolean,
     caption: String?,
@@ -1051,7 +1055,7 @@ internal fun SessionCard(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    NameWithStatus(session, MaterialTheme.typography.titleMedium, maxLines = 2)
+                    NameWithStatus(machine, session, MaterialTheme.typography.titleMedium, maxLines = 2)
                     SessionContext(session)
                 }
                 WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.padding(top = 2.dp).size(18.dp))
@@ -1084,6 +1088,7 @@ private fun SessionPreview(who: String, text: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NameWithStatus(
+    machine: String,
     session: SessionEntry,
     style: androidx.compose.ui.text.TextStyle,
     maxLines: Int,
@@ -1095,12 +1100,22 @@ internal fun NameWithStatus(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            session.name, Modifier.semantics { heading() },
-            style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        )
+        WithBotPicture(machine, session.botId) {
+            Text(
+                session.name, Modifier.semantics { heading() },
+                style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+            )
+        }
         SessionStatusBadge(session)
         session.workingSinceMs?.let { WorkElapsed(it) }
+    }
+}
+
+@Composable
+internal fun WithBotPicture(machine: String?, botId: String?, content: @Composable () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        botId?.let { BotPictureIcon(machine, it) }
+        content()
     }
 }
 
@@ -1110,8 +1125,7 @@ internal fun SessionTitle(session: SessionEntry?, liveModel: String? = null, mac
         if (session == null) {
             Text("Session", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                session.botId?.let { BotPictureIcon(machine, it) }
+            WithBotPicture(machine, session.botId) {
                 Text(
                     session.name, Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
