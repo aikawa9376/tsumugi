@@ -48,7 +48,9 @@ impl eframe::App for App {
         if self.demo.is_some() || self.state.view.overlays.confirm.is_some() {
             return;
         }
-        if conversation::editing(ctx) { return; }
+        if conversation::editing(ctx) {
+            return;
+        }
         let mut editing = ctx.memory(|m| {
             m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
         });
@@ -68,7 +70,9 @@ impl eframe::App for App {
             } = event
             {
                 self.keys.push(now);
-                if !editing && conversation::key(&self.state.view, *key, *modifiers) { return true; }
+                if !editing && conversation::key(&self.state.view, *key, *modifiers) {
+                    return true;
+                }
                 if !editing {
                     if matches!(
                         key,

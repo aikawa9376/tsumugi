@@ -36,6 +36,13 @@ pub struct Pane {
     emoji: crate::emoji::Emoji,
 }
 impl Pane {
+    pub fn recall(&mut self, steps: impl Iterator<Item = (Tab, bool, Vec<String>)>) {
+        for (tab, back, sent) in steps {
+            if let Some(e) = self.editors.get_mut(&tab) {
+                e.recall(back, sent)
+            }
+        }
+    }
     pub fn retain(&mut self, live: &Live) {
         self.editors.retain(|tab,_|!matches!(tab,Tab::Session(env,id) if *env==live.environment&&!live.sessions.contains(id)));
         self.views.retain(|(_,tab),_| !matches!(tab,Tab::Session(env,id) if *env==live.environment&&!live.sessions.contains(id)));

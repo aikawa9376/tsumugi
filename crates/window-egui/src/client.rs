@@ -18,6 +18,7 @@ use tsumugi_window_shared::link::{Link, Route, Toward};
 
 #[derive(Default)]
 pub struct State {
+    pub recalls: Vec<(content::Tab, bool, Vec<String>)>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
     pub view: ViewState,
     pub hosts: Hosts,
@@ -42,6 +43,8 @@ pub fn allowed(request: &Request) -> bool {
             | Request::Watch(_)
             | Request::Snapshot
             | Request::ReadAgain
+            | Request::History { .. }
+            | Request::CommandsWanted
             | Request::Rename { .. }
     )
 }
@@ -127,7 +130,11 @@ impl State {
     }
 
     pub fn receive(&mut self) {
-        if let Some((_, _, rx)) = &self.home && let Ok(text) = rx.try_recv() { self.problem = Some(text); }
+        if let Some((_, _, rx)) = &self.home
+            && let Ok(text) = rx.try_recv()
+        {
+            self.problem = Some(text);
+        }
         while let Some(event) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match &event {
                 Event::Snapshot(_) => self.problem = None,
@@ -170,7 +177,13 @@ impl State {
         ) {
             self.revision = self.revision.wrapping_add(1);
         }
-        let opening_home = matches!(&msg, Msg::OpenRow { item: tsumugi_core::tree::nav::Item::Bot(..), .. });
+        let opening_home = matches!(
+            &msg,
+            Msg::OpenRow {
+                item: tsumugi_core::tree::nav::Item::Bot(..),
+                ..
+            }
+        );
         let confirmed = match (&msg, &self.view.overlays.confirm) {
             (Msg::ConfirmAnswer(true), Some(Ask::Stop(env, s))) => {
                 Some((env.clone(), s.id.clone()))
@@ -199,6 +212,11 @@ impl State {
                         link.send(Request::Stop { session });
                     }
                 }
+                Effect::PromptRecall {
+                    tab: Some(tab),
+                    back,
+                    sent,
+                } => self.recalls.push((tab, back, sent)),
                 Effect::PerformKey(action, key) => self.dispatch(Msg::Perform {
                     action,
                     key: Some(key),
@@ -241,8 +259,14 @@ impl State {
                     sessions,
                     terminals,
                 }),
-                Effect::ChangeProject { environment, ask } if opening_home && environment == self.view.hosts.environment && crate::conversation::home::allowed(&ask) => {
-                    if let (Some(link), Some(runtime), Some((ctx, tx, _))) = (&self.link, &self.runtime, &self.home) {
+                Effect::ChangeProject { environment, ask }
+                    if opening_home
+                        && environment == self.view.hosts.environment
+                        && crate::conversation::home::allowed(&ask) =>
+                {
+                    if let (Some(link), Some(runtime), Some((ctx, tx, _))) =
+                        (&self.link, &self.runtime, &self.home)
+                    {
                         let (answer, tx, ctx) = (link.ask(ask), tx.clone(), ctx.clone());
                         runtime.spawn(async move {
                             if let Some(text) = tsumugi_window_shared::link::failure(answer.await) {

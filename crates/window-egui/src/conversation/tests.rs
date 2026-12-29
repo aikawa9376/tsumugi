@@ -83,11 +83,11 @@ fn select_all_requests_the_omitted_prefix_once() {
 }
 
 #[test]
-fn a_fresh_project_history_still_restores_the_draft(){
- let mut e=super::prompt::Editor::default();
- e.text="draft".into();
- e.recall(true,vec!["old".into(),"last".into()]);
- assert_eq!(e.text,"last");
- e.recall(false,vec!["old".into(),"last".into()]);
- assert_eq!(e.text,"draft");
+fn a_fresh_project_history_still_restores_the_draft() {
+    let mut e = super::prompt::Editor::default();
+    e.text = "draft".into();
+    e.recall(true, vec!["old".into(), "last".into()]);
+    assert_eq!(e.text, "last");
+    e.recall(false, vec!["old".into(), "last".into()]);
+    assert_eq!(e.text, "draft");
 }

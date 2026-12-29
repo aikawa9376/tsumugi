@@ -68,6 +68,16 @@ pub fn track(ui: &Ui, r: &egui::Response) {
 }
 
 impl Editor {
+    pub fn recall(&mut self, back: bool, sent: Vec<String>) {
+        if self.waiting.is_some() {
+            return;
+        }
+        if !sent.is_empty() && sent != self.history.lines {
+            self.history.index = sent.len();
+            self.history.lines = sent;
+        }
+        self.history.move_by(&mut self.text, back);
+    }
     pub fn finish(&mut self, answer: Answer) {
         self.error = failure(answer);
         if self.error.is_none() {
@@ -212,12 +222,38 @@ impl Editor {
             ui.ctx().input_mut(|i| {
                 send = i.modifiers == Modifiers::NONE && i.consume_key(Modifiers::NONE, Key::Enter);
                 if i.consume_key(Modifiers::ALT, Key::ArrowUp) {
-                    self.history.move_by(&mut self.text, true)
+                    draw.out.push(Msg::Recall {
+                        back: true,
+                        agent: s.agent,
+                    })
                 }
                 if i.consume_key(Modifiers::ALT, Key::ArrowDown) {
-                    self.history.move_by(&mut self.text, false)
+                    draw.out.push(Msg::Recall {
+                        back: false,
+                        agent: s.agent,
+                    })
                 }
-                if i.consume_key(Modifiers::NONE, Key::Tab)
+                let tab_pressed = i.consume_key(Modifiers::NONE, Key::Tab);
+                if tab_pressed
+                    && self.text.starts_with(['/', '$'])
+                    && let Some(read) = hosts.work(env).and_then(|w| w.prompt.commands.as_ref())
+                    && read.agent == s.agent
+                    && read.dir == place.worktree
+                    && let Some(word) = read
+                        .commands
+                        .iter()
+                        .map(|c| {
+                            if c.name.starts_with('$') {
+                                c.name.clone()
+                            } else {
+                                format!("/{}", c.name)
+                            }
+                        })
+                        .find(|w| w.starts_with(&self.text))
+                {
+                    self.text = format!("{word} ");
+                }
+                if tab_pressed
                     && let Some((at, word)) = self.text.rsplit_once('@')
                     && !word.contains(char::is_whitespace)
                 {
@@ -226,7 +262,9 @@ impl Editor {
                         tree::listed(work),
                         tree::listed_projects(work),
                         Some(&place),
-                        &[],
+                        work.and_then(|w| w.place.of(&place.worktree))
+                            .map(|p| p.files.as_slice())
+                            .unwrap_or_default(),
                     )
                     .into_iter()
                     .find(|o| o.word.starts_with(word))
@@ -246,6 +284,9 @@ impl Editor {
                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
         );
         track(ui, &response);
+        if response.changed() && matches!(self.text.as_str(), "/" | "$") {
+            draw.out.push(Msg::CommandsWanted);
+        }
         if response.gained_focus() {
             draw.out.push(Msg::WindowFocus(id));
             draw.out.push(Msg::Focus(Area::Prompt));
