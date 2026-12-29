@@ -61,7 +61,7 @@ pub(super) fn show(
         if router.conversation.show(&mut child, draw, id, thing) {
             continue;
         }
-        router.draw(&mut child, view, id, thing, draw.out);
+        router.draw(&mut child, id, thing, draw);
     }
     for (index, border) in tab.borders().into_iter().enumerate() {
         let r = bounds(area, border.within);

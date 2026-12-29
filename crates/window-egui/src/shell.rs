@@ -1,6 +1,10 @@
 use super::*;
 impl App {
-    pub(super) fn shell(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn shell(
+        &mut self,
+        ui: &mut egui::Ui,
+        gpu: Option<&eframe::egui_wgpu::RenderState>,
+    ) {
         self.router
             .conversation
             .recall(self.state.recalls.drain(..));
@@ -21,6 +25,7 @@ impl App {
         }
         let mut draw = sidebar::Draw {
             state: &self.state,
+            gpu,
             theme: &self.theme,
             pictures: &mut self.pictures,
             out: &mut out,

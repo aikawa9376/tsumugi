@@ -1,3 +1,4 @@
+use crate::{client::State, sidebar::Draw};
 use eframe::egui;
 use tsumugi_core::{
     content::{self, Tab, WindowId},
@@ -24,14 +25,27 @@ pub trait Pane {
     ) {
     }
 
-    fn show(
+    /// The user's input while the window showing `tab` has the keys, before
+    /// the core sees it. True takes the event: neither the core nor a field
+    /// gets it. A pane whose own text field has the focus takes nothing and
+    /// says so by `editing`.
+    fn input(
         &mut self,
-        ui: &mut egui::Ui,
-        view: &ViewState,
-        id: WindowId,
-        tab: &Tab,
-        out: &mut Vec<Msg>,
-    ) -> bool;
+        _state: &State,
+        _tab: &Tab,
+        _event: &egui::Event,
+        _out: &mut Vec<Msg>,
+    ) -> bool {
+        false
+    }
+
+    /// Whether a text field of this pane has the focus, so keys are its.
+    fn editing(&self, _ctx: &egui::Context) -> bool {
+        false
+    }
+
+    /// Draws `tab` where it is this pane's kind; false leaves it to another.
+    fn show(&mut self, ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> bool;
 }
 
 pub struct Router {
@@ -39,7 +53,9 @@ pub struct Router {
     panes: Vec<Box<dyn Pane>>,
 }
 
-// Each module under panes supplies pane() so it can own its viewer state.
+// Each module under panes supplies pane() so it can own its viewer state. It is
+// a few lines, `pub fn pane() -> Box<dyn Pane>`; the pane itself lives in the
+// folder of its stage, as crate::terminal.
 macro_rules! viewers {
     ($($name:ident),* $(,)?)=>{
         // Unused only while no viewer is listed.
@@ -60,20 +76,27 @@ impl Router {
         }
     }
 
-    pub fn draw(
-        &mut self,
-        ui: &mut egui::Ui,
-        view: &ViewState,
-        id: WindowId,
-        tab: &Tab,
-        out: &mut Vec<Msg>,
-    ) {
+    /// Whether a pane took `event`, asked of the focused window's tab.
+    pub fn input(&mut self, state: &State, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
+        let Some(tab) = state.view.content.active() else {
+            return false;
+        };
+        self.panes
+            .iter_mut()
+            .any(|pane| pane.input(state, tab, event, out))
+    }
+
+    pub fn editing(&self, ctx: &egui::Context) -> bool {
+        self.panes.iter().any(|pane| pane.editing(ctx))
+    }
+
+    pub fn draw(&mut self, ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) {
         if !self
             .panes
             .iter_mut()
-            .any(|pane| pane.show(ui, view, id, tab, out))
+            .any(|pane| pane.show(ui, id, tab, draw))
         {
-            ui.label(placeholder(view, tab));
+            ui.label(placeholder(&draw.state.view, tab));
         }
     }
 }
