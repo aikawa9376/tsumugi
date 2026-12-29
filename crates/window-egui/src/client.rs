@@ -40,6 +40,7 @@ pub struct State {
     /// When the prompt on its way is taken back, and its number.
     compose: Option<(Instant, u64)>,
     started: Option<mpsc::Receiver<crate::conversation::draft::Started>>,
+    pub glimpse: std::cell::RefCell<crate::chrome::lists::Glimpse>,
     /// Asks of the host still to be answered, each with what it leads to.
     asks: Vec<mpsc::Receiver<Vec<Msg>>>,
     notice: Option<(Instant, u64, String)>,

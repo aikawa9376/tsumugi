@@ -3,13 +3,99 @@
 use super::picker::{PAD, field, line};
 use crate::{sidebar::Draw, theme::Theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, pos2, text::LayoutJob, vec2};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use tsumugi_core::{
     icons::Icon, msg::Msg, notices, picker::interrupted, picker::resume, picker::short,
 };
 use tsumugi_model::{
-    InterruptedKind, Key, NoticeKind, Standing,
+    InterruptedKind, Key, NoticeKind, Past, Preview, Speaker, Standing,
     time::{ago, now_ms},
 };
+use tsumugi_protocol::{Answer, Ask};
+
+/// What the conversation under the cursor says: read once the cursor rests on
+/// it, so that moving through the rows reads none of those passed.
+#[derive(Default)]
+pub struct Glimpse {
+    of: Option<Past>,
+    since: Option<Instant>,
+    asked: Option<mpsc::Receiver<Option<Preview>>>,
+    said: Option<Option<Preview>>,
+}
+
+const REST: Duration = Duration::from_millis(150);
+
+impl Glimpse {
+    fn show(&mut self, ui: &mut egui::Ui, draw: &Draw<'_>, past: Option<Past>) {
+        if self.of != past {
+            *self = Self {
+                of: past,
+                since: Some(Instant::now()),
+                ..Self::default()
+            };
+        }
+        if let (Some(past), Some(since)) = (&self.of, self.since) {
+            let rested = since.elapsed();
+            if rested < REST {
+                ui.request_repaint_after(REST - rested);
+            } else if let (Some(link), Some(runtime)) = (&draw.state.link, &draw.state.runtime) {
+                self.since = None;
+                let answer = link.ask(Ask::PastPreview {
+                    past: Box::new(past.clone()),
+                });
+                let (tx, rx) = mpsc::channel();
+                let ctx = ui.ctx().clone();
+                self.asked = Some(rx);
+                runtime.spawn(async move {
+                    let preview = match answer.await {
+                        Answer::PastPreview { preview } => preview,
+                        _ => None,
+                    };
+                    let _ = tx.send(preview);
+                    ctx.request_repaint();
+                });
+            }
+        }
+        if let Some(Ok(preview)) = self.asked.as_ref().map(mpsc::Receiver::try_recv) {
+            self.asked = None;
+            self.said = Some(preview);
+        }
+        let quiet = draw.theme.quiet;
+        let height = ui.ctx().content_rect().height() * 0.24;
+        egui::ScrollArea::vertical()
+            .id_salt("glimpse")
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| match &self.said {
+                None => {}
+                Some(None) => {
+                    ui.colored_label(quiet, "Nothing to show of this conversation");
+                }
+                Some(Some(preview)) => {
+                    if !preview.first.is_empty() {
+                        ui.colored_label(quiet, "First prompt");
+                        ui.label(crate::emoji::plain(&preview.first));
+                        ui.add_space(6.);
+                    }
+                    if !preview.recent.is_empty() {
+                        ui.colored_label(quiet, "Latest");
+                    }
+                    for turn in &preview.recent {
+                        let who = match turn.speaker {
+                            Speaker::User => "You",
+                            Speaker::Agent => "Agent",
+                        };
+                        ui.colored_label(draw.theme.accent, who);
+                        ui.label(crate::emoji::plain(&turn.text));
+                    }
+                }
+            });
+    }
+}
 
 struct Row {
     icon: Icon,
@@ -57,6 +143,7 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
         ui.weak("Reading the conversations…");
         return;
     };
+    let under = rows.get(list.list.cursor).map(|row| row.past.clone());
     let rows = rows.into_iter().map(|row| {
         let open = if row.session.is_some() {
             "open · "
@@ -81,7 +168,19 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
     });
     let rows: Vec<Row> = rows.collect();
     let none = "No conversation was kept here";
-    table(ui, &rows, list.list.cursor, &list.list.query, none, draw);
+    table(
+        ui,
+        &rows,
+        list.list.cursor,
+        &list.list.query,
+        none,
+        0.36,
+        draw,
+    );
+    ui.separator();
+    let own = list.environment == view.hosts.environment;
+    let mut glimpse = draw.state.glimpse.borrow_mut();
+    glimpse.show(ui, draw, under.filter(|_| own));
 }
 
 pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Draw<'_>) {
@@ -120,7 +219,15 @@ pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Dr
         })
         .collect();
     let none = "Nothing waits to be brought back";
-    table(ui, &rows, list.list.cursor, &list.list.query, none, draw);
+    table(
+        ui,
+        &rows,
+        list.list.cursor,
+        &list.list.query,
+        none,
+        0.6,
+        draw,
+    );
 }
 
 pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) {
@@ -158,7 +265,15 @@ pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) 
         })
         .collect();
     let none = "Nothing needed you yet";
-    table(ui, &rows, list.list.cursor, &list.list.query, none, draw);
+    table(
+        ui,
+        &rows,
+        list.list.cursor,
+        &list.list.query,
+        none,
+        0.6,
+        draw,
+    );
 }
 
 fn notice(kind: NoticeKind, theme: &Theme) -> (Icon, Color32) {
@@ -176,10 +291,11 @@ fn table(
     cursor: usize,
     query: &str,
     none: &str,
+    share: f32,
     draw: &mut Draw<'_>,
 ) {
     ui.add_space(4.);
-    let height = (ui.ctx().content_rect().height() * 0.6).max(160.);
+    let height = (ui.ctx().content_rect().height() * share).max(160.);
     egui::ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)

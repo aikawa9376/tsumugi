@@ -1,22 +1,7 @@
 use dioxus::prelude::*;
-use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{Agent, ProfileModels, ProviderModel};
+use tsumugi_model::ProviderModel;
 
 use super::InlineField;
-
-/// The models the provider of `profile` lists, when `agent` is the agent the
-/// profile is now; none until it has answered.
-pub fn models_of<'a>(
-    catalog: &'a [ProfileModels],
-    profile: &ProfileId,
-    agent: Option<Agent>,
-) -> &'a [ProviderModel] {
-    catalog
-        .iter()
-        .find(|entry| &entry.profile == profile && agent.is_none_or(|agent| entry.agent == agent))
-        .and_then(|entry| entry.models.as_deref())
-        .unwrap_or_default()
-}
 
 /// One row of the model list.
 #[derive(Debug, Clone, PartialEq, Eq)]

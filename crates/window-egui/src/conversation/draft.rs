@@ -11,8 +11,9 @@ use tsumugi_core::{
     prompt::send::Start,
     tree::nav::Item,
 };
-use tsumugi_model::EnvironmentId;
+use tsumugi_model::{AgentPermissions, EnvironmentId, profile::ProfileId};
 use tsumugi_protocol::{Answer, Ask, HostPath, Request, SessionStart};
+use tsumugi_window_shared::launch::{effort_choices, kept_effort, models_of};
 
 /// What became of a session asked to start: its draft and its id, or why not.
 pub type Started = Result<(Tab, String), String>;
@@ -33,7 +34,7 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
     let width = body.width().min(520.);
     let place = Rect::from_center_size(
         body.center() - egui::vec2(0., body.height() * 0.08),
-        egui::vec2(width, 150.),
+        egui::vec2(width, 190.),
     );
     let mut form = ui.new_child(
         egui::UiBuilder::new()
@@ -65,8 +66,89 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
                 }
             }
         });
+    form.add_space(6.);
+    options(&mut form, draw, tab, &current);
     form.add_space(8.);
     form.weak("Write what it is to do below; Ctrl+s starts it");
+}
+
+/// The model, effort and permissions it starts with, those `profile` offers.
+fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileId) {
+    let view = &draw.state.view;
+    let catalog = view
+        .hosts
+        .work(tab.environment())
+        .map_or(&[][..], |work| work.profile_models.as_slice());
+    let agent = tsumugi_core::content::agent_of(view, Some(tab));
+    let chosen = view.content.drafts.options.get(tab);
+    let chosen = chosen.cloned().unwrap_or_default();
+    let mut next = chosen.clone();
+    let model = chosen.model.clone().unwrap_or_default();
+    let named = |name: &str| {
+        if name.is_empty() {
+            "Default".to_owned()
+        } else {
+            name.to_owned()
+        }
+    };
+    let choose = |ui: &mut egui::Ui, title: &str, said: String, list: &[(String, String)]| {
+        let mut picked = None;
+        ComboBox::from_id_salt((title, tab))
+            .width(150.)
+            .selected_text(format!("{title}: {said}"))
+            .show_ui(ui, |ui| {
+                for (value, name) in list {
+                    if ui.selectable_label(*name == said, name).clicked() {
+                        picked = Some(value.clone());
+                    }
+                }
+            });
+        picked
+    };
+    ui.horizontal(|ui| {
+        let models = models_of(catalog, profile, Some(agent));
+        let efforts = effort_choices(catalog, profile, agent, &model);
+        let wide = 158. * if efforts.is_empty() { 2. } else { 3. };
+        ui.add_space(((ui.available_width() - wide) * 0.5).max(0.));
+        let list: Vec<_> = std::iter::once((String::new(), named("")))
+            .chain(models.iter().map(|m| (m.id.clone(), m.name.clone())))
+            .collect();
+        let said = models.iter().find(|m| m.id == model);
+        let said = said.map_or_else(|| named(&model), |m| m.name.clone());
+        if let Some(value) = choose(ui, "Model", said, &list) {
+            next.effort = next
+                .effort
+                .take()
+                .map(|e| kept_effort(catalog, profile, agent, &value, &e))
+                .filter(|e| !e.is_empty());
+            next.model = (!value.is_empty()).then_some(value);
+        }
+        if !efforts.is_empty() {
+            let said = named(chosen.effort.as_deref().unwrap_or_default());
+            if let Some(value) = choose(ui, "Effort", said, &efforts) {
+                next.effort = (!value.is_empty()).then_some(value);
+            }
+        }
+        let reads = [
+            ("".to_owned(), named("")),
+            ("read".to_owned(), "Read only".to_owned()),
+        ];
+        let read = chosen.permissions == AgentPermissions::ReadOnly;
+        let said = reads[usize::from(read)].1.clone();
+        if let Some(value) = choose(ui, "Permissions", said, &reads) {
+            next.permissions = if value.is_empty() {
+                AgentPermissions::Default
+            } else {
+                AgentPermissions::ReadOnly
+            };
+        }
+    });
+    if next != chosen {
+        draw.out.push(Msg::DraftOptions {
+            tab: Some(tab.clone()),
+            options: next,
+        });
+    }
 }
 
 /// Asks the host to start what `start` says.

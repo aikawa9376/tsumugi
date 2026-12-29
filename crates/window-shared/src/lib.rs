@@ -3,6 +3,7 @@ pub mod bot_picture;
 pub mod console_read;
 pub mod dialog;
 pub mod environments;
+pub mod launch;
 pub mod layout;
 pub mod link;
 pub mod prompt;

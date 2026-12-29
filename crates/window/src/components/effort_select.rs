@@ -1,64 +1,6 @@
 use dioxus::prelude::*;
-use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{Agent, ProfileModels, agent_efforts, efforts_for};
 
 use super::{Choice, Select};
-
-/// The efforts a session of `profile`, which starts `agent`, takes for
-/// `model`: what its provider lists for it, and where the provider has not
-/// answered for the profile, what the agent accepts.
-fn efforts_of(
-    catalog: &[ProfileModels],
-    profile: &ProfileId,
-    agent: Agent,
-    model: &str,
-) -> Vec<String> {
-    if catalog.iter().any(|entry| &entry.profile == profile) {
-        efforts_for(catalog, profile, model)
-    } else if tsumugi_model::model_fixes_effort(agent, model) {
-        Vec::new()
-    } else {
-        agent_efforts(agent).iter().map(|e| e.to_string()).collect()
-    }
-}
-
-/// The efforts a session of `profile` can be given for `model` as a list's
-/// choices, Default first; none when the model takes no effort, so there is
-/// nothing to choose.
-pub fn effort_choices(
-    catalog: &[ProfileModels],
-    profile: &ProfileId,
-    agent: Agent,
-    model: &str,
-) -> Vec<Choice> {
-    let efforts = efforts_of(catalog, profile, agent, model);
-    if efforts.is_empty() {
-        return Vec::new();
-    }
-    std::iter::once((String::new(), "Default".to_owned()))
-        .chain(efforts.into_iter().map(|effort| (effort.clone(), effort)))
-        .collect()
-}
-
-/// The effort to go on with after the profile or model changed to `model`
-/// of `profile`: the one chosen when it still fits, else none.
-pub fn kept_effort(
-    catalog: &[ProfileModels],
-    profile: &ProfileId,
-    agent: Agent,
-    model: &str,
-    effort: &str,
-) -> String {
-    let effort = effort.trim();
-    if efforts_of(catalog, profile, agent, model)
-        .iter()
-        .any(|e| e == effort)
-    {
-        effort.to_owned()
-    } else {
-        String::new()
-    }
-}
 
 /// The reasoning effort of a session, one of `choices`, telling `onchange`
 /// the effort, or empty for Default. Nothing is drawn when the model takes
@@ -83,8 +25,11 @@ pub fn EffortSelect(
 
 #[cfg(test)]
 mod tests {
+    use super::super::{effort_choices, kept_effort};
     use super::*;
     use tsumugi_model::ProviderModel;
+    use tsumugi_model::profile::ProfileId;
+    use tsumugi_model::{Agent, ProfileModels};
 
     fn claude(models: Option<Vec<ProviderModel>>) -> Vec<ProfileModels> {
         vec![ProfileModels {

@@ -24,7 +24,7 @@ pub(super) fn show(
     let view = &draw.state.view;
     let windows = &view.content.windows;
     let Some(tab) = windows.current() else {
-        ui.weak("Select a session or file in the sidebar");
+        crate::chrome::empty::show(ui, draw);
         return;
     };
     let area = ui.available_rect_before_wrap();
