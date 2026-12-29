@@ -139,10 +139,12 @@ impl Sidebar {
             .min_size(208.)
             .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
             .show(ui, |ui| {
+                ui.spacing_mut().scroll.dormant_handle_opacity = 0.22;
+                ui.spacing_mut().scroll.active_handle_opacity = 0.4;
                 ui.add_space(4.);
                 switch(ui, panel, draw);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.;
+                    ui.spacing_mut().item_spacing.x = 2.;
                     let small = egui::FontId::proportional(11.);
                     let quiet = draw.theme.var("--text-3");
                     let words = |text: &str, colour| {
@@ -155,9 +157,9 @@ impl Sidebar {
                     for (icon, tone, text) in &self.counts.1 {
                         let idle = *tone == Tone::Idle;
                         let color = if idle { quiet } else { draw.theme.tone(*tone) };
-                        ui.add_space(4.);
+                        ui.add_space(2.);
                         let (rect, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
-                        if idle || *tone == Tone::Working {
+                        if idle {
                             ui.painter().circle_filled(rect.center(), 3., color);
                         } else {
                             let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
@@ -167,8 +169,12 @@ impl Sidebar {
                     }
                 });
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    let (mark, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
+                    draw.pictures
+                        .icon(ui, Icon::Filter, mark, draw.theme.var("--text-3"));
                     filter::show(ui, view, draw.out);
-                    if panel == Panel::Tree {
+                    {
                         let (rect, response) =
                             ui.allocate_exact_size(vec2(24., 24.), Sense::click());
                         let active = view.tree.active_only();
@@ -182,8 +188,16 @@ impl Sidebar {
                         draw.pictures
                             .icon(ui, Icon::Activity, rect.shrink(4.), draw.theme.accent);
                         if response.on_hover_text("Active").clicked() {
+                            draw.out.push(Msg::SidebarPanel(Panel::Tree));
                             draw.out.push(Msg::TreeActiveOnly);
                         }
+                    }
+                    let (rect, plus) = ui.allocate_exact_size(vec2(24., 24.), Sense::click());
+                    plus.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Start a session"));
+                    draw.pictures
+                        .icon(ui, Icon::Plus, rect.shrink(4.), draw.theme.var("--text-2"));
+                    if plus.on_hover_text("Start a session").clicked() {
+                        draw.out.push(Msg::PickerOpen);
                     }
                 });
                 let height = ui.available_height();
@@ -254,36 +268,100 @@ fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
     }
 }
 
-pub fn confirm(ctx: &egui::Context, view: &ViewState, out: &mut Vec<Msg>) {
+pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
+    let view = &draw.state.view;
+    let out = &mut *draw.out;
+    let theme = draw.theme;
     let Some(ask) = &view.overlays.confirm else {
         return;
     };
-    let (_, title, body, button) = ask.dialog();
-    let response = egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
-        ui.set_max_width(420.);
-        ui.heading(title);
-        ui.label(body);
-        if let Some((label, mut on)) = ask.option()
-            && ui.checkbox(&mut on, label).changed()
-        {
-            out.push(Msg::ConfirmToggle);
-        }
-        ui.horizontal(|ui| {
-            let keys = |action| view.chrome.keymap.keys_for(Context::Confirm, &action);
-            let mut choice = |label: &str, action: Action, yes: bool| {
-                let button = egui::Button::new(label);
-                let button = match keys(action) {
-                    Some(keys) => button.shortcut_text(keys),
-                    None => button,
-                };
-                if ui.add(button).clicked() {
-                    out.push(Msg::ConfirmAnswer(yes));
+    let (icon, title, body, button) = ask.dialog();
+    let response = egui::Modal::new(egui::Id::unique("confirm"))
+        .frame(
+            egui::Frame::popup(&ctx.global_style())
+                .fill(theme.var("--raised"))
+                .inner_margin(16.),
+        )
+        .show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 64.).clamp(160., 388.));
+            ui.spacing_mut().item_spacing.y = 10.;
+            ui.horizontal(|ui| {
+                let (mark, _) = ui.allocate_exact_size(vec2(18., 18.), Sense::hover());
+                draw.pictures.icon(ui, icon, mark, theme.var("--text-3"));
+                ui.label(egui::RichText::new(title).font(crate::theme::bold(17.)));
+            });
+            ui.label(body);
+            if let Some((label, mut on)) = ask.option()
+                && ui.checkbox(&mut on, label).changed()
+            {
+                out.push(Msg::ConfirmToggle);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for (label, action, yes) in [
+                    (button, Action::OverlayChoose, true),
+                    ("Cancel", Action::OverlayClose, false),
+                ] {
+                    let ink = if yes {
+                        theme.var("--on-accent")
+                    } else {
+                        theme.var("--text")
+                    };
+                    let fill = if yes {
+                        theme.accent
+                    } else {
+                        theme.var("--panel")
+                    };
+                    let keys = view.chrome.keymap.keys_for(Context::Confirm, &action);
+                    let size = keys
+                        .as_ref()
+                        .map_or(0., |k| k.chars().count() as f32 * 7. + 18.);
+                    let (rect, response) = ui.allocate_exact_size(
+                        vec2(24. + label.chars().count() as f32 * 8. + size, 32.),
+                        Sense::click(),
+                    );
+                    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+                    ui.painter().rect(
+                        rect,
+                        6.,
+                        fill,
+                        (
+                            1.,
+                            if response.hovered() {
+                                ink
+                            } else {
+                                theme.var("--line-strong")
+                            },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.painter().text(
+                        rect.left_center() + vec2(12., 0.),
+                        egui::Align2::LEFT_CENTER,
+                        label,
+                        egui::FontId::proportional(14.),
+                        ink,
+                    );
+                    if let Some(keys) = keys {
+                        let cap = ui.painter().text(
+                            rect.right_center() - vec2(12., 0.),
+                            egui::Align2::RIGHT_CENTER,
+                            keys,
+                            egui::FontId::monospace(11.),
+                            ink,
+                        );
+                        ui.painter().rect_stroke(
+                            cap.expand2(vec2(4., 2.)),
+                            4.,
+                            (1., ink.gamma_multiply(0.55)),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    if response.clicked() {
+                        out.push(Msg::ConfirmAnswer(yes));
+                    }
                 }
-            };
-            choice("Cancel", Action::OverlayClose, false);
-            choice(button, Action::OverlayChoose, true);
+            });
         });
-    });
     if response.should_close() {
         out.push(Msg::ConfirmAnswer(false));
     }

@@ -16,8 +16,6 @@ impl App {
             self.palette = palette;
             ui.ctx().request_repaint();
         }
-        chrome::header::show(ui, &self.state, &self.theme);
-        chrome::status_bar::show(ui, &self.state, &self.theme);
         let mut out = Vec::new();
         for live in self.state.retain.drain(..) {
             self.router.retain(live);
@@ -29,11 +27,19 @@ impl App {
             pictures: &mut self.pictures,
             out: &mut out,
         };
+        chrome::header::show(ui, &mut draw);
+        chrome::status_bar::show(ui, &self.state, &self.theme);
+        chrome::banner::show(ui, &mut draw);
         draw.state
             .terminals
             .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
         let whole = ui.available_rect_before_wrap();
-        self.sidebar.show(ui, &mut draw);
+        if self.state.view.chrome.panels.layout.show_sidebar {
+            self.sidebar.show(ui, &mut draw);
+        } else {
+            // Tabs still need finished portraits when the tree is hidden.
+            draw.pictures.receive(ui.ctx(), draw.state, false);
+        }
         for part in draw.state.parts.borrow_mut().iter_mut() {
             part.side(ui, &mut draw);
         }
@@ -57,7 +63,7 @@ impl App {
         chrome::ended::show(ui.ctx(), &mut draw);
         chrome::picker::show(ui.ctx(), &mut draw);
         chrome::menu::show(ui.ctx(), &mut draw);
-        sidebar::confirm(ui.ctx(), &self.state.view, &mut out);
+        sidebar::confirm(ui.ctx(), &mut draw);
         if !out.is_empty() {
             for msg in out {
                 self.state.dispatch(msg);

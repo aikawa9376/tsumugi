@@ -31,16 +31,24 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
     let settings = view.hosts.settings(environment, &view.config.settings);
     let current = tsumugi_core::content::profile_of(view, Some(tab));
     let offered = profiles::offered(settings);
-    let width = body.width().min(520.);
+    let width = body.width().min(400.);
     let place = Rect::from_center_size(
         body.center() - egui::vec2(0., body.height() * 0.08),
-        egui::vec2(width, 190.),
+        egui::vec2(width, 294.),
     );
     let mut form = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("draft")
             .max_rect(place)
             .layout(egui::Layout::top_down(egui::Align::Center)),
+    );
+    form.set_clip_rect(body.intersect(ui.clip_rect()));
+    let (mark, _) = form.allocate_exact_size(egui::vec2(28., 28.), egui::Sense::hover());
+    draw.pictures.icon(
+        &form,
+        tsumugi_core::icons::Icon::MessagePlus,
+        mark,
+        draw.theme.var("--text-3"),
     );
     form.label(RichText::new("New session").font(crate::theme::bold(20.)));
     form.colored_label(draw.theme.quiet, short(worktree, &view.picker.home));
@@ -49,27 +57,56 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
         .iter()
         .find(|p| p.id == current)
         .map_or_else(|| current.to_string(), profiles::offered_as);
-    ComboBox::from_id_salt(("draft-profile", tab))
-        .width(260.)
-        .selected_text(label)
-        .show_ui(&mut form, |ui| {
-            for profile in &offered {
-                let on = profile.id == current;
-                if ui
-                    .selectable_label(on, profiles::offered_as(profile))
-                    .clicked()
-                {
-                    draw.out.push(Msg::DraftProfile {
-                        tab: Some(tab.clone()),
-                        profile: profile.id.clone(),
-                    });
-                }
-            }
+    let theme = draw.theme;
+    let send = view.chrome.keymap.keys_for(
+        tsumugi_core::keymap::Context::Prompt,
+        &tsumugi_core::actions::Action::PromptSend,
+    );
+    egui::Frame::NONE
+        .fill(theme.var("--panel"))
+        .stroke((1., theme.var("--line")))
+        .corner_radius(10)
+        .inner_margin(16.)
+        .show(&mut form, |ui| {
+            egui::Grid::new("launch-options")
+                .num_columns(2)
+                .spacing(egui::vec2(16., 8.))
+                .show(ui, |ui| {
+                    ui.colored_label(theme.var("--text-2"), "Agent setup");
+                    ComboBox::from_id_salt(("draft-profile", tab))
+                        .width(228.)
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            for profile in &offered {
+                                let on = profile.id == current;
+                                if ui
+                                    .selectable_label(on, profiles::offered_as(profile))
+                                    .clicked()
+                                {
+                                    draw.out.push(Msg::DraftProfile {
+                                        tab: Some(tab.clone()),
+                                        profile: profile.id.clone(),
+                                    });
+                                }
+                            }
+                        });
+                    ui.end_row();
+                    options(ui, draw, tab, &current);
+                });
         });
-    form.add_space(6.);
-    options(&mut form, draw, tab, &current);
     form.add_space(8.);
-    form.weak("Write what it is to do below; Ctrl+s starts it");
+    egui::Grid::new("launch-hints")
+        .spacing(egui::vec2(12., 6.))
+        .show(&mut form, |ui| {
+            if let Some(keys) = send {
+                crate::theme::keycap(ui, &keys, theme);
+                ui.weak("Send the prompt written below");
+                ui.end_row();
+            }
+            crate::theme::keycap(ui, "name: …", theme);
+            ui.weak("As its first line, names the session");
+            ui.end_row();
+        });
 }
 
 /// The model, effort and permissions it starts with, those `profile` offers.
@@ -92,10 +129,11 @@ fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileI
         }
     };
     let choose = |ui: &mut egui::Ui, title: &str, said: String, list: &[(String, String)]| {
+        ui.colored_label(draw.theme.var("--text-2"), title);
         let mut picked = None;
         ComboBox::from_id_salt((title, tab))
-            .width(150.)
-            .selected_text(format!("{title}: {said}"))
+            .width(228.)
+            .selected_text(&said)
             .show_ui(ui, |ui| {
                 for (value, name) in list {
                     if ui.selectable_label(*name == said, name).clicked() {
@@ -103,13 +141,12 @@ fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileI
                     }
                 }
             });
+        ui.end_row();
         picked
     };
-    ui.horizontal(|ui| {
+    {
         let models = models_of(catalog, profile, Some(agent));
         let efforts = effort_choices(catalog, profile, agent, &model);
-        let wide = 158. * if efforts.is_empty() { 2. } else { 3. };
-        ui.add_space(((ui.available_width() - wide) * 0.5).max(0.));
         let list: Vec<_> = std::iter::once((String::new(), named("")))
             .chain(models.iter().map(|m| (m.id.clone(), m.name.clone())))
             .collect();
@@ -142,7 +179,7 @@ fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileI
                 AgentPermissions::ReadOnly
             };
         }
-    });
+    }
     if next != chosen {
         draw.out.push(Msg::DraftOptions {
             tab: Some(tab.clone()),
@@ -251,4 +288,23 @@ fn launch(
             link.send(Request::Release { id });
         }
     });
+}
+
+#[test]
+fn pictures_alone_keep_a_draft_mark() {
+    assert!(written("", 1));
+    assert!(!written("", 0));
+}
+
+fn written(text: &str, pictures: usize) -> bool {
+    !text.is_empty() || pictures > 0
+}
+
+impl super::Editors {
+    pub(crate) fn has_draft(&self, tab: &Tab) -> bool {
+        self.0
+            .borrow()
+            .get(tab)
+            .is_some_and(|e| written(&e.text, e.images.len()))
+    }
 }

@@ -16,12 +16,13 @@ use tsumugi_core::{
 };
 use tsumugi_window_shared::bot_picture;
 
-const HEIGHT: f32 = 32.;
-const WIDTH: f32 = 182.;
+const HEIGHT: f32 = 26.;
+const WIDTH: f32 = 208.;
 
 struct Entry {
     id: WindowId,
     name: String,
+    code: Option<String>,
     icon: Icon,
     portrait: Option<Portrait>,
     tone: Option<Tone>,
@@ -40,6 +41,14 @@ fn entry(view: &ViewState, id: WindowId, tab: &Tab) -> Entry {
     };
     Entry {
         id,
+        code: match tab {
+            Tab::Session(env, id) => view
+                .hosts
+                .session(env, id)
+                .and_then(|(_, s)| s.code.as_ref())
+                .map(ToString::to_string),
+            _ => None,
+        },
         name: pane_router::title(view, tab),
         icon,
         portrait,
@@ -85,10 +94,14 @@ impl Bar {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 2.;
                         ui.horizontal(|ui| {
+                            let mut indicator = None;
                             for (i, entry) in self.entries.iter().enumerate() {
                                 let (rect, _) =
                                     ui.allocate_exact_size(vec2(WIDTH, HEIGHT), Sense::hover());
                                 let selected = shown == Some(entry.id);
+                                if selected {
+                                    indicator = Some((i, rect));
+                                }
                                 if selected && reveal {
                                     ui.scroll_to_rect(rect, None);
                                 }
@@ -150,12 +163,6 @@ impl Bar {
                                         },
                                     );
                                 }
-                                if selected {
-                                    ui.painter().line_segment(
-                                        [rect.left_bottom(), rect.right_bottom()],
-                                        (2., draw.theme.accent),
-                                    );
-                                }
                                 let y = rect.center().y;
                                 let x = rect.left();
                                 ui.painter().text(
@@ -163,7 +170,7 @@ impl Bar {
                                     Align2::CENTER_CENTER,
                                     (i + 1).to_string(),
                                     FontId::proportional(11.),
-                                    draw.theme.quiet,
+                                    draw.theme.var("--text-3"),
                                 );
                                 let slot = Rect::from_center_size(
                                     pos2(x + 32., y),
@@ -184,7 +191,35 @@ impl Bar {
                                         draw.theme.tone(tone),
                                     );
                                 }
-                                let label = Rect::from_min_max(pos2(x + 57., rect.top()), body.max);
+                                let mut label =
+                                    Rect::from_min_max(pos2(x + 57., rect.top()), body.max);
+                                if let Some(code) = &entry.code {
+                                    let right = ui
+                                        .painter()
+                                        .text(
+                                            label.left_center(),
+                                            Align2::LEFT_CENTER,
+                                            code,
+                                            FontId::monospace(11.),
+                                            draw.theme.var("--text-3"),
+                                        )
+                                        .right();
+                                    label.min.x = right + 7.;
+                                }
+                                if view.prompt.drafted.contains(tab)
+                                    || draw.state.editors.has_draft(tab)
+                                {
+                                    label.max.x -= 16.;
+                                    draw.pictures.icon(
+                                        ui,
+                                        Icon::Pencil,
+                                        Rect::from_center_size(
+                                            body.right_center() - vec2(7., 0.),
+                                            vec2(12., 12.),
+                                        ),
+                                        draw.theme.accent,
+                                    );
+                                }
                                 if let Some(edit) = &view.overlays.rename
                                     && let Tab::Session(env, id) =
                                         &windows.tabs()[i].focused().shows
@@ -195,7 +230,7 @@ impl Bar {
                                     let (font, ink) = if selected {
                                         (theme::bold(13.), ui.visuals().text_color())
                                     } else {
-                                        (FontId::proportional(13.), draw.theme.quiet)
+                                        (FontId::proportional(13.), draw.theme.var("--text-3"))
                                     };
                                     draw.pictures.emoji.line(
                                         ui.painter(),
@@ -268,6 +303,19 @@ impl Bar {
                                 }
                                 button.on_hover_text("Close tab");
                                 r.on_hover_text(emoji::plain(&entry.name));
+                            }
+                            if let Some((i, rect)) = indicator {
+                                let slot = ui.ctx().animate_value_with_time(
+                                    ui.make_persistent_id("tab-line"),
+                                    i as f32,
+                                    0.16,
+                                );
+                                let line =
+                                    rect.translate(vec2((slot - i as f32) * (WIDTH + 2.), 0.));
+                                ui.painter().line_segment(
+                                    [line.left_bottom(), line.right_bottom()],
+                                    (2., draw.theme.accent),
+                                );
                             }
                         });
                     });
