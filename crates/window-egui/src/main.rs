@@ -69,6 +69,20 @@ impl eframe::App for App {
             if self.state.view.overlays.confirm.is_some() {
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
             }
+            // A menu and an issue being read hold the keys.
+            let over = &self.state.view.overlays;
+            if over.menu.is_some() || over.local_issues.is_some() {
+                if let egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } = event
+                {
+                    out.push(Msg::HeldKey(input::key(*key, *modifiers)));
+                }
+                return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
+            }
             if conversation::input(&self.state, event, &mut out, &mut self.paired) {
                 self.keys.push(now);
                 return false;

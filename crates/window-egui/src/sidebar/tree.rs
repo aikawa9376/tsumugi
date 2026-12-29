@@ -6,17 +6,37 @@ use crate::pictures::Portrait;
 use tsumugi_core::{
     content::file_name,
     icons::Icon,
-    standing,
+    standing::{self, Tone},
     state::ViewState,
     tree::{
         self,
         nav::{self, Item},
     },
 };
+use tsumugi_model::{LocalIssue, LocalIssueState};
+use tsumugi_protocol::WorkSnapshot;
 use tsumugi_window_shared::{
     bot_picture,
     summary::{heading_total, session_meta},
 };
+
+fn issue_mark(issue: &LocalIssue, work: Option<&WorkSnapshot>) -> (Icon, Tone) {
+    let status = tsumugi_core::tone::issue_status(issue, work);
+    if status.idle() {
+        return (Icon::Circle, Tone::Idle);
+    }
+    let icon = match status.state {
+        LocalIssueState::Open => Icon::Circle,
+        LocalIssueState::Queued => Icon::Clock,
+        LocalIssueState::Starting | LocalIssueState::Running if status.behind => Icon::Dots,
+        LocalIssueState::Starting | LocalIssueState::Running => Icon::Loader,
+        LocalIssueState::Waiting => Icon::Bell,
+        LocalIssueState::Done => Icon::Check,
+        LocalIssueState::Failed => Icon::AlertTriangle,
+        LocalIssueState::Closed | LocalIssueState::Cancelled => Icon::PlayerStop,
+    };
+    (icon, status.tone)
+}
 
 pub fn row(view: &ViewState, item: &Item) -> Row {
     let env = item.environment();
@@ -63,6 +83,12 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
                 name.push_str(" · ");
                 name.push_str(&w.branch.clone().unwrap_or_else(|| file_name(root)));
             }
+            // A repository stands for its main checkout, by its branch.
+            if let Some(w) = ws.filter(|w| !nav::taken_apart(w))
+                && matches!(view.tree.project_of(item), Some(Item::Project(..)))
+            {
+                row.tail = w.branch.clone().unwrap_or_default();
+            }
             (name, folder)
         }
         Item::Worktree(_, path) => {
@@ -107,13 +133,12 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
             (title, Icon::Message)
         }
         Item::GitHubFailed(..) => ("GitHub unavailable".into(), Icon::AlertTriangle),
-        Item::LocalIssue(_, _, id) | Item::Task(_, id) => (
-            tree::listed_issues(work)
-                .iter()
-                .find(|i| i.id == *id)
-                .map_or_else(|| id.clone(), |i| i.title.clone()),
-            arrow,
-        ),
+        Item::LocalIssue(_, _, id) | Item::Task(_, id) => {
+            let issue = tree::listed_issues(work).iter().find(|i| i.id == *id);
+            row.tag = issue.and_then(LocalIssue::tag);
+            row.mark = issue.map(|i| issue_mark(i, work));
+            (issue.map_or_else(|| id.clone(), |i| i.title.clone()), arrow)
+        }
         Item::Pending(_, root, _) => (file_name(root), Icon::Loader),
         Item::Resource(_, _, id) => (
             tree::listed_resources(work)
@@ -136,6 +161,8 @@ pub fn row(view: &ViewState, item: &Item) -> Row {
         let standing = standing::of(s, tree::replies(work));
         if standing.needs_watching() || matches!(item, Item::Waiting(..)) {
             row.meta = Some(session_meta(listed, s, view.tree.active_only()));
+        } else if let Some(code) = &s.code {
+            row.tail = code.to_string();
         }
         row.since = s.working_since_ms;
         row.agent = Some(s.agent);

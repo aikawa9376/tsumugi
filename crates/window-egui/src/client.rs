@@ -2,7 +2,11 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tsumugi_core::{content, overlay::confirm::Ask, sidebar::Panel};
+use tsumugi_core::{
+    content,
+    overlay::{self, Holder, confirm::Ask},
+    sidebar::Panel,
+};
 
 use eframe::egui;
 use tsumugi_core::{
@@ -15,6 +19,9 @@ use tsumugi_core::{
 use tsumugi_model::{EnvironmentId, paths};
 use tsumugi_protocol::{Event, Request, Told};
 use tsumugi_window_shared::link::{Link, Route, Toward};
+
+/// Said of what this window does not do yet.
+const NOT_YET: &str = "Not in this window yet: use the old Tsumugi window for it";
 
 #[derive(Default)]
 pub struct State {
@@ -201,6 +208,8 @@ impl State {
             _ => None,
         };
         self.terminals.probe_message(&self.view, &mut msg);
+        let asked = matches!(&msg, Msg::MenuRun { .. });
+        let mut missing = false;
         for effect in step(&mut self.view, msg) {
             match effect {
                 Effect::Host {
@@ -290,15 +299,59 @@ impl State {
                         });
                     }
                 }
-                Effect::Host { request, .. } => unsupported(&request),
+                Effect::Host { request, .. } => {
+                    missing = true;
+                    unsupported(&request);
+                }
                 ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
                     self.dispatch(Msg::ReadingStarted)
                 }
                 ref e if self.editors.effect(&self.view, e) => {}
                 ref e if self.terminals.effect(&self.view, e) => {}
-                other => unsupported(&other),
+                other => {
+                    missing |= !matches!(
+                        other,
+                        Effect::PromptShow(_) | Effect::ConsoleLive | Effect::AskInputAfter { .. }
+                    );
+                    unsupported(&other);
+                }
             }
         }
+        if self.put_away_unseen() || asked && missing {
+            self.dispatch(Msg::Notice(NOT_YET.into()));
+        }
+    }
+
+    /// Closes what the core opened and this window does not draw, which would
+    /// hold the keys unseen. Whether there was any.
+    fn put_away_unseen(&mut self) -> bool {
+        let read = crate::chrome::issue::open(&self.view).is_some();
+        let view = &mut self.view;
+        let unseen = overlay::holding(&view.overlays, &view.picker, &view.chrome)
+            .into_iter()
+            .any(|h| match h {
+                Holder::Menu | Holder::Rename | Holder::Confirm | Holder::Switcher => false,
+                Holder::LocalIssues => !read,
+                _ => true,
+            });
+        if unseen {
+            let old = std::mem::take(&mut view.overlays);
+            view.overlays = overlay::Overlays {
+                menu: old.menu,
+                confirm: old.confirm,
+                rename: old.rename,
+                switcher: old.switcher,
+                local_issues: old.local_issues.filter(|_| read),
+                drafts: old.drafts,
+                banner: old.banner,
+                discards: old.discards,
+                ended_asked: old.ended_asked,
+                ..Default::default()
+            };
+            view.picker.open = None;
+            view.chrome.keys_help = None;
+        }
+        unseen
     }
 
     fn can_send(&self, environment: &EnvironmentId, request: &Request) -> bool {

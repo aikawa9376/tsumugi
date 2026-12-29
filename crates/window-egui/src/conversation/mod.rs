@@ -1,7 +1,7 @@
 mod complete;
-mod document;
+pub mod document;
 pub(crate) mod home;
-mod inline;
+pub mod inline;
 mod nvim;
 mod prompt;
 mod rows;
@@ -196,24 +196,6 @@ impl crate::pane_router::Pane for Pane {
         true
     }
 }
-pub fn switch(response: &egui::Response, view: &ViewState, tab: &Tab, out: &mut Vec<Msg>) {
-    if matches!(tab, Tab::Session(..)) {
-        response.context_menu(|ui| {
-            let shown = view.content.conversation(tab);
-            if ui
-                .button(if shown { "Console" } else { "Conversation" })
-                .clicked()
-            {
-                out.push(Msg::SessionConversation {
-                    tab: tab.clone(),
-                    shown: !shown,
-                });
-                ui.close();
-            }
-        });
-    }
-}
-
 #[derive(Default)]
 pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
 impl Editors {

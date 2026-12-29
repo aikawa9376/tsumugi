@@ -1,0 +1,144 @@
+//! The menu a right click or a `+` opened: what the core offers there, each
+//! entry with its keys.
+use crate::sidebar::Draw;
+use eframe::egui::{self, Align2, FontId, Order, Pos2, Rect, Role, Sense, WidgetInfo, pos2, vec2};
+use tsumugi_core::{
+    keymap::Context,
+    msg::Msg,
+    overlay::{
+        self,
+        context_menu::{Reach, Target},
+    },
+};
+
+const LINE: f32 = 32.;
+const PAD: f32 = 8.;
+const WIDTH: f32 = 260.;
+
+/// Opens the menu of `target` at `at`.
+pub fn open(at: Pos2, target: Target, out: &mut Vec<Msg>) {
+    out.push(Msg::MenuOpen {
+        x: at.x.into(),
+        y: at.y.into(),
+        target,
+        reach: Reach::Here,
+    });
+}
+
+fn contexts(target: &Target) -> &'static [Context] {
+    match target {
+        Target::Agent(..) => &[Context::Global, Context::Agents],
+        Target::Tab(_) => &[Context::Global, Context::Console, Context::Tree],
+        Target::Attach(_) => &[Context::Prompt, Context::Overlay, Context::Global],
+        _ => &[Context::Global, Context::Tree],
+    }
+}
+
+pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
+    let view = &draw.state.view;
+    let Some(menu) = &view.overlays.menu else {
+        return;
+    };
+    let entries = overlay::menu_entries(menu, &view.hosts);
+    let apart = entries.iter().filter(|e| e.apart).count() as f32;
+    let size = vec2(WIDTH, entries.len() as f32 * LINE + apart * PAD + PAD);
+    let screen = ctx.content_rect();
+    let at = pos2(
+        (menu.x as f32).min(screen.right() - size.x - 4.).max(4.),
+        (menu.y as f32).min(screen.bottom() - size.y - 4.).max(4.),
+    );
+    let rect = Rect::from_min_size(at, size);
+    egui::Area::new(egui::Id::unique("context-menu"))
+        .order(Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let shade = ui.allocate_rect(screen, Sense::click());
+            if (shade.clicked() || shade.secondary_clicked())
+                && shade
+                    .interact_pointer_pos()
+                    .is_some_and(|p| !rect.contains(p))
+            {
+                draw.out.push(Msg::MenuClose);
+            }
+            let painter = ui.painter().clone();
+            let theme = draw.theme;
+            painter.add(
+                egui::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 0,
+                    color: egui::Color32::from_black_alpha(90),
+                }
+                .as_shape(rect, 10),
+            );
+            painter.rect(
+                rect,
+                10,
+                theme.var("--raised"),
+                (1., theme.var("--line-strong")),
+                egui::StrokeKind::Inside,
+            );
+            let mut y = rect.top() + PAD * 0.5;
+            for (i, entry) in entries.iter().enumerate() {
+                if entry.apart {
+                    painter.hline(
+                        rect.left() + PAD..=rect.right() - PAD,
+                        y + PAD * 0.5,
+                        (1., theme.var("--line-strong")),
+                    );
+                    y += PAD;
+                }
+                let line =
+                    Rect::from_min_size(pos2(rect.left() + 4., y), vec2(rect.width() - 8., LINE));
+                y += LINE;
+                let response = ui.interact(line, ui.scope_id().with(i), Sense::click());
+                response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, true, entry.label));
+                if response.hovered() || menu.cursor == Some(i) {
+                    painter.rect_filled(line, 6, theme.var("--select"));
+                }
+                let mut right = line.right() - PAD;
+                if let Some(keys) = view
+                    .chrome
+                    .keymap
+                    .keys_in(contexts(&menu.target), &entry.action)
+                {
+                    right = painter
+                        .text(
+                            pos2(right, line.center().y),
+                            Align2::RIGHT_CENTER,
+                            keys,
+                            FontId::monospace(11.),
+                            theme.var("--text-3"),
+                        )
+                        .left()
+                        - PAD;
+                }
+                if let Some(icon) = entry.action.icon() {
+                    let mark = Rect::from_center_size(
+                        pos2(line.left() + PAD + 8., line.center().y),
+                        vec2(15., 15.),
+                    );
+                    draw.pictures.icon(ui, icon, mark, theme.var("--text-3"));
+                }
+                let left = line.left() + PAD + 26.;
+                let label = crate::theme::line(
+                    &painter,
+                    entry.label,
+                    FontId::proportional(14.),
+                    ui.visuals().text_color(),
+                    right - left,
+                );
+                painter.galley(
+                    pos2(left, line.center().y - label.size().y * 0.5),
+                    label,
+                    ui.visuals().text_color(),
+                );
+                if response.clicked() {
+                    draw.out.push(Msg::MenuRun {
+                        target: menu.target.clone(),
+                        action: entry.action.clone(),
+                    });
+                }
+            }
+        });
+}

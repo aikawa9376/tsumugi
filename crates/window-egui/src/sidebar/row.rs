@@ -1,11 +1,11 @@
 use super::{Draw, filter, summary::Count};
-use crate::{emoji, pictures::Portrait, theme};
+use crate::{chrome, emoji, pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Role, Sense, WidgetInfo, pos2, vec2};
 use tsumugi_core::{
     actions::Action,
     icons::Icon,
     msg::Msg,
-    overlay::rename::Place,
+    overlay::{context_menu::Target as MenuTarget, rename::Place},
     sidebar::{Identity, NodeKey, Panel},
     standing::{Standing, Tone},
     state::ViewState,
@@ -63,6 +63,12 @@ pub struct Row {
     pub counts: Vec<Count>,
     /// How many rows a heading has.
     pub total: Option<u64>,
+    /// What it says at its right, quietly: a branch, a session's code.
+    pub tail: String,
+    /// An issue's number, before its title.
+    pub tag: Option<String>,
+    /// How an issue stands, in place of the row's icon.
+    pub mark: Option<(Icon, Tone)>,
     pub agent: Option<tsumugi_model::Agent>,
     pub hue: Option<&'static str>,
     depth: usize,
@@ -82,9 +88,35 @@ impl Row {
             fold: false,
             counts: Vec::new(),
             total: None,
+            tail: String::new(),
+            tag: None,
+            mark: None,
             agent: None,
             hue: None,
             depth: depth.min(12),
+        }
+    }
+    /// Where work is started by the row's `+`.
+    fn starts(&self) -> Option<&Item> {
+        match &self.target {
+            Target::Tree(item @ (Item::Project(..) | Item::Workspace(..) | Item::Worktree(..))) => {
+                Some(item)
+            }
+            Target::Tree(item)
+                if matches!(item.own(), Item::Workspace(..) | Item::Worktree(..)) =>
+            {
+                Some(item)
+            }
+            _ => None,
+        }
+    }
+    fn menu(&self) -> Option<MenuTarget> {
+        match &self.target {
+            Target::Tree(item) => Some(MenuTarget::Row(item.clone())),
+            Target::Agent(_) => {
+                let (env, id) = self.target.session()?;
+                Some(MenuTarget::Agent(env.clone(), id.to_owned()))
+            }
         }
     }
     pub fn height(&self) -> f32 {
@@ -173,7 +205,14 @@ impl Row {
             .as_ref()
             .filter(|s| !self.fold && s.tone != Tone::Idle)
             .and_then(|s| s.icon);
-        if !self.fold && (running || self.portrait.is_some() && mark.is_none()) {
+        if let Some((icon_, tone)) = self.mark {
+            let ink = theme.tone(tone);
+            match icon_ {
+                Icon::Circle => _ = painter.circle_filled(center, 3., theme.var("--text-3")),
+                Icon::Loader => _ = painter.circle_filled(center, 3.5, ink),
+                mark => draw.pictures.icon(ui, mark, icon, ink),
+            }
+        } else if !self.fold && (running || self.portrait.is_some() && mark.is_none()) {
             let (size, colour) = if running {
                 (3.5, theme.tone(Tone::Working))
             } else {
@@ -201,6 +240,31 @@ impl Row {
         let mut right = rect.right() - PAD;
         let y = name_y;
         let small = FontId::proportional(11.);
+        if let Some(item) = self.starts() {
+            let plus = Rect::from_center_size(pos2(right - 6., y), vec2(22., 22.));
+            let button = ui.interact(plus, response.id.with("start"), Sense::click());
+            button.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Start work here"));
+            let ink = if button.hovered() {
+                theme.accent
+            } else {
+                theme.var("--text-3")
+            };
+            draw.pictures.icon(ui, Icon::Plus, plus.shrink(4.), ink);
+            if button.clicked() {
+                let target = MenuTarget::Start(item.clone());
+                chrome::menu::open(plus.left_bottom(), target, draw.out);
+            }
+            button.on_hover_text("Start work here");
+            right -= 22.;
+        }
+        if !self.tail.is_empty() {
+            let ink = theme.var("--text-3");
+            let room = (right - x) * 0.5;
+            let tail = theme::line(&painter, &self.tail, small.clone(), ink, room);
+            right -= tail.size().x;
+            painter.galley(pos2(right, y - tail.size().y * 0.5), tail, ink);
+            right -= 6.;
+        }
         if let Some(since) = self.since {
             let now = tsumugi_model::time::now_ms();
             let elapsed = tsumugi_model::work_elapsed(since, now);
@@ -287,6 +351,15 @@ impl Row {
             FontId::proportional(14.)
         };
         let ink = ui.visuals().text_color();
+        if let Some(tag) = &self.tag {
+            let at = pos2(x, y);
+            let font = FontId::proportional(13.);
+            let quiet = theme.var("--text-3");
+            x = painter
+                .text(at, Align2::LEFT_CENTER, tag, font, quiet)
+                .right()
+                + PAD;
+        }
         let emoji = &mut draw.pictures.emoji;
         emoji.line(
             &painter,
@@ -294,7 +367,7 @@ impl Row {
             &self.name,
             font,
             ink,
-            name_rect.width(),
+            (right - x).max(1.),
         );
         if let Some(meta) = &self.meta {
             let left = icon.right() + PAD;
@@ -316,6 +389,12 @@ impl Row {
                 meta,
                 ink,
             );
+        }
+        if response.secondary_clicked()
+            && let Some(at) = response.interact_pointer_pos()
+            && let Some(target) = self.menu()
+        {
+            chrome::menu::open(at, target, draw.out);
         }
         if response.clicked() {
             self.click(

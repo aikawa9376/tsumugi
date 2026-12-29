@@ -10,7 +10,7 @@ use tsumugi_core::{
     content::{DropAt, Tab, TabKind, WindowId},
     icons::Icon,
     msg::Msg,
-    overlay::rename::Place,
+    overlay::{context_menu::Target as MenuTarget, rename::Place},
     standing::Tone,
     state::ViewState,
 };
@@ -112,7 +112,12 @@ impl Bar {
                                 r.widget_info(|| {
                                     WidgetInfo::selected(Role::Tab, true, selected, &entry.name)
                                 });
-                                crate::conversation::switch(&r, view, tab, draw.out);
+                                if r.secondary_clicked()
+                                    && let Some(at) = r.interact_pointer_pos()
+                                {
+                                    let target = MenuTarget::Tab(tab.clone());
+                                    crate::chrome::menu::open(at, target, draw.out);
+                                }
                                 if r.clicked() {
                                     draw.out.push(Msg::TabShow(i));
                                 }
