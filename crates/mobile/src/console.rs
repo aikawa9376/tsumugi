@@ -569,3 +569,18 @@ mod tests {
         ));
     }
 }
+
+#[test]
+fn console_input_on_older_hosts_keeps_only_the_original_six_buttons() {
+    use ConsoleKey::*;
+    for key in [Esc, Up, Down, Tab, Enter, CtrlC] {
+        assert!(console_key_allowed(key, false));
+    }
+    for key in [Left, Right, BackTab, Space, Backspace, CtrlD] {
+        assert!(!console_key_allowed(key, false));
+        assert!(console_key_allowed(key, true));
+    }
+    assert!(!console_text_allowed("y".into(), false));
+    assert!(!console_text_allowed("\x04".into(), true));
+    assert!(console_text_allowed("/compact".into(), true));
+}

@@ -34,7 +34,7 @@ class KeptViewTest {
         sessions = names.map { testSession(it.lowercase(), name = it) },
         projects = emptyList(), detail = detail, systemResources = null, configRevision = 0uL, board = null,
         machinePorts = emptyList(), usage = emptyList(), heldStarts = emptyList(), sessionAccount = null,
-        reviewSupported = false, consoleSupported = false,
+        reviewSupported = false, consoleSupported = false, consoleInputSupported = false,
     )
 
     @Test

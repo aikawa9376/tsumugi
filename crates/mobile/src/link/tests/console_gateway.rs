@@ -86,3 +86,37 @@ async fn a_connection_that_changed_before_the_ask_sends_nothing() {
         ));
     }
 }
+
+#[tokio::test]
+async fn console_text_is_stamped_and_extended_input_never_reaches_old_hosts() {
+    let version = tsumugi_protocol::SESSION_CONSOLE_INPUT;
+    let keys = Ask::SendSessionKeys {
+        session: "a".into(),
+        keys: vec![SessionKey::Left, SessionKey::BackTab, SessionKey::CtrlD],
+    };
+    let text = Ask::SendSessionText {
+        session: "a".into(),
+        text: "日本語".into(),
+        submit: false,
+    };
+    for ask in [keys.clone(), text.clone()] {
+        assert!(matches!(
+            send_at(SESSION_CONSOLE, ask, vec![], true).await,
+            Sent::Unsupported
+        ));
+    }
+    assert!(matches!(
+        send_at(version, keys.clone(), vec![(keys, Answer::Done)], true).await,
+        Sent::Answer(Answer::Done)
+    ));
+    let sent =
+        super::images::through_gateway_mutations_at(
+            version,
+            vec![(text.clone(), Answer::Done)],
+            move |remote, identity| async move {
+                console::send(&remote, &identity, text, || true).await
+            },
+        )
+        .await;
+    assert!(matches!(sent, Sent::Answer(Answer::Done)));
+}

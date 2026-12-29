@@ -1194,3 +1194,15 @@ fn one_time_schedules_are_spoken_at_version_96() {
     assert_eq!(ONCE_SCHEDULE, Version(96));
     assert!(SPOKEN.contains(&ONCE_SCHEDULE));
 }
+
+#[cfg(test)]
+#[test]
+fn console_input_needs_version_100_and_an_advertisement() {
+    let mut host = peer(SPOKEN);
+    assert_eq!(SESSION_CONSOLE_INPUT, Version(100));
+    assert!(host.supports_session_console_input(SESSION_CONSOLE_INPUT));
+    assert!(!host.supports_session_console_input(BOT_DRAWING));
+    host.speaks.retain(|v| *v != SESSION_CONSOLE_INPUT);
+    assert!(!host.supports_session_console_input(SESSION_CONSOLE_INPUT));
+    assert!(host.supports_session_console(SESSION_CONSOLE_INPUT));
+}

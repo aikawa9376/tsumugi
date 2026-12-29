@@ -125,7 +125,25 @@ mod tests {
     fn a_key_outside_the_set_is_not_read() {
         let line = r#"{"type":"send_session_keys","session":"a","keys":["delete"]}"#;
         assert!(decode::<Ask>(line).is_err());
-        let line = r#"{"type":"send_session_keys","session":"a","keys":["ctrl_d"]}"#;
+        let line = r#"{"type":"send_session_keys","session":"a","keys":["ctrl_a"]}"#;
         assert!(decode::<Ask>(line).is_err());
     }
+}
+
+#[test]
+fn console_text_is_a_mutation_and_counts_utf8_bytes() {
+    use crate::{Ask, decode, encode};
+    let ask = Ask::SendSessionText {
+        session: "a".into(),
+        text: "日本語".into(),
+        submit: true,
+    };
+    assert!(ask.mutates());
+    assert_eq!(decode::<Ask>(&encode(&ask)).unwrap(), ask);
+    assert!(validate_session_text(&"字".repeat(1365)).is_ok());
+    assert!(validate_session_text(&"x".repeat(4096)).is_ok());
+    for bad in ["", "\r", "\x1b", "\x7f", "\u{85}", &"字".repeat(1366)] {
+        assert!(validate_session_text(bad).is_err());
+    }
+    assert!(validate_session_text("a\tb\n").is_ok());
 }

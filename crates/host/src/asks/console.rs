@@ -247,3 +247,20 @@ mod tests {
         assert!(presses(&many).is_err());
     }
 }
+
+#[test]
+fn console_input_preserves_paste_and_optional_enter() {
+    assert_eq!(key_of(SessionKey::BackTab), Key::new("Tab").shift());
+    assert_eq!(key_of(SessionKey::Backspace), Key::new("Backspace"));
+    assert_eq!(key_of(SessionKey::Space), Key::new(" "));
+    assert_eq!(key_of(SessionKey::CtrlD), Key::new("d").ctrl());
+    for text in ["日本語", "y", "/compact", "a\nb\t"] {
+        let paste = Input::Paste(text.into());
+        assert_eq!(text_input(text.into(), false).unwrap(), [paste.clone()]);
+        assert_eq!(
+            text_input(text.into(), true).unwrap(),
+            [paste, Input::Key(Key::new("Enter"))]
+        );
+    }
+    assert!(text_input("\x03".into(), true).is_err());
+}
