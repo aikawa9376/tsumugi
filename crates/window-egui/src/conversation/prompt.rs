@@ -50,6 +50,11 @@ pub struct Editor {
     waiting: Option<(Action, mpsc::Receiver<Answer>)>,
     error: Option<String>,
     card: Option<Card>,
+    pub field: Option<super::nvim::Field>,
+    /// The core asked for what is written, to send it.
+    pub sending: bool,
+    /// Why no Neovim runs: the plain field is used instead.
+    plain: bool,
 }
 
 struct Card {
@@ -108,11 +113,18 @@ impl Editor {
             self.history.lines = sent;
         }
         self.history.move_by(&mut self.text, back);
+        if let Some(field) = &self.field {
+            field.replace(&self.text);
+        }
     }
     pub fn finish(&mut self, answer: Answer) {
         self.error = failure(answer);
         if self.error.is_none() {
-            self.history.sent(std::mem::take(&mut self.text));
+            let sent = std::mem::take(&mut self.text);
+            if let Some(field) = &self.field {
+                field.consume(sent.clone());
+            }
+            self.history.sent(sent);
             self.images.clear();
         }
     }
@@ -165,13 +177,85 @@ impl Editor {
             ctx.request_repaint();
         });
     }
+    /// The field used where no Neovim can run; whether a key sent it.
+    fn plain(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        id: WindowId,
+        tab: &Tab,
+        rows: usize,
+        busy: bool,
+    ) -> bool {
+        let mut send = false;
+        let state = draw.state;
+        let hosts = &state.view.hosts;
+        let Tab::Session(env, session) = tab else {
+            return false;
+        };
+        let Some((place, s)) = hosts.session(env, session) else {
+            return false;
+        };
+        let field = egui::Id::unique(("prompt", id, tab));
+        if state.view.content.focus == Area::Prompt
+            && state.view.content.windows.focused_window() == Some(id)
+            && !busy
+            && !ui.ctx().egui_wants_keyboard_input()
+        {
+            ui.ctx().memory_mut(|m| m.request_focus(field));
+        }
+        let focused = ui.ctx().memory(|m| m.has_focus(field));
+        if focused && !busy {
+            ui.ctx().input_mut(|i| {
+                send = sends(i);
+                if i.consume_key(Modifiers::CTRL, Key::P)
+                    || i.consume_key(Modifiers::ALT, Key::ArrowUp)
+                {
+                    draw.out.push(Msg::Recall {
+                        back: true,
+                        agent: s.agent,
+                    })
+                }
+                if i.consume_key(Modifiers::CTRL, Key::N)
+                    || i.consume_key(Modifiers::ALT, Key::ArrowDown)
+                {
+                    draw.out.push(Msg::Recall {
+                        back: false,
+                        agent: s.agent,
+                    })
+                }
+            });
+            self.menu
+                .refresh(&self.text, hosts.work(env), &place, s.agent, state.revision);
+            self.menu.show(ui, &mut self.text, field);
+        }
+        let response = ui.add_enabled(
+            !busy,
+            TextEdit::multiline(&mut self.text)
+                .id(field)
+                .desired_rows(rows)
+                .font(egui::FontId::monospace(13.))
+                .frame(egui::Frame::NONE)
+                .desired_width(f32::INFINITY)
+                .hint_text("Message"),
+        );
+        track(ui, &response);
+        if response.changed() && matches!(self.text.as_str(), "/" | "$") {
+            draw.out.push(Msg::CommandsWanted);
+        }
+        if response.gained_focus() {
+            draw.out.push(Msg::WindowFocus(id));
+            draw.out.push(Msg::Focus(Area::Prompt));
+        }
+        send
+    }
     pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
         let Tab::Session(env, session) = tab else {
             return;
         };
         let state = draw.state;
         let hosts = &state.view.hosts;
-        let Some((place, s)) = hosts.session(env, session) else {
+        let Some((_, s)) = hosts.session(env, session) else {
             return;
         };
         self.receive();
@@ -246,57 +330,42 @@ impl Editor {
             )
             .clicked()
         });
-        let field = egui::Id::unique(("prompt", id, tab));
-        if state.view.content.focus == Area::Prompt
-            && state.view.content.windows.focused_window() == Some(id)
-            && !busy
-            && !ui.ctx().egui_wants_keyboard_input()
+        let active = state.view.content.focus == Area::Prompt
+            && state.view.content.windows.focused_window() == Some(id);
+        let palette = {
+            let raised = draw.theme.var("--raised");
+            tsumugi_term::Palette {
+                background: tsumugi_term::Rgb::new(raised.r(), raised.g(), raised.b()),
+                ..draw.theme.palette.clone()
+            }
+        };
+        if self.field.is_none() && !self.plain && draw.gpu.is_some() {
+            self.field =
+                super::nvim::Field::start(ui.ctx(), state, self.text.clone(), palette.clone());
+        }
+        let mut send = std::mem::take(&mut self.sending);
+        if send {
+            draw.out.push(Msg::PromptEmpty);
+        }
+        if let Some(field) = &mut self.field
+            && let Some(why) =
+                field.receive(active, state.view.prompt.mode, &mut self.text, draw.out)
         {
-            ui.ctx().memory_mut(|m| m.request_focus(field));
+            self.field = None;
+            if !why.is_empty() {
+                self.plain = true;
+                self.error = Some(why);
+            }
+            ui.ctx().request_repaint();
         }
-        let focused = ui.ctx().memory(|m| m.has_focus(field));
-        let mut send = false;
-        if focused && !busy {
-            ui.ctx().input_mut(|i| {
-                send = sends(i);
-                if i.consume_key(Modifiers::CTRL, Key::P)
-                    || i.consume_key(Modifiers::ALT, Key::ArrowUp)
-                {
-                    draw.out.push(Msg::Recall {
-                        back: true,
-                        agent: s.agent,
-                    })
-                }
-                if i.consume_key(Modifiers::CTRL, Key::N)
-                    || i.consume_key(Modifiers::ALT, Key::ArrowDown)
-                {
-                    draw.out.push(Msg::Recall {
-                        back: false,
-                        agent: s.agent,
-                    })
-                }
-            });
-            self.menu
-                .refresh(&self.text, hosts.work(env), &place, s.agent, state.revision);
-            self.menu.show(ui, &mut self.text, field);
-        }
-        let response = ui.add_enabled(
-            !busy,
-            TextEdit::multiline(&mut self.text)
-                .id(field)
-                .desired_rows(rows)
-                .font(egui::FontId::monospace(13.))
-                .frame(egui::Frame::NONE)
-                .desired_width(f32::INFINITY)
-                .hint_text("Message"),
-        );
-        track(ui, &response);
-        if response.changed() && matches!(self.text.as_str(), "/" | "$") {
-            draw.out.push(Msg::CommandsWanted);
-        }
-        if response.gained_focus() {
-            draw.out.push(Msg::WindowFocus(id));
-            draw.out.push(Msg::Focus(Area::Prompt));
+        if let Some(field) = &mut self.field {
+            field.used = std::time::Instant::now();
+            if field.show(ui, draw, rows, active, &palette).clicked() {
+                draw.out.push(Msg::WindowFocus(id));
+                draw.out.push(Msg::Focus(Area::Prompt));
+            }
+        } else {
+            send |= self.plain(ui, draw, id, tab, rows, busy);
         }
         let can = ready
             && self.waiting.is_none()
@@ -307,6 +376,9 @@ impl Editor {
                 ui.label("Drop an image into the prompt to attach it.");
             });
             ui.colored_label(draw.theme.var("--text-2"), format!("→ {}", s.name));
+            if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
+                ui.add(egui::Label::new(line).truncate());
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 send |= ui
                     .add_enabled(can, egui::Button::new("Send").frame(false))

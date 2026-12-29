@@ -26,6 +26,8 @@ mod tests;
 pub mod theme;
 
 struct App {
+    /// The next text belongs to the key just pressed.
+    paired: bool,
     demo: Option<Box<terminal::Demo>>,
     state: client::State,
     input: input::Input,
@@ -66,6 +68,10 @@ impl eframe::App for App {
             }
             if self.state.view.overlays.confirm.is_some() {
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
+            }
+            if conversation::input(&self.state, event, &mut out, &mut self.paired) {
+                self.keys.push(now);
+                return false;
             }
             if conversation::leave(self.state.view.content.focus, event) {
                 if let Some(id) = ctx.memory(|m| m.focused()) {
@@ -205,6 +211,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(Box::new(App {
                 state,
                 demo,
+                paired: false,
                 input: Default::default(),
                 router: Default::default(),
                 tabs: Default::default(),

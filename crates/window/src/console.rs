@@ -11,7 +11,7 @@ use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
 use tokio::sync::mpsc;
 use tsumugi_core::msg::Msg;
-use tsumugi_nvim::{Embedded, UiState};
+use tsumugi_nvim::Embedded;
 use tsumugi_term::{Daemon, Palette, Pane, Picture, Screen, ScreenSummary};
 
 use crate::components::{EmptyState, Hint, KeyHint, Spacer};
@@ -169,19 +169,7 @@ impl Consoles {
     }
 }
 
-/// The prompt's mode as the window names it: a style class and a label.
-pub fn mode_of(state: &UiState) -> (&'static str, &'static str) {
-    let m = state.mode();
-    if m.starts_with("cmdline") && state.cmdline().is_some() {
-        ("cmd", "COMMAND")
-    } else if m.starts_with("insert") {
-        ("insert", "INSERT")
-    } else if m.starts_with("visual") {
-        ("normal", "VISUAL")
-    } else {
-        ("normal", "NORMAL")
-    }
-}
+pub use tsumugi_window_shared::prompt::mode_of;
 
 fn console_frame(
     native: bool,

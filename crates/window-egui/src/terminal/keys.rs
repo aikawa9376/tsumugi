@@ -79,6 +79,32 @@ impl Hub {
     }
 }
 
+/// Takes a pressed key to the core, and the text the keyboard layout made of
+/// it, which winit reports by itself right after.
+pub fn key(event: &Event, out: &mut Vec<Msg>, pairs: &mut bool, paired: bool) -> bool {
+    match event {
+        Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } => {
+            *pairs = !modifiers.ctrl && !modifiers.mac_cmd;
+            out.push(Msg::Key {
+                key: crate::input::key(*key, *modifiers),
+                probe: Box::default(),
+            });
+        }
+        Event::Text(text) if paired && matches!(out.last(), Some(Msg::Key { .. })) => {
+            if let Some(Msg::Key { key, .. }) = out.last_mut() {
+                key.key.clone_from(text);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
 pub(super) fn input(
     state: &State,
     tab: &Tab,
@@ -98,24 +124,7 @@ pub(super) fn input(
         return false;
     }
     match event {
-        Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } => {
-            *paired_text = !modifiers.ctrl && !modifiers.mac_cmd;
-            out.push(Msg::Key {
-                key: crate::input::key(*key, *modifiers),
-                probe: Box::default(),
-            });
-        }
-        Event::Text(text) if paired && matches!(out.last(), Some(Msg::Key { .. })) => {
-            // Winit reports the logical key and the resulting keyboard-layout text separately.
-            if let Some(Msg::Key { key, .. }) = out.last_mut() {
-                key.key.clone_from(text);
-            }
-        }
+        event if key(event, out, paired_text, paired) => {}
         Event::Copy | Event::Cut => {
             let store = state.terminals.0.borrow();
             if let Some(e) = store.entries.get(tab) {
@@ -187,10 +196,11 @@ pub(super) fn clipboard(k: egui::Key, m: egui::Modifiers, terminal: bool) -> Opt
 }
 
 pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, editing: bool) {
-    let terminal = !editing
-        && state.view.content.focus == Area::Console
-        && target(&state.view).is_some()
-        && tsumugi_core::overlay::holder(&state.view).is_none();
+    let terminal = crate::conversation::types(state)
+        || !editing
+            && state.view.content.focus == Area::Console
+            && target(&state.view).is_some()
+            && tsumugi_core::overlay::holder(&state.view).is_none();
     events.retain_mut(|e| {
         let Event::Key {
             key,

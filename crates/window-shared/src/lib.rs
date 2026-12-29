@@ -5,6 +5,7 @@ pub mod dialog;
 pub mod environments;
 pub mod layout;
 pub mod link;
+pub mod prompt;
 pub mod themes;
 
 pub mod summary;

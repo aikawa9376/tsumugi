@@ -14,6 +14,7 @@ use tsumugi_term::{Palette, Rgb};
 use tsumugi_window_shared::themes;
 
 pub struct Theme {
+    pub palette: Palette,
     pub accent: Color32,
     pub quiet: Color32,
     tones: [Color32; 5],
@@ -137,6 +138,7 @@ impl Theme {
         ctx.set_theme(theme);
         ctx.set_visuals_of(theme, visuals);
         Self {
+            palette: palette.clone(),
             accent: color(c.accent),
             quiet: color(c.quiet),
             tones: [

@@ -35,12 +35,12 @@ fn theme(frame: &GridFrame) -> Theme {
     theme
 }
 
-pub(super) enum Source<'a> {
+pub(crate) enum Source<'a> {
     Live(&'a Pane, Option<SelectionRange>),
     Editor(Arc<Screen>, &'a Palette, &'a str),
 }
 
-pub(super) struct Display {
+pub(crate) struct Display {
     editor: Option<Arc<Screen>>,
     gpu: RenderState,
     renderer: Renderer,

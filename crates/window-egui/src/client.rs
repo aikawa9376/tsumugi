@@ -294,6 +294,7 @@ impl State {
                 ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
                     self.dispatch(Msg::ReadingStarted)
                 }
+                ref e if self.editors.effect(&self.view, e) => {}
                 ref e if self.terminals.effect(&self.view, e) => {}
                 other => unsupported(&other),
             }

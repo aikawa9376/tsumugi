@@ -1,6 +1,6 @@
 mod demo;
 pub use demo::Demo;
-mod gpu;
+pub(crate) mod gpu;
 mod grid;
 mod keys;
 mod media;
@@ -17,7 +17,7 @@ use eframe::{
     egui_wgpu::RenderState,
 };
 use felis_render_core::SelectionRange;
-pub use keys::shortcuts;
+pub use keys::{key, shortcuts};
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap},

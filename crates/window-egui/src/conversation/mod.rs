@@ -2,6 +2,7 @@ mod complete;
 mod document;
 pub(crate) mod home;
 mod inline;
+mod nvim;
 mod prompt;
 mod rows;
 #[cfg(test)]
@@ -21,6 +22,56 @@ use tsumugi_model::EnvironmentId;
 
 pub type Recall = (Tab, bool, Vec<String>);
 
+/// Whether keys go to the prompt's Neovim through the core.
+pub fn types(state: &State) -> bool {
+    let view = &state.view;
+    view.content.focus == content::Area::Prompt
+        && !view.tree.filtering
+        && !view.sidebar.filtering
+        && view.overlays.rename.is_none()
+        && view.content.active().is_some_and(|tab| {
+            let editors = state.editors.0.borrow();
+            editors.get(tab).is_some_and(|e| e.field.is_some())
+        })
+}
+/// The user's input while the prompt's Neovim has the keys.
+pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut bool) -> bool {
+    let paired = std::mem::take(pairs);
+    if !types(state) {
+        return false;
+    }
+    if crate::terminal::key(event, out, pairs, paired) {
+        return true;
+    }
+    let compose = |text: &str| {
+        if let Some(tab) = state.view.content.active()
+            && let Some(field) = state
+                .editors
+                .0
+                .borrow_mut()
+                .get_mut(tab)
+                .and_then(|e| e.field.as_mut())
+        {
+            text.clone_into(&mut field.preedit);
+        }
+    };
+    match event {
+        egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => compose(text),
+        egui::Event::Paste(text)
+        | egui::Event::Text(text)
+        | egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
+            compose("");
+            if !text.is_empty() {
+                out.push(Msg::Text {
+                    text: text.clone(),
+                    pasted: matches!(event, egui::Event::Paste(_)),
+                });
+            }
+        }
+        _ => return false,
+    }
+    true
+}
 pub fn leave(area: content::Area, event: &egui::Event) -> bool {
     area == content::Area::Prompt
         && matches!(
@@ -155,6 +206,18 @@ pub fn switch(response: &egui::Response, view: &ViewState, tab: &Tab, out: &mut 
 #[derive(Default)]
 pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
 impl Editors {
+    /// Carries out what the core has for the prompt shown.
+    pub fn effect(&self, view: &ViewState, effect: &tsumugi_core::effect::Effect) -> bool {
+        let mut editors = self.0.borrow_mut();
+        let Some(editor) = view.content.active().and_then(|tab| editors.get_mut(tab)) else {
+            return false;
+        };
+        if matches!(effect, tsumugi_core::effect::Effect::TakePrompt) {
+            editor.sending = true;
+            return true;
+        }
+        editor.field.as_ref().is_some_and(|f| f.effect(effect))
+    }
     pub fn retain(&mut self, env: &EnvironmentId, sessions: &BTreeSet<String>) {
         self.0
             .get_mut()
@@ -182,19 +245,23 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
             .next()
             .is_some();
     let width = (rect.width() - 56.).max(1.);
-    let wrapped = ui.painter().layout(
-        editor.text.clone(),
-        egui::FontId::monospace(13.),
-        draw.theme.var("--text"),
-        width,
-    );
-    let rows = prompt::rows(
-        wrapped.rows.len(),
-        settings.prompt_min_rows,
-        settings.prompt_max_rows,
-    );
+    let lines = editor
+        .field
+        .as_ref()
+        .map(nvim::Field::rows)
+        .unwrap_or_else(|| {
+            let galley = ui.painter().layout(
+                editor.text.clone(),
+                egui::FontId::monospace(13.),
+                draw.theme.var("--text"),
+                width,
+            );
+            galley.rows.len()
+        });
+    let cell = editor.field.as_ref().map_or(17., |f| f.cell);
+    let rows = prompt::rows(lines, settings.prompt_min_rows, settings.prompt_max_rows);
     let extra = if pending { 180. } else { 0. } + editor.extra();
-    let h = (rows as f32 * 17. + 48. + extra).min(rect.height() * 0.65);
+    let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
     let mut foot = rect.shrink(8.);
     foot.min.y = foot.max.y - h;
     if !foot.is_positive() {
@@ -220,6 +287,15 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     egui::ScrollArea::vertical()
         .max_height(inside.height())
         .show(&mut fields, |ui| editor.show(ui, draw, id, tab, rows));
+    // A Neovim for each of the few tabs written in last; the others' text is kept.
+    if editors.values().filter(|e| e.field.is_some()).count() > 4
+        && let Some(oldest) = editors
+            .values_mut()
+            .filter(|e| e.field.is_some())
+            .min_by_key(|e| e.field.as_ref().map(|f| f.used))
+    {
+        oldest.field = None;
+    }
     let mut body = rect;
     body.max.y = foot.min.y - 8.;
     body
