@@ -44,7 +44,7 @@ pub fn plain(text: &str) -> String {
 }
 
 /// `text` with a gap for each emoji, and what stands at each gap in turn.
-fn gapped(text: &str) -> (Cow<'_, str>, Vec<Option<char>>) {
+pub(crate) fn gapped(text: &str) -> (Cow<'_, str>, Vec<Option<char>>) {
     if text.is_ascii() || !text.graphemes(true).any(|g| drawn_by(g).is_some()) {
         return (Cow::Borrowed(text), Vec::new());
     }

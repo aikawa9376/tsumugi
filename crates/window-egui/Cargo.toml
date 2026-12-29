@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 base64.workspace = true
+pulldown-cmark.workspace = true
 image.workspace = true
 resvg.workspace = true
 felis-grid.workspace = true

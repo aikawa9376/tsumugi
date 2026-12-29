@@ -109,6 +109,7 @@ impl Bar {
                                 r.widget_info(|| {
                                     WidgetInfo::selected(Role::Tab, true, selected, &entry.name)
                                 });
+                                crate::conversation::switch(&r, view, &windows.tabs()[i].focused().shows, draw.out);
                                 if r.clicked() {
                                     draw.out.push(Msg::TabShow(i));
                                 }
