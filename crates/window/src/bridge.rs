@@ -606,7 +606,7 @@ impl AppCtx {
         if !hosts.same_but_details(&held.peek()) {
             let apart = hosts.without_details();
             host.set(apart.own().clone());
-            crate::bot_picture::Cache::prune(self.bot_pictures, &apart);
+            crate::bot_picture::prune(self.bot_pictures, &apart);
             held.set(apart);
         }
         publish_readings(|| host_readings(hosts), readings, self.system_usage);

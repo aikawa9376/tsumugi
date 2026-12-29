@@ -1,65 +1,20 @@
 //! The small picture shared by bot rows, tabs and sheets.
 use crate::bridge::AppCtx;
 use dioxus::prelude::*;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tsumugi_core::{content::Tab, host::Link, tree};
 use tsumugi_model::{
     EnvironmentId,
     bot::{Bot, automatic_picture},
 };
-use tsumugi_protocol::{Answer, Ask, BOT_PICTURES, WorkSnapshot};
+use tsumugi_protocol::{Answer, Ask, WorkSnapshot};
 
-type Key = (EnvironmentId, String);
+pub(crate) use tsumugi_window_shared::bot_picture::{Cache, supported};
 
-#[derive(Default)]
-pub(crate) struct Cache(HashMap<Key, Option<Arc<str>>>);
-
-impl Cache {
-    fn begin(&mut self, key: &Key) -> bool {
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.0.entry(key.clone()) {
-            slot.insert(None);
-            return true;
-        }
-        false
+pub(crate) fn prune(mut cache: Signal<Cache>, hosts: &tsumugi_core::host::Hosts) {
+    if cache.peek().needs_pruning(hosts) {
+        cache.write().prune(hosts);
     }
-
-    fn finish(&mut self, key: &Key, url: Option<Arc<str>>) {
-        if let Some(slot) = self.0.get_mut(key) {
-            *slot = url;
-        }
-    }
-
-    /// Leaves `key` to be asked for again, as once the link is back.
-    fn give_up(&mut self, key: &Key) {
-        self.0.remove(key);
-    }
-
-    fn url(&self, key: &Key) -> Option<Arc<str>> {
-        self.0.get(key).cloned().flatten()
-    }
-
-    pub(crate) fn prune(mut cache: Signal<Self>, hosts: &tsumugi_core::host::Hosts) {
-        if cache.peek().0.is_empty() {
-            return;
-        }
-        let keep = |(environment, hash): &Key| {
-            hosts.work(environment).is_some_and(|work| {
-                work.tree
-                    .projects
-                    .iter()
-                    .flat_map(|project| &project.bots)
-                    .any(|bot| bot.picture.as_ref() == Some(hash))
-            })
-        };
-        if !cache.peek().0.keys().all(keep) {
-            cache.write().0.retain(|key, _| keep(key));
-        }
-    }
-}
-
-pub(crate) fn supported(link: Option<&Link>) -> bool {
-    matches!(link, Some(Link::Ready { version }) if *version >= BOT_PICTURES)
 }
 
 pub(crate) fn can_draw(link: Option<&Link>) -> bool {
@@ -385,35 +340,5 @@ mod tests {
         }
         work.tree.projects[0].bots.clear();
         assert!(of_tab(Some(&work), &tab).is_none());
-    }
-
-    #[test]
-    fn bot_picture_fetches_once_per_version_even_while_pending() {
-        let mut cache = Cache::default();
-        let env = EnvironmentId::new("work");
-        let old = (env.clone(), "old".to_owned());
-        assert!(cache.begin(&old));
-        assert!(!cache.begin(&old));
-        cache.finish(&old, Some("first".into()));
-        assert!(!cache.begin(&old));
-        let next = (env, "next".to_owned());
-        assert!(cache.begin(&next));
-        assert!(cache.url(&next).is_none());
-        cache.finish(&next, None);
-        assert!(cache.url(&next).is_none());
-        assert_eq!(cache.url(&old).as_deref(), Some("first"));
-        cache.give_up(&next);
-        assert!(cache.begin(&next));
-    }
-
-    #[test]
-    fn bot_picture_asks_only_a_host_that_understands_the_request() {
-        assert!(!supported(None));
-        assert!(!supported(Some(&Link::Ready {
-            version: tsumugi_protocol::ONCE_SCHEDULE
-        })));
-        assert!(supported(Some(&Link::Ready {
-            version: BOT_PICTURES
-        })));
     }
 }
