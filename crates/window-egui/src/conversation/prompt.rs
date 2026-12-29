@@ -50,7 +50,6 @@ pub struct Editor {
     waiting: Option<(Action, mpsc::Receiver<Answer>)>,
     error: Option<String>,
     card: Option<Card>,
-    wanted: bool,
 }
 
 struct Card {
@@ -217,6 +216,13 @@ impl Editor {
             .clicked()
         });
         let field = egui::Id::unique(("prompt", id, tab));
+        if state.view.content.focus == Area::Prompt
+            && state.view.content.windows.focused_window() == Some(id)
+            && !busy
+            && !ui.ctx().egui_wants_keyboard_input()
+        {
+            ui.ctx().memory_mut(|m| m.request_focus(field));
+        }
         let focused = ui.ctx().memory(|m| m.has_focus(field));
         let mut send = false;
         if focused && !busy {
@@ -288,13 +294,6 @@ impl Editor {
                 .hint_text("Message · Shift+Enter for newline · Drop an image")
                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)),
         );
-        let wanted = state.view.content.focus == Area::Prompt
-            && state.view.content.windows.focused_window() == Some(id)
-            && !busy;
-        if wanted && !self.wanted && !super::editing(ui.ctx()) {
-            response.request_focus();
-        }
-        self.wanted = wanted;
         track(ui, &response);
         if response.changed() && matches!(self.text.as_str(), "/" | "$") {
             draw.out.push(Msg::CommandsWanted);

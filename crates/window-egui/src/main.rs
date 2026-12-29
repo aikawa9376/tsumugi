@@ -51,9 +51,12 @@ impl eframe::App for App {
         {
             return;
         }
-        let mut editing = ctx.memory(|m| {
-            m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
-        }) || self.router.editing(ctx);
+        let mut editing = conversation::holds(
+            self.state.view.content.focus,
+            ctx.memory(|m| {
+                m.has_focus(sidebar::filter::find()) || m.has_focus(sidebar::filter::rename_id())
+            }) || self.router.editing(ctx),
+        );
         let mut out = Vec::new();
         let mut skip_text = false;
         terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
@@ -94,9 +97,12 @@ impl eframe::App for App {
                             .dispatch(Msg::SidebarPanel(self.state.view.sidebar.panel));
                     }
                     self.state.dispatch(input::message(*key, *modifiers));
-                    editing = self.state.view.tree.filtering
-                        || self.state.view.sidebar.filtering
-                        || self.state.view.overlays.rename.is_some();
+                    editing = conversation::holds(
+                        self.state.view.content.focus,
+                        self.state.view.tree.filtering
+                            || self.state.view.sidebar.filtering
+                            || self.state.view.overlays.rename.is_some(),
+                    );
                     skip_text = editing;
                     return false;
                 }

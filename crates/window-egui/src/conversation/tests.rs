@@ -99,3 +99,11 @@ fn conversation_motion_does_not_take_modified_letters() {
     assert!(super::motion(Key::K, Modifiers::NONE));
     assert!(!super::motion(Key::J, Modifiers::CTRL));
 }
+
+#[test]
+fn core_prompt_focus_holds_keys_after_a_click_blurs_the_field() {
+    use tsumugi_core::content::Area;
+    assert!(super::holds(Area::Prompt, false));
+    assert!(super::holds(Area::Console, true));
+    assert!(!super::holds(Area::Console, false));
+}

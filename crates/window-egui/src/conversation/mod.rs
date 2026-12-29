@@ -18,6 +18,9 @@ use tsumugi_model::EnvironmentId;
 
 pub type Recall = (Tab, bool, Vec<String>);
 
+pub fn holds(area: content::Area, editing: bool) -> bool {
+    editing || area == content::Area::Prompt
+}
 fn focus_key() -> egui::Id {
     egui::Id::unique("conversation editor")
 }
