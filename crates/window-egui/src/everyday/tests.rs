@@ -18,3 +18,10 @@ fn the_legacy_window_or_a_focused_window_keeps_the_preview_quiet() {
     assert!(!alerts::eligible(false, 1));
     assert!(!alerts::eligible(true, 0));
 }
+
+#[test]
+fn idle_shells_use_the_host_guard_and_force_needs_an_effect() {
+    let part = part();
+    assert!(part.allows(&Request::EndIdleShell { id: 1 }));
+    assert!(!part.allows(&Request::EndTerminal { id: 1 }));
+}

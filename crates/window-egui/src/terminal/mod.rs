@@ -92,6 +92,9 @@ fn number(tab: &Tab) -> Option<u128> {
     }
 }
 impl Hub {
+    pub fn close(&self, tab: &Tab) {
+        self.0.borrow_mut().entries.remove(tab);
+    }
     pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
         self.0
             .borrow()

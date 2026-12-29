@@ -4,7 +4,7 @@ use crate::{chrome, client::State, part::Part, sidebar::Draw};
 use eframe::egui;
 use std::{fs, path::PathBuf};
 use tsumugi_core::{effect::Effect, msg::Msg, overlay::context_menu::Target, tree::Organize};
-use tsumugi_protocol::Ask;
+use tsumugi_protocol::{Ask, Request};
 
 mod alerts;
 #[cfg(test)]
@@ -46,8 +46,21 @@ pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
 }
 
 impl Part for Stage {
+    fn allows(&self, request: &Request) -> bool {
+        matches!(request, Request::EndIdleShell { .. })
+    }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
+                if let Some(link) = &state.link {
+                    link.send(Request::EndTerminal { id });
+                    state.terminals.close(&tsumugi_core::content::Tab::Terminal(
+                        environment.clone(),
+                        id,
+                    ));
+                    out.push(Msg::ShellClosed { environment, id });
+                }
+            }
             Effect::SideChat(tab, item) => state.editors.side(state, tab, item, out),
             Effect::SendQueuedNow {
                 tab,
