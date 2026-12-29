@@ -305,7 +305,6 @@ impl Part for Work {
     }
 }
 
-/// What a failed answer says, and nothing of one that worked.
 fn submitted(answer: Answer) -> Vec<Msg> {
     match answer {
         Answer::Done => vec![Msg::PromptWent(true)],
@@ -313,6 +312,7 @@ fn submitted(answer: Answer) -> Vec<Msg> {
     }
 }
 
+/// What a failed answer says, and nothing of one that worked.
 fn refused(answer: Answer) -> Vec<Msg> {
     failure(answer).map(Msg::Notice).into_iter().collect()
 }

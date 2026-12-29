@@ -26,11 +26,11 @@ impl Default for About {
             neovim: None,
             version: format!(
                 "Version {}",
-                std::env::var("TSUMUGI_WINDOW_BUILD").unwrap_or_else(|_| concat!(
-                    "tsumugi ",
-                    env!("CARGO_PKG_VERSION")
-                )
-                .into())
+                crate::DESKTOP
+                    .get()
+                    .map_or(concat!("tsumugi ", env!("CARGO_PKG_VERSION")), |d| d
+                        .build
+                        .as_str())
             ),
             asked: false,
             failed: None,
@@ -52,24 +52,12 @@ pub fn open_file(path: &Path, starter: &str) -> Result<(), String> {
 }
 
 fn logo(ui: &mut Ui) {
-    use resvg::{tiny_skia, usvg};
     let px = (88. * ui.ctx().pixels_per_point()).round() as u32;
     let id = ui.make_persistent_id(("brand", px));
     let logo = ui
         .data(|data| data.get_temp::<egui::TextureHandle>(id))
         .or_else(|| {
-            let tree = usvg::Tree::from_str(
-                include_str!("../../../../assets/logo/tsumugi-icon.svg"),
-                &usvg::Options::default(),
-            )
-            .ok()?;
-            let mut image = tiny_skia::Pixmap::new(px, px)?;
-            let scale = px as f32 / tree.size().width();
-            resvg::render(
-                &tree,
-                tiny_skia::Transform::from_scale(scale, scale),
-                &mut image.as_mut(),
-            );
+            let image = crate::chrome::header::logo(px)?;
             let texture = ui.ctx().load_texture(
                 "Tsumugi",
                 egui::ColorImage::from_rgba_premultiplied([px as usize; 2], image.data()),
