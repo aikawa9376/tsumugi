@@ -4,12 +4,23 @@ mod row;
 mod summary;
 mod tree;
 
-use crate::{client::State, pictures::Pictures, theme::Theme};
+use crate::{client::State, forms::parts, issues::bulk::Bulk, pictures::Pictures, theme::Theme};
 use eframe::egui::{self, Rect, Sense, vec2};
-use row::{Row, Target};
+use row::{IssuePress, Row, Target, TreeBulk};
 use tsumugi_core::{
-    actions::Action, icons::Icon, keymap::Context, msg::Msg, sidebar::Panel, standing::Tone,
-    state::ViewState, tree::nav::Item,
+    actions::Action,
+    content::{Area, shown_environment_of},
+    icons::Icon,
+    keymap::Context,
+    msg::Msg,
+    sidebar::Panel,
+    standing::Tone,
+    state::ViewState,
+    tree::nav::Item,
+};
+use tsumugi_model::EnvironmentId;
+use tsumugi_window_shared::bulk_issues::{
+    KeyAction, RowSelection, Selection, TreeRows, key_action, tree_rows,
 };
 
 /// What every part of the window draws with.
@@ -49,7 +60,14 @@ impl List {
         self.selected = selected;
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, id: &str, height: f32, draw: &mut Draw<'_>) {
+    fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        height: f32,
+        draw: &mut Draw<'_>,
+        mut bulk: Option<&mut TreeBulk<'_>>,
+    ) {
         egui::ScrollArea::vertical()
             .id_salt(id)
             .auto_shrink([false, false])
@@ -76,6 +94,7 @@ impl List {
                         Rect::from_min_size(origin + vec2(0., *top), vec2(width, row.height())),
                         index,
                         draw,
+                        bulk.as_deref_mut(),
                     );
                 }
             });
@@ -88,10 +107,108 @@ pub struct Sidebar {
     main: List,
     waiting: List,
     counts: (String, Vec<(Icon, Tone, String)>),
+    bulk_tree: Selection,
+    bulk_rows: TreeRows,
+    bulk_dialog: Option<Bulk>,
+    press: IssuePress,
+    shown_env: Option<EnvironmentId>,
 }
 impl Sidebar {
+    fn sync_bulk(&mut self, view: &ViewState) {
+        let now_env = shown_environment_of(&view.content, &view.hosts);
+        if self.shown_env.as_ref().is_some_and(|env| *env != now_env)
+            || view.overlays.local_issues.is_some()
+        {
+            self.bulk_tree.clear();
+        }
+        self.shown_env = Some(now_env);
+        self.bulk_rows = tree_rows(&view.tree, &view.hosts, self.bulk_tree.group());
+        self.bulk_rows.reconcile(&mut self.bulk_tree);
+    }
+
+    /// Selects a tree issue or task row from a menu action or shortcut.
+    #[allow(dead_code)] // Wired by chrome/menu.rs (Lane F).
+    pub fn select_row(&mut self, state: &State, item: Item, out: &mut Vec<Msg>) {
+        let rows = tree_rows(&state.view.tree, &state.view.hosts, None);
+        let Some((group, issue)) = rows.items.get(&item) else {
+            return;
+        };
+        out.push(Msg::TreeCursor(item));
+        RowSelection::Select.apply(&mut self.bulk_tree, group, &issue.id);
+        self.sync_bulk(&state.view);
+    }
+
+    /// Keys for sidebar multi-selection (`Space`, `*`, `Escape`, `F2`) and
+    /// while the sidebar's bulk dialog is open.
+    #[allow(dead_code)] // Wired by main.rs (Lane F).
+    pub fn input(&mut self, state: &State, event: &egui::Event) -> bool {
+        let pressed = |wanted: egui::Key| matches!(event, egui::Event::Key { key, pressed: true, .. } if *key == wanted);
+        if self.bulk_dialog.is_some() {
+            if pressed(egui::Key::Escape) && self.bulk_dialog.as_ref().is_some_and(Bulk::closes) {
+                self.bulk_dialog = None;
+            }
+            return matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
+        }
+        let view = &state.view;
+        if view.content.focus != Area::Sidebar || view.sidebar.panel != Panel::Tree {
+            return false;
+        }
+        let code = match event {
+            egui::Event::Text(text) if text == "*" => tsumugi_model::Key::new("*"),
+            egui::Event::Key {
+                key,
+                modifiers,
+                pressed: true,
+                ..
+            } => crate::input::key(*key, *modifiers),
+            _ => return false,
+        };
+        if !matches!(code.key.as_str(), " " | "*" | "Escape" | "F2") {
+            return false;
+        }
+        self.sync_bulk(view);
+        let issue = view
+            .tree
+            .selected
+            .as_ref()
+            .and_then(|row| self.bulk_rows.items.get(row));
+        let selected = !self.bulk_tree.is_empty();
+        match key_action(
+            &code,
+            false,
+            !self.bulk_rows.rows.is_empty(),
+            issue.is_some(),
+            selected,
+        ) {
+            Some(KeyAction::Toggle) => {
+                if let Some((group, issue)) = issue {
+                    self.bulk_tree.toggle(group, &issue.id);
+                    self.sync_bulk(view);
+                }
+            }
+            Some(KeyAction::All) => {
+                if let Some(group) = &self.bulk_rows.group {
+                    self.bulk_tree.select_all(group, &self.bulk_rows.rows);
+                    self.sync_bulk(view);
+                }
+            }
+            Some(KeyAction::Clear) => {
+                self.bulk_tree.clear();
+                self.sync_bulk(view);
+            }
+            Some(KeyAction::Menu) => {
+                if let Some(group) = self.bulk_rows.group.clone() {
+                    self.bulk_dialog = Bulk::of_group(&self.bulk_tree, group, &self.bulk_rows.rows);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn refresh(&mut self, state: &State) {
         let view = &state.view;
+        self.sync_bulk(view);
         self.counts = summary::totals(&view.sidebar.totals);
         match view.sidebar.panel {
             Panel::Tree => {
@@ -157,31 +274,64 @@ impl Sidebar {
                 ui.spacing_mut().scroll.active_handle_opacity = 0.4;
                 ui.add_space(4.);
                 switch(ui, panel, draw);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.;
-                    let small = egui::FontId::proportional(11.);
-                    let quiet = draw.theme.var("--text-3");
-                    let words = |text: &str, colour| {
-                        egui::Label::new(
-                            egui::RichText::new(text).font(small.clone()).color(colour),
-                        )
-                        .truncate()
-                    };
-                    ui.add(words(&self.counts.0, quiet));
-                    for (icon, tone, text) in &self.counts.1 {
-                        let idle = *tone == Tone::Idle;
-                        let color = if idle { quiet } else { draw.theme.tone(*tone) };
-                        ui.add_space(2.);
-                        let (rect, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
-                        if idle {
-                            ui.painter().circle_filled(rect.center(), 3., color);
-                        } else {
-                            let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
-                            draw.pictures.icon(ui, *icon, mark, color);
+                let before_selection = self.bulk_tree.clone();
+                if panel == Panel::Tree
+                    && let Some(group) = self.bulk_tree.group().cloned()
+                {
+                    let count = self.bulk_tree.ordered(&group, &self.bulk_rows.rows).len();
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.;
+                        parts::note(ui, draw.theme, &format!("{count} selected"));
+                        if parts::button(
+                            ui,
+                            draw.theme,
+                            parts::Weight::Plain,
+                            "Select all",
+                            !self.bulk_rows.rows.is_empty(),
+                        ) {
+                            self.bulk_tree.select_all(&group, &self.bulk_rows.rows);
                         }
-                        ui.add(words(text, color));
-                    }
-                });
+                        if count > 0 {
+                            if parts::button(ui, draw.theme, parts::Weight::Plain, "Clear", true) {
+                                self.bulk_tree.clear();
+                            }
+                            if parts::button(ui, draw.theme, parts::Weight::Plain, "Actions…", true)
+                            {
+                                self.bulk_dialog = Bulk::of_group(
+                                    &self.bulk_tree,
+                                    group.clone(),
+                                    &self.bulk_rows.rows,
+                                );
+                            }
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        let small = egui::FontId::proportional(11.);
+                        let quiet = draw.theme.var("--text-3");
+                        let words = |text: &str, colour| {
+                            egui::Label::new(
+                                egui::RichText::new(text).font(small.clone()).color(colour),
+                            )
+                            .truncate()
+                        };
+                        ui.add(words(&self.counts.0, quiet));
+                        for (icon, tone, text) in &self.counts.1 {
+                            let idle = *tone == Tone::Idle;
+                            let color = if idle { quiet } else { draw.theme.tone(*tone) };
+                            ui.add_space(2.);
+                            let (rect, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
+                            if idle {
+                                ui.painter().circle_filled(rect.center(), 3., color);
+                            } else {
+                                let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
+                                draw.pictures.icon(ui, *icon, mark, color);
+                            }
+                            ui.add(words(text, color));
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.;
                     let (mark, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
@@ -222,23 +372,33 @@ impl Sidebar {
                 if self.main.rows.is_empty() {
                     ui.weak("No matching work");
                 }
-                self.main.show(
-                    ui,
-                    if panel == Panel::Tree {
-                        "tree"
-                    } else {
-                        "agents"
-                    },
-                    height - reserved,
-                    draw,
-                );
+                if panel == Panel::Tree {
+                    let mut bulk = TreeBulk {
+                        rows: &self.bulk_rows,
+                        selection: &mut self.bulk_tree,
+                        press: &mut self.press,
+                    };
+                    self.main
+                        .show(ui, "tree", height - reserved, draw, Some(&mut bulk));
+                } else {
+                    self.main.show(ui, "agents", height - reserved, draw, None);
+                }
+                if self.bulk_tree != before_selection {
+                    self.sync_bulk(&draw.state.view);
+                }
                 if waiting {
                     ui.separator();
                     ui.strong("Waiting on you");
                     let left = ui.available_height();
-                    self.waiting.show(ui, "waiting", left, draw);
+                    self.waiting.show(ui, "waiting", left, draw, None);
                 }
             });
+        if let Some(bulk) = &mut self.bulk_dialog
+            && bulk.show(ui.ctx(), draw, &mut self.bulk_tree)
+        {
+            self.bulk_dialog = None;
+            self.sync_bulk(&draw.state.view);
+        }
     }
 }
 

@@ -6,16 +6,17 @@ use tokio::sync::oneshot;
 use tsumugi_core::content::{Area, Tab};
 use tsumugi_core::msg::Msg;
 use tsumugi_core::tree;
-use tsumugi_model::{EnvironmentId, Priority, bot::Bot, project::Project};
+use tsumugi_model::{EnvironmentId, Priority, bot::Bot};
 use tsumugi_protocol::{Answer, Ask};
 
-use super::{Action, DialogState, Group, Outcome, Plan, Scope, Target, draft_text, numbers};
+use super::{Action, DialogState, Outcome, Plan, Target, draft_text, numbers};
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, Hue};
 use crate::icons::Icon;
 use crate::link::Link;
 use crate::prompts::{Op, Prompts};
 use crate::shell::Ui;
+pub(super) use tsumugi_window_shared::bulk_issues::{home_tab, projects};
 
 #[component]
 pub(crate) fn BulkIssueDialog() -> Element {
@@ -208,20 +209,6 @@ fn Results(
     }
 }
 
-pub(super) fn projects<'a>(
-    group: &Group,
-    projects: &'a [Project],
-) -> impl Iterator<Item = &'a Project> {
-    projects.iter().filter(move |project| {
-        !project.archived
-            && !project.bots.is_empty()
-            && match &group.scope {
-                Scope::Project(id) => project.id == *id,
-                Scope::Directory(_) => true,
-            }
-    })
-}
-
 #[component]
 fn ChooseBot(target: Target, error: Option<String>) -> Element {
     let ui = use_context::<Ui>();
@@ -367,16 +354,4 @@ async fn open_and_draft(
         return Err("The prompt could not take the draft.".into());
     }
     Ok(chat)
-}
-
-pub(super) fn home_tab(
-    environment: &EnvironmentId,
-    tree: &tsumugi_model::Tree,
-    bot: &Bot,
-    terminal: &str,
-) -> Option<Tab> {
-    tree::nav::home_chats(tree, bot)
-        .iter()
-        .any(|id| id == terminal)
-        .then(|| Tab::Session(environment.clone(), terminal.into()))
 }

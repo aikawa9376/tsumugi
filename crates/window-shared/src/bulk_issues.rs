@@ -1,11 +1,16 @@
 //! Selection and batches of local issues, and the list a sheet moves through.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 
-use tsumugi_core::tree::nav::Item;
-use tsumugi_model::{EnvironmentId, Key, LocalIssue, LocalIssueState, Priority};
+use tsumugi_core::content::Tab;
+use tsumugi_core::host::Hosts;
+use tsumugi_core::tree::{self, TreeView, nav::Item};
+use tsumugi_model::{
+    EnvironmentId, Key, LocalIssue, LocalIssueState, Priority, bot::Bot, github::Listing,
+    project::Project,
+};
 use tsumugi_protocol::{Answer, Ask};
 
 use crate::link::{NOT_SENT, refusal};
@@ -377,4 +382,141 @@ impl SheetList {
             selection.toggle(group, id);
         }
     }
+}
+
+#[derive(Default)]
+pub struct TreeRows {
+    pub items: HashMap<Item, (Group, Issue)>,
+    pub group: Option<Group>,
+    pub rows: Vec<Issue>,
+}
+
+impl TreeRows {
+    pub fn reconcile(&self, selection: &mut Selection) {
+        selection.reconcile(self.group.as_ref(), &self.rows);
+    }
+}
+
+pub fn tree_rows(view: &TreeView, hosts: &Hosts, checked_group: Option<&Group>) -> TreeRows {
+    let mut facts = HashMap::new();
+    let mut ordered = Vec::new();
+    for item in view.rows() {
+        let Some(id) = issue_item(item) else {
+            continue;
+        };
+        let environment = item.environment();
+        let issues = facts.entry(environment).or_insert_with(|| {
+            tree::listed_issues(hosts.work(environment))
+                .iter()
+                .filter(|issue| !issue.hidden)
+                .map(|issue| (issue.id.as_str(), issue))
+                .collect::<HashMap<_, _>>()
+        });
+        let Some(issue) = issues.get(id).copied() else {
+            continue;
+        };
+        let scope = match &issue.project {
+            Some(id) => Scope::Project(id.clone()),
+            None => Scope::Directory(
+                tree::nav::issue_workspace(tree::listed(hosts.work(environment)), &issue.dir)
+                    .unwrap_or(&issue.dir)
+                    .to_owned(),
+            ),
+        };
+        ordered.push((
+            item,
+            Group {
+                environment: environment.clone(),
+                scope,
+            },
+            Issue::from(issue),
+        ));
+    }
+    let checked_group = checked_group.filter(|group| {
+        view.selected
+            .as_ref()
+            .is_none_or(|row| row.environment() == &group.environment)
+    });
+    let group = checked_group.cloned().or_else(|| {
+        let selected = view.selected.as_ref()?;
+        if let Some((_, group, _)) = ordered.iter().find(|(item, ..)| *item == selected) {
+            return Some(group.clone());
+        }
+        let scope = match selected.own() {
+            Item::Project(_, project) | Item::ProjectPart(_, project, _) => {
+                Scope::Project(project.clone())
+            }
+            Item::GitHub(_, root, Listing::Issues)
+            | Item::GitHubItem(_, root, Listing::Issues, _)
+            | Item::GitHubFailed(_, root, Listing::Issues) => Scope::Directory(root.clone()),
+            _ => {
+                let Item::InTask(id, _) = selected else {
+                    return None;
+                };
+                return ordered.iter().find_map(|(item, group, _)| {
+                    matches!(item.own(), Item::Task(env, task) if task == id && env == selected.environment())
+                        .then(|| group.clone())
+                });
+            }
+        };
+        Some(Group {
+            environment: selected.environment().clone(),
+            scope,
+        })
+    });
+    let rows = ordered
+        .iter()
+        .filter(|(_, here, _)| group.as_ref() == Some(here))
+        .map(|(_, _, issue)| issue.clone())
+        .collect();
+    let items = ordered
+        .into_iter()
+        .map(|(item, group, issue)| (item.clone(), (group, issue)))
+        .collect();
+    TreeRows { items, group, rows }
+}
+
+pub fn tree_controls(selection: &Selection, group: &Group) -> bool {
+    selection.group() == Some(group)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowSelection {
+    Select,
+    Toggle,
+}
+
+impl RowSelection {
+    pub fn click(ctrl: bool, meta: bool) -> Option<Self> {
+        (ctrl || meta).then_some(Self::Toggle)
+    }
+
+    pub fn apply(self, selection: &mut Selection, group: &Group, id: &str) {
+        if matches!(self, Self::Toggle) || !selection.contains(group, id) {
+            selection.toggle(group, id);
+        }
+    }
+}
+
+pub fn projects<'a>(group: &Group, projects: &'a [Project]) -> impl Iterator<Item = &'a Project> {
+    projects.iter().filter(move |project| {
+        !project.archived
+            && !project.bots.is_empty()
+            && match &group.scope {
+                Scope::Project(id) => project.id == *id,
+                Scope::Directory(_) => true,
+            }
+    })
+}
+
+pub fn home_tab(
+    environment: &EnvironmentId,
+    tree: &tsumugi_model::Tree,
+    bot: &Bot,
+    terminal: &str,
+) -> Option<Tab> {
+    tree::nav::home_chats(tree, bot)
+        .iter()
+        .any(|id| id == terminal)
+        .then(|| Tab::Session(environment.clone(), terminal.into()))
 }

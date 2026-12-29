@@ -1,15 +1,31 @@
 //! What is done of the selected issues at once, previewed and confirmed
 //! before it is, and told issue by issue.
-use crate::{forms::parts, sidebar::Draw};
-use eframe::egui::{self, Ui};
-use std::sync::mpsc;
-use tsumugi_core::{msg::Msg, tree::listed_issues};
+use crate::{forms::parts, pictures::Portrait, sidebar::Draw};
+use eframe::egui::{self, Align2, FontId, Rect, Sense, Ui, pos2, vec2};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+use tsumugi_core::{
+    content::{Area, Showing, Tab},
+    msg::Msg,
+    overlay::LocalIssues,
+    tree::{self, listed_issues},
+};
 use tsumugi_model::Priority;
-use tsumugi_window_shared::bulk_issues::{
-    Action, Group, Issue, Outcome, Plan, Selection, SheetList, numbers,
+use tsumugi_protocol::{Answer, Ask};
+use tsumugi_window_shared::{
+    bot_picture,
+    bulk_issues::{
+        self, Action, Group, Issue, Outcome, Plan, Selection, SheetList, draft_text, home_tab,
+        numbers,
+    },
+    link::refusal,
 };
 
-pub(super) struct Bulk {
+const HOME_CHAT_TIMEOUT: Duration = Duration::from_secs(8);
+
+pub(crate) struct Bulk {
     group: Group,
     rows: Vec<Issue>,
     screen: Screen,
@@ -17,16 +33,35 @@ pub(super) struct Bulk {
 
 enum Screen {
     Menu,
+    Bot { error: Option<String> },
     Priority,
     Confirm(Plan),
     Working(mpsc::Receiver<Vec<(Issue, Outcome)>>),
+    EnteringBot(EnteringBot),
     Results(Vec<(Issue, Outcome)>),
+}
+
+struct EnteringBot {
+    project: String,
+    bot: String,
+    draft: String,
+    before: Showing,
+    before_sheet: Option<LocalIssues>,
+    step: BotStep,
+}
+
+enum BotStep {
+    Asking(mpsc::Receiver<Result<String, String>>),
+    Waiting { terminal: String, started: Instant },
 }
 
 impl Bulk {
     pub fn of(selection: &Selection, list: &SheetList) -> Option<Self> {
-        let group = list.group.clone()?;
-        let rows = selection.ordered(&group, &list.rows);
+        Self::of_group(selection, list.group.clone()?, &list.rows)
+    }
+
+    pub fn of_group(selection: &Selection, group: Group, rows: &[Issue]) -> Option<Self> {
+        let rows = selection.ordered(&group, rows);
         (!rows.is_empty()).then_some(Self {
             group,
             rows,
@@ -36,16 +71,12 @@ impl Bulk {
 
     /// Whether it may be put away: not while the changes are being sent.
     pub fn closes(&self) -> bool {
-        !matches!(self.screen, Screen::Working(_))
+        !matches!(self.screen, Screen::Working(_) | Screen::EnteringBot(_))
     }
 
-    /// Draws it; true once it is put away.
-    pub fn show(
-        &mut self,
-        ctx: &egui::Context,
-        draw: &mut Draw<'_>,
-        selection: &mut Selection,
-    ) -> bool {
+    /// Advances background asks and home-chat polling. True once the dialog
+    /// finished and should close.
+    pub fn poll(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) -> bool {
         if let Screen::Working(waiting) = &self.screen {
             match waiting.try_recv() {
                 Ok(results) => self.screen = Screen::Results(results),
@@ -57,11 +88,94 @@ impl Bulk {
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
+            return false;
+        }
+        let Screen::EnteringBot(entering) = &mut self.screen else {
+            return false;
+        };
+        if let BotStep::Asking(waiting) = &entering.step {
+            match waiting.try_recv() {
+                Ok(Ok(terminal)) => {
+                    entering.step = BotStep::Waiting {
+                        terminal,
+                        started: Instant::now(),
+                    };
+                }
+                Ok(Err(error)) => {
+                    self.screen = Screen::Bot { error: Some(error) };
+                    return false;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screen = Screen::Bot {
+                        error: Some("The work connection is unavailable.".into()),
+                    };
+                    return false;
+                }
+                Err(mpsc::TryRecvError::Empty) => return false,
+            }
+        }
+        let BotStep::Waiting { terminal, started } = &entering.step else {
+            return false;
+        };
+        let state = draw.state;
+        let environment = &self.group.environment;
+        if state.link_in(environment).is_none() {
+            self.screen = Screen::Bot {
+                error: Some("The bot’s work machine is no longer available.".into()),
+            };
+            return false;
+        }
+        let work = state.view.hosts.work(environment);
+        let Some(bot) = tree::listed_bot(work, &entering.project, &entering.bot) else {
+            self.screen = Screen::Bot {
+                error: Some("The bot is no longer available.".into()),
+            };
+            return false;
+        };
+        if let Some(tab) = home_tab(environment, tree::listed(work), bot, terminal) {
+            state.editors.add(&tab, &entering.draft);
+            let showing = state.view.content.showing();
+            if (showing == entering.before || showing.tab.as_ref() == Some(&tab))
+                && state.view.overlays.local_issues == entering.before_sheet
+            {
+                if entering.before_sheet.is_some() {
+                    draw.out.push(Msg::LocalIssuesClose);
+                }
+                if let Tab::Session(environment, id) = tab {
+                    draw.out.push(Msg::ShowSession(environment, id));
+                    draw.out.push(Msg::Focus(Area::Prompt));
+                }
+            } else {
+                draw.out
+                    .push(Msg::Notice("Added the draft to the bot’s Home Chat".into()));
+            }
+            return true;
+        }
+        if started.elapsed() >= HOME_CHAT_TIMEOUT {
+            self.screen = Screen::Bot {
+                error: Some("The Home Chat did not appear in the work listing.".into()),
+            };
+            return false;
+        }
+        ctx.request_repaint_after(Duration::from_millis(50));
+        false
+    }
+
+    /// Draws it; true once it is put away.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        draw: &mut Draw<'_>,
+        selection: &mut Selection,
+    ) -> bool {
+        if self.poll(ctx, draw) {
+            return true;
         }
         let title = match &self.screen {
-            Screen::Menu | Screen::Working(_) => "Selected issues",
+            Screen::Menu | Screen::Working(_) | Screen::EnteringBot(_) => "Selected issues",
+            Screen::Bot { .. } => "Ask a bot",
             Screen::Priority => "Choose priority",
-            Screen::Confirm(_) => "Confirm the change",
+            Screen::Confirm(plan) => plan.action.label(),
             Screen::Results(_) => "Issue results",
         };
         let mut done = false;
@@ -85,7 +199,11 @@ impl Bulk {
             Screen::Menu => {
                 ui.label(format!("{} selected on {machine}", self.rows.len()));
                 let tags = numbers(&self.rows);
-                if parts::button(ui, theme, plain, "Copy numbers", !tags.is_empty()) {
+                let numbered = !tags.is_empty();
+                if parts::button(ui, theme, plain, "Ask a bot…", numbered) {
+                    next = Some(Screen::Bot { error: None });
+                }
+                if parts::button(ui, theme, plain, "Copy numbers", numbered) {
                     ui.ctx().copy_text(tags.clone());
                     draw.out.push(Msg::Notice(format!("Copied {tags}")));
                     over = true;
@@ -105,6 +223,41 @@ impl Bulk {
                 }
                 if let Some(action) = preview {
                     next = Some(self.preview(draw, action));
+                }
+            }
+            Screen::Bot { error } => {
+                let error = error.clone();
+                let draft = draft_text(&self.rows);
+                parts::note(ui, theme, "Append to the Home Chat draft");
+                ui.label(&draft);
+                if let Some(error) = &error {
+                    parts::failed(ui, theme, error);
+                }
+                let env = self.group.environment.clone();
+                let work = state.view.hosts.work(&env);
+                let choices: Vec<_> =
+                    bulk_issues::projects(&self.group, tree::listed_projects(work)).collect();
+                if choices.is_empty() {
+                    parts::note(ui, theme, "No bots are available for these issues.");
+                }
+                let mut picked = None;
+                for project in choices {
+                    ui.add_space(4.);
+                    ui.strong(&project.name);
+                    ui.horizontal_wrapped(|ui| {
+                        for bot in &project.bots {
+                            if bot_choice(ui, draw, &env, bot) {
+                                picked = Some((project.id.clone(), bot.id.clone()));
+                            }
+                        }
+                    });
+                }
+                ui.add_space(4.);
+                if parts::button(ui, theme, plain, "Back", true) {
+                    next = Some(Screen::Menu);
+                }
+                if let Some((project, bot)) = picked {
+                    next = Some(self.enter_bot(draw, project, bot, draft));
                 }
             }
             Screen::Priority => {
@@ -134,12 +287,14 @@ impl Bulk {
                     }
                     let label = format!("Confirm ({eligible})");
                     if parts::button(ui, theme, parts::Weight::Primary, &label, eligible > 0) {
-                        selection.clear();
+                        if selection.group.as_ref() == Some(&self.group) {
+                            selection.clear();
+                        }
                         next = Some(self.run(draw, plan.clone()));
                     }
                 });
             }
-            Screen::Working(_) => parts::note(ui, theme, "Working…"),
+            Screen::Working(_) | Screen::EnteringBot(_) => parts::note(ui, theme, "Working…"),
             Screen::Results(results) => {
                 let changed = results
                     .iter()
@@ -178,6 +333,43 @@ impl Bulk {
         Screen::Confirm(plan)
     }
 
+    fn enter_bot(&self, draw: &Draw<'_>, project: String, bot: String, draft: String) -> Screen {
+        let state = draw.state;
+        let (tx, rx) = mpsc::channel();
+        let link = state.link_in(&self.group.environment).cloned();
+        let epoch = link.as_ref().and_then(|link| link.writable_epoch());
+        if let (Some(runtime), Some(ctx)) = (&state.runtime, state.context()) {
+            let ctx = ctx.clone();
+            let ask = Ask::EnterBotChat {
+                project: project.clone(),
+                bot: bot.clone(),
+            };
+            runtime.spawn(async move {
+                let result = match (link, epoch) {
+                    (Some(link), Some(epoch)) => match link.ask_on(epoch, ask).await {
+                        Some(Answer::BotChat { session }) => Ok(session),
+                        Some(Answer::Failed { text } | Answer::Unconfirmed { text }) => Err(text),
+                        Some(answer) => Err(refusal(answer)),
+                        None => Err("The work connection is unavailable.".into()),
+                    },
+                    _ => Err("The work connection is unavailable.".into()),
+                };
+                let _ = tx.send(result);
+                ctx.request_repaint();
+            });
+        } else {
+            let _ = tx.send(Err("The work connection is unavailable.".into()));
+        }
+        Screen::EnteringBot(EnteringBot {
+            project,
+            bot,
+            draft,
+            before: state.view.content.showing(),
+            before_sheet: state.view.overlays.local_issues.clone(),
+            step: BotStep::Asking(rx),
+        })
+    }
+
     /// Sends the changes one after another, on the connection they were
     /// confirmed on.
     fn run(&self, draw: &Draw<'_>, plan: Plan) -> Screen {
@@ -204,5 +396,82 @@ impl Bulk {
             });
         }
         Screen::Working(rx)
+    }
+}
+
+fn bot_choice(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    env: &tsumugi_model::EnvironmentId,
+    bot: &tsumugi_model::bot::Bot,
+) -> bool {
+    let theme = draw.theme;
+    let size = bot_picture::ROW as f32;
+    let font = FontId::proportional(13.);
+    let ink = theme.var("--text");
+    let galley = ui.painter().layout_no_wrap(bot.name.clone(), font, ink);
+    let width = 10. + size + 6. + galley.size().x + 10.;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.), Sense::click());
+    crate::a11y::button(&response, &bot.name);
+    let fill = if response.hovered() {
+        theme.var("--select")
+    } else {
+        theme.var("--raised")
+    };
+    ui.painter().rect(
+        rect,
+        6.,
+        fill,
+        (1., theme.var("--line-strong")),
+        egui::StrokeKind::Inside,
+    );
+    let portrait = Portrait::new(env, bot);
+    let pic = Rect::from_center_size(
+        pos2(rect.left() + 10. + size * 0.5, rect.center().y),
+        egui::Vec2::splat(size),
+    );
+    draw.pictures
+        .portrait(ui, draw.state, &portrait, theme, pic);
+    ui.painter().text(
+        pos2(pic.right() + 6., rect.center().y),
+        Align2::LEFT_CENTER,
+        &bot.name,
+        FontId::proportional(13.),
+        ink,
+    );
+    response.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::{EnvironmentId, LocalIssueState};
+    use tsumugi_window_shared::bulk_issues::Scope;
+
+    #[test]
+    fn of_group_keeps_visible_order_and_closes_when_not_working() {
+        let group = Group {
+            environment: EnvironmentId::new("local"),
+            scope: Scope::Project("p".into()),
+        };
+        let rows = [
+            Issue {
+                id: "a".into(),
+                number: 10,
+                state: LocalIssueState::Open,
+            },
+            Issue {
+                id: "b".into(),
+                number: 12,
+                state: LocalIssueState::Open,
+            },
+        ];
+        let mut selection = Selection::default();
+        assert!(Bulk::of_group(&selection, group.clone(), &rows).is_none());
+        selection.toggle(&group, "b");
+        selection.toggle(&group, "a");
+        let bulk = Bulk::of_group(&selection, group, &rows).unwrap();
+        assert_eq!(numbers(&bulk.rows), "#10、#12");
+        assert!(bulk.closes());
     }
 }

@@ -13,8 +13,8 @@ mod lists;
 
 pub(crate) use dialog::BulkIssueDialog;
 pub(crate) use lists::{
-    ActionsBar, RowSelection, SheetKeys, focus_sheet_list, reconcile_list, sheet_checkbox,
-    tree_checkbox, tree_controls, tree_key, tree_rows,
+    ActionsBar, RowSelection, SheetKeys, focus_sheet_list, reconcile_list, reconcile_tree,
+    sheet_checkbox, tree_checkbox, tree_controls, tree_key, tree_rows,
 };
 pub(crate) use tsumugi_window_shared::bulk_issues::{
     Action, Group, Issue, KeyAction, Outcome, Plan, Scope, Selection, SheetList, draft_text,

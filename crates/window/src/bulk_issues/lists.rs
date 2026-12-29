@@ -1,101 +1,19 @@
-use std::collections::HashMap;
-
 use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::sidebar::Panel;
-use tsumugi_core::tree::{self, TreeView, nav::Item};
-use tsumugi_model::{EnvironmentId, Key, LocalIssue, github::Listing};
+use tsumugi_core::tree::nav::Item;
+use tsumugi_model::{EnvironmentId, Key, LocalIssue};
+pub(crate) use tsumugi_window_shared::bulk_issues::{TreeRows, tree_controls, tree_rows};
 
 use super::{
-    DialogState, FOCUS_SHEET_LIST, Group, Issue, KeyAction, ListFocus, Scope, Selection, SheetList,
-    Target, issue_item, key_action, sheet_group,
+    DialogState, FOCUS_SHEET_LIST, Group, Issue, KeyAction, ListFocus, Selection, SheetList,
+    Target, key_action, sheet_group,
 };
 use crate::bridge::AppCtx;
 use crate::components::Button;
 
-pub(crate) struct TreeRows {
-    pub items: HashMap<Item, (Group, Issue)>,
-    pub group: Option<Group>,
-    pub rows: Vec<Issue>,
-}
-
-pub(crate) fn tree_rows(
-    view: &TreeView,
-    hosts: &tsumugi_core::host::Hosts,
-    checked_group: Option<&Group>,
-) -> TreeRows {
-    let mut facts = HashMap::new();
-    let mut ordered = Vec::new();
-    for item in view.rows() {
-        let Some(id) = issue_item(item) else { continue };
-        let environment = item.environment();
-        let issues = facts.entry(environment).or_insert_with(|| {
-            tree::listed_issues(hosts.work(environment))
-                .iter()
-                .filter(|issue| !issue.hidden)
-                .map(|issue| (issue.id.as_str(), issue))
-                .collect::<HashMap<_, _>>()
-        });
-        let Some(issue) = issues.get(id).copied() else {
-            continue;
-        };
-        let scope = match &issue.project {
-            Some(id) => Scope::Project(id.clone()),
-            None => Scope::Directory(
-                tree::nav::issue_workspace(tree::listed(hosts.work(environment)), &issue.dir)
-                    .unwrap_or(&issue.dir)
-                    .to_owned(),
-            ),
-        };
-        ordered.push((
-            item,
-            Group {
-                environment: environment.clone(),
-                scope,
-            },
-            Issue::from(issue),
-        ));
-    }
-    let checked_group = checked_group.filter(|group| {
-        view.selected
-            .as_ref()
-            .is_none_or(|row| row.environment() == &group.environment)
-    });
-    let group = checked_group.cloned().or_else(|| {
-        let selected = view.selected.as_ref()?;
-        if let Some((_, group, _)) = ordered.iter().find(|(item, ..)| *item == selected) {
-            return Some(group.clone());
-        }
-        let scope = match selected.own() {
-            Item::Project(_, project) | Item::ProjectPart(_, project, _) => Scope::Project(project.clone()),
-            Item::GitHub(_, root, Listing::Issues)
-            | Item::GitHubItem(_, root, Listing::Issues, _)
-            | Item::GitHubFailed(_, root, Listing::Issues) => Scope::Directory(root.clone()),
-            _ => {
-                let Item::InTask(id, _) = selected else { return None };
-                return ordered.iter().find_map(|(item, group, _)| {
-                    matches!(item.own(), Item::Task(env, task) if task == id && env == selected.environment()).then(|| group.clone())
-                });
-            }
-        };
-        Some(Group { environment: selected.environment().clone(), scope })
-    });
-    let rows = ordered
-        .iter()
-        .filter(|(_, here, _)| group.as_ref() == Some(here))
-        .map(|(_, _, issue)| issue.clone())
-        .collect();
-    let items = ordered
-        .into_iter()
-        .map(|(item, group, issue)| (item.clone(), (group, issue)))
-        .collect();
-    TreeRows { items, group, rows }
-}
-
-impl TreeRows {
-    pub fn reconcile(&self, selection: Signal<Selection>) {
-        reconcile(selection, self.group.as_ref(), &self.rows);
-    }
+pub(crate) fn reconcile_tree(bulk: &TreeRows, selection: Signal<Selection>) {
+    reconcile(selection, bulk.group.as_ref(), &bulk.rows);
 }
 
 fn reconcile(mut selection: Signal<Selection>, group: Option<&Group>, rows: &[Issue]) {
@@ -140,10 +58,6 @@ pub(crate) fn tree_key(app: AppCtx, key: &Key) -> bool {
     true
 }
 
-pub(crate) fn tree_controls(selection: &Selection, group: &Group) -> bool {
-    selection.group() == Some(group)
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum RowSelection {
     Select,
@@ -152,13 +66,20 @@ pub(crate) enum RowSelection {
 
 impl RowSelection {
     pub(crate) fn click(ctrl: bool, meta: bool) -> Option<Self> {
-        (ctrl || meta).then_some(Self::Toggle)
+        tsumugi_window_shared::bulk_issues::RowSelection::click(ctrl, meta).map(|action| {
+            match action {
+                tsumugi_window_shared::bulk_issues::RowSelection::Select => Self::Select,
+                tsumugi_window_shared::bulk_issues::RowSelection::Toggle => Self::Toggle,
+            }
+        })
     }
 
     fn apply(self, selection: &mut Selection, group: &Group, id: &str) {
-        if matches!(self, Self::Toggle) || !selection.contains(group, id) {
-            selection.toggle(group, id);
-        }
+        let shared = match self {
+            Self::Select => tsumugi_window_shared::bulk_issues::RowSelection::Select,
+            Self::Toggle => tsumugi_window_shared::bulk_issues::RowSelection::Toggle,
+        };
+        shared.apply(selection, group, id);
     }
 
     pub(crate) fn run(self, app: AppCtx, item: Item) {
@@ -359,6 +280,7 @@ pub(crate) fn sheet_checkbox(
 
 #[cfg(test)]
 mod tests {
+    use super::super::Scope;
     use super::*;
     #[test]
     fn modified_click_toggles_menu_and_hold_select_and_plain_click_opens() {

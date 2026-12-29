@@ -1,6 +1,7 @@
 use super::{Draw, filter, summary::Count};
 use crate::{chrome, emoji, machines::ui as machine_ui, pictures::Portrait, theme};
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, pos2, vec2};
+use std::time::{Duration, Instant};
 use tsumugi_core::{
     actions::Action,
     icons::Icon,
@@ -13,8 +14,72 @@ use tsumugi_core::{
 };
 use tsumugi_window_shared::{
     bot_picture,
+    bulk_issues::{RowSelection, Selection, TreeRows, tree_controls},
     connection::{Mark as ConnMark, Standing as ConnStanding},
 };
+
+const HOLD: Duration = Duration::from_millis(500);
+
+pub enum Hold {
+    Wait(Duration),
+    Fired,
+}
+
+#[derive(Default)]
+pub struct IssuePress {
+    active: Option<(Item, Pos2, Instant, bool)>,
+    consumed: Option<Item>,
+}
+
+impl IssuePress {
+    pub fn hold(&mut self, item: &Item, pos: Pos2, now: Instant) -> Option<Hold> {
+        match &mut self.active {
+            Some((held, origin, started, fired)) if held == item => {
+                if *fired {
+                    return None;
+                }
+                if origin.distance(pos) > 5. {
+                    self.active = None;
+                    return None;
+                }
+                let elapsed = now.saturating_duration_since(*started);
+                if elapsed >= HOLD {
+                    *fired = true;
+                    self.consumed = Some(item.clone());
+                    Some(Hold::Fired)
+                } else {
+                    Some(Hold::Wait(HOLD - elapsed))
+                }
+            }
+            _ => {
+                self.active = Some((item.clone(), pos, now, false));
+                self.consumed = None;
+                Some(Hold::Wait(HOLD))
+            }
+        }
+    }
+
+    pub fn cancel(&mut self, item: &Item) {
+        if self.active.as_ref().is_some_and(|(held, ..)| held == item) {
+            self.active = None;
+        }
+    }
+
+    pub fn consume(&mut self, item: &Item) -> bool {
+        if self.consumed.as_ref() == Some(item) {
+            self.consumed = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+pub struct TreeBulk<'a> {
+    pub rows: &'a TreeRows,
+    pub selection: &'a mut Selection,
+    pub press: &'a mut IssuePress,
+}
 
 pub const LINE: f32 = 28.;
 pub const CARD: f32 = 50.;
@@ -176,7 +241,14 @@ impl Row {
         }
     }
 
-    pub fn show(&self, ui: &mut egui::Ui, rect: Rect, index: usize, draw: &mut Draw<'_>) {
+    pub fn show(
+        &self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        index: usize,
+        draw: &mut Draw<'_>,
+        mut bulk: Option<&mut TreeBulk<'_>>,
+    ) {
         if let Some(standing) = self.env_standing {
             let painter = ui.painter_at(rect);
             let y = rect.center().y;
@@ -267,7 +339,53 @@ impl Row {
             .as_ref()
             .filter(|s| !self.fold && s.tone != Tone::Idle)
             .and_then(|s| s.icon);
-        if let Some((icon_, tone)) = self.mark {
+        let bulk_item = match (&self.target, bulk.as_deref()) {
+            (Target::Tree(item), Some(bulk)) => bulk
+                .rows
+                .items
+                .get(item)
+                .map(|(group, issue)| (item, group.clone(), issue.clone())),
+            _ => None,
+        };
+        let selecting = match (&bulk_item, bulk.as_deref()) {
+            (Some((_, group, _)), Some(bulk)) => tree_controls(bulk.selection, group),
+            _ => false,
+        };
+        let mut checkbox_clicked = false;
+        if selecting
+            && let (Some((item, group, issue)), Some(bulk)) = (&bulk_item, bulk.as_deref_mut())
+        {
+            let checked = bulk.selection.contains(group, &issue.id);
+            let box_rect = Rect::from_center_size(center, vec2(14., 14.));
+            let checkbox = ui.interact(
+                box_rect.expand(3.),
+                response.id.with("select"),
+                Sense::click(),
+            );
+            checkbox.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::CheckBox,
+                    true,
+                    checked,
+                    format!("Select issue {}", issue.label()),
+                )
+            });
+            painter.rect_stroke(
+                box_rect,
+                3.,
+                (1., theme.var("--line-strong")),
+                egui::StrokeKind::Inside,
+            );
+            if checked {
+                painter.rect_filled(box_rect.shrink(3.), 2., theme.accent);
+            }
+            if checkbox.clicked() {
+                draw.out.push(Msg::SidebarPanel(Panel::Tree));
+                draw.out.push(Msg::TreeCursor(item.clone()));
+                bulk.selection.toggle(group, &issue.id);
+                checkbox_clicked = true;
+            }
+        } else if let Some((icon_, tone)) = self.mark {
             let ink = theme.tone(tone);
             match icon_ {
                 Icon::Circle => _ = painter.circle_filled(center, 3., theme.var("--text-3")),
@@ -473,18 +591,94 @@ impl Row {
                 ink,
             );
         }
+        if let (Some((item, group, issue)), Some(bulk)) = (&bulk_item, bulk.as_deref_mut()) {
+            let (primary_down, pos) =
+                ui.input(|i| (i.pointer.primary_down(), i.pointer.interact_pos()));
+            if !checkbox_clicked && response.is_pointer_button_down_on() && primary_down {
+                if let Some(pos) = pos {
+                    match bulk.press.hold(item, pos, Instant::now()) {
+                        Some(Hold::Wait(wait)) => ui.ctx().request_repaint_after(wait),
+                        Some(Hold::Fired) => {
+                            draw.out.push(Msg::TreeCursor(item.clone()));
+                            RowSelection::Select.apply(bulk.selection, group, &issue.id);
+                        }
+                        None => {}
+                    }
+                }
+            } else if !primary_down {
+                bulk.press.cancel(item);
+            }
+        }
         if response.secondary_clicked()
             && let Some(at) = response.interact_pointer_pos()
             && let Some(target) = self.menu()
         {
             chrome::menu::open_for(draw.state, at, target, draw.out);
         }
-        if response.clicked() {
+        if !checkbox_clicked && response.clicked() {
+            if let (Some((item, group, issue)), Some(bulk)) = (&bulk_item, bulk.as_deref_mut()) {
+                if bulk.press.consume(item) {
+                    return;
+                }
+                let mods = ui.input(|i| i.modifiers);
+                if let Some(action) = RowSelection::click(mods.ctrl, mods.mac_cmd) {
+                    draw.out.push(Msg::TreeCursor(item.clone()));
+                    action.apply(bulk.selection, group, &issue.id);
+                    return;
+                }
+            }
             self.click(
                 self.fold && response.interact_pointer_pos().is_some_and(|p| p.x < x),
                 draw.out,
             );
+        } else if let (Some((item, ..)), Some(bulk)) = (&bulk_item, bulk.as_deref_mut())
+            && !ui.input(|i| i.pointer.primary_down())
+        {
+            bulk.press.consume(item);
         }
         response.on_hover_text(emoji::plain(&self.name));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn issue_press_fires_after_hold_and_cancels_on_motion() {
+        let item = Item::Task(EnvironmentId::new("local"), "t1".into());
+        let start = Instant::now();
+        let mut press = IssuePress::default();
+        assert!(matches!(
+            press.hold(&item, pos2(10., 10.), start),
+            Some(Hold::Wait(_))
+        ));
+        assert!(
+            press
+                .hold(&item, pos2(20., 10.), start + Duration::from_millis(100))
+                .is_none()
+        );
+        assert!(!press.consume(&item));
+
+        assert!(matches!(
+            press.hold(&item, pos2(10., 10.), start),
+            Some(Hold::Wait(_))
+        ));
+        assert!(matches!(
+            press.hold(&item, pos2(12., 12.), start + HOLD),
+            Some(Hold::Fired)
+        ));
+        assert!(
+            press
+                .hold(
+                    &item,
+                    pos2(12., 12.),
+                    start + HOLD + Duration::from_millis(50)
+                )
+                .is_none()
+        );
+        assert!(press.consume(&item));
+        assert!(!press.consume(&item));
     }
 }

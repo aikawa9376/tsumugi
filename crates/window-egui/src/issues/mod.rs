@@ -1,6 +1,6 @@
 //! The local issues, a project's New Task and schedules (#542).
 mod after;
-mod bulk;
+pub(crate) mod bulk;
 mod card;
 mod edit;
 mod held;
@@ -327,6 +327,15 @@ impl Part for Stage {
                 None => crate::part::held(event, out),
             },
             _ => crate::part::held(event, out),
+        }
+    }
+
+    fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        if let Some(issues) = &mut self.issues
+            && let Some(bulk) = &mut issues.bulk
+            && bulk.poll(ctx, draw)
+        {
+            issues.bulk = None;
         }
     }
 

@@ -580,7 +580,7 @@ impl AppCtx {
                     &view.hosts,
                     selection.peek().group(),
                 );
-                bulk.reconcile(selection);
+                crate::bulk_issues::reconcile_tree(&bulk, selection);
             }
         }
         set_changed(self.content, &view.content);
