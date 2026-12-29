@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::time::{ago, now_ms};
 use tsumugi_model::{EnvironmentId, Lesson, LessonDestination};
-use tsumugi_protocol::{Answer, Ask};
+use tsumugi_protocol::Answer;
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, Hue};

@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
 use tsumugi_core::tree::Place;
-use tsumugi_protocol::{Answer, Ask};
+use tsumugi_protocol::Answer;
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};

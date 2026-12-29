@@ -1,7 +1,7 @@
 use super::*;
 use tsumugi_core::host::Link;
 use tsumugi_core::project_secrets::{Draft, KINDS, kind_label};
-use tsumugi_model::time::{ago, now_ms};
+use tsumugi_model::time::now_ms;
 use tsumugi_protocol::{PROJECT_SECRETS, ProjectSecret, ProjectSecretKind};
 use tsumugi_window_shared::project_sheet::summary;
 
