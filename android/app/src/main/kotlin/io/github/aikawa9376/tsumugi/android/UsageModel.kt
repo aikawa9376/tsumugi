@@ -2,6 +2,7 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.AccountUsage
 import io.github.aikawa9376.tsumugi.core.LimitTone
+import io.github.aikawa9376.tsumugi.core.MachineUsageLimits
 import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.SessionAccount
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -44,11 +45,13 @@ internal fun usageView(profiles: UsageProfiles, accounts: List<AccountUsage>, no
  */
 internal fun sessionUsageEntry(session: SessionEntry, account: SessionAccount?, profiles: UsageProfiles): UsageProfileEntry? {
     if (account == null) return null
-    val listed = (profiles as? UsageProfiles.Listed)?.profiles
-        ?.firstOrNull { it.agentKey == account.agent && it.home == account.home }
-    return listed ?: UsageProfileEntry(
+    val candidates = (profiles as? UsageProfiles.Listed)?.profiles.orEmpty()
+        .filter { it.agentKey == account.agent && it.home == account.home }
+    candidates.firstOrNull { it.name == session.profile }?.let { return it }
+    return candidates.singleOrNull() ?: UsageProfileEntry(
         id = session.session, name = session.profile.ifEmpty { session.agent }, agent = session.agent,
         agentKey = account.agent, home = account.home, default = false, pollUsage = true, loggedOut = false,
+        usageLimits = MachineUsageLimits(true, true, true),
     )
 }
 
@@ -94,7 +97,8 @@ internal fun usageAgentNote(row: ProfileUsage): String? = when {
 internal fun ProfileUsage.runEstimate(): String? = estimate?.takeIf { state == UsageState.LIMITS }
 
 /** What a row says in place of numbers; empty where there are numbers. */
-internal fun usageWord(state: UsageState): String = when (state) {
+internal fun usageWord(state: UsageState): String? = when (state) {
+    UsageState.HIDDEN -> null
     UsageState.NOT_POLLED -> "Not polling"
     UsageState.NOT_SIGNED_IN -> "Not signed in"
     UsageState.UNAVAILABLE -> "Usage unavailable"

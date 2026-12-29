@@ -113,6 +113,7 @@ class UsageModelTest {
 
     @Test
     fun a_row_says_why_it_has_no_numbers_and_says_nothing_where_it_has_them() {
+        assertEquals(null, usageWord(UsageState.HIDDEN))
         assertEquals("Not signed in", usageWord(UsageState.NOT_SIGNED_IN))
         assertEquals("Not polling", usageWord(UsageState.NOT_POLLED))
         assertEquals("Usage unavailable", usageWord(UsageState.UNAVAILABLE))
