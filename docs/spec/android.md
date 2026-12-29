@@ -121,6 +121,11 @@ is tapped to open them. A worker that asks you a question or for permission is
 not folded: it has a row of its own among those waiting on you, which says
 whose worker it is.
 
+A bot's Home Chat that another session woke is folded there only while it
+works. It outlives what it was asked and is yours to talk to, so once its turn
+is over it is a row of its own again, says Idle, and going back from it leads
+to the list.
+
 A task's leader folds the same way into the row of the session that
 requested the task ([local issues](local-issues.md#telling-the-requester)), as
 a chip with its status, so a bot's Home Chat row shows the tasks it queued and
@@ -1650,6 +1655,7 @@ calls out requests for your reply without pulsing.
 - a leader whose turn only reported is idle, waits on no one and is folded into the row that holds its reports, in the list and in the notification stream
 - the tasks list says by whom a task was requested, and says nothing for a task the user started
 - a session whose opener is not listed, or that would open itself, is a row of its own
+- a bot's Home Chat another session woke is folded into that session's row only while it works, and is an idle row of its own afterwards
 - the names of the sessions that opened one run from the first to the last, and a long line keeps the last
 - the host tells a session subscriber which listed session opened each session, and reads the states of a host that does not
 - the phone names the listed session that opened each session, in the list and in the notification stream
