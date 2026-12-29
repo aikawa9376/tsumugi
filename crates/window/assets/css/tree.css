@@ -122,8 +122,9 @@
 .row-card, .list-row.row-card { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); height: auto; padding-top: 5px; padding-bottom: 5px; border-block: 2px solid transparent; border-radius: var(--radius-md); background-color: var(--surface-faint); background-clip: padding-box; }
 .list-row.row-card:hover { background-color: var(--track); }
 .list-row.row-card.shown { background-color: var(--accent-tint-soft); }
-.row-card.selected, .list-row.row-card.selected, .app-panel.focused .list-row.row-card.selected { background-color: var(--select); box-shadow: inset 2px 0 0 var(--accent); }
 .row-card.tinted, .list-row.row-card.tinted { background-color: var(--wait-tint); }
+.row-card.selected, .list-row.row-card.selected { background-color: var(--raised); }
+.app-panel.focused .row-card.selected, .app-panel.focused .list-row.row-card.selected { background-color: var(--select); }
 .row-card-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .row-card-name, .list-row .row-card-name { font-weight: 600; color: var(--text); }
 .row-card-state { flex: none; font-size: var(--ui-font-tiny); font-weight: 600; }

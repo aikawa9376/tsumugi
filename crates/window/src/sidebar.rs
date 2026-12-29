@@ -530,6 +530,20 @@ mod tests {
     }
 
     #[test]
+    fn card_selection_overrides_waiting_and_shown_with_only_a_fill() {
+        let css = include_str!("../assets/css/tree.css");
+        let mut rules = css.lines();
+        for rule in [
+            ".list-row.row-card.shown { background-color: var(--accent-tint-soft); }",
+            ".list-row.row-card.tinted { background-color: var(--wait-tint); }",
+            ".list-row.row-card.selected { background-color: var(--raised); }",
+            ".app-panel.focused .list-row.row-card.selected { background-color: var(--select); }",
+        ] {
+            assert!(rules.any(|line| line.ends_with(rule)), "{rule}");
+        }
+    }
+
+    #[test]
     fn rows_and_headings_keep_one_line_and_names_share_one_start() {
         let css = include_str!("../assets/css/sidebar.css");
         for rule in [
