@@ -286,7 +286,7 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
             ui.horizontal(|ui| {
                 let (mark, _) = ui.allocate_exact_size(vec2(18., 18.), Sense::hover());
                 draw.pictures.icon(ui, icon, mark, theme.var("--text-3"));
-                ui.label(egui::RichText::new(title).font(crate::theme::bold(17.)));
+                ui.label(egui::RichText::new(&title).font(crate::theme::bold(17.)));
             });
             ui.label(body);
             if let Some((label, mut on)) = ask.option()
@@ -360,7 +360,7 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 }
             });
         });
-    crate::a11y::alert_dialog(&response.response, title);
+    crate::a11y::alert_dialog(&response.response, &title);
     if response.should_close() {
         out.push(Msg::ConfirmAnswer(false));
     }

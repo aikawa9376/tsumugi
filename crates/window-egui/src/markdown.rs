@@ -789,20 +789,25 @@ fn layout_line_with_math(
                     format.font_id = FontId::monospace(fs);
                     format.color = Color32::TRANSPARENT;
                     format.line_height = Some(fitted.y.max(base_line));
-                    let pad = if chars > 1 {
-                        format.extra_letter_spacing =
-                            ((fitted.x - base_w) / (chars - 1) as f32).max(0.0);
-                        1.5
+                    let (pad, spacing) = if chars > 1 {
+                        (1.5, ((fitted.x - base_w) / (chars - 1) as f32).max(0.01))
                     } else {
-                        ((fitted.x - base_w) * 0.5).max(1.5)
+                        (((fitted.x - base_w) * 0.5).max(1.5), 0.)
                     };
                     // Keep the exact source text in the galley so LabelSelectionState
-                    // copies the formula source when selected.
+                    // copies the formula source when selected. egui spaces the first
+                    // glyph of a section too, so that one stands by itself.
+                    let gapped = emoji::gapped(formula_src).0;
+                    let first = gapped.chars().next().map_or(0, char::len_utf8);
                     job.append(
-                        &emoji::gapped(formula_src).0,
+                        &gapped[..first],
                         std::mem::take(&mut gap).max(pad),
-                        format,
+                        format.clone(),
                     );
+                    if first < gapped.len() {
+                        format.extra_letter_spacing = spacing;
+                        job.append(&gapped[first..], 0., format);
+                    }
                     ready.push((a..b, picture, fitted));
                     gap = pad;
                 }

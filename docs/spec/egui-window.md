@@ -26,6 +26,12 @@ An agent's browser commands, the resting of hidden pages, annotating, grabbing
 and drawing on a page do there what they do in the old window. The card of a
 picked element lies over the live page, which takes no pointer meanwhile.
 
+A Mermaid block or a formula, in a conversation or a Markdown file, is drawn by
+one hidden Chromium page without network, which closes after a minute without
+use. Until its picture is there, and where it cannot be made, the source shows;
+a copied selection holds the source. Two shell variables or prices on a line
+are no formula.
+
 A diff shows its lines with their numbers and each comment under the line it
 ends at; one whose lines are gone is listed after the last. A comment is
 written in a box at its line. The details panel names each row with an icon in

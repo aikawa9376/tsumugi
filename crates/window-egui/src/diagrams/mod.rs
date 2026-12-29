@@ -37,6 +37,7 @@ pub struct Key {
 }
 
 impl Key {
+    #[cfg(test)]
     pub fn new(
         kind: Kind,
         source: impl Into<String>,
@@ -249,6 +250,8 @@ impl Service {
                         changed = true;
                     }
                     Ok(engine::Done::Failed { key, reason }) => {
+                        // It is told on one line.
+                        let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
                         self.pending.remove(&key);
                         let bytes = reason.len().max(64);
                         self.cache.insert(key, Entry::Failed(reason), bytes);
@@ -375,8 +378,10 @@ mod tests {
         let b = key(Kind::InlineMath, "x^2", 1.0);
         let c = key(Kind::DisplayMath, "x^3", 1.0);
         let d = key(Kind::DisplayMath, "x^2", 2.0);
-        let mut other = Palette::default();
-        other.background = tsumugi_term::Rgb::new(250, 250, 250);
+        let other = Palette {
+            background: tsumugi_term::Rgb::new(250, 250, 250),
+            ..Default::default()
+        };
         let e = Key::new(Kind::DisplayMath, "x^2", &other, 16.0, 1.0);
         assert_ne!(a, b);
         assert_ne!(a, c);

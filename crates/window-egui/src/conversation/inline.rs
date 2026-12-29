@@ -154,12 +154,15 @@ impl Ink {
                         let mut format = plain.clone();
                         format.font_id = FontId::monospace(1.0);
                         format.color = Color32::TRANSPARENT;
-                        format.extra_letter_spacing = (fitted.x - unit).max(0.0);
                         format.line_height = Some(fitted.y.max(base_line));
                         // Non-zero leading space prevents LayoutJob::append from merging two
                         // adjacent formula placeholders into one section.
                         let leading = std::mem::take(&mut room).max(1.5);
-                        job.append("\u{00A0}\u{00A0}", leading, format);
+                        job.append("\u{00A0}", leading, format.clone());
+                        // egui spaces the first glyph of a section too, so the
+                        // width goes between the two.
+                        format.extra_letter_spacing = (fitted.x - unit).max(0.01);
+                        job.append("\u{00A0}", 0., format);
                         let mid = formula_src.floor_char_boundary(formula_src.len() / 2);
                         bytes.push(start + a);
                         bytes.push(start + a + mid);
