@@ -2,13 +2,14 @@
 use dioxus::prelude::*;
 use tsumugi_core::attach::{Input, with_references};
 use tsumugi_core::msg::Msg;
-use tsumugi_core::settings::{Discretion, Settings, Tier};
+use tsumugi_core::settings::{Discretion, Tier};
 use tsumugi_core::tree::Place;
 use tsumugi_model::{
     EnvironmentId, LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId,
     markdown_issue_references,
 };
 use tsumugi_protocol::{Answer, Ask};
+use tsumugi_window_shared::issues::{priority_label, profile_called, tier_line};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, Hue};
@@ -205,7 +206,7 @@ fn IssueSheet(
     });
     use_effect(move || {
         if let Some(list) = &*selection_rows.read() {
-            list.reconcile(selection);
+            crate::bulk_issues::reconcile_list(list, selection);
         }
     });
     use_effect(move || {
@@ -380,14 +381,6 @@ fn IssueSheet(
                 }
             }
         }
-    }
-}
-
-fn priority_label(priority: Priority) -> &'static str {
-    match priority {
-        Priority::High => "High priority",
-        Priority::Normal => "Normal priority",
-        Priority::Low => "Low priority",
     }
 }
 
@@ -696,28 +689,6 @@ fn StartForm(
     }
 }
 
-/// The profile `profile` names, or the default one, by the name it has.
-fn profile_called(
-    profile: Option<&tsumugi_model::profile::ProfileId>,
-    settings: &Settings,
-) -> String {
-    profile.map_or("default profile".to_string(), |p| settings.profile_label(p))
-}
-
-/// What a tier starts, as the confirmation says it.
-fn tier_line(tier: Tier, settings: &Settings) -> String {
-    match settings.worker_tiers.resolve(tier) {
-        Ok(found) => {
-            let profile = profile_called(found.profile.as_ref(), settings);
-            match found.model.as_str() {
-                "" => format!("{profile}, its default model"),
-                model => format!("{profile}, {model}"),
-            }
-        }
-        Err(_) => "not defined".to_string(),
-    }
-}
-
 /// The confirmation before issues go to a leader: which issues, how many
 /// workers at once, what each tier runs and what the leader may decide.
 #[component]
@@ -826,6 +797,7 @@ fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIs
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_core::settings::Settings;
 
     #[test]
     fn the_confirmation_says_what_each_tier_runs_and_which_are_not_defined() {

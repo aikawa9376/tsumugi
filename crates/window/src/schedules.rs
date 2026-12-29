@@ -2,21 +2,14 @@
 //! sheet. Both list what each runs and when, how its last time ended and the
 //! switch that allows it to run, and make new ones with the same form.
 use dioxus::prelude::*;
-use tsumugi_core::host::Link;
 use tsumugi_core::schedules::{Draft, MODES, TRIGGERS, mode_label};
 pub(crate) use tsumugi_core::schedules::{Owner, of_bot};
 use tsumugi_model::{NewSchedule, Schedule, ScheduleTarget, time};
-use tsumugi_protocol::{Answer, Ask, BOT_SCHEDULE};
+use tsumugi_protocol::Ask;
+pub(crate) use tsumugi_window_shared::schedules::addresses_bots;
+use tsumugi_window_shared::schedules::{INTERVAL_RANGE, Rows, destinations, refusal, target_label};
 
 use crate::components::{Button, ConfirmInline};
-
-/// What an interval schedule takes, as [`Draft::schedule`] holds it to.
-const INTERVAL_RANGE: &str = "5 minutes to 24 hours";
-
-/// Whether the work host of `link` takes schedules that address a bot.
-pub(crate) fn addresses_bots(link: Option<&Link>) -> bool {
-    matches!(link, Some(Link::Ready { version }) if *version >= BOT_SCHEDULE)
-}
 
 #[component]
 pub(crate) fn Schedules(
@@ -42,61 +35,6 @@ pub(crate) fn Schedules(
             }
             ScheduleEditor { environment: environment.clone(), schedules, owner: Owner::Directory(dir) }
         }
-    }
-}
-
-fn destinations(tree: &tsumugi_model::Tree) -> Vec<(String, String)> {
-    tree.sessions()
-        .filter(|(_, session)| session.rest.is_none())
-        .filter_map(|(_, session)| Some((session.code.as_ref()?.to_string(), session.name.clone())))
-        .collect()
-}
-
-/// What the listed schedules have under way, apart from the form's.
-#[derive(Debug, Default)]
-struct Rows {
-    /// The schedule whose deletion is being asked about.
-    asking: Option<String>,
-    changing: bool,
-    /// The schedule whose change failed, and why.
-    failed: Option<(String, String)>,
-}
-
-impl Rows {
-    fn ask_delete(&mut self, id: String) {
-        self.failed = None;
-        self.asking = Some(id);
-    }
-
-    fn keep(&mut self) {
-        self.asking = None;
-    }
-
-    /// Whether a change may be sent: one at a time.
-    fn start(&mut self) -> bool {
-        if self.changing {
-            return false;
-        }
-        self.changing = true;
-        self.failed = None;
-        true
-    }
-
-    fn finish(&mut self, id: String, failed: Option<String>) {
-        self.changing = false;
-        if self.asking.as_ref() == Some(&id) {
-            self.asking = None;
-        }
-        self.failed = failed.map(|text| (id, text));
-    }
-}
-
-/// Why `answer` says a change was not made.
-fn refusal(answer: Answer) -> Option<String> {
-    match answer {
-        Answer::Done => None,
-        Answer::Failed { text } | Answer::Unconfirmed { text } => Some(text),
-        _ => Some("The work host did not confirm the schedule change".into()),
     }
 }
 
@@ -397,22 +335,6 @@ fn SchedulePicture(environment: tsumugi_model::EnvironmentId, id: String) -> Ele
     }
 }
 
-fn target_label(schedule: &Schedule, projects: &[tsumugi_model::project::Project]) -> String {
-    match &schedule.target {
-        ScheduleTarget::Queue => schedule.dir.display().to_string(),
-        ScheduleTarget::Session { code } => format!("wakes session {code}"),
-        ScheduleTarget::Tidy { .. } => "tidies a bot's memory".to_owned(),
-        ScheduleTarget::Bot { bot, mode } => {
-            let name = projects
-                .iter()
-                .flat_map(|project| &project.bots)
-                .find(|found| found.id == *bot)
-                .map_or(bot.as_str(), |found| &found.name);
-            format!("bot {name} ({})", mode.word())
-        }
-    }
-}
-
 /// A schedule's state: its word and the class it is drawn in.
 fn state(schedule: &Schedule) -> (&'static str, &'static str) {
     let (word, tone) = tsumugi_core::tone::schedule(schedule.enabled);
@@ -450,6 +372,8 @@ fn timing(schedule: &Schedule, now: u64) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_core::host::Link;
+    use tsumugi_protocol::BOT_SCHEDULE;
 
     #[test]
     fn only_running_sessions_with_codes_are_destinations() {
