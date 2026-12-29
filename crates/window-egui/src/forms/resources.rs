@@ -174,7 +174,7 @@ impl Form {
 pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
     let own = &state.view.hosts.environment;
     let told = |done: String| {
-        move |answer| {
+        move |answer: Answer| {
             vec![Msg::Notice(match answer {
                 Answer::Done => done,
                 Answer::Failed { text } | Answer::Unconfirmed { text } => text,
