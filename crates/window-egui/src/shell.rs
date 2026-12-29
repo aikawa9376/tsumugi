@@ -29,6 +29,7 @@ impl App {
         };
         chrome::header::show(ui, &mut draw);
         chrome::status_bar::show(ui, &self.state, &self.theme);
+        chrome::banner::show(ui, &mut draw);
         draw.state
             .terminals
             .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
