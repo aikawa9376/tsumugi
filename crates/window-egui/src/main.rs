@@ -162,7 +162,8 @@ impl eframe::App for App {
                             || self.state.view.sidebar.filtering
                             || self.state.view.overlays.rename.is_some(),
                     );
-                    skip_text = editing;
+                    // The letter it makes is spent, wherever the keys went.
+                    skip_text = true;
                     return false;
                 }
             }
