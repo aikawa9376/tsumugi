@@ -225,7 +225,7 @@ impl pane_router::Pane for Viewer {
         {
             return false;
         }
-        let area = ui.available_rect_before_wrap();
+        let area = crate::conversation::prompt(ui, id, tab, draw);
         if let Some(bg) = self
             .hub
             .0
