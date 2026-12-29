@@ -120,7 +120,7 @@ fn start(runtime: &Runtime, data: &Path) -> std::io::Result<UnixStream> {
         })
         .spawn()?;
     let mut handed_over = None;
-    let connected = accept(&listener, || {
+    let connected = accept(&listener, wayland(), || {
         // One that hands the window to the program of another window ends
         // well, and that one connects.
         match child.try_wait()? {
@@ -143,6 +143,7 @@ fn start(runtime: &Runtime, data: &Path) -> std::io::Result<UnixStream> {
 
 fn accept(
     listener: &UnixListener,
+    wayland: bool,
     mut running: impl FnMut() -> std::io::Result<()>,
 ) -> std::io::Result<UnixStream> {
     let started = Instant::now();
@@ -168,7 +169,7 @@ fn accept(
         Ok(Tell::Ready {
             protocol: PROTOCOL,
             wayland: backend,
-        }) if backend == wayland() => Ok(stream),
+        }) if backend == wayland => Ok(stream),
         Ok(Tell::Ready {
             protocol: PROTOCOL, ..
         }) => Err(std::io::Error::other(
@@ -458,16 +459,21 @@ mod tests {
     #[test]
     fn a_program_that_ends_before_it_connects_is_not_waited_for() {
         let (_place, listener, _) = listener();
-        let ended = accept(&listener, || Err(std::io::Error::other("it ended")));
+        let ended = accept(&listener, false, || Err(std::io::Error::other("it ended")));
         assert_eq!(ended.unwrap_err().to_string(), "it ended");
     }
 
     #[test]
-    fn a_program_of_another_version_is_refused() {
+    fn a_program_of_another_version_or_display_is_refused() {
         for (said, taken) in [
             (
-                format!("{{\"tell\":\"ready\",\"protocol\":{PROTOCOL}}}\n"),
+                format!("{{\"tell\":\"ready\",\"protocol\":{PROTOCOL},\"wayland\":false}}\n"),
                 true,
+            ),
+            // Its pages are of the other display.
+            (
+                format!("{{\"tell\":\"ready\",\"protocol\":{PROTOCOL},\"wayland\":true}}\n"),
+                false,
             ),
             ("{\"tell\":\"ready\",\"protocol\":0}\n".into(), false),
             ("{\"tell\":\"something\"}\n".into(), false),
@@ -475,7 +481,7 @@ mod tests {
             let (_place, listener, socket) = listener();
             let mut program = UnixStream::connect(socket).unwrap();
             program.write_all(said.as_bytes()).unwrap();
-            assert_eq!(accept(&listener, || Ok(())).is_ok(), taken, "{said}");
+            assert_eq!(accept(&listener, false, || Ok(())).is_ok(), taken, "{said}");
         }
     }
 

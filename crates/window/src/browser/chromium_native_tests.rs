@@ -1002,6 +1002,8 @@ fn chromium_receives_wheel_and_select_input_from_gtk() {
             && value(&*view, "!!document.getElementById('field')") == Some(true.into())
     });
     value(&*view, "document.body.style.height='3000px';1");
+    // A step that comes before the longer page is drawn has nowhere to go.
+    a_moment();
     let area = view.test_area().unwrap();
     let mut event = gdk::Event::new(EventType::Scroll);
     let raw = event.downcast_mut::<gdk::EventScroll>().unwrap().as_mut();

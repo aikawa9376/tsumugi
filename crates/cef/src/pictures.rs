@@ -130,7 +130,7 @@ mod tests {
         send(&mut out, &file, &crate::Tell::Closed { page: 1 }).unwrap();
         let mut files = VecDeque::new();
         let mut byte = [0];
-        while receive(&input, &mut byte, &mut files).unwrap() == 1 && byte != [b'\n'] {}
+        while receive(&input, &mut byte, &mut files).unwrap() == 1 && byte != *b"\n" {}
         let mut copy = files.pop_front().unwrap();
         assert!(valid(&copy, 4));
         assert!(!valid(&copy, 8));
