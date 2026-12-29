@@ -101,7 +101,7 @@ fn virtual_key(symbol: u32) -> i32 {
 }
 
 impl Keys {
-    fn input(&self, event: Input) {
+    pub(super) fn input(&self, event: Input) {
         self.ask(|page| Ask::Input { page, event })
     }
     fn mouse(&self, (x, y): (f64, f64), state: M, action: Mouse) {
@@ -216,6 +216,19 @@ pub(super) fn listen(area: &gtk::DrawingArea, keys: &Rc<Keys>) -> gtk::IMMultico
         let key = move |_: &gtk::DrawingArea, e: &gtk::gdk::EventKey| {
             let symbol = e.keyval();
             let code = virtual_key(*symbol);
+            if !up
+                && e.state().contains(M::CONTROL_MASK)
+                && !e.state().intersects(M::MOD1_MASK | M::SUPER_MASK)
+            {
+                match code {
+                    67 | 88 => target.copy_selection(),
+                    86 => {
+                        target.paste();
+                        return Stop;
+                    }
+                    _ => {}
+                }
+            }
             let text: String = match code {
                 13 => "\r".into(),
                 _ => symbol
@@ -281,4 +294,27 @@ fn caret(text: &str, position: i32) -> u32 {
 fn ime_offsets_count_surrogate_pairs_twice() {
     assert_eq!(caret("あ𠮷い", 2), 3);
     assert_eq!(caret("あ", -1), 0);
+}
+
+impl Keys {
+    pub(super) fn copy_selection(&self) {
+        let selected = self.selection.borrow();
+        if !selected.is_empty() {
+            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&selected)
+        }
+    }
+
+    pub(super) fn paste(&self) {
+        let Some((link, page)) = self.page.borrow().clone() else {
+            return;
+        };
+        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(move |_, text| {
+            if let (Some(link), Some(text)) = (link.upgrade(), text) {
+                link.ask(&Ask::Input {
+                    page,
+                    event: Input::Commit(text.into()),
+                })
+            }
+        });
+    }
 }

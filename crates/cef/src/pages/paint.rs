@@ -105,6 +105,17 @@ wrap_render_handler! {
                 1
             }).unwrap_or(0)
         }
+        fn on_text_selection_changed(&self,_browser:Option<&mut Browser>,text:Option<&CefString>,_range:Option<&Range>){
+            self.own.surface(tsumugi_cef::Surface::Selection(text.map(CefString::to_string).unwrap_or_default()));
+        }
+        fn start_dragging(&self,_browser:Option<&mut Browser>,data:Option<&mut DragData>,_allowed:DragOperationsMask,x:i32,y:i32)->i32{
+            let Some(data)=data else{return 0};
+            let text=CefString::from(&data.fragment_text()).to_string();
+            let url=CefString::from(&data.link_url()).to_string();
+            if text.is_empty() && url.is_empty(){return 0}
+            self.own.surface(tsumugi_cef::Surface::Drag(tsumugi_cef::Content{text,url,files:Vec::new()},[x,y]));
+            1
+        }
         fn on_popup_show(&self,_browser:Option<&mut Browser>,show:i32){
             if show==0{self.own.surface(tsumugi_cef::Surface::Popup(None));}
         }
@@ -146,6 +157,7 @@ pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
     use tsumugi_cef::{Input, Mouse};
     match event {
         Input::Reply { .. } => {}
+        Input::Drag(event) => drag(host, event),
         Input::Commit(text) => host.ime_commit_text(Some(&CefString::from(text.as_str())), None, 0),
         Input::Preedit { text, caret } => {
             if text.is_empty() {
@@ -233,6 +245,36 @@ pub(super) fn input(host: &BrowserHost, event: tsumugi_cef::Input) {
                     host.send_key_event(Some(&event));
                 }
             }
+        }
+    }
+}
+
+fn drag(host: &BrowserHost, event: tsumugi_cef::Drag) {
+    use tsumugi_cef::Drag;
+    let copy = DragOperationsMask::from(sys::cef_drag_operations_mask_t::DRAG_OPERATION_COPY);
+    let mouse = |[x, y]| MouseEvent { x, y, modifiers: 0 };
+    match event {
+        Drag::Enter(content, at) => {
+            let Some(mut data) = drag_data_create() else {
+                return;
+            };
+            if !content.text.is_empty() {
+                data.set_fragment_text(Some(&CefString::from(content.text.as_str())))
+            }
+            if !content.url.is_empty() {
+                data.set_link_url(Some(&CefString::from(content.url.as_str())))
+            }
+            for name in content.files {
+                data.add_file(Some(&CefString::from(name.as_str())), None)
+            }
+            host.drag_target_drag_enter(Some(&mut data), Some(&mouse(at)), copy);
+        }
+        Drag::Over(at) => host.drag_target_drag_over(Some(&mouse(at)), copy),
+        Drag::Leave => host.drag_target_drag_leave(),
+        Drag::Drop(at) => host.drag_target_drop(Some(&mouse(at))),
+        Drag::End([x, y], ok) => {
+            host.drag_source_ended_at(x, y, if ok { copy } else { Default::default() });
+            host.drag_source_system_drag_ended();
         }
     }
 }

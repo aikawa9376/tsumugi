@@ -13,6 +13,7 @@ use tsumugi_cef::{Ask, PageId};
 
 use super::link::Link;
 mod dialogs;
+mod drag;
 mod input;
 
 #[link(name = "gdk-3")]
@@ -105,6 +106,8 @@ pub(super) struct Host {
 /// Who has the keys, and whom to tell.
 #[derive(Default)]
 struct Keys {
+    selection: RefCell<String>,
+    drag: drag::Source,
     popup: Cell<Option<([i32; 4], [i32; 2])>>,
     page: RefCell<Option<(Weak<Link>, PageId)>>,
     /// Whether the page was given the keys, or took them.
@@ -384,6 +387,7 @@ impl Host {
     fn windowless(area: gtk::DrawingArea) -> Self {
         let surfaces = Rc::new(RefCell::new(Surfaces::default()));
         let keys = Rc::new(Keys::default());
+        drag::listen(&area, &keys);
         let im = input::listen(&area, &keys);
         let layers = surfaces.clone();
         area.connect_unmap(move |_| {
@@ -498,6 +502,8 @@ impl Host {
     pub fn event(&self, event: tsumugi_cef::Surface) {
         use tsumugi_cef::Surface;
         match event {
+            Surface::Selection(text) => *self.keys.selection.borrow_mut() = text,
+            Surface::Drag(content, at) => drag::start(&self.area, &self.keys, content, at),
             Surface::Cursor(name) => {
                 if let Some(window) = self.area.window() {
                     let display = self.area.display();

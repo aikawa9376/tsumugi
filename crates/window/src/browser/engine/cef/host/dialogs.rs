@@ -2,7 +2,7 @@ use super::*;
 use gtk::{ButtonsType, DialogFlags, ResponseType, gdk};
 use tsumugi_cef::{Input, Reply, Surface};
 
-pub(super) fn show(area: &gtk::DrawingArea, keys: &Keys, event: Surface) {
+pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
     let Some((link, page)) = keys.page.borrow().clone() else {
         return;
     };
@@ -132,7 +132,16 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Keys, event: Surface) {
                 item.connect_activate(move |_| chosen.set(Some(command)));
                 menu.append(&item);
             }
+            let keys = keys.clone();
             menu.connect_selection_done(move |menu| {
+                match choice.get() {
+                    Some(112 | 113) => keys.copy_selection(),
+                    Some(114 | 115) => {
+                        choice.set(None);
+                        keys.paste();
+                    }
+                    _ => {}
+                }
                 respond(id, Reply::Command(choice.get()));
                 menu.detach();
             });

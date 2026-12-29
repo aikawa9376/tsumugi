@@ -34,6 +34,7 @@ pub type PageId = u64;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Input {
+    Drag(Drag),
     Reply {
         id: u64,
         reply: Reply,
@@ -61,6 +62,22 @@ pub enum Mouse {
     Move { leave: bool },
     Click { button: u32, up: bool, count: i32 },
     Wheel([i32; 2]),
+}
+
+#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Content {
+    pub text: String,
+    pub url: String,
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Drag {
+    Enter(Content, [i32; 2]),
+    Over([i32; 2]),
+    Leave,
+    Drop([i32; 2]),
+    End([i32; 2], bool),
 }
 
 /// What the window asks.
@@ -202,6 +219,8 @@ pub enum Reply {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Surface {
+    Selection(String),
+    Drag(Content, [i32; 2]),
     Cursor(String),
     Tooltip(String),
     Fullscreen(bool),
