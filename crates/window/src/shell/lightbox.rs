@@ -167,7 +167,22 @@ fn LightboxImage(thing: Tab, name: String) -> Element {
     let gallery = ui.local.gallery;
     let app = ui.app;
     let request = file_request(&thing);
+    let thing_for_stamp = thing.clone();
+    let stamp = use_memo(move || {
+        let Tab::Viewer(environment, path) = &thing_for_stamp else {
+            return None;
+        };
+        app.readings
+            .read()
+            .get(environment)?
+            .sessions
+            .values()
+            .filter_map(|s| s.transcript.as_ref())
+            .flat_map(|read| &read.pictures)
+            .find_map(|picture| picture.stamps.get(path).copied())
+    });
     let file = use_resource(move || {
+        let _ = stamp();
         let request = request.clone();
         async move {
             let (environment, ask) = request?;

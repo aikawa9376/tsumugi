@@ -242,27 +242,46 @@ pub(crate) fn AttachButton(input: Input, #[props(default)] disabled: bool) -> El
     }
 }
 
-/// The thumbnails of the images in `paths`, which the work host of
-/// `environment` draws small, by path; none yet for one asked.
+fn request_thumb(
+    wanted: &mut HashMap<PathBuf, Option<u64>>,
+    path: &Path,
+    stamp: Option<u64>,
+) -> bool {
+    wanted.insert(path.to_owned(), stamp) != Some(stamp)
+}
+
 pub(crate) fn use_thumbs(
     environment: EnvironmentId,
     paths: Vec<PathBuf>,
 ) -> Signal<HashMap<PathBuf, Option<Arc<str>>>> {
+    use_picture_thumbs(
+        environment,
+        paths.into_iter().map(|path| (path, None)).collect(),
+    )
+}
+
+/// Keep the last displayed URL separate from the requested version so a
+/// replacement never blanks the thumbnail while the host is drawing it.
+pub(crate) fn use_picture_thumbs(
+    environment: EnvironmentId,
+    paths: Vec<(PathBuf, Option<u64>)>,
+) -> Signal<HashMap<PathBuf, Option<Arc<str>>>> {
     let app = use_context::<AppCtx>();
     let mut thumbs = use_signal(HashMap::<PathBuf, Option<Arc<str>>>::new);
-    let mut wanted = use_signal(|| (environment.clone(), Vec::new()));
+    let mut wanted = use_signal(|| (environment.clone(), HashMap::new()));
     use_effect(use_reactive(
         (&paths, &environment),
         move |(paths, environment)| {
-            // The same path is another picture on another machine.
             let moved = wanted.peek().0 != environment;
-            wanted.set((environment.clone(), paths.clone()));
-            let old = |path: &PathBuf| moved || !paths.contains(path);
+            let paths: HashMap<_, _> = paths.into_iter().collect();
+            let old = |path: &PathBuf| moved || !paths.contains_key(path);
             if thumbs.peek().keys().any(old) {
                 thumbs.write().retain(|path, _| !old(path));
             }
-            for path in paths {
-                if thumbs.peek().contains_key(&path) {
+            wanted.write().0 = environment.clone();
+            wanted.write().1.retain(|path, _| !old(path));
+            for (path, stamp) in paths {
+                if !request_thumb(&mut wanted.write().1, &path, stamp) {
                     continue;
                 }
                 let asked = app.ask_in(
@@ -280,7 +299,7 @@ pub(crate) fn use_thumbs(
                     };
                     let shown = {
                         let now = wanted.peek();
-                        now.0 == environment && now.1.contains(&path)
+                        now.0 == environment && now.1.get(&path) == Some(&stamp)
                     };
                     if shown {
                         thumbs.write().insert(path, url);

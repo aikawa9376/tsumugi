@@ -33,6 +33,7 @@ pub fn kept(dir: &Path, pictures: Pictures) -> Vec<MessagePictures> {
         .by_message
         .into_iter()
         .map(|(message, names)| MessagePictures {
+            stamps: Default::default(),
             message,
             paths: names.into_iter().map(|name| dir.join(name)).collect(),
         })

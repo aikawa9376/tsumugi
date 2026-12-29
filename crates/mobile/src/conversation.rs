@@ -45,6 +45,7 @@ pub enum ConversationPart {
         /// The pictures the message carried, as the paths the work host
         /// keeps them at; the app asks for each by its path.
         pictures: Vec<String>,
+        picture_stamps: std::collections::HashMap<String, u64>,
     },
     Plan {
         index: u32,
@@ -70,6 +71,7 @@ pub enum ConversationPart {
         items: Vec<RunItem>,
         /// The pictures its calls looked at, as a message's are told.
         pictures: Vec<String>,
+        picture_stamps: std::collections::HashMap<String, u64>,
     },
 }
 
@@ -244,6 +246,7 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
                 text: m.text.clone(),
                 at_ms: m.at_ms,
                 pictures: Vec::new(),
+                picture_stamps: Default::default(),
             },
             Part::Plan(i, tool, steps) => ConversationPart::Plan {
                 index: *i as u32,
@@ -280,35 +283,46 @@ pub fn with_pictures(
     parts: &mut [ConversationPart],
     pictures: &[tsumugi_protocol::MessagePictures],
 ) {
-    let of = |index: u32| {
-        pictures
-            .iter()
-            .filter(move |p| p.message == index as usize)
-            .flat_map(|p| &p.paths)
-            .map(|path| path.to_string_lossy().into_owned())
-    };
+    let by_message: std::collections::HashMap<_, _> =
+        pictures.iter().map(|p| (p.message, p)).collect();
     for part in parts {
-        match part {
+        let (indices, paths, stamps) = match part {
             ConversationPart::Said {
                 index,
-                pictures: own,
+                pictures,
+                picture_stamps,
                 ..
-            } => *own = of(*index).collect(),
+            } => (vec![*index], pictures, picture_stamps),
             ConversationPart::Work {
                 items,
-                pictures: own,
+                pictures,
+                picture_stamps,
                 ..
-            } if !pictures.is_empty() => {
-                *own = items
+            } => (
+                items
                     .iter()
                     .filter_map(|item| match item {
                         RunItem::Call { call } => Some(call.index),
                         RunItem::Thought { .. } => None,
                     })
-                    .flat_map(of)
-                    .collect();
+                    .collect(),
+                pictures,
+                picture_stamps,
+            ),
+            _ => continue,
+        };
+        paths.clear();
+        stamps.clear();
+        for index in indices {
+            if let Some(message) = by_message.get(&(index as usize)) {
+                for (path, stamp) in message.keys() {
+                    let path = path.to_string_lossy().into_owned();
+                    if let Some(stamp) = stamp {
+                        stamps.insert(path.clone(), stamp);
+                    }
+                    paths.push(path);
+                }
             }
-            _ => {}
         }
     }
 }
@@ -371,6 +385,7 @@ fn run(work: &[(usize, &Message)], live: bool) -> ConversationPart {
         heading,
         items,
         pictures: Vec::new(),
+        picture_stamps: Default::default(),
     }
 }
 

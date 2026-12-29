@@ -65,13 +65,13 @@ pub(crate) fn ConversationScreen(
         read.read()
             .iter()
             .flat_map(|r| &r.pictures)
-            .flat_map(|p| &p.paths)
-            .cloned()
+            .flat_map(|p| p.keys())
+            .map(|(path, stamp)| (path.clone(), stamp))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>()
     });
-    let thumbs = crate::attach::use_thumbs(tab.environment().clone(), paths());
+    let thumbs = crate::attach::use_picture_thumbs(tab.environment().clone(), paths());
     let issue_numbers = use_memo(use_reactive((tab.environment(),), move |(environment,)| {
         app.hosts
             .read()
