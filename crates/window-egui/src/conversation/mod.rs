@@ -28,7 +28,8 @@ pub type Recall = (Tab, bool, Vec<String>);
 /// Whether keys go to the prompt's Neovim through the core.
 pub fn types(state: &State) -> bool {
     let view = &state.view;
-    view.content.focus == content::Area::Prompt
+    !view.floating.focused
+        && view.content.focus == content::Area::Prompt
         && !view.tree.filtering
         && !view.sidebar.filtering
         && view.overlays.rename.is_none()
@@ -40,6 +41,12 @@ pub fn types(state: &State) -> bool {
 /// The user's input while the prompt's Neovim has the keys.
 pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut bool) -> bool {
     let paired = std::mem::take(pairs);
+    if state.view.floating.focused
+        && let Some(tab) = tsumugi_core::floating::shown(&state.view)
+    {
+        *pairs = paired;
+        return crate::terminal::floating_input(state, &tab, event, out, pairs);
+    }
     if !types(state) {
         return false;
     }

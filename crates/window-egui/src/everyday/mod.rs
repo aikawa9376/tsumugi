@@ -55,6 +55,28 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::StartFloating { environment } => {
+                crate::terminal::start_floating(state, environment, out)
+            }
+            Effect::FloatingKey(_) | Effect::FloatingText { .. } => {
+                if let Some(p) = tsumugi_core::floating::shown(&state.view)
+                    .and_then(|t| state.terminals.live(&t))
+                {
+                    match effect {
+                        Effect::FloatingKey(k) => {
+                            p.key(&k);
+                        }
+                        Effect::FloatingText { text, pasted } => {
+                            if pasted {
+                                p.paste(&text)
+                            } else {
+                                p.type_text(&text)
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
             Effect::NewBotChat {
                 environment,
                 id,
@@ -181,6 +203,7 @@ impl Part for Stage {
         if let Some(layout) = self.layout.take() {
             layout.save(&path("layout.json"));
         }
+        crate::terminal::panel(ctx, draw);
         self.alerts.show(ctx, draw.state);
         self.plus = ctx
             .data(|d| d.get_temp(attachments::anchor()))

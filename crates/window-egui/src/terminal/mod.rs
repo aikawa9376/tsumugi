@@ -1,5 +1,8 @@
 mod demo;
+mod floating;
 pub use demo::Demo;
+pub(crate) use floating::{panel, start_floating, started};
+pub(crate) use keys::input as floating_input;
 pub(crate) mod gpu;
 mod grid;
 mod keys;
@@ -253,7 +256,10 @@ impl pane_router::Pane for Viewer {
                 egui::Color32::from_rgb(bg.r, bg.g, bg.b),
             );
         }
-        self.hub.0.borrow_mut().show(ui, area, id, tab, n, draw)
+        self.hub
+            .0
+            .borrow_mut()
+            .show(ui, area, Some(id), tab, n, draw)
     }
 }
 
@@ -267,7 +273,7 @@ impl Store {
         &mut self,
         ui: &mut egui::Ui,
         area: Rect,
-        id: WindowId,
+        id: Option<WindowId>,
         tab: &Tab,
         n: u128,
         draw: &mut crate::sidebar::Draw<'_>,
@@ -366,9 +372,13 @@ impl Store {
             p.set_palette(&s.palette);
             e.palette = s.palette.clone();
         }
-        let focused = view.content.windows.focused_window() == Some(id)
-            && view.content.focus == Area::Console
-            && tsumugi_core::overlay::holder(view).is_none();
+        let focused = (if let Some(id) = id {
+            view.content.windows.focused_window() == Some(id)
+                && view.content.focus == Area::Console
+                && !view.floating.focused
+        } else {
+            view.floating.focused
+        }) && tsumugi_core::overlay::holder(view).is_none();
         if !focused && !e.preedit.is_empty() {
             e.compose(String::new());
         }
@@ -528,7 +538,7 @@ impl Entry {
         &mut self,
         ui: &mut egui::Ui,
         rect: Rect,
-        id: WindowId,
+        id: Option<WindowId>,
         out: &mut Vec<Msg>,
         p: &Pane,
         size: Size,
@@ -547,7 +557,11 @@ impl Entry {
             )
         };
         if r.clicked() || r.drag_started() {
-            out.extend([Msg::WindowFocus(id), Msg::Focus(Area::Console)]);
+            if let Some(id) = id {
+                out.extend([Msg::WindowFocus(id), Msg::Focus(Area::Console)]);
+            } else {
+                out.push(Msg::FloatingFocus);
+            }
             self.selection = None;
         }
         if r.drag_started() {

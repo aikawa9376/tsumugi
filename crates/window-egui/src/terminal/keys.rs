@@ -105,7 +105,7 @@ pub fn key(event: &Event, out: &mut Vec<Msg>, pairs: &mut bool, paired: bool) ->
     true
 }
 
-pub(super) fn input(
+pub(crate) fn input(
     state: &State,
     tab: &Tab,
     event: &Event,
@@ -114,12 +114,12 @@ pub(super) fn input(
 ) -> bool {
     let view = &state.view;
     let paired = std::mem::take(paired_text);
-    if view.content.focus != Area::Console
-        || target(view) != Some(tab)
-        || view.tree.filtering
-        || view.sidebar.filtering
-        || view.overlays.rename.is_some()
-        || view.floating.focused
+    if !view.floating.focused
+        && (view.content.focus != Area::Console
+            || target(view) != Some(tab)
+            || view.tree.filtering
+            || view.sidebar.filtering
+            || view.overlays.rename.is_some())
     {
         return false;
     }
@@ -196,7 +196,8 @@ pub(super) fn clipboard(k: egui::Key, m: egui::Modifiers, terminal: bool) -> Opt
 }
 
 pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, editing: bool) {
-    let terminal = crate::conversation::types(state)
+    let terminal = state.view.floating.focused
+        || crate::conversation::types(state)
         || !editing
             && state.view.content.focus == Area::Console
             && target(&state.view).is_some()

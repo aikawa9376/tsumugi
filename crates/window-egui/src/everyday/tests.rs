@@ -70,3 +70,18 @@ fn a_busy_home_chat_requires_confirmation() {
     );
     assert!(matches!(msg.as_slice(), [Msg::Confirm(_)]));
 }
+
+#[test]
+fn a_failed_floating_start_releases_the_pending_request() {
+    let msgs = crate::terminal::started(
+        Default::default(),
+        true,
+        Answer::Failed {
+            text: "offline".into(),
+        },
+    );
+    assert!(matches!(
+        msgs.as_slice(),
+        [Msg::FloatingFailed { .. }, Msg::Notice(_)]
+    ));
+}
