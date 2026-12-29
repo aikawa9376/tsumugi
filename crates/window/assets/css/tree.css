@@ -69,7 +69,7 @@
 .tree-summary { display: inline-flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px; height: 18px; overflow: hidden; max-width: 65%; min-width: 0; }
 .tree-summary .tree-total { order: 1; }
 .tree-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font: 500 var(--ui-font-caption)/18px var(--sans); font-variant-numeric: tabular-nums; }
-.tree-total { color: var(--text-2); background: var(--raised); }
+.tree-total { color: var(--text-2); }
 /* The environments the tree is not at stand back, so the one at hand reads first. */
 .list-row.elsewhere { opacity: 0.55; }
 /* A pull request's or an issue's title gives way last: who opened it shrinks first. */

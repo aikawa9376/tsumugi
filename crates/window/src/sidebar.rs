@@ -530,6 +530,12 @@ mod tests {
     }
 
     #[test]
+    fn tree_totals_leave_the_row_background_visible() {
+        let css = include_str!("../assets/css/tree.css");
+        assert!(css.contains(".tree-total { color: var(--text-2); }"));
+    }
+
+    #[test]
     fn card_selection_overrides_waiting_and_shown_with_only_a_fill() {
         let css = include_str!("../assets/css/tree.css");
         let mut rules = css.lines();
