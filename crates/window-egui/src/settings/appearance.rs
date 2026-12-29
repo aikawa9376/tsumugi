@@ -56,8 +56,14 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     );
     let dir = &made.themes_dir;
     let error_id = Id::unique("themes folder");
-    row(ui, theme, "Themes folder", &tilde(dir, &home()), |ui| {
-        let listed = !dir.as_os_str().is_empty();
+    let remote = cx.draw.state.is_remote(cx.env);
+    let shown = if remote {
+        dir.display().to_string()
+    } else {
+        tilde(dir, &home())
+    };
+    row(ui, theme, "Themes folder", &shown, |ui| {
+        let listed = !remote && !dir.as_os_str().is_empty();
         if button(ui, theme, Weight::Plain, "Open", listed) {
             let opened = std::fs::create_dir_all(dir)
                 .map_err(|e| e.to_string())

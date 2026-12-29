@@ -14,6 +14,7 @@ pub struct About {
     /// The Neovim the prompt and the console's reader run, which a report of
     /// a problem with them needs as much as tsumugi's own version.
     neovim: Option<String>,
+    version: String,
     asked: bool,
     failed: Option<String>,
 }
@@ -23,6 +24,14 @@ impl Default for About {
         Self {
             answers: mpsc::channel(),
             neovim: None,
+            version: format!(
+                "Version {}",
+                std::env::var("TSUMUGI_WINDOW_BUILD").unwrap_or_else(|_| concat!(
+                    "tsumugi ",
+                    env!("CARGO_PKG_VERSION")
+                )
+                .into())
+            ),
             asked: false,
             failed: None,
         }
@@ -42,6 +51,38 @@ pub fn open_file(path: &Path, starter: &str) -> Result<(), String> {
     open_path(path)
 }
 
+fn logo(ui: &mut Ui) {
+    use resvg::{tiny_skia, usvg};
+    let px = (88. * ui.ctx().pixels_per_point()).round() as u32;
+    let id = ui.make_persistent_id(("brand", px));
+    let logo = ui
+        .data(|data| data.get_temp::<egui::TextureHandle>(id))
+        .or_else(|| {
+            let tree = usvg::Tree::from_str(
+                include_str!("../../../../assets/logo/tsumugi-icon.svg"),
+                &usvg::Options::default(),
+            )
+            .ok()?;
+            let mut image = tiny_skia::Pixmap::new(px, px)?;
+            let scale = px as f32 / tree.size().width();
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::from_scale(scale, scale),
+                &mut image.as_mut(),
+            );
+            let texture = ui.ctx().load_texture(
+                "Tsumugi",
+                egui::ColorImage::from_rgba_premultiplied([px as usize; 2], image.data()),
+                Default::default(),
+            );
+            ui.data_mut(|data| data.insert_temp(id, texture.clone()));
+            Some(texture)
+        });
+    if let Some(tex) = logo {
+        ui.image((tex.id(), egui::vec2(88., 88.)));
+    }
+}
+
 impl About {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_, '_>) {
         let theme = cx.theme();
@@ -56,30 +97,48 @@ impl About {
         if let Ok(version) = self.answers.1.try_recv() {
             self.neovim = Some(version);
         }
-        ui.label(RichText::new("Tsumugi").font(crate::theme::bold(24.)));
-        note(ui, theme, concat!("Version ", env!("CARGO_PKG_VERSION")));
-        note(ui, theme, self.neovim.as_deref().unwrap_or("Neovim …"));
-        note(
-            ui,
-            theme,
-            "An Agent Workspace for people who live in Vim: drive any coding agent in its own terminal interface, by hand and the way you edit.",
-        );
+        ui.vertical_centered(|ui| {
+            logo(ui);
+            ui.label(RichText::new("Tsumugi").font(crate::theme::bold(24.)));
+            note(ui, theme, &self.version);
+            note(ui, theme, self.neovim.as_deref().unwrap_or("Neovim …"));
+            let tagline = concat!(
+                "An Agent Workspace for people who live in Vim: drive any coding agent ",
+                "in its own terminal interface, by hand and the way you edit.",
+            );
+            note(ui, theme, tagline);
+        });
         section(ui, theme, "Files");
         let work = cx.draw.state.view.hosts.work(cx.env);
         let settings = work.and_then(|work| work.config.settings.as_ref());
         let files = [
-            ("Settings", settings.map(|f| f.path.clone()), ""),
-            ("Key bindings", Some(keys_path()), client_keys::STARTER),
+            (
+                "Settings",
+                settings.map(|f| f.path.clone()),
+                "",
+                cx.draw.state.is_remote(cx.env),
+            ),
+            (
+                "Key bindings",
+                Some(keys_path()),
+                client_keys::STARTER,
+                false,
+            ),
         ];
-        for (name, path, starter) in files {
+        for (name, path, starter, remote) in files {
             let Some(path) = path else {
                 continue;
             };
             let (mut open, mut reveal) = (false, false);
             ui.push_id(name, |ui| {
-                parts::row(ui, theme, name, &tilde(&path, &home()), |ui| {
-                    reveal = button(ui, theme, Weight::Plain, "Show in file manager", true);
-                    open = button(ui, theme, Weight::Plain, "Open", true);
+                let shown = if remote {
+                    path.display().to_string()
+                } else {
+                    tilde(&path, &home())
+                };
+                parts::row(ui, theme, name, &shown, |ui| {
+                    reveal = button(ui, theme, Weight::Plain, "Show in file manager", !remote);
+                    open = button(ui, theme, Weight::Plain, "Open", !remote);
                 });
             });
             if open {
