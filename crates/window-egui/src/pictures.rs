@@ -152,7 +152,9 @@ impl Pictures {
                 .replace("stroke-width=\"2\"", "stroke-width=\"1.5\"");
             let drawn = raster(&svg, px).expect("embedded icon");
             let pixels = drawn
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|p| Color32::from_white_alpha(p[3]))
                 .collect();
             ui.ctx().load_texture(
