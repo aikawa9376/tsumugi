@@ -76,6 +76,7 @@ pub(super) async fn watch(mut watched: Watched) {
         let requests = crate::approvals::secret_requests();
         match read_cached(&daemon, &watched.inputs(), &mut claude).await {
             Ok((mut sessions, terminals)) => {
+                crate::delegation::store::follow_consults(&mut sessions);
                 let active: Vec<_> = sessions
                     .iter()
                     .filter(|s| s.rest.is_none())

@@ -1,4 +1,90 @@
 use super::*;
+use std::collections::{HashMap, HashSet};
+use tsumugi_model::State;
+
+// Delivery and listing use different connections. A restart loses the turn,
+// so a consultation must not survive in either the database or terminal tags.
+static CONSULTS: LazyLock<Mutex<HashMap<SessionId, Consultation>>> =
+    LazyLock::new(Default::default);
+
+struct Consultation {
+    sender: SessionId,
+    delivered_ms: u64,
+    started: bool,
+}
+
+pub(crate) fn clear_consult(id: SessionId) {
+    CONSULTS.lock().unwrap().remove(&id);
+}
+
+pub(crate) fn follow_consults(sessions: &mut [tsumugi_model::Session]) {
+    let mut consults = CONSULTS.lock().unwrap();
+    if consults.is_empty() {
+        for session in sessions {
+            session.consulting_for = None;
+        }
+        return;
+    }
+    let live: HashSet<_> = sessions
+        .iter()
+        .filter(|s| s.rest.is_none())
+        .filter_map(|s| s.delegation)
+        .collect();
+    consults.retain(|chat, turn| live.contains(chat) && live.contains(&turn.sender));
+    for session in sessions.iter_mut().filter(|s| s.home_chat.is_some()) {
+        session.consulting_for = None;
+        let Some(id) = session.delegation else {
+            continue;
+        };
+        let Some(turn) = consults.get_mut(&id) else {
+            continue;
+        };
+        if session
+            .last_input_ms
+            .is_some_and(|at| at >= turn.delivered_ms)
+        {
+            consults.remove(&id);
+            continue;
+        }
+        match session.state {
+            State::Starting | State::Working | State::Background | State::Waiting(_) => {
+                turn.started = true;
+                session.consulting_for = Some(turn.sender);
+            }
+            // The first listing after a handoff can still show the previous idle prompt.
+            State::Idle | State::Done | State::Awaiting
+                if !turn.started && now_ms().saturating_sub(turn.delivered_ms) < 30_000 => {}
+            _ => {
+                consults.remove(&id);
+            }
+        }
+    }
+}
+
+pub(super) fn consultation(db: &Connection, id: MessageId) -> Result<Option<SessionId>> {
+    let sender: Option<String> = db
+        .query_row(
+            "SELECT sender FROM messages JOIN sessions ON sessions.id = messages.recipient
+         WHERE messages.id = ?1 AND messages.kind = 'consult' AND sessions.home_chat IS NOT NULL",
+            [id.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    sender
+        .map(|s| s.parse().map_err(Error::storage))
+        .transpose()
+}
+
+pub(super) fn begin_consult(recipient: SessionId, sender: SessionId) {
+    CONSULTS.lock().unwrap().insert(
+        recipient,
+        Consultation {
+            sender,
+            delivered_ms: now_ms(),
+            started: false,
+        },
+    );
+}
 
 impl Store {
     pub fn send(&mut self, from: SessionId, to: SessionId, body: &str) -> Result<MessageId> {
@@ -131,8 +217,11 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
+        let mut consult = None;
         if let Some(recipient) = recipient {
-            budget::note_delivery(&transaction, recipient.parse().map_err(Error::storage)?)?;
+            let recipient = recipient.parse().map_err(Error::storage)?;
+            budget::note_delivery(&transaction, recipient)?;
+            consult = consultation(&transaction, id)?.map(|sender| (recipient, sender));
         } else if let Some(expected) = expected
             && !transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?1 AND recipient = ?2)",
@@ -146,6 +235,9 @@ impl Store {
             ));
         }
         transaction.commit()?;
+        if let Some((recipient, sender)) = consult {
+            begin_consult(recipient, sender);
+        }
         self.reservations.remove(&id);
         Ok(())
     }
@@ -273,14 +365,17 @@ pub(super) fn waiting_message(
     let first = budget
         .and_then(|budget| budget.continuation)
         .map(|id| id.to_string());
+    // A second consult waits for its own turn. Replies must still get through
+    // while the current consultant waits on another session.
+    let consulting = CONSULTS.lock().unwrap().contains_key(&recipient);
     let next = connection
         .query_row(
             &format!(
                 "SELECT {MESSAGE_COLUMNS} FROM messages WHERE recipient = ?1 AND delivered = 0
-                 AND kind != 'bot_prompt'
+                 AND kind != 'bot_prompt' AND (NOT ?3 OR kind != 'consult')
                  ORDER BY (id IS ?2) DESC, seq LIMIT 1"
             ),
-            params![recipient.to_string(), first],
+            params![recipient.to_string(), first, consulting],
             read_message,
         )
         .optional()?

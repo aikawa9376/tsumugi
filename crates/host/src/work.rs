@@ -168,11 +168,16 @@ impl Work {
                     (session.state == State::Done && session.rest.is_none())
                         .then(|| replies.contains(&session.id))
                 }),
-                parent: listed
-                    .tree
-                    .holder(session)
-                    .or_else(|| listed.tree.opener(session))
-                    .map(|parent| parent.id.clone()),
+                parent: if session.home_chat.is_some() {
+                    None
+                } else {
+                    listed
+                        .tree
+                        .holder(session)
+                        .or_else(|| listed.tree.opener(session))
+                        .map(|parent| parent.id.clone())
+                },
+                consulting_for: listed.tree.consulting_for(session).map(|s| s.id.clone()),
                 requester: session.requester.clone(),
                 question: None,
                 question_agent: None,

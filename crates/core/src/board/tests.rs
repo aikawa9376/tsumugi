@@ -761,3 +761,25 @@ fn space_reviews_a_running_task_against_its_base() {
         )
     );
 }
+
+#[test]
+fn a_home_chat_groups_only_with_its_current_consultation() {
+    let lead = SessionId::new();
+    for consulting in [false, true] {
+        let mut chat = session("chat").parent(lead).state(State::Working).build();
+        chat.home_chat = Some("bot".into());
+        chat.consulting_for = consulting.then_some(lead);
+        let run = Scenario::new().event(listing([
+            session("lead")
+                .delegation(lead)
+                .state(State::Working)
+                .build(),
+            chat,
+        ]));
+        let run = perform(run, Action::BoardGroup);
+        assert_eq!(
+            ids(&run, Lane::Working).len(),
+            if consulting { 1 } else { 2 }
+        );
+    }
+}

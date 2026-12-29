@@ -848,3 +848,69 @@ fn waking_transfers_only_unread_mail_with_the_worker_in_one_transaction() {
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].id, read);
 }
+
+#[test]
+fn a_home_chat_consults_for_one_sender_per_delivered_turn() {
+    use tsumugi_model::{State, testing::session};
+    let (_dir, mut store) = store();
+    let a = register(&mut store, None, "a");
+    let b = register(&mut store, None, "b");
+    let (chat, _, _claim) = store
+        .register_launch(
+            new(None, "chat"),
+            Limits::default(),
+            None,
+            None,
+            LaunchAttributes {
+                home_chat: Some("bot".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let mut shown = [
+        session("a").delegation(a).build(),
+        session("b").delegation(b).build(),
+        session("chat")
+            .delegation(chat)
+            .state(State::Working)
+            .build(),
+    ];
+    shown[2].home_chat = Some("bot".into());
+    let first = store.consult(a, chat, "first").unwrap();
+    store.consult(b, chat, "next").unwrap();
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, None);
+    store.delivered_to(first, chat).unwrap();
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, Some(a));
+    assert!(store.take_next(chat).unwrap().is_none());
+    shown[2].state = State::Idle;
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, None);
+    store.take_next(chat).unwrap().unwrap();
+    shown[2].state = State::Working;
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, Some(b));
+    shown[2].last_input_ms = Some(u64::MAX);
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, None);
+    shown[2].last_input_ms = None;
+    let reply = store.send(a, chat, "reply").unwrap();
+    store.delivered(reply).unwrap();
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, None);
+    let short = store.consult(a, chat, "short").unwrap();
+    store.delivered(short).unwrap();
+    follow_consults(&mut shown);
+    shown[2].state = State::Done;
+    follow_consults(&mut shown);
+    shown[2].state = State::Working;
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, None);
+    let again = store.consult(a, chat, "again").unwrap();
+    store.delivered(again).unwrap();
+    follow_consults(&mut shown);
+    assert_eq!(shown[2].consulting_for, Some(a));
+    follow_consults(&mut shown[1..]);
+    assert_eq!(shown[2].consulting_for, None);
+}

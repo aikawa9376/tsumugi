@@ -160,6 +160,9 @@ pub struct SessionState {
     /// so a window that does not know it reads what it always read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// The session whose consultation this Home Chat is handling this turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consulting_for: Option<String>,
     /// For the leader of a task that a session queued: who requested it, and
     /// the session that holds its reports now. A leader folds into the row of
     /// that session, and names the requester in its subtitle. Left out for any

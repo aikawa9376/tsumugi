@@ -485,13 +485,20 @@ pub(crate) async fn submit(
         .sessions()
         .await
         .map_err(|e| e.to_string())?;
-    let queues_it = sessions::agents(&listed)
-        .find(|s| s.id == session && s.agent == agent && s.rest.is_none())
-        .is_some_and(|s| {
-            with(|q| host_queues_prompt(agent, &s.state, wait.is_some(), q.pending(session)))
-        });
+    let target =
+        sessions::agents(&listed).find(|s| s.id == session && s.agent == agent && s.rest.is_none());
+    let clear = || {
+        if let Some(id) = target.as_ref().and_then(|s| s.delegation) {
+            crate::delegation::store::clear_consult(id);
+        }
+    };
+    let queues_it = target.as_ref().is_some_and(|s| {
+        with(|q| host_queues_prompt(agent, &s.state, wait.is_some(), q.pending(session)))
+    });
     if !queues_it {
-        return crate::asks::submit_prompt(session, agent, text, images, wait, false).await;
+        let answer = crate::asks::submit_prompt(session, agent, text, images, wait, false).await?;
+        clear();
+        return Ok(answer);
     }
     if images.iter().any(|path| !path.is_file()) {
         return Err("a prompt attachment is missing on the work machine".into());
@@ -502,6 +509,7 @@ pub(crate) async fn submit(
         images: images.to_vec(),
     };
     with(|queues| queues.push(session, agent, prompt))?;
+    clear();
     Ok(Answer::Done)
 }
 

@@ -160,6 +160,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 restored_from: tags::value(t, RESTORED),
                 rest: None,
                 exit: None,
+                consulting_for: None,
                 home_chat: tags::value(t, HOME_CHAT),
                 started_as: tags::value(t, STARTED_AS),
                 requester: None,

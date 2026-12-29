@@ -190,6 +190,7 @@ impl Host {
                     requester: None,
                     question: Some(held.question.clone()),
                     question_agent: Some(held.agent),
+                    consulting_for: None,
                     home_chat: None,
                     started_as: None,
                 }),
