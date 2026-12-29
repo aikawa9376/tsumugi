@@ -471,10 +471,13 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 ui.label(egui::RichText::new(&title).font(crate::theme::bold(17.)));
             });
             ui.label(body);
-            if let Some((label, mut on)) = ask.option()
-                && crate::forms::parts::check(ui, &mut on, label).changed()
-            {
-                out.push(Msg::ConfirmToggle);
+            if let Some((label, mut on)) = ask.option() {
+                ui.horizontal(|ui| {
+                    if crate::forms::parts::check(ui, &mut on, label).changed() {
+                        out.push(Msg::ConfirmToggle);
+                    }
+                    crate::theme::keycap(ui, "b", theme);
+                });
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for (label, action, yes) in [
@@ -487,7 +490,11 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         theme.var("--text")
                     };
                     let fill = if yes {
-                        theme.accent
+                        if ask.destroys() {
+                            theme.var("--fail")
+                        } else {
+                            theme.accent
+                        }
                     } else {
                         theme.var("--panel")
                     };
