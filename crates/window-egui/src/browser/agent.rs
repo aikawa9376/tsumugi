@@ -551,7 +551,7 @@ async fn loaded(hands: &Hands, home: &Home, id: BrowserId) -> Result<(PageId, St
 }
 
 /// A PNG of the page in base64, of what is in view or of the `whole`.
-async fn capture(
+pub(super) async fn capture(
     hands: &Hands,
     id: BrowserId,
     page: PageId,

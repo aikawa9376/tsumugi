@@ -32,6 +32,8 @@ enum Command {
     Replace(String),
     /// What was sent goes, unless more was written since.
     Consume(String),
+    /// Lines added after what is written.
+    Append(Vec<String>),
     Candidates(Vec<Candidate>),
     Commands(Vec<Candidate>),
     Root(Option<std::path::PathBuf>),
@@ -131,6 +133,9 @@ impl Field {
     }
     pub fn replace(&self, text: &str) {
         self.tell(Command::Replace(text.to_owned()));
+    }
+    pub fn append(&self, lines: Vec<String>) {
+        self.tell(Command::Append(lines));
     }
     pub fn consume(&self, text: String) {
         self.tell(Command::Consume(text));
@@ -390,6 +395,7 @@ async fn ask(nvim: &Embedded, command: Command) {
             Err(err) => Err(err),
         },
         Command::Consume(text) => nvim.consume_text(&text).await.map(|_| ()),
+        Command::Append(lines) => nvim.append(&lines).await,
         Command::Candidates(list) => nvim.set_candidates(&list).await,
         Command::Commands(list) => nvim.set_commands(&list).await,
         Command::Root(root) => nvim.set_root(root.as_deref()).await,

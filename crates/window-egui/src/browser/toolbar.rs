@@ -1,6 +1,6 @@
 //! The bar over a page: where it is, how to go elsewhere, its profile and
 //! size, the search of its text and its downloads.
-use super::{Pool, Sheet, chromium::Link};
+use super::{Pool, Sheet, chromium::Link, notes};
 use crate::{sidebar::Draw, theme};
 use eframe::egui::{
     self, Align, Button, ComboBox, Frame, Key, Layout, Margin, Response, RichText, Sense, Stroke,
@@ -94,6 +94,7 @@ pub(super) fn show(
 ) {
     let mut load = None;
     let mut remake = None;
+    let mut tool_used = None;
     let failed = pool.failed.as_ref().map(|(why, _)| why.clone());
     let starting = pool.starting.is_some();
     let Pool {
@@ -159,6 +160,7 @@ pub(super) fn show(
                             .color(draw.theme.quiet),
                     );
                 }
+                notes::tools(&mut tool_used, &sheet.feedback, ui, draw);
                 sizes(ui, window, id);
                 if let Some(to) = profile(ui, window, id, sheet, fields) {
                     remake = Some(to);
@@ -306,6 +308,9 @@ pub(super) fn show(
         }
         profiles::choose(id, to);
         load = Some(address).filter(|a| !a.is_empty());
+    }
+    if let Some(tool) = tool_used {
+        notes::use_tool(pool, id, tool, draw, ui.ctx());
     }
     if let Some(url) = load {
         pool.load(id, &url);

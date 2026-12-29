@@ -234,6 +234,19 @@ impl Editors {
         }
         editor.field.as_ref().is_some_and(|f| f.effect(effect))
     }
+    /// Adds `lines` after what the prompt of `tab` holds.
+    pub fn add(&self, tab: Tab, lines: Vec<String>) {
+        let mut editors = self.0.borrow_mut();
+        let editor = editors.entry(tab).or_default();
+        // Kept here too, for the Neovim may be let go before it tells of it.
+        if !editor.text.is_empty() {
+            editor.text.push('\n');
+        }
+        editor.text.push_str(&lines.join("\n"));
+        if let Some(field) = &editor.field {
+            field.append(lines);
+        }
+    }
     /// The draft of `tab` became a session: what was written went.
     pub fn started(&mut self, tab: &Tab) {
         self.0.get_mut().remove(tab);

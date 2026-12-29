@@ -37,6 +37,8 @@ pub struct Page {
     pub scroll: [f64; 2],
     /// Where it is scrolled once it has loaded, after it was put to rest.
     pub restore: Option<[f64; 2]>,
+    /// Whether something of the window lies over it and takes the pointer.
+    pub blocked: bool,
     pub picture: Picture,
     /// The list a field of the page dropped down.
     pub list: Picture,
@@ -79,6 +81,13 @@ impl Page {
 
     pub fn reply(&self, link: &Link, id: u64, reply: Reply) {
         self.input(link, Input::Reply { id, reply });
+    }
+
+    pub fn input_script(&self, link: &Link, script: &str) {
+        link.ask(&Ask::Run {
+            page: self.name,
+            script: script.into(),
+        });
     }
 
     pub fn show(&mut self, link: &Link, on: bool) {
@@ -257,7 +266,10 @@ impl Page {
         }
         let id = egui::Id::unique(("page", self.name));
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-        let over = response.contains_pointer() && self.menu.is_none() && self.dialog.is_none();
+        let over = response.contains_pointer()
+            && !self.blocked
+            && self.menu.is_none()
+            && self.dialog.is_none();
         let pressed = self.pointer(ui, rect, link, over, list);
         if over {
             ui.ctx().set_cursor_icon(self.cursor);

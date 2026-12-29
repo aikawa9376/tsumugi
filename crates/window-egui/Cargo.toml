@@ -14,7 +14,7 @@ path = "src/main.rs"
 base64.workspace = true
 pulldown-cmark.workspace = true
 image.workspace = true
-resvg.workspace = true
+resvg = { workspace = true, features = ["text"] }
 felis-grid.workspace = true
 felis-protocol.workspace = true
 felis-render-core.workspace = true

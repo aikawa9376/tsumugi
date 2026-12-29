@@ -29,6 +29,8 @@ use tsumugi_window_shared::browser::{
 mod agent;
 mod chromium;
 mod keys;
+mod markup;
+mod notes;
 mod page;
 mod picture;
 mod toolbar;
@@ -49,6 +51,8 @@ struct Sheet {
     find: Option<toolbar::Find>,
     /// A profile being named.
     naming: Option<String>,
+    /// Elements picked, notes on them and a still drawn on.
+    feedback: notes::Feedback,
     /// Whether the address field takes the keys when it is next drawn.
     ask_address: bool,
     /// Whether it was drawn in this frame.
@@ -125,6 +129,7 @@ pub fn has_keys(view: &ViewState) -> bool {
 fn scripts() -> Vec<String> {
     [
         include_str!("../../../window/assets/js/browser.js"),
+        include_str!("../../../window/assets/js/browser-annotate.js"),
         include_str!("../../../window/assets/js/browser-find.js"),
         include_str!("../../../window/assets/js/browser-agent.js"),
     ]
@@ -326,6 +331,10 @@ impl Pool {
                 link.ask(&Ask::Popup { question, place });
             }
             Tell::LoadStarted { page } => {
+                // What was picked on the last document has gone with it.
+                if let Some((_, sheet)) = self.sheet(page) {
+                    sheet.feedback.selection.pending.clear();
+                }
                 if let Some(page) = self.page(page) {
                     page.loading = true;
                     page.edited = false;
@@ -346,6 +355,17 @@ impl Pool {
                     if keys == Some(page.name) {
                         page.focus(link, false);
                     }
+                }
+                // A page that has just loaded starts without the picker.
+                if self
+                    .sheet(page)
+                    .is_some_and(|(_, sheet)| sheet.feedback.selection.armed)
+                {
+                    // The link is out of the pool while it is heard.
+                    link.ask(&Ask::Run {
+                        page,
+                        script: "window.tsumugiInspector?.set(true)".into(),
+                    });
                 }
             }
             Tell::Message { page, text } => self.message(page, &text, draw),
@@ -448,7 +468,16 @@ impl Pool {
             }
             "find" if self.keys == Some(name) => draw.out.push(perform(Action::BrowserFind)),
             "reopen" if self.keys == Some(name) => draw.out.push(perform(Action::BrowserReopen)),
-            _ => {}
+            "focus" | "blur" | "address" | "find" | "reopen" => {}
+            text => {
+                if let Some((_, sheet)) = self.sheet(name) {
+                    if text == "annotation-cancel" {
+                        sheet.feedback.selection.stop();
+                    } else {
+                        sheet.feedback.selection.receive(text);
+                    }
+                }
+            }
         }
     }
 
@@ -463,6 +492,9 @@ impl Pool {
             return;
         };
         sheet.error.clear();
+        if sheet.page.name == 0 {
+            sheet.feedback.selection.stop();
+        }
         if sheet.page.name != 0 {
             link.ask(&Ask::Load {
                 page: sheet.page.name,
@@ -496,6 +528,7 @@ impl Pool {
         self.sheets.get(&id).is_some_and(|sheet| {
             let page = &sheet.page;
             page.name != 0
+                && sheet.feedback.idle()
                 && !page.edited
                 && !page.asks()
                 && !page.address.is_empty()
@@ -625,14 +658,20 @@ impl Part for Stage {
                 if let (Some(ctx), Some(runtime)) = (state.context(), &state.runtime) {
                     let hands = pool(|pool| pool.hands(ctx));
                     let link = state.link.clone();
+                    let handle = runtime.clone();
                     runtime.spawn(async move {
                         tokio::time::sleep(after).await;
-                        let there = match link {
-                            Some(link) => {
+                        // The look borrows the path across its asks, which a
+                        // task that moves between threads cannot.
+                        let looked = handle.clone().spawn_blocking(move || {
+                            let there = link.and_then(|link| {
                                 let ask = |ask: tsumugi_protocol::Ask| link.ask(ask);
-                                homes::there(&path, ask).await
-                            }
-                            None => None,
+                                handle.block_on(homes::there(&path, ask))
+                            });
+                            (path, there)
+                        });
+                        let Ok((path, there)) = looked.await else {
+                            return;
                         };
                         let _ = hands
                             .on(move |_, draw, _| {
@@ -741,6 +780,13 @@ impl Part for Stage {
             let Some(link) = &pool.link else { return };
             for sheet in pool.sheets.values_mut() {
                 if !std::mem::take(&mut sheet.seen) && sheet.page.shown {
+                    // Picking ends with the page out of view.
+                    if sheet.feedback.selection.armed {
+                        sheet.feedback.selection.stop();
+                        sheet
+                            .page
+                            .input_script(link, "window.tsumugiInspector?.set(false)");
+                    }
                     sheet.page.show(link, false);
                     if pool.keys == Some(sheet.page.name) {
                         pool.keys = None;

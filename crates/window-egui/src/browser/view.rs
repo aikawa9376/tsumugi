@@ -1,5 +1,5 @@
 //! A page under its toolbar, and what lies over it.
-use super::{Pool, chromium::Link, toolbar};
+use super::{Pool, chromium::Link, notes, toolbar};
 use crate::sidebar::Draw;
 use eframe::egui::{self, Align2, Area, Key, Order, Rect, TextEdit, Ui, vec2};
 use std::sync::mpsc;
@@ -18,6 +18,9 @@ pub(super) fn sheet(
     draw: &mut Draw<'_>,
 ) {
     toolbar::show(pool, ui, window, id, draw);
+    notes::banner(pool, id, ui, draw);
+    notes::tray(pool, window, id, ui, draw);
+    notes::take_in(pool, id, draw, ui.ctx());
     let room = ui.available_rect_before_wrap();
     ui.painter()
         .rect_filled(room, 0., draw.theme.var("--ground"));
@@ -34,6 +37,14 @@ pub(super) fn sheet(
     if sheet.page.name == 0 {
         return;
     }
+    if sheet.feedback.drawing.is_some() {
+        // The still stands in for the page, which need not be drawn.
+        sheet.page.show(link, false);
+        notes::drawing(pool, id, ui, rect, draw);
+        ui.advance_cursor_after_rect(room);
+        return;
+    }
+    sheet.page.blocked = sheet.feedback.covers();
     if sheet.page.draw(ui, rect, link) {
         // A press takes the keys from whichever field had them.
         if let Some(field) = ui.memory(egui::Memory::focused) {
@@ -45,6 +56,7 @@ pub(super) fn sheet(
             .push(Msg::Focus(tsumugi_core::content::Area::Console));
     }
     over(ui.ctx(), &mut sheet.page, rect, link);
+    notes::card(pool, id, ui, rect, draw);
     ui.advance_cursor_after_rect(room);
 }
 
