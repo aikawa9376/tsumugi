@@ -47,10 +47,7 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
-        if self.demo.is_some()
-            || self.state.view.overlays.confirm.is_some()
-            || egui::Popup::is_any_open(ctx)
-        {
+        if self.demo.is_some() || egui::Popup::is_any_open(ctx) {
             return;
         }
         let mut editing = conversation::holds(
@@ -67,12 +64,28 @@ impl eframe::App for App {
                 return false;
             }
             if self.state.view.overlays.confirm.is_some() {
+                // One held down since before the question answers nothing.
+                if let egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    repeat: false,
+                    ..
+                } = event
+                {
+                    out.push(Msg::HeldKey(input::key(*key, *modifiers)));
+                }
                 return !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
             }
             // A menu and a sheet being read hold the keys.
             let over = &self.state.view.overlays;
             let help = self.state.view.chrome.keys_help.is_some();
-            if over.menu.is_some() || over.local_issues.is_some() || over.report.is_some() || help {
+            if over.menu.is_some()
+                || over.local_issues.is_some()
+                || over.report.is_some()
+                || over.ended.is_some()
+                || help
+            {
                 if let egui::Event::Key {
                     key,
                     modifiers,

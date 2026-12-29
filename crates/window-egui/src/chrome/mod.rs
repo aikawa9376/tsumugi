@@ -1,5 +1,6 @@
 mod catch_up;
 pub mod empty;
+pub mod ended;
 pub mod header;
 pub mod issue;
 pub mod lists;

@@ -329,7 +329,8 @@ impl State {
             }
         );
         let confirmed = match (&msg, &self.view.overlays.confirm) {
-            (Msg::ConfirmAnswer(true), Some(Ask::Stop(env, s))) => {
+            // A key answers it too; what it comes to is the core's.
+            (Msg::ConfirmAnswer(true) | Msg::HeldKey(_), Some(Ask::Stop(env, s))) => {
                 Some((env.clone(), s.id.clone()))
             }
             _ => None,
@@ -439,7 +440,30 @@ impl State {
                     self.catch_up(view, epoch, operation)
                 }
                 Effect::ScrollKeysHelp(lines) => self.moved.lines(lines),
-                Effect::ScrollReport(scroll) => self.moved.by(scroll),
+                Effect::ScrollReport(scroll) | Effect::ScrollEnded(scroll) => self.moved.by(scroll),
+                Effect::ShowEnded(environment, code) => {
+                    self.dispatch(Msg::EndedShow(environment, code))
+                }
+                Effect::AskEnded {
+                    environment,
+                    code,
+                    asked,
+                } if environment == self.view.hosts.environment => {
+                    self.ask(HostAsk::ReadEndedSession { code }, move |answer| {
+                        let answer = Box::new(answer);
+                        vec![Msg::EndedRead { asked, answer }]
+                    })
+                }
+                Effect::AskEndedSummary {
+                    environment,
+                    code,
+                    asked,
+                } if environment == self.view.hosts.environment => {
+                    self.ask(HostAsk::SummarizeEndedSession { code }, move |answer| {
+                        let answer = Box::new(answer);
+                        vec![Msg::EndedSummarized { asked, answer }]
+                    })
+                }
                 Effect::SavedCommand(done) if self.saved_command(&done) => {}
                 Effect::Copy { text, done } => {
                     if let Some((ctx, ..)) = &self.home {
@@ -537,6 +561,7 @@ impl State {
                 Holder::Menu
                 | Holder::KeysHelp
                 | Holder::Report
+                | Holder::Ended
                 | Holder::Rename
                 | Holder::Confirm
                 | Holder::Switcher => false,
@@ -549,6 +574,7 @@ impl State {
             view.overlays = overlay::Overlays {
                 menu: old.menu,
                 report: old.report,
+                ended: old.ended,
                 confirm: old.confirm,
                 rename: old.rename,
                 switcher: old.switcher,

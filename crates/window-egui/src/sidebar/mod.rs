@@ -8,7 +8,8 @@ use crate::{client::State, pictures::Pictures, theme::Theme};
 use eframe::egui::{self, Rect, Role, Sense, WidgetInfo, vec2};
 use row::{Row, Target};
 use tsumugi_core::{
-    icons::Icon, msg::Msg, sidebar::Panel, standing::Tone, state::ViewState, tree::nav::Item,
+    actions::Action, icons::Icon, keymap::Context, msg::Msg, sidebar::Panel, standing::Tone,
+    state::ViewState, tree::nav::Item,
 };
 
 /// What every part of the window draws with.
@@ -268,12 +269,19 @@ pub fn confirm(ctx: &egui::Context, view: &ViewState, out: &mut Vec<Msg>) {
             out.push(Msg::ConfirmToggle);
         }
         ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
-                out.push(Msg::ConfirmAnswer(false));
-            }
-            if ui.button(button).clicked() {
-                out.push(Msg::ConfirmAnswer(true));
-            }
+            let keys = |action| view.chrome.keymap.keys_for(Context::Confirm, &action);
+            let mut choice = |label: &str, action: Action, yes: bool| {
+                let button = egui::Button::new(label);
+                let button = match keys(action) {
+                    Some(keys) => button.shortcut_text(keys),
+                    None => button,
+                };
+                if ui.add(button).clicked() {
+                    out.push(Msg::ConfirmAnswer(yes));
+                }
+            };
+            choice("Cancel", Action::OverlayClose, false);
+            choice(button, Action::OverlayChoose, true);
         });
     });
     if response.should_close() {

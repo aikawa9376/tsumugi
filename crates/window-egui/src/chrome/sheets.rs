@@ -34,7 +34,7 @@ impl Moved {
     }
 
     /// The box a sheet's words are scrolled in, at its top once it opens.
-    fn area(&self, height: f32) -> ScrollArea {
+    pub(super) fn area(&self, height: f32) -> ScrollArea {
         let area = ScrollArea::vertical().max_height(height);
         if self.1.replace(true) {
             area
@@ -43,7 +43,7 @@ impl Moved {
         }
     }
 
-    fn go(&self, ui: &mut Ui) {
+    pub(super) fn go(&self, ui: &mut Ui) {
         let (lines, pages) = self.0.take();
         let by = lines * LINE + pages * ui.clip_rect().height() * 0.5;
         if by != 0. {
@@ -68,7 +68,8 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
             draw.out.push(Msg::KeysHelpClose);
         }
     }
-    if state.view.chrome.keys_help.is_none() && state.view.overlays.report.is_none() {
+    let over = &state.view.overlays;
+    if state.view.chrome.keys_help.is_none() && over.report.is_none() && over.ended.is_none() {
         state.moved.1.set(false);
     }
     let mut reading = state.report.borrow_mut();
