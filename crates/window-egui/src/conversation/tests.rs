@@ -124,3 +124,24 @@ fn escape_leaves_the_prompt_even_when_egui_has_already_blurred() {
     assert!(super::leave(Area::Prompt, &escape));
     assert!(!super::leave(Area::Console, &escape));
 }
+#[test]
+fn confirming_preedit_never_submits_even_if_enter_leads_the_batch() {
+    use eframe::egui::{Event, ImeEvent, Key};
+    let mut guard = crate::input::Input::default();
+    let now = std::time::Instant::now();
+    let enter = pressed(Key::Enter);
+    let preedit = Event::Ime(ImeEvent::Preedit {
+        text: "かんじ".into(),
+        active_range_chars: None,
+    });
+    let mut batch = vec![enter.clone(), preedit.clone()];
+    guard.guard(&mut batch, now);
+    assert_eq!(batch, [preedit]);
+    let mut next = vec![enter.clone()];
+    guard.guard(&mut next, now);
+    assert!(next.is_empty());
+    let commit = Event::Ime(ImeEvent::Commit("漢字".into()));
+    let mut last = vec![commit.clone(), enter];
+    guard.guard(&mut last, now);
+    assert_eq!(last, [commit]);
+}

@@ -12,9 +12,10 @@ impl Input {
     pub fn guard(&mut self, events: &mut Vec<Event>, now: Instant) {
         // Backends can deliver the confirming key before or just after the commit.
         let mut guarded = self.composing
-            || events
-                .iter()
-                .any(|e| matches!(e, Event::Ime(ImeEvent::Commit(_))));
+            || events.iter().any(|e| {
+                matches!(e, Event::Ime(ImeEvent::Commit(_)))
+                    || matches!(e,Event::Ime(ImeEvent::Preedit{text,..}) if !text.is_empty())
+            });
         events.retain(|event| {
             match event {
                 Event::Ime(ImeEvent::Preedit { text, .. }) => {
