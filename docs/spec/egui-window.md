@@ -27,6 +27,13 @@ ends at; one whose lines are gone is listed after the last. A comment is
 written in a box at its line. The details panel names each row with an icon in
 the colour of its kind and tells the rest at the right.
 
+Local Issues, New Task, the hand-over to a leader and the environment's
+schedules are sheets. The list finds issues by words or `#number`, narrows them
+by state and shows hidden ones on request. `j` and `k` move, `Enter` opens the
+issue under the cursor, `Space` and `*` select, and `F2` opens what can be done
+of the selection; from a field, `F2` gives the keys back to the list. Asking a
+bot about a selection stays in the old window.
+
 ## Boundaries and parity
 
 Both windows reach work through the host socket. `window-shared` owns the

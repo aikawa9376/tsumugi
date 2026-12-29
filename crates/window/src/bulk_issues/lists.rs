@@ -7,8 +7,8 @@ use tsumugi_core::tree::{self, TreeView, nav::Item};
 use tsumugi_model::{EnvironmentId, Key, LocalIssue, github::Listing};
 
 use super::{
-    DialogState, FOCUS_SHEET_LIST, Group, Issue, KeyAction, ListFocus, Scope, Selection, Target,
-    issue_item, key_action,
+    DialogState, FOCUS_SHEET_LIST, Group, Issue, KeyAction, ListFocus, Scope, Selection, SheetList,
+    Target, issue_item, key_action, sheet_group,
 };
 use crate::bridge::AppCtx;
 use crate::components::Button;
@@ -253,76 +253,8 @@ pub(crate) fn Checkbox(
     }
 }
 
-fn sheet_group(environment: &EnvironmentId, issue: &LocalIssue) -> Group {
-    let scope = issue.project.as_ref().map_or_else(
-        || Scope::Directory(issue.dir.clone()),
-        |project| Scope::Project(project.clone()),
-    );
-    Group {
-        environment: environment.clone(),
-        scope,
-    }
-}
-
-#[derive(Clone, PartialEq)]
-pub(crate) struct SheetList {
-    pub group: Option<Group>,
-    pub rows: Vec<Issue>,
-    pub cursor: Option<String>,
-    pub(super) cursor_group: Option<Group>,
-}
-
-impl SheetList {
-    pub fn new(
-        environment: &EnvironmentId,
-        cursor: Option<String>,
-        issues: &[LocalIssue],
-        checked_group: Option<&Group>,
-    ) -> Self {
-        let visible = || issues.iter().filter(|issue| !issue.hidden);
-        let active = cursor
-            .and_then(|id| visible().find(|issue| issue.id == id))
-            .or_else(|| visible().next());
-        let cursor_group = active.map(|issue| sheet_group(environment, issue));
-        let group = checked_group
-            .filter(|group| &group.environment == environment)
-            .or(cursor_group.as_ref())
-            .cloned();
-        let rows = visible()
-            .filter(|issue| Some(sheet_group(environment, issue)) == group)
-            .map(Issue::from)
-            .collect();
-        let cursor = active.map(|issue| issue.id.clone());
-        Self {
-            group,
-            rows,
-            cursor,
-            cursor_group,
-        }
-    }
-
-    pub(super) fn move_cursor(&self, issues: &[LocalIssue], down: bool) -> Option<String> {
-        let cursor = self.cursor.as_ref()?;
-        let mut visible = issues.iter().filter(|issue| !issue.hidden);
-        let next = if down {
-            visible.find(|issue| &issue.id == cursor)?;
-            visible.next()
-        } else {
-            visible.rfind(|issue| &issue.id == cursor)?;
-            visible.next_back()
-        };
-        next.map(|issue| issue.id.clone())
-    }
-
-    pub(super) fn toggle_cursor(&self, selection: &mut Selection) {
-        if let (Some(group), Some(id)) = (&self.cursor_group, &self.cursor) {
-            selection.toggle(group, id);
-        }
-    }
-
-    pub fn reconcile(&self, selection: Signal<Selection>) {
-        reconcile(selection, self.group.as_ref(), &self.rows);
-    }
+pub(crate) fn reconcile_list(list: &SheetList, selection: Signal<Selection>) {
+    reconcile(selection, list.group.as_ref(), &list.rows);
 }
 
 pub(crate) fn focus_sheet_list() {

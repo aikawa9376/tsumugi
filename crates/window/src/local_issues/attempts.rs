@@ -3,34 +3,13 @@
 //! another or discarded.
 use dioxus::prelude::*;
 use tsumugi_core::msg::Msg;
-use tsumugi_core::settings::Settings;
-use tsumugi_model::profile::ProfileId;
 use tsumugi_model::{Attempt, EnvironmentId, LocalIssue, TryAs};
 use tsumugi_protocol::Ask;
+use tsumugi_window_shared::issues::tried_label;
 
 use crate::bridge::AppCtx;
 use crate::components::Button;
 use crate::icons::{Icon, IconView};
-
-/// An attempt's profile, by the name it has, and model as the sheet says
-/// them.
-fn tried_label(tried: &TryAs, settings: &Settings) -> String {
-    let profile = match &tried.profile {
-        None => "default profile".to_owned(),
-        Some(id) => match id.parse::<ProfileId>() {
-            Ok(id) => settings.profile_label(&id),
-            Err(_) => id.clone(),
-        },
-    };
-    let named = match &tried.model {
-        Some(model) => format!("{profile} · {model}"),
-        None => profile,
-    };
-    match &tried.effort {
-        Some(effort) => format!("{named} · {effort}"),
-        None => named,
-    }
-}
 
 /// The attempts to start `issue` as, two of the first profile to begin
 /// with, each with the profile and model chosen.
@@ -244,6 +223,7 @@ fn AttemptRow(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tsumugi_core::settings::Settings;
 
     #[test]
     fn an_attempt_is_called_by_its_profile_and_its_model_when_it_has_one() {

@@ -1,6 +1,6 @@
 //! What a new session can be given: the models and efforts of a profile.
 use tsumugi_model::profile::ProfileId;
-use tsumugi_model::{Agent, ProfileModels, ProviderModel, agent_efforts, efforts_for};
+use tsumugi_model::{Agent, ProfileModels, ProviderModel, TryAs, agent_efforts, efforts_for};
 
 /// The models the provider of `profile` lists, when `agent` is the agent the
 /// profile is now; none until it has answered.
@@ -69,5 +69,33 @@ pub fn kept_effort(
         effort.to_owned()
     } else {
         String::new()
+    }
+}
+
+/// `pick` as it is started: a model chosen while the profile was left at its
+/// default stays with `default`, the profile that offered it.
+pub fn with_profile(mut pick: TryAs, default: &ProfileId) -> TryAs {
+    if pick.profile.is_none() && pick.model.is_some() {
+        pick.profile = Some(default.to_string());
+    }
+    pick
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_keeps_the_default_profile_that_offered_it() {
+        let default: ProfileId = "claude".parse().unwrap();
+        let pick = TryAs {
+            model: Some("opus".into()),
+            ..TryAs::default()
+        };
+        assert_eq!(
+            with_profile(pick, &default).profile.as_deref(),
+            Some("claude")
+        );
+        assert_eq!(with_profile(TryAs::default(), &default), TryAs::default());
     }
 }
