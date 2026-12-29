@@ -59,7 +59,7 @@ impl App {
         chrome::ended::show(ui.ctx(), &mut draw);
         chrome::picker::show(ui.ctx(), &mut draw);
         chrome::menu::show(ui.ctx(), &mut draw);
-        sidebar::confirm(ui.ctx(), &self.state.view, &mut out);
+        sidebar::confirm(ui.ctx(), &mut draw);
         if !out.is_empty() {
             for msg in out {
                 self.state.dispatch(msg);
