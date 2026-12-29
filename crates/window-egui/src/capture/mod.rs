@@ -60,6 +60,11 @@ impl Part for Stage {
         }
     }
 
+    fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        // A capture put off for some seconds is of what stands over the window.
+        self.screen.receive(ctx, draw.out);
+    }
+
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         self.screen.show(ctx, draw);
         self.annotate.show(ctx, draw);

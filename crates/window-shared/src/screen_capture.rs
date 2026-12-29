@@ -284,9 +284,10 @@ async fn portal() -> Result<Option<image::RgbaImage>, String> {
     use zbus::zvariant::{OwnedValue, Value};
 
     const DESKTOP: &str = "org.freedesktop.portal.Desktop";
-    let conn = zbus::Connection::session()
-        .await
-        .map_err(|e| e.to_string())?;
+    // Without a bus there is no portal either.
+    let Ok(conn) = zbus::Connection::session().await else {
+        return Ok(None);
+    };
     let Some(sender) = conn.unique_name() else {
         return Ok(None);
     };

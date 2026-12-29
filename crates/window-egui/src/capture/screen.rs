@@ -149,7 +149,7 @@ impl Capture {
         });
     }
 
-    fn receive(&mut self, ctx: &egui::Context, out: &mut Vec<Msg>) {
+    pub(super) fn receive(&mut self, ctx: &egui::Context, out: &mut Vec<Msg>) {
         let Some(rx) = &self.pending else {
             return;
         };
@@ -183,7 +183,6 @@ impl Capture {
     }
 
     pub(super) fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
-        self.receive(ctx, draw.out);
         let Some(tsumugi_core::capture::Capture {
             stage:
                 Stage::Choosing {
@@ -315,7 +314,7 @@ impl Capture {
                     scale: f64::from(scale),
                 };
                 if resp.drag_started_by(PointerButton::Primary)
-                    && let Some(pos) = resp.interact_pointer_pos()
+                    && let Some(pos) = ui.input(|i| i.pointer.press_origin())
                 {
                     self.drag = Some(Drag {
                         from: drawn.pixel(pos),

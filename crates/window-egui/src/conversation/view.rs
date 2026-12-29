@@ -223,6 +223,8 @@ struct Layout {
     codes: std::collections::BTreeSet<tsumugi_model::SessionCode>,
     height: f32,
     runs: Vec<Run>,
+    /// What is drawn of it, which a selection counts its bytes in.
+    text: String,
 }
 
 enum Toggle {
@@ -322,6 +324,7 @@ impl View {
                     codes: Default::default(),
                     height: 0.,
                     runs: Vec::new(),
+                    text: String::new(),
                 };
             }
 
@@ -702,7 +705,6 @@ impl View {
                         | Style::DiffSame
                         | Style::DiffGap => FontId::monospace(12.5),
                         Style::Label => theme::bold(12.),
-                        Style::Muted => FontId::proportional(14.),
                         _ if dim_body => FontId::proportional(14.5),
                         _ => FontId::proportional(16.),
                     };
@@ -743,8 +745,7 @@ impl View {
                         None => pos2(inset_x + col as f32 * column, y),
                     };
                     let error_label = matches!(style, Style::Label) && cell == "Error";
-                    let muted =
-                        dim_body || matches!(style, Style::Muted | Style::Label) && !error_label;
+                    let muted = dim_body || matches!(style, Style::Label) && !error_label;
                     runs.push(Run {
                         links: laid.links,
                         chips,
@@ -845,7 +846,8 @@ impl View {
                         | Card::Progress { .. }
                 );
             y += if group.is_some() {
-                if item.is_some() && !item_expanded {
+                let ends = group.is_some_and(|g| i + 1 == g.range.end);
+                if item.is_some() && !item_expanded && !ends {
                     4.
                 } else {
                     12.
@@ -882,6 +884,7 @@ impl View {
                         (k, thumb)
                     })
                     .collect(),
+                text: doc.text,
                 source: m.clone(),
                 card,
                 header,
@@ -1048,41 +1051,48 @@ impl View {
                     (i - read.before, b)
                 }
             };
-            ui.copy_text(document::copy(
-                n,
-                relative(self.anchor),
-                relative(self.head),
-                |i| {
-                    let abs = read.before + i;
-                    let group = self.groups.at(&read.messages, i, self.working);
-                    if let Some(g) = group {
-                        let run_expanded = self.expanded.contains(&(read.before + g.range.start));
-                        if !run_expanded {
-                            return if i == g.range.start {
-                                g.title.clone()
-                            } else {
-                                String::new()
-                            };
-                        }
-                        let detail = g.single || self.expanded_items.contains(&abs);
-                        return document::message(&read.messages[i], detail).text;
+            let (from, to) = (relative(self.anchor), relative(self.head));
+            // Where a selection starts and ends is counted in what is drawn,
+            // which on a card is less than all it says.
+            let ends = [from.0, to.0].map(|i| {
+                let i = i.min(n - 1);
+                (i, self.layout(ui, read, i).text.clone())
+            });
+            ui.copy_text(document::copy(n, from, to, |i| {
+                if let Some((_, text)) = ends.iter().find(|(at, t)| *at == i && !t.is_empty()) {
+                    return text.clone();
+                }
+                let abs = read.before + i;
+                let group = self.groups.at(&read.messages, i, self.working);
+                if let Some(g) = group {
+                    let run_expanded = self.expanded.contains(&(read.before + g.range.start));
+                    if !run_expanded {
+                        return if i == g.range.start {
+                            g.title.clone()
+                        } else {
+                            String::new()
+                        };
                     }
-                    let expanded = if read.messages[i].turn_error {
-                        self.expanded.contains(&abs)
-                    } else if let Some(source) = &read.messages[i].incoming {
-                        source.kind.open() ^ self.toggled_incoming.contains(&abs)
-                    } else {
-                        false
-                    };
-                    document::message(&read.messages[i], expanded).text
-                },
-            ));
+                    let detail = g.single || self.expanded_items.contains(&abs);
+                    return document::message(&read.messages[i], detail).text;
+                }
+                let expanded = if read.messages[i].turn_error {
+                    self.expanded.contains(&abs)
+                } else if let Some(source) = &read.messages[i].incoming {
+                    source.kind.open() ^ self.toggled_incoming.contains(&abs)
+                } else {
+                    false
+                };
+                document::message(&read.messages[i], expanded).text
+            }));
         }
         let track = Rect::from_min_max(pos2(bounds.right() - 14., bounds.top()), bounds.max);
         let thumb = (h * h / (n as f32 * 150.)).max(24.).min(h);
         let travel = (h - thumb).max(1.);
         let bar = ui.allocate_rect(track, Sense::click_and_drag());
-        bar.widget_info(|| WidgetInfo::labeled(Role::ScrollBar, true, "Conversation"));
+        bar.widget_info(|| {
+            WidgetInfo::labeled(eframe::egui::Role::ScrollBar, true, "Conversation")
+        });
         let mut delta = 0.;
         if ui
             .ctx()
@@ -1195,7 +1205,7 @@ impl View {
                 pos2(bounds.center().x, start + earlier / 2.),
                 vec2(204., 28.),
             );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.scope_builder(eframe::egui::UiBuilder::new().max_rect(rect), |ui| {
                 ui.centered_and_justified(|ui| {
                     self.earlier_button(ui, draw, tab, read.before, messages);
                 });
@@ -1953,13 +1963,13 @@ impl View {
                     );
                     match r.diff {
                         DiffBand::Added => {
-                            painter.rect_filled(band, 2, draw.theme.var("--done-tint"))
+                            painter.rect_filled(band, 2, draw.theme.var("--done-tint"));
                         }
                         DiffBand::Removed => {
-                            painter.rect_filled(band, 2, draw.theme.var("--fail-tint"))
+                            painter.rect_filled(band, 2, draw.theme.var("--fail-tint"));
                         }
                         DiffBand::Same => {
-                            painter.rect_filled(band, 0, draw.theme.var("--surface-faint"))
+                            painter.rect_filled(band, 0, draw.theme.var("--surface-faint"));
                         }
                         DiffBand::Gap | DiffBand::None => {}
                     }

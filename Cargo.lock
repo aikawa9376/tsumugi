@@ -8812,10 +8812,12 @@ dependencies = [
 name = "tsumugi-window-shared"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "fontdb",
  "image",
  "libc",
  "qrcodegen",
+ "resvg",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -8832,6 +8834,8 @@ dependencies = [
  "tsumugi-term",
  "ttf-parser",
  "wuff",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]

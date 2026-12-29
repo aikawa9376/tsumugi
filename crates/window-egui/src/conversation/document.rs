@@ -54,7 +54,6 @@ pub enum Style {
     Quote,
     Table,
     Label,
-    Muted,
     DiffAdded,
     DiffRemoved,
     DiffSame,

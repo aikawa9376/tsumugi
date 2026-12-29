@@ -715,11 +715,19 @@ impl Annotate {
 
                 // Scroll wheel zoom while pointer is over the canvas.
                 if editing && canvas_resp.hovered() {
-                    let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-                    if scroll_y > 1. {
-                        editor.viewport.zoom(1);
-                    } else if scroll_y < -1. {
-                        editor.viewport.zoom(-1);
+                    // One step for each turn of the wheel, however smoothly
+                    // egui spreads it over frames.
+                    let turned: f32 = ui.input(|i| {
+                        i.events
+                            .iter()
+                            .map(|event| match event {
+                                egui::Event::MouseWheel { delta, .. } => delta.y,
+                                _ => 0.,
+                            })
+                            .sum()
+                    });
+                    if turned != 0. {
+                        editor.viewport.zoom(if turned > 0. { 1 } else { -1 });
                     }
                 }
 
@@ -776,8 +784,9 @@ impl Annotate {
                         }
                     }
                     tool => {
+                        // From where it was pressed: a drag is known as one a little later.
                         if canvas_resp.drag_started_by(PointerButton::Primary)
-                            && let Some(pos) = canvas_resp.interact_pointer_pos()
+                            && let Some(pos) = ui.input(|i| i.pointer.press_origin())
                             && img_rect.contains(pos)
                         {
                             let unit = screen_to_unit(img_rect, pos);
