@@ -9,10 +9,12 @@ pub mod dialog;
 pub mod environments;
 pub mod launch;
 pub mod layout;
+pub mod lesson;
 pub mod link;
 pub mod pairing;
 pub mod project_sheet;
 pub mod prompt;
+pub mod resources;
 pub mod themes;
 pub mod worktrees;
 

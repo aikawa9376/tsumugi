@@ -9,6 +9,7 @@ use tsumugi_protocol::{Answer, Ask};
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, Hue};
 use crate::icons::Icon;
+pub(crate) use tsumugi_window_shared::lesson::{places, settle_ask};
 
 #[component]
 pub(crate) fn LessonSheet() -> Element {
@@ -18,23 +19,6 @@ pub(crate) fn LessonSheet() -> Element {
         if let Some(shown) = shown {
             Sheet { key: "{shown.environment}:{shown.lesson.id}", shown }
         }
-    }
-}
-
-/// What the work host is asked to approve `lesson` as written, or to
-/// dismiss it.
-pub(crate) fn settle_ask(
-    lesson: &Lesson,
-    written: Option<(String, String, LessonDestination)>,
-) -> Ask {
-    match written {
-        Some((title, words, destination)) => Ask::ApplyLesson {
-            id: lesson.id,
-            title,
-            lesson: words,
-            destination,
-        },
-        None => Ask::DismissLesson { id: lesson.id },
     }
 }
 
@@ -56,21 +40,6 @@ pub(crate) async fn settle(
         Answer::Failed { text } | Answer::Unconfirmed { text } => Err(text),
         _ => Err("The work host returned an unexpected reply".into()),
     }
-}
-
-/// Where `lesson` may go, as the user reads each place.
-pub(crate) fn places(lesson: &Lesson) -> Vec<(LessonDestination, String)> {
-    LessonDestination::ALL
-        .into_iter()
-        .filter(|place| lesson.offers(*place))
-        .map(|place| {
-            let label = match (place, &lesson.bot_name) {
-                (LessonDestination::BotMemory, Some(bot)) => format!("{bot}'s memory"),
-                _ => place.label().to_owned(),
-            };
-            (place, label)
-        })
-        .collect()
 }
 
 #[component]

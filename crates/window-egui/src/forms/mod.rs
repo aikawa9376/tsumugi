@@ -16,6 +16,7 @@ mod adding;
 mod bot;
 mod cleanup;
 mod composer;
+mod lesson;
 mod linking;
 mod naming;
 mod project;
@@ -23,6 +24,7 @@ mod project;
 #[allow(dead_code)]
 pub(crate) mod parts;
 mod read;
+mod resources;
 
 /// Whether the work host of `link` speaks `version`.
 fn speaks(link: &Link, version: Version) -> bool {
@@ -40,6 +42,8 @@ struct Stage {
     adding: adding::Form,
     cleanup: cleanup::Form,
     composer: composer::Form,
+    resources: resources::Form,
+    lesson: lesson::Form,
 }
 
 impl Part for Stage {
@@ -57,6 +61,7 @@ impl Part for Stage {
             }
             other => naming::effect(state, other)
                 .and_then(|effect| composer::effect(state, effect))
+                .and_then(|effect| resources::effect(state, effect))
                 .and_then(|effect| self.cleanup.effect(state, effect)),
         }
     }
@@ -71,6 +76,8 @@ impl Part for Stage {
                 | Holder::Adding
                 | Holder::Composer
                 | Holder::Cleanup
+                | Holder::Resources
+                | Holder::Lesson
         )
     }
 
@@ -121,6 +128,8 @@ impl Part for Stage {
         self.adding.show(ctx, draw, &mut self.editing);
         self.cleanup.show(ctx, draw);
         self.composer.show(ctx, draw, &mut self.editing);
+        self.resources.show(ctx, draw, &mut self.editing);
+        self.lesson.show(ctx, draw, &mut self.editing);
     }
 }
 
