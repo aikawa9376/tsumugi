@@ -96,7 +96,7 @@ pub enum Ask {
         page: PageId,
         scale: i32,
     },
-    /// Draw a new page in the X11 window `parent`, `size` device pixels large.
+    /// Draw a page `size` device pixels large. `parent` is zero on Wayland.
     Open {
         page: PageId,
         parent: u64,

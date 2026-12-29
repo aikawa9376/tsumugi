@@ -46,8 +46,8 @@ use engine::{
 
 thread_local! {
     // Settings runs in a separate virtual DOM on the same GTK thread.
-    #[cfg(target_os="linux")]
-    static CURRENT_POOL:RefCell<std::rc::Weak<RefCell<Pool>>>=const{RefCell::new(std::rc::Weak::new())};
+    #[cfg(target_os = "linux")]
+    static CURRENT_POOL: RefCell<std::rc::Weak<RefCell<Pool>>> = const { RefCell::new(std::rc::Weak::new()) };
     /// The address a page opened for one starts at, kept until its view is made.
     static START: RefCell<HashMap<BrowserId, String>> = RefCell::new(HashMap::new());
     // Native key handlers need the signal even outside the render runtime.

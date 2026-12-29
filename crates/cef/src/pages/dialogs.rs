@@ -109,43 +109,99 @@ fn string(value: Option<&CefString>) -> String {
 }
 
 wrap_jsdialog_handler! {
-    pub(super) struct Script { own: Own, }
-    impl JsdialogHandler{
-        fn on_jsdialog(&self,_browser:Option<&mut Browser>,origin:Option<&CefString>,kind:JsdialogType,message:Option<&CefString>,default:Option<&CefString>,callback:Option<&mut JsdialogCallback>,_suppress:Option<&mut i32>)->i32{
-            let Some(cb)=callback else{return 0};
-            self.own.dialog(Pending::Script(cb.clone()),|id|Surface::Script{
-                id,origin:string(origin),message:string(message),alert:kind==JsdialogType::ALERT,
-                prompt:(kind==JsdialogType::PROMPT).then(||string(default))
-            })
+    pub(super) struct Script {
+        own: Own,
+    }
+    impl JsdialogHandler {
+        fn on_jsdialog(
+            &self,
+            _browser: Option<&mut Browser>,
+            origin: Option<&CefString>,
+            kind: JsdialogType,
+            message: Option<&CefString>,
+            default: Option<&CefString>,
+            callback: Option<&mut JsdialogCallback>,
+            _suppress: Option<&mut i32>,
+        ) -> i32 {
+            let Some(cb) = callback else { return 0 };
+            self.own
+                .dialog(Pending::Script(cb.clone()), |id| Surface::Script {
+                    id,
+                    origin: string(origin),
+                    message: string(message),
+                    alert: kind == JsdialogType::ALERT,
+                    prompt: (kind == JsdialogType::PROMPT).then(|| string(default)),
+                })
         }
-        fn on_reset_dialog_state(&self,_browser:Option<&mut Browser>){
-            self.own.with(|p|p.dialogs.retain(|_,v|!matches!(v,Pending::Script(_))));
+        fn on_reset_dialog_state(&self, _browser: Option<&mut Browser>) {
+            self.own
+                .with(|p| p.dialogs.retain(|_, v| !matches!(v, Pending::Script(_))));
         }
     }
 }
 
 wrap_dialog_handler! {
-    pub(super) struct Files { own: Own, }
-    impl DialogHandler{
-        fn on_file_dialog(&self,_browser:Option<&mut Browser>,mode:FileDialogMode,title:Option<&CefString>,default:Option<&CefString>,_filters:Option<&mut CefStringList>,_extensions:Option<&mut CefStringList>,_descriptions:Option<&mut CefStringList>,callback:Option<&mut FileDialogCallback>)->i32{
-            let Some(cb)=callback else{return 0};
-            self.own.dialog(Pending::Files(cb.clone()),|id|Surface::Files{
-                id,title:string(title),default:string(default),folder:mode==FileDialogMode::OPEN_FOLDER,
-                save:mode==FileDialogMode::SAVE,multiple:mode==FileDialogMode::OPEN_MULTIPLE
-            })
+    pub(super) struct Files {
+        own: Own,
+    }
+    impl DialogHandler {
+        fn on_file_dialog(
+            &self,
+            _browser: Option<&mut Browser>,
+            mode: FileDialogMode,
+            title: Option<&CefString>,
+            default: Option<&CefString>,
+            _filters: Option<&mut CefStringList>,
+            _extensions: Option<&mut CefStringList>,
+            _descriptions: Option<&mut CefStringList>,
+            callback: Option<&mut FileDialogCallback>,
+        ) -> i32 {
+            let Some(cb) = callback else { return 0 };
+            self.own
+                .dialog(Pending::Files(cb.clone()), |id| Surface::Files {
+                    id,
+                    title: string(title),
+                    default: string(default),
+                    folder: mode == FileDialogMode::OPEN_FOLDER,
+                    save: mode == FileDialogMode::SAVE,
+                    multiple: mode == FileDialogMode::OPEN_MULTIPLE,
+                })
         }
     }
 }
 
 wrap_context_menu_handler! {
-    pub(super) struct Menu { own: Own, }
-    impl ContextMenuHandler{
-        fn run_context_menu(&self,_browser:Option<&mut Browser>,_frame:Option<&mut Frame>,params:Option<&mut ContextMenuParams>,model:Option<&mut MenuModel>,callback:Option<&mut RunContextMenuCallback>)->i32{
-            let (Some(params),Some(model),Some(cb))=(params,model,callback) else{return 0};
-            let items=(0..model.count()).filter(|&i|model.is_visible_at(i)!=0).map(|i|{
-                (model.command_id_at(i),CefString::from(&model.label_at(i)).to_string(),model.is_enabled_at(i)!=0)
-            }).collect();
-            self.own.dialog(Pending::Menu(cb.clone()),|id|Surface::Menu{id,at:[params.xcoord(),params.ycoord()],items})
+    pub(super) struct Menu {
+        own: Own,
+    }
+    impl ContextMenuHandler {
+        fn run_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+            callback: Option<&mut RunContextMenuCallback>,
+        ) -> i32 {
+            let (Some(params), Some(model), Some(cb)) = (params, model, callback) else {
+                return 0;
+            };
+            let items = (0..model.count())
+                .filter(|&i| model.is_visible_at(i) != 0)
+                .map(|i| {
+                    (
+                        model.command_id_at(i),
+                        CefString::from(&model.label_at(i)).to_string(),
+                        model.is_enabled_at(i) != 0,
+                    )
+                })
+                .collect();
+            self.own
+                .dialog(Pending::Menu(cb.clone()), |id| Surface::Menu {
+                    id,
+                    at: [params.xcoord(), params.ycoord()],
+                    items,
+                })
         }
     }
 }

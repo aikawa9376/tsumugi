@@ -422,6 +422,27 @@ impl Drop for Link {
     }
 }
 
+fn wayland() -> bool {
+    gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkWaylandDisplay")
+}
+
+impl Link {
+    fn picture(&self, page: PageId, frame: u64, size: [i32; 2], popup: bool, file: std::fs::File) {
+        let shown = match self.members.borrow().get(&page) {
+            Some(Member::Page(p)) => p
+                .place
+                .borrow()
+                .as_ref()
+                .is_some_and(|(_, host)| host.present(frame, size, popup, &file)),
+            Some(Member::Popup(p)) => p.host.present(frame, size, popup, &file),
+            _ => false,
+        };
+        if !shown {
+            self.ask(&Ask::Release { page, frame })
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,26 +486,5 @@ mod tests {
             id: [0; 32],
         };
         assert_eq!(data(&profile), Path::new("/data/tsumugi/browser/chromium"));
-    }
-}
-
-fn wayland() -> bool {
-    gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkWaylandDisplay")
-}
-
-impl Link {
-    fn picture(&self, page: PageId, frame: u64, size: [i32; 2], popup: bool, file: std::fs::File) {
-        let shown = match self.members.borrow().get(&page) {
-            Some(Member::Page(p)) => p
-                .place
-                .borrow()
-                .as_ref()
-                .is_some_and(|(_, host)| host.present(frame, size, popup, &file)),
-            Some(Member::Popup(p)) => p.host.present(frame, size, popup, &file),
-            _ => false,
-        };
-        if !shown {
-            self.ask(&Ask::Release { page, frame })
-        }
     }
 }

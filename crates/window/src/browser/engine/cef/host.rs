@@ -1,7 +1,4 @@
-//! The X11 window a page is drawn in, as a widget of this window. The page's
-//! own window inside it belongs to another program, so the keys are passed
-//! between the two through X11's input focus: the page has it while the
-//! widget is the one GTK would send the keys to.
+//! The GTK anchor for an embedded X11 window or a Wayland page surface.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};

@@ -294,8 +294,7 @@ fn open(link: &Arc<Link>, ask: Ask) {
     }
 }
 
-/// Drawn by itself, without a browser's own toolbar, in the X11 window
-/// `parent`.
+/// X11 embeds a child. Wayland receives the off-screen rendering callbacks.
 fn inside(parent: u64, [width, height]: [i32; 2]) -> WindowInfo {
     if crate::wayland() {
         return WindowInfo {
@@ -686,10 +685,18 @@ wrap_client! {
     }
 
     impl Client {
- fn render_handler(&self)->Option<RenderHandler>{crate::wayland().then(||paint::handler(self.own.clone()))}
-        fn jsdialog_handler(&self)->Option<JsdialogHandler>{crate::wayland().then(||dialogs::Script::new(self.own.clone()))}
-        fn dialog_handler(&self)->Option<DialogHandler>{crate::wayland().then(||dialogs::Files::new(self.own.clone()))}
-        fn context_menu_handler(&self)->Option<ContextMenuHandler>{crate::wayland().then(||dialogs::Menu::new(self.own.clone()))}
+        fn render_handler(&self) -> Option<RenderHandler> {
+            crate::wayland().then(|| paint::handler(self.own.clone()))
+        }
+        fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
+            crate::wayland().then(|| dialogs::Script::new(self.own.clone()))
+        }
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            crate::wayland().then(|| dialogs::Files::new(self.own.clone()))
+        }
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            crate::wayland().then(|| dialogs::Menu::new(self.own.clone()))
+        }
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Display::new(self.own.clone()))
         }
@@ -730,7 +737,9 @@ wrap_client! {
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
             let Some(message) = message else { return 0 };
-            let Some(arguments) = message.argument_list() else { return 0 };
+            let Some(arguments) = message.argument_list() else {
+                return 0;
+            };
             let text = |n| CefString::from(&arguments.string(n)).to_string();
             match CefString::from(&message.name()).to_string().as_str() {
                 MESSAGE => {
@@ -745,7 +754,12 @@ wrap_client! {
                 }
                 EVALUATE => {
                     let Ok(call) = text(0).parse() else { return 0 };
-                    if self.own.with(|page| page.calls.remove(&call)).flatten().is_some() {
+                    if self
+                        .own
+                        .with(|page| page.calls.remove(&call))
+                        .flatten()
+                        .is_some()
+                    {
                         self.own.evaluated(call, Some(text(1)));
                     }
                 }
@@ -776,18 +790,34 @@ wrap_display_handler! {
             }
         }
 
-        fn on_cursor_change(&self,_browser:Option<&mut Browser>,_cursor:u64,kind:CursorType,_custom:Option<&CursorInfo>)->i32{
-            if !crate::wayland(){return 0}
-            self.own.surface(tsumugi_cef::Surface::Cursor(dialogs::cursor(kind).into()));
+        fn on_cursor_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            _cursor: u64,
+            kind: CursorType,
+            _custom: Option<&CursorInfo>,
+        ) -> i32 {
+            if !crate::wayland() {
+                return 0;
+            }
+            self.own
+                .surface(tsumugi_cef::Surface::Cursor(dialogs::cursor(kind).into()));
             1
         }
-        fn on_tooltip(&self,_browser:Option<&mut Browser>,text:Option<&mut CefString>)->i32{
-            if !crate::wayland(){return 0}
-            self.own.surface(tsumugi_cef::Surface::Tooltip(text.map(|s|s.to_string()).unwrap_or_default()));
+        fn on_tooltip(&self, _browser: Option<&mut Browser>, text: Option<&mut CefString>) -> i32 {
+            if !crate::wayland() {
+                return 0;
+            }
+            self.own.surface(tsumugi_cef::Surface::Tooltip(
+                text.map(|s| s.to_string()).unwrap_or_default(),
+            ));
             1
         }
-        fn on_fullscreen_mode_change(&self,_browser:Option<&mut Browser>,fullscreen:i32){
-            if crate::wayland(){self.own.surface(tsumugi_cef::Surface::Fullscreen(fullscreen!=0));}
+        fn on_fullscreen_mode_change(&self, _browser: Option<&mut Browser>, fullscreen: i32) {
+            if crate::wayland() {
+                self.own
+                    .surface(tsumugi_cef::Surface::Fullscreen(fullscreen != 0));
+            }
         }
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             self.own.say(&Tell::Title {
@@ -964,24 +994,53 @@ wrap_life_span_handler! {
             let size = popup_features
                 .filter(|asked| asked.width_set == 1 && asked.height_set == 1)
                 .map(|asked| [asked.width, asked.height]);
-            let answer = self.own.link.ask(|question| Tell::Popup { page, question, url, size });
+            let answer = self.own.link.ask(|question| Tell::Popup {
+                page,
+                question,
+                url,
+                size,
+            });
             let (Some(Answer::Popup(Some(Place { page, parent, size }))), Some(info), Some(client)) =
                 (answer, window_info, client)
             else {
                 return REFUSE;
             };
-            let popup = Own { link: self.own.link.clone(), page };
-            PAGES.with_borrow_mut(|pages| pages.open.insert(popup.key(), Page { view:paint::View::new(size), closes: true, ..Page::default() }));
+            let popup = Own {
+                link: self.own.link.clone(),
+                page,
+            };
+            PAGES.with_borrow_mut(|pages| {
+                pages.open.insert(
+                    popup.key(),
+                    Page {
+                        view: paint::View::new(size),
+                        closes: true,
+                        ..Page::default()
+                    },
+                )
+            });
             self.own.with(|opener| opener.popups.insert(popup_id, page));
             *info = inside(parent, size);
-            if crate::wayland() && let Some(settings)=settings { windowless_settings(settings); }
+            if crate::wayland()
+                && let Some(settings) = settings
+            {
+                windowless_settings(settings);
+            }
             *client = Some(popup.client());
             0
         }
 
         fn on_before_popup_aborted(&self, _browser: Option<&mut Browser>, popup_id: i32) {
-            if let Some(page) = self.own.with(|page| page.popups.remove(&popup_id)).flatten() {
-                Own { link: self.own.link.clone(), page }.gone();
+            if let Some(page) = self
+                .own
+                .with(|page| page.popups.remove(&popup_id))
+                .flatten()
+            {
+                Own {
+                    link: self.own.link.clone(),
+                    page,
+                }
+                .gone();
             }
         }
 
@@ -1025,7 +1084,10 @@ wrap_life_span_handler! {
                     (page.closes, waits)
                 })
                 .unwrap_or((true, false));
-            if let Some(frame) = browser.filter(|_| waits).and_then(|browser| browser.main_frame()) {
+            if let Some(frame) = browser
+                .filter(|_| waits)
+                .and_then(|browser| browser.main_frame())
+            {
                 frame.load_url(Some(&CefString::from(BLANK)));
             }
             if closes && !waits { CLOSE } else { REFUSE }
@@ -1167,6 +1229,18 @@ wrap_request_handler! {
     }
 }
 
+#[test]
+fn windowless_pages_have_an_opaque_white_default_background() {
+    let mut settings = BrowserSettings::default();
+    windowless_settings(&mut settings);
+    assert_eq!(settings.background_color, 0xffffffff);
+}
+
+fn windowless_settings(settings: &mut BrowserSettings) {
+    settings.windowless_frame_rate = 60;
+    settings.background_color = 0xffffffff;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1224,16 +1298,4 @@ mod tests {
             assert_eq!(speaks_back(disposition, url), own, "{disposition:?} {url}");
         }
     }
-}
-
-#[test]
-fn windowless_pages_have_an_opaque_white_default_background() {
-    let mut settings = BrowserSettings::default();
-    windowless_settings(&mut settings);
-    assert_eq!(settings.background_color, 0xffffffff);
-}
-
-fn windowless_settings(settings: &mut BrowserSettings) {
-    settings.windowless_frame_rate = 60;
-    settings.background_color = 0xffffffff;
 }

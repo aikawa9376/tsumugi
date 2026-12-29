@@ -120,67 +120,143 @@ impl View {
     }
 }
 wrap_render_handler! {
-    struct Paint { own:Own, }
+    struct Paint {
+        own: Own,
+    }
     impl RenderHandler {
-        fn view_rect(&self,_browser:Option<&mut Browser>,rect:Option<&mut Rect>){
-            if let Some(rect)=rect { *rect=self.own.with(|p|p.view.rect()).unwrap_or_else(||View::default().rect()); }
-        }
-        fn screen_info(&self,_browser:Option<&mut Browser>,info:Option<&mut ScreenInfo>)->i32{
-            let Some(info)=info else{return 0};
-            self.own.with(|p|{
-                info.device_scale_factor=p.view.scale.max(1) as f32;
-                info.rect=p.view.rect();
-                info.available_rect=p.view.rect();
-                1
-            }).unwrap_or(0)
-        }
-        fn on_text_selection_changed(&self,_browser:Option<&mut Browser>,text:Option<&CefString>,_range:Option<&Range>){
-            self.own.surface(tsumugi_cef::Surface::Selection(text.map(CefString::to_string).unwrap_or_default()));
-        }
-        fn start_dragging(&self,_browser:Option<&mut Browser>,data:Option<&mut DragData>,_allowed:DragOperationsMask,x:i32,y:i32)->i32{
-            let Some(data)=data else{return 0};
-            let text=CefString::from(&data.fragment_text()).to_string();
-            let url=CefString::from(&data.link_url()).to_string();
-            if text.is_empty() && url.is_empty(){return 0}
-            self.own.surface(tsumugi_cef::Surface::Drag(tsumugi_cef::Content{text,url,files:Vec::new()},[x,y]));
-            1
-        }
-        fn on_popup_show(&self,_browser:Option<&mut Browser>,show:i32){
-            if show==0{self.own.surface(tsumugi_cef::Surface::Popup(None));}
-        }
-        fn on_popup_size(&self,_browser:Option<&mut Browser>,rect:Option<&Rect>){
-            if let Some(r)=rect{self.own.surface(tsumugi_cef::Surface::Popup(Some([r.x,r.y,r.width,r.height])));}
-        }
-        fn on_ime_composition_range_changed(&self,_browser:Option<&mut Browser>,selected:Option<&Range>,bounds:Option<&[Rect]>){
-            let bounds=bounds.unwrap_or_default();
-            let pos=selected.map_or(0,|r|r.to as usize);
-            if let Some(r)=bounds.get(pos).or_else(||bounds.last()){
-                let x=if pos>=bounds.len(){r.x+r.width}else{r.x};
-                self.own.surface(tsumugi_cef::Surface::Caret([x,r.y,1,r.height]));
+        fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            if let Some(rect) = rect {
+                *rect = self
+                    .own
+                    .with(|p| p.view.rect())
+                    .unwrap_or_else(|| View::default().rect());
             }
         }
-        fn on_paint(&self,_browser:Option<&mut Browser>,kind:PaintElementType,dirty:Option<&[Rect]>,buffer:*const u8,width:i32,height:i32){
-            let size=[width,height];
-            let Some(len)=pictures::bytes(size) else{return};
-            if buffer.is_null(){return}
+        fn screen_info(
+            &self,
+            _browser: Option<&mut Browser>,
+            info: Option<&mut ScreenInfo>,
+        ) -> i32 {
+            let Some(info) = info else { return 0 };
+            self.own
+                .with(|p| {
+                    info.device_scale_factor = p.view.scale.max(1) as f32;
+                    info.rect = p.view.rect();
+                    info.available_rect = p.view.rect();
+                    1
+                })
+                .unwrap_or(0)
+        }
+        fn on_text_selection_changed(
+            &self,
+            _browser: Option<&mut Browser>,
+            text: Option<&CefString>,
+            _range: Option<&Range>,
+        ) {
+            self.own.surface(tsumugi_cef::Surface::Selection(
+                text.map(CefString::to_string).unwrap_or_default(),
+            ));
+        }
+        fn start_dragging(
+            &self,
+            _browser: Option<&mut Browser>,
+            data: Option<&mut DragData>,
+            _allowed: DragOperationsMask,
+            x: i32,
+            y: i32,
+        ) -> i32 {
+            let Some(data) = data else { return 0 };
+            let text = CefString::from(&data.fragment_text()).to_string();
+            let url = CefString::from(&data.link_url()).to_string();
+            if text.is_empty() && url.is_empty() {
+                return 0;
+            }
+            self.own.surface(tsumugi_cef::Surface::Drag(
+                tsumugi_cef::Content {
+                    text,
+                    url,
+                    files: Vec::new(),
+                },
+                [x, y],
+            ));
+            1
+        }
+        fn on_popup_show(&self, _browser: Option<&mut Browser>, show: i32) {
+            if show == 0 {
+                self.own.surface(tsumugi_cef::Surface::Popup(None));
+            }
+        }
+        fn on_popup_size(&self, _browser: Option<&mut Browser>, rect: Option<&Rect>) {
+            if let Some(r) = rect {
+                self.own.surface(tsumugi_cef::Surface::Popup(Some([
+                    r.x, r.y, r.width, r.height,
+                ])));
+            }
+        }
+        fn on_ime_composition_range_changed(
+            &self,
+            _browser: Option<&mut Browser>,
+            selected: Option<&Range>,
+            bounds: Option<&[Rect]>,
+        ) {
+            let bounds = bounds.unwrap_or_default();
+            let pos = selected.map_or(0, |r| r.to as usize);
+            if let Some(r) = bounds.get(pos).or_else(|| bounds.last()) {
+                let x = if pos >= bounds.len() {
+                    r.x + r.width
+                } else {
+                    r.x
+                };
+                self.own
+                    .surface(tsumugi_cef::Surface::Caret([x, r.y, 1, r.height]));
+            }
+        }
+        fn on_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            kind: PaintElementType,
+            dirty: Option<&[Rect]>,
+            buffer: *const u8,
+            width: i32,
+            height: i32,
+        ) {
+            let size = [width, height];
+            let Some(len) = pictures::bytes(size) else {
+                return;
+            };
+            if buffer.is_null() {
+                return;
+            }
             // SAFETY: CEF supplies a complete BGRA bitmap until on_paint returns.
-            let pixels=unsafe{std::slice::from_raw_parts(buffer,len as usize)};
-            self.own.with(|p|{
-                if !p.shown{return}
-                let popup=kind==PaintElementType::POPUP;
-                let view=&mut p.view;
-                view.next+=1;
-                let frame=view.next;
-                let pool=&mut view.pools[popup as usize];
-                if let Some(rects)=dirty.filter(|r|!r.is_empty()){
-                    for rect in rects{
-                        let start=rect.y.clamp(0,height) as usize;
-                        let end=rect.y.saturating_add(rect.height).clamp(0,height) as usize;
+            let pixels = unsafe { std::slice::from_raw_parts(buffer, len as usize) };
+            self.own.with(|p| {
+                if !p.shown {
+                    return;
+                }
+                let popup = kind == PaintElementType::POPUP;
+                let view = &mut p.view;
+                view.next += 1;
+                let frame = view.next;
+                let pool = &mut view.pools[popup as usize];
+                if let Some(rects) = dirty.filter(|r| !r.is_empty()) {
+                    for rect in rects {
+                        let start = rect.y.clamp(0, height) as usize;
+                        let end = rect.y.saturating_add(rect.height).clamp(0, height) as usize;
                         pool.damage(start..end);
                     }
-                }else{pool.damage(0..height as usize)}
-                if let Some(file)=pool.write(frame,size,pixels){
-                    self.own.link.picture(file,&Tell::Picture{page:self.own.page,frame,size,popup});
+                } else {
+                    pool.damage(0..height as usize)
+                }
+                if let Some(file) = pool.write(frame, size, pixels) {
+                    self.own.link.picture(
+                        file,
+                        &Tell::Picture {
+                            page: self.own.page,
+                            frame,
+                            size,
+                            popup,
+                        },
+                    );
                 }
             });
         }

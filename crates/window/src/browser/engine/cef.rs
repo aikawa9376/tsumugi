@@ -1,5 +1,4 @@
-//! Chromium, which a program of its own runs through CEF. The pages are its
-//! X11 windows inside this one, and everything else goes over a socket.
+//! Chromium runs in a helper shared by windows using the same site data.
 
 mod host;
 mod link;
