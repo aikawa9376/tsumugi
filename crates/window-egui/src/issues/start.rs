@@ -126,5 +126,5 @@ impl Picks {
 fn default_profile(draw: &Draw<'_>, listed: &Listed<'_>) -> ProfileId {
     let view = &draw.state.view;
     let settings = view.hosts.settings(listed.env, &view.config.settings);
-    settings.profile_of(settings.default_agent()).id
+    settings.profile_of(settings.default_agent()).id.clone()
 }

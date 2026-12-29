@@ -44,11 +44,12 @@ impl Card {
         } = lent;
         let edited = listed.sheet.editing.as_deref() == Some(issue.id.as_str());
         if edited {
-            let edit = match edit {
-                Some(edit) if edit.id == issue.id => edit,
-                _ => edit.insert(edit::Edit::of(issue)),
-            };
-            edit.show(ui, draw, listed, change, editing);
+            if edit.as_ref().is_none_or(|edit| edit.id != issue.id) {
+                *edit = Some(edit::Edit::of(issue));
+            }
+            if let Some(edit) = edit {
+                edit.show(ui, draw, listed, change, editing);
+            }
         } else {
             if single {
                 heading(ui, draw, listed, issue);

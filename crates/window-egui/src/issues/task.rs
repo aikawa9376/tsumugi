@@ -161,7 +161,7 @@ impl Open {
         let settings = view
             .hosts
             .settings(&self.environment, &view.config.settings);
-        let default = settings.profile_of(settings.default_agent()).id;
+        let default = settings.profile_of(settings.default_agent()).id.clone();
         let new = NewLocalIssue {
             id: self.id.clone(),
             dir: Default::default(),
