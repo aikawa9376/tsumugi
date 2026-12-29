@@ -6,7 +6,7 @@ use tsumugi_core::{
     actions::Action,
     icons::Icon,
     msg::Msg,
-    overlay::{context_menu::Target as MenuTarget, rename::Place},
+    overlay::{context_menu::Target as MenuTarget, naming::Kind as NamingKind, rename::Place},
     sidebar::{Identity, NodeKey, Panel},
     standing::{Standing, Tone},
     state::ViewState,
@@ -95,6 +95,7 @@ pub enum Target {
     Tree(Item),
     Agent(NodeKey),
     Environment(tsumugi_model::EnvironmentId),
+    Naming,
 }
 
 impl Target {
@@ -102,7 +103,7 @@ impl Target {
         match self {
             Self::Tree(i) => view.tree.selected.as_ref() == Some(i),
             Self::Agent(k) => view.sidebar.selected.as_ref() == Some(k),
-            Self::Environment(_) => false,
+            Self::Environment(_) | Self::Naming => false,
         }
     }
     fn session(&self) -> Option<(&tsumugi_model::EnvironmentId, &str)> {
@@ -117,6 +118,17 @@ impl Target {
             },
             _ => None,
         }
+    }
+    fn renames_here(&self, view: &ViewState, selected: bool) -> bool {
+        selected
+            || match self {
+                Self::Tree(item) => {
+                    !matches!(item, Item::Gathered(_))
+                        && view.tree.selected.as_ref().map(Item::own) != Some(item.own())
+                }
+                Self::Agent(_) => true,
+                Self::Environment(_) | Self::Naming => false,
+            }
     }
 }
 
@@ -185,6 +197,16 @@ impl Row {
             ..Self::new(Target::Environment(environment), name, 0)
         }
     }
+    pub fn naming(kind: NamingKind, depth: usize) -> Self {
+        let icon = match kind {
+            NamingKind::Directory => Icon::Folder,
+            NamingKind::File => Icon::File,
+        };
+        Self {
+            icon,
+            ..Self::new(Target::Naming, String::new(), depth)
+        }
+    }
     /// Where work is started by the row's `+`.
     fn starts(&self) -> Option<&Item> {
         match &self.target {
@@ -206,7 +228,7 @@ impl Row {
                 let (env, id) = self.target.session()?;
                 Some(MenuTarget::Agent(env.clone(), id.to_owned()))
             }
-            Target::Environment(_) => None,
+            Target::Environment(_) | Target::Naming => None,
         }
     }
     pub fn height(&self) -> f32 {
@@ -239,7 +261,7 @@ impl Row {
                     });
                 }
             }
-            Target::Environment(_) => {}
+            Target::Environment(_) | Target::Naming => {}
         }
     }
 
@@ -276,6 +298,36 @@ impl Row {
             let ink = draw.theme.var("--text-3");
             let label = theme::line(&painter, &self.name, font, ink, (right - x).max(1.));
             painter.galley(pos2(x, y - label.size().y * 0.5), label, ink);
+            return;
+        }
+        if matches!(self.target, Target::Naming) {
+            let Some(naming) = draw.state.view.overlays.naming.as_ref() else {
+                return;
+            };
+            let painter = ui.painter_at(rect);
+            let theme = draw.theme;
+            for depth in 0..self.depth {
+                let gx = rect.left() + GUIDE + depth as f32 * INDENT;
+                painter.line_segment(
+                    [pos2(gx, rect.top()), pos2(gx, rect.bottom())],
+                    (1., theme.var("--divider")),
+                );
+            }
+            let center = pos2(
+                rect.left() + PAD + SLOT * 0.5 + self.depth as f32 * INDENT,
+                rect.center().y,
+            );
+            let icon = Rect::from_center_size(center, vec2(SLOT, SLOT));
+            let ink = theme::kind(self.icon).map_or(theme.quiet, |hue| theme.var(hue));
+            draw.pictures.icon(ui, self.icon, icon, ink);
+            let field_rect = Rect::from_min_max(
+                pos2(icon.right() + PAD, rect.top() + 2.),
+                pos2(
+                    (rect.right() - PAD).max(icon.right() + PAD + 40.),
+                    rect.bottom() - 2.,
+                ),
+            );
+            filter::naming(ui, field_rect, naming, draw.out);
             return;
         }
         let view = &draw.state.view;
@@ -546,7 +598,7 @@ impl Row {
         if let Some(edit) = view.overlays.rename.as_ref()
             && let Some((env, id)) = self.target.session()
             && edit.is_for(env, id, Place::Sidebar)
-            && selected
+            && self.target.renames_here(view, selected)
         {
             filter::rename(ui, name_rect, edit, draw.out);
             return;
@@ -624,6 +676,22 @@ impl Row {
         {
             chrome::menu::open_for(draw.state, at, target, draw.out);
         }
+        if !checkbox_clicked
+            && response.double_clicked()
+            && let Some((env, id)) = self.target.session()
+        {
+            let panel = match &self.target {
+                Target::Agent(_) => Panel::Agents,
+                _ => Panel::Tree,
+            };
+            draw.out.push(Msg::SidebarPanel(panel));
+            draw.out.push(Msg::RenameStart {
+                environment: env.clone(),
+                id: id.to_owned(),
+                place: Place::Sidebar,
+            });
+            return;
+        }
         if !checkbox_clicked && response.clicked() {
             if let (Some((item, group, issue)), Some(bulk)) = (&bulk_item, bulk.as_deref_mut()) {
                 if bulk.press.consume(item) {
@@ -661,6 +729,21 @@ impl Row {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn renames_here_picks_only_one_row_when_session_is_gathered() {
+        let env = EnvironmentId::new("local");
+        let own = Item::Session(env, "s1".into());
+        let gathered = Item::Gathered(Box::new(own.clone()));
+        let mut view = ViewState::default();
+        view.tree.selected = Some(gathered.clone());
+        assert!(Target::Tree(gathered.clone()).renames_here(&view, true));
+        assert!(!Target::Tree(own.clone()).renames_here(&view, false));
+
+        view.tree.selected = None;
+        assert!(!Target::Tree(gathered).renames_here(&view, false));
+        assert!(Target::Tree(own).renames_here(&view, false));
+    }
 
     #[test]
     fn issue_press_fires_after_hold_and_cancels_on_motion() {

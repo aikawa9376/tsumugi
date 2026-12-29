@@ -139,7 +139,15 @@ impl Bar {
                                     let target = MenuTarget::Tab(tab.clone());
                                     crate::chrome::menu::open(at, target, draw.out);
                                 }
-                                if r.clicked() {
+                                if r.double_clicked()
+                                    && let Tab::Session(env, id) = tab
+                                {
+                                    draw.out.push(Msg::RenameStart {
+                                        environment: env.clone(),
+                                        id: id.clone(),
+                                        place: Place::Tab,
+                                    });
+                                } else if r.clicked() {
                                     draw.out.push(Msg::TabShow(i));
                                 }
                                 if r.drag_started()

@@ -48,16 +48,20 @@ impl List {
         self.rows.clear();
         self.height = 0.;
         let mut selected = None;
+        let mut reveal = None;
         for row in rows {
             let top = self.height;
             self.height += row.height();
-            if row.target.selected(view) {
+            if matches!(row.target, Target::Naming)
+                || (selected.is_none() && row.target.selected(view))
+            {
                 selected = Some(row.target.clone());
-                if self.selected != selected {
-                    self.reveal = Some((top, self.height));
-                }
+                reveal = Some((top, self.height));
             }
             self.rows.push((top, row));
+        }
+        if self.selected != selected {
+            self.reveal = reveal;
         }
         self.selected = selected;
     }
@@ -215,14 +219,26 @@ impl Sidebar {
         self.counts = summary::totals(&view.sidebar.totals);
         match view.sidebar.panel {
             Panel::Tree => {
-                self.main.replace(
-                    view,
-                    view.tree
-                        .rows()
-                        .iter()
-                        .filter(|i| !matches!(i, Item::Waiting(..)))
-                        .map(|i| tree::row(state, i, &self.freed)),
-                );
+                let naming = view.overlays.naming.as_ref().map(|n| {
+                    let under = n.under();
+                    let depth = view.tree.depth(&under) + 1;
+                    (under, n.kind, depth)
+                });
+                let mut rows = Vec::new();
+                for item in view
+                    .tree
+                    .rows()
+                    .iter()
+                    .filter(|i| !matches!(i, Item::Waiting(..)))
+                {
+                    rows.push(tree::row(state, item, &self.freed));
+                    if let Some((under, kind, depth)) = &naming
+                        && under == item
+                    {
+                        rows.push(Row::naming(*kind, *depth));
+                    }
+                }
+                self.main.replace(view, rows.into_iter());
                 self.waiting.replace(
                     view,
                     view.tree.narrowed_waiting().iter().map(|(env, it)| {

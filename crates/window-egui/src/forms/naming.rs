@@ -1,5 +1,5 @@
-//! Naming a new file or directory of a worktree. The old window types it in
-//! a row of the tree; here it is a small sheet over the tree.
+//! Naming a new file or directory of a worktree. Drawn inline in the tree
+//! when the tree shows its parent row, and as a fallback sheet otherwise.
 use super::parts::{self, Weight};
 use crate::{client::State, sidebar::Draw};
 use eframe::egui::{self, Ui};
@@ -7,8 +7,22 @@ use tsumugi_core::{
     effect::Effect,
     msg::Msg,
     overlay::naming::{Kind, Naming},
+    sidebar::Panel,
+    state::ViewState,
 };
 use tsumugi_protocol::{Answer, Ask};
+
+/// Whether the tree panel is showing the parent row so the naming field
+/// sits inline below it.
+pub(crate) fn inline_in_tree(view: &ViewState) -> bool {
+    view.chrome.panels.layout.show_sidebar
+        && view.sidebar.panel == Panel::Tree
+        && view
+            .overlays
+            .naming
+            .as_ref()
+            .is_some_and(|n| view.tree.rows().contains(&n.under()))
+}
 
 #[derive(Default)]
 pub struct Form {
@@ -22,6 +36,10 @@ impl Form {
             self.focused = None;
             return;
         };
+        if inline_in_tree(&draw.state.view) {
+            self.focused = None;
+            return;
+        }
         let focus = self.focused.as_ref() != Some(&(naming.dir.clone(), naming.kind));
         self.focused = Some((naming.dir.clone(), naming.kind));
         let (title, label) = match naming.kind {
@@ -104,5 +122,24 @@ pub fn effect(state: &State, effect: Effect) -> Option<Effect> {
             None
         }
         other => Some(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tsumugi_core::tree::nav::{Heading, Item};
+    use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn inline_in_tree_requires_visible_tree_panel_and_parent_row() {
+        let mut view = ViewState::default();
+        let env = EnvironmentId::new("local");
+        let heading = Item::Heading(env.clone(), PathBuf::from("/r"), Heading::Files);
+        view.overlays.naming = Naming::at(&heading, Kind::File);
+        assert!(!inline_in_tree(&view));
+        view.chrome.panels.layout.show_sidebar = false;
+        assert!(!inline_in_tree(&view));
     }
 }
