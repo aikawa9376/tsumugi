@@ -157,3 +157,10 @@ pub(super) fn show(area: &gtk::DrawingArea, keys: &Rc<Keys>, event: Surface) {
         _ => unreachable!(),
     }
 }
+
+#[test]
+fn file_filters_distinguish_mime_types_from_extensions(){
+ assert_eq!(pattern(".pdf"),Some("*.pdf".into()));
+ assert_eq!(pattern("image/*"),None);
+ assert_eq!(pattern("*.txt"),Some("*.txt".into()));
+}
