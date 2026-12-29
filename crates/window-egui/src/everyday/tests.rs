@@ -37,3 +37,12 @@ fn keeping_panels_preserves_the_width_while_hidden() {
     stage.layout = Some(layout);
     assert_eq!(stage.layout.unwrap().sidebar, 387.);
 }
+
+#[test]
+fn zoom_uses_the_latest_absolute_level() {
+    let mut stage = Stage::default();
+    for z in [1.25, 1.1] {
+        let _ = stage.effect(&State::default(), Effect::Zoom(z), &mut Vec::new());
+    }
+    assert_eq!(stage.zoom, Some(1.1));
+}

@@ -13,6 +13,7 @@ mod tests;
 
 #[derive(Default)]
 struct Stage {
+    zoom: Option<f32>,
     layout: Option<Layout>,
     restored: bool,
     alerts: alerts::Alerts,
@@ -53,6 +54,7 @@ impl Part for Stage {
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::Zoom(level) => self.zoom = Some(level as f32),
             Effect::KeepLayout(layout) => self.layout = Some(layout),
             Effect::EndShell { environment, id } if environment == state.view.hosts.environment => {
                 if let Some(link) = &state.link {
@@ -140,6 +142,9 @@ impl Part for Stage {
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         #[cfg(target_os = "linux")]
         attachments::receive(ctx, draw);
+        if let Some(level) = self.zoom.take() {
+            ctx.set_zoom_factor(level);
+        }
         if let Some(layout) = self.layout.take() {
             layout.save(&path("layout.json"));
         }
