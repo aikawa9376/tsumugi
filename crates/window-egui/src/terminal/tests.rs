@@ -150,3 +150,8 @@ fn prompt_keys_do_not_start_a_terminal_for_unknown_sessions() {
     let tab = tsumugi_core::content::Tab::Session(Default::default(), "invalid".into());
     assert!(!hub.prompt_key(&tab, &tsumugi_model::Key::new("Tab")));
 }
+
+#[test]
+fn returning_to_live_needs_no_visible_terminal() {
+    assert!(Hub::default().effect(&ViewState::default(), &Effect::ConsoleLive));
+}

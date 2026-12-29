@@ -26,6 +26,15 @@ impl Hub {
         probe.reader = e.reader.as_ref().map(reader::Reader::at);
     }
     pub fn effect(&self, view: &ViewState, effect: &Effect) -> bool {
+        if matches!(effect, Effect::ConsoleLive) {
+            // The tab may already show the conversation over its console.
+            if let Some(tab) = view.content.active()
+                && let Some(entry) = self.0.borrow_mut().entries.get_mut(tab)
+            {
+                entry.reader = None;
+            }
+            return true;
+        }
         if let Effect::StartTerminal(ask) = effect {
             return self.start(view, ask);
         }
@@ -72,7 +81,6 @@ impl Hub {
                     r.input(keys);
                 }
             }
-            Effect::ConsoleLive => e.reader = None,
             _ => return false,
         }
         true

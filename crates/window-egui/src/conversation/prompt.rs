@@ -46,6 +46,8 @@ pub struct Editor {
     pub text: String,
     pub images: Vec<PathBuf>,
     history: History,
+    pub completion: Vec<tsumugi_core::effect::Effect>,
+    pub submitted: Option<mpsc::Receiver<prompt::send::Taken>>,
     waiting: Option<(Action, mpsc::Receiver<Answer>)>,
     error: Option<String>,
     card: Option<Card>,
@@ -151,6 +153,9 @@ impl Editor {
     pub fn extra(&self) -> f32 {
         let images = if self.images.is_empty() { 0. } else { 100. };
         images + if self.error.is_some() { 26. } else { 0. }
+    }
+    pub fn reset_recall(&mut self) {
+        self.history.index = self.history.lines.len();
     }
     pub fn recall(&mut self, back: bool, sent: Vec<String>) {
         if self.waiting.is_some() {
@@ -331,6 +336,11 @@ impl Editor {
                 self.text.clone(),
                 palette.clone(),
             );
+            if let Some(field) = &self.field {
+                for effect in &self.completion {
+                    field.effect(effect);
+                }
+            }
         }
         if self.start_writing
             && let Some(field) = &self.field
@@ -415,6 +425,13 @@ impl Editor {
         let Some((_, s)) = hosts.session(env, session) else {
             return;
         };
+        if let Some(rx) = self.submitted.take() {
+            match rx.try_recv() {
+                Ok(taken) => self.consume_side(taken),
+                Err(mpsc::TryRecvError::Empty) => self.submitted = Some(rx),
+                Err(_) => {}
+            }
+        }
         if let Some(rx) = &self.side
             && let Ok(taken) = rx.try_recv()
         {
@@ -425,7 +442,7 @@ impl Editor {
         if let Some(error) = &self.error {
             parts::failed(ui, draw.theme, error);
         }
-        let ready = self.waiting.is_none() && state.connected_in(env);
+        let ready = self.waiting.is_none() && self.submitted.is_none() && state.connected_in(env);
         let pending = question::pending(hosts.whole(env), session)
             .map(|q| (session.clone(), s.agent, q.clone(), None))
             .or_else(|| {
