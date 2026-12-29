@@ -92,6 +92,16 @@ fn number(tab: &Tab) -> Option<u128> {
     }
 }
 impl Hub {
+    pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
+        self.0
+            .borrow()
+            .entries
+            .get(tab)?
+            .pane
+            .as_ref()
+            .filter(|p| !p.exited())
+            .cloned()
+    }
     pub fn frames(&self) -> u64 {
         self.0.borrow().frames
     }

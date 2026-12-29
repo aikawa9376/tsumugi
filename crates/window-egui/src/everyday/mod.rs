@@ -43,8 +43,29 @@ pub fn selected(ui: &egui::Ui, rect: egui::Rect) {
 }
 
 impl Part for Stage {
-    fn effect(&mut self, _state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
+    fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::TakeSuggestion {
+                ref key,
+                ref tab,
+                no_images,
+                hands_back,
+                ..
+            } => {
+                use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
+                let tab = tab.as_ref()?;
+                let pane = state.terminals.live(tab);
+                let route = PromptTab {
+                    session: pane.is_some(),
+                    empty: no_images && state.editors.empty(tab),
+                    hands_back,
+                };
+                let Some(pane) = pane.filter(|_| route.goes() != TabGoes::Neovim) else {
+                    return Some(effect);
+                };
+                out.push(Msg::InputMayHold(tab.clone()));
+                pane.key(key);
+            }
             Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
                 self.alerts.pending.extend(told)
             }

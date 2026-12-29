@@ -315,3 +315,15 @@ fn a_known_issue_s_number_is_a_link_also_in_code_but_not_in_a_block() {
     );
     assert!(doc.spans.is_sorted_by_key(|s| s.bytes.start));
 }
+
+#[test]
+fn attachments_keep_tab_and_enter_in_the_prompt() {
+    let mut editor = super::prompt::Editor::default();
+    editor.text = "   ".into();
+    assert!(editor.empty());
+    editor.images.push("photo.png".into());
+    assert!(!editor.empty());
+    editor.images.clear();
+    editor.text = "@src".into();
+    assert!(!editor.empty());
+}

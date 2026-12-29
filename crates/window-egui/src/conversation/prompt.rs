@@ -89,6 +89,9 @@ pub fn digit(key: Key, m: Modifiers) -> Option<u8> {
         .filter(|n| (1..=9).contains(n))
 }
 impl Editor {
+    pub fn empty(&self) -> bool {
+        self.images.is_empty() && self.text.trim().is_empty()
+    }
     pub fn pick(&mut self, n: u8, read: &QuestionRead) -> bool {
         let Some(card) = &mut self.card else {
             return false;
@@ -421,6 +424,16 @@ impl Editor {
             .clicked()
         });
         let mut send = self.write(ui, draw, id, tab, rows, busy);
+        if send
+            && ready
+            && self.images.is_empty()
+            && state.view.content.active() == Some(tab)
+            && tsumugi_core::console::route::passes_enter(Some(tab), &self.text).is_some()
+            && !prompt::send::waits(hosts, Some(tab))
+            && let Some(p) = state.terminals.live(tab)
+        {
+            p.key(&tsumugi_model::Key::new("Enter").ctrl());
+        }
         let can = ready
             && self.waiting.is_none()
             && !prompt::send::waits(hosts, Some(tab))
