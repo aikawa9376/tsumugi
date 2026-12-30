@@ -24,6 +24,7 @@ use tsumugi_model::github::{Log, Write};
 use tsumugi_protocol::{Answer, Ask};
 
 mod formats;
+mod markdown;
 #[cfg(test)]
 mod tests;
 
@@ -137,6 +138,7 @@ type Clip = (Option<f64>, Option<(u32, u32)>);
 
 enum Document {
     Text(String),
+    Markdown(String, crate::markdown::Doc),
     Svg {
         /// The size it says it is.
         size: Vec2,
@@ -173,6 +175,7 @@ struct Page {
     still: bool,
     error: Option<String>,
     text: Option<String>,
+    markdown: Option<crate::markdown::Doc>,
     lines: Vec<std::ops::Range<usize>>,
     csv_rows: Option<Vec<Vec<String>>>,
     notebook: Option<formats::Notebook>,
@@ -215,6 +218,7 @@ impl Page {
             still: false,
             error: None,
             text: None,
+            markdown: None,
             lines: Vec::new(),
             csv_rows: None,
             notebook: None,
@@ -480,6 +484,10 @@ impl Page {
                             .load_texture("viewer-video", img, Default::default())
                     });
                 }
+                Ok(Document::Markdown(text, doc)) => {
+                    self.text = Some(text);
+                    self.markdown = Some(doc);
+                }
                 Ok(Document::Text(text)) => self.text = Some(text),
                 Ok(Document::Log(text, error, cut)) => {
                     self.text = Some(text);
@@ -573,8 +581,19 @@ impl Page {
                 let pdf_w = formats::pdf_width(self.zoom);
                 self.pdf_rendered_width = pdf_w;
                 let ctx = ui.ctx().clone();
+                let root = (Format::of(&path) == Format::Markdown).then(|| {
+                    use tsumugi_core::tree;
+                    let work = state.view.hosts.work(tab.environment());
+                    tree::place_of_tab(tree::listed(work), tree::terminals(work), tab)
+                        .map(|place| place.worktree)
+                        .or_else(|| path.parent().map(Path::to_owned))
+                        .unwrap_or_default()
+                });
                 runtime.spawn_blocking(move || {
-                    let _ = tx.send(local(&path, page, pdf_w));
+                    let _ = tx.send(match root {
+                        Some(root) => markdown::read(&path, &root, &ctx),
+                        None => local(&path, page, pdf_w),
+                    });
                     ctx.request_repaint();
                 });
             }
@@ -1115,7 +1134,9 @@ impl pane_router::Pane for Pane {
                 go,
             );
         } else if let Some(text) = &page.text {
-            if !page.raw_mode && format == Format::Markdown {
+            if !page.raw_mode
+                && let Some(doc) = &page.markdown
+            {
                 area.show(ui, |ui| {
                     go(ui);
                     // Its words in a column in the middle.
@@ -1126,7 +1147,7 @@ impl pane_router::Pane for Pane {
                         ui.add_space(side);
                         ui.vertical(|ui| {
                             ui.set_width((room.x - side * 2.).max(1.));
-                            crate::markdown::show(ui, text, markdown_size(page.zoom), draw)
+                            crate::markdown::display(ui, doc, markdown_size(page.zoom), None, draw)
                         });
                     });
                     ui.add_space(20.);
