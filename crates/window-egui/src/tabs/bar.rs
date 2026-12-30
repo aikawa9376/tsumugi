@@ -53,8 +53,8 @@ fn arrow(
     enabled && response.on_hover_text(title).clicked()
 }
 
-fn insert_after(from: Option<usize>, target: usize) -> bool {
-    from.is_none_or(|i| i < target)
+fn insert_after(from: usize, target: usize) -> bool {
+    from < target
 }
 
 struct Entry {
@@ -490,17 +490,27 @@ impl Bar {
                             }
                             button.on_hover_text("Close tab");
                             if *moving && target {
-                                let from = view.content.moving.as_ref().and_then(|m| m.tab);
-                                let x = if insert_after(from, i) {
-                                    rect.right()
+                                if let Some(from) = view.content.moving.as_ref().and_then(|m| m.tab)
+                                {
+                                    let x = if insert_after(from, i) {
+                                        rect.right()
+                                    } else {
+                                        rect.left()
+                                    };
+                                    ui.painter().vline(
+                                        x,
+                                        rect.y_range(),
+                                        (space::XS, draw.theme.accent),
+                                    );
                                 } else {
-                                    rect.left()
-                                };
-                                ui.painter().vline(
-                                    x,
-                                    rect.y_range(),
-                                    (space::XS, draw.theme.accent),
-                                );
+                                    // A window goes into this tab, not between two.
+                                    ui.painter().rect_stroke(
+                                        rect,
+                                        0.,
+                                        (space::XS, draw.theme.accent),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
                             }
                             let tip = if entry.freed {
                                 format!(
@@ -575,9 +585,8 @@ mod tests {
 
     #[test]
     fn insertion_edge_follows_tab_order() {
-        assert!(insert_after(Some(1), 2));
-        assert!(!insert_after(Some(2), 1));
-        assert!(insert_after(None, 0));
+        assert!(insert_after(1, 2));
+        assert!(!insert_after(2, 1));
     }
 
     #[test]
