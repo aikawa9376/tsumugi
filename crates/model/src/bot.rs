@@ -165,6 +165,7 @@ pub fn automatic_picture<'a>(id: &str, role: Option<&str>, name: &'a str) -> Aut
     let symbol = match role {
         Some("lead") => "★",
         Some("builder") => "⚒︎",
+        Some("designer") => "◈",
         Some("reviewer") => "✓",
         Some("researcher") => "⚲",
         Some("writer") => "✎",

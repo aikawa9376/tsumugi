@@ -20,6 +20,7 @@ pub struct Role {
 const TEMPLATES: &[(&str, &str)] = &[
     ("lead", include_str!("../../templates/bots/lead.md")),
     ("builder", include_str!("../../templates/bots/builder.md")),
+    ("designer", include_str!("../../templates/bots/designer.md")),
     ("reviewer", include_str!("../../templates/bots/reviewer.md")),
     (
         "researcher",
@@ -131,6 +132,7 @@ mod tests {
             [
                 "lead",
                 "builder",
+                "designer",
                 "reviewer",
                 "researcher",
                 "writer",
@@ -140,6 +142,20 @@ mod tests {
             ]
         );
         assert_eq!(role("builder").map(|r| r.name), Some("Builder"));
+    }
+
+    #[test]
+    fn the_designer_changes_no_code_and_judges_only_what_it_has_seen() {
+        let designer = role("designer").unwrap();
+        assert_eq!(designer.name, "Designer");
+        let boundaries = designer.soul.split("## Boundaries").nth(1).unwrap();
+        for said in [
+            "Do not change product code",
+            "not seen",
+            "Never drop a feature",
+        ] {
+            assert!(boundaries.contains(said), "{said} in {boundaries}");
+        }
     }
 
     #[test]
