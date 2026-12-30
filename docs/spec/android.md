@@ -211,7 +211,9 @@ The conversation reads as the window's
 ([reading a conversation](content.md#reading-a-conversation)) does. What the
 user and the agent said, and what the agent thought, is drawn as Markdown:
 headings, emphasis, inline code, lists, quotes, tables, links and fenced code
-blocks, which are set in monospace and coloured by their language. Code too
+blocks, which are set in monospace and coloured by their language. Across
+the app’s Markdown views, a code block can be copied in one tap. GitHub
+alerts stand apart from ordinary quotes and completed tasks are crossed out. Code too
 large to colour cheaply, as one line of minified code or a very large text, is
 left plain, whole. While its formatting is being prepared, the text stays plain. A link opens
 when tapped, and the text of a message can be selected and copied. The
