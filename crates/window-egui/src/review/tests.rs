@@ -100,3 +100,108 @@ fn splice_unfolded_replaces_only_the_requested_file_range() {
     assert_eq!(spliced[0].text, "a.rs");
     assert_eq!(spliced[4].text, "b.rs");
 }
+
+#[test]
+fn only_non_text_pictures_get_a_comparison_under_the_header() {
+    let change = |path: &str| Change {
+        status: " M".into(),
+        path: path.into(),
+        from: None,
+    };
+    assert!(diff_view::is_picture(&change("a.jpg")));
+    assert!(!diff_view::is_picture(&change("a.svg")));
+    assert!(!diff_view::is_picture(&change("a.bin")));
+    let lines = [
+        diff_line(DiffKind::File, "a.jpg"),
+        diff_line(DiffKind::File, "a.svg"),
+    ];
+    for two in [false, true] {
+        let prefix = build_prefix_y(
+            &lines,
+            &diff_view::rows(&lines),
+            &HashMap::new(),
+            two,
+            &[],
+            &HashMap::from([(0, 240.)]),
+        );
+        assert_eq!(prefix, [0., FILE_H + 240., FILE_H * 2. + 240.]);
+    }
+}
+
+#[test]
+fn only_worktree_comparisons_request_authorship() {
+    assert!(review::shows_written(&Rev::WorkingCopy));
+    assert!(review::shows_written(&Rev::Base("main".into())));
+    assert!(!review::shows_written(&Rev::Commit("abc".into())));
+}
+
+#[test]
+fn a_stand_in_host_receives_only_the_selected_revision_and_can_prepare_a_draft() {
+    use tsumugi_model::github::PullKey;
+    use tsumugi_protocol::{
+        PullRequestComment, PullRequestCommentDelivery, PullRequestCommentKind,
+    };
+    use tsumugi_window_shared::pull_comments::Inbox;
+    let pull = PullKey {
+        repository: "test/repo".into(),
+        number: 7,
+    };
+    let host = |ask| match ask {
+        Ask::ReadPullRequestComments { pull: key } => {
+            assert_eq!(key, pull);
+            Answer::PullRequestComments {
+                pending: ["1", "2"]
+                    .map(|id| PullRequestComment {
+                        id: id.into(),
+                        revision: "v2".into(),
+                        kind: PullRequestCommentKind::Review,
+                        author: None,
+                        body: "Please check".into(),
+                        url: String::new(),
+                        review_state: None,
+                        location: None,
+                    })
+                    .to_vec(),
+                draft: None,
+                projects: vec![],
+                stale: false,
+                send_unavailable: None,
+            }
+        }
+        Ask::SendPullRequestComments { pull: key, entries } => {
+            assert_eq!(key, pull);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].id, "2");
+            assert_eq!(entries[0].revision, "v2");
+            Answer::PullRequestCommentsSent {
+                delivery: PullRequestCommentDelivery::Draft {
+                    revision: "d".into(),
+                },
+            }
+        }
+        _ => panic!("unexpected request"),
+    };
+    let mut chosen = std::collections::BTreeMap::from([("1".into(), "v1".into())]);
+    let mut inbox = Inbox::read(
+        host(Ask::ReadPullRequestComments { pull: pull.clone() }),
+        &mut chosen,
+    )
+    .unwrap();
+    assert!(chosen.is_empty());
+    assert!(inbox.send(&pull, &chosen).is_none());
+    chosen.insert("2".into(), "v2".into());
+    inbox.stale = true;
+    assert!(inbox.send(&pull, &chosen).is_none());
+    inbox.stale = false;
+    let answer = host(inbox.send(&pull, &chosen).unwrap());
+    let (message, refresh) = Inbox::delivered(answer, &mut chosen);
+    assert!(refresh && chosen.is_empty() && message.contains("draft"));
+    chosen.insert("2".into(), "v2".into());
+    let (_, refresh) = Inbox::delivered(
+        Answer::Unconfirmed {
+            text: "lost".into(),
+        },
+        &mut chosen,
+    );
+    assert!(!refresh && chosen.is_empty());
+}
