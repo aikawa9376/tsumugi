@@ -242,6 +242,7 @@ pub(super) fn field(ui: &mut egui::Ui, list: &ListState, draw: &mut Draw<'_>) {
         )
         .desired_width(f32::INFINITY);
     let field = inset(ui, |ui| ui.add(edit));
+    crate::a11y::field(&field, "Filter picker results");
     if !field.has_focus() {
         field.request_focus();
     }

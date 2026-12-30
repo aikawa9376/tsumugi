@@ -6,21 +6,72 @@
 //! when an assistive client triggers `InitialTreeRequested`, so when no screen
 //! reader is connected `accesskit_node_builder` returns `None` immediately and
 //! none of these closures allocate on idle frames.
-use eframe::egui::{Response, Role, WidgetInfo};
+use eframe::egui::{self, Response, Role, WidgetInfo};
+
+// Vim navigation and the embedded editor own their keys. Giving their widgets
+// egui keyboard focus would also redirect key events away from the application.
+#[derive(Default)]
+struct LogicalFocus(Option<egui::Id>);
+
+impl egui::Plugin for LogicalFocus {
+    fn debug_name(&self) -> &'static str {
+        "LogicalFocus"
+    }
+
+    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+        if let Some(id) = self.0.take()
+            && let Some(update) = &mut output.platform_output.accesskit_update
+            && update
+                .tree
+                .as_ref()
+                .is_some_and(|tree| tree.root == update.focus)
+            && update
+                .nodes
+                .iter()
+                .any(|(node, _)| *node == id.accesskit_id())
+        {
+            update.focus = id.accesskit_id();
+        }
+    }
+}
+
+pub fn logical_focus(response: &Response) {
+    if response
+        .ctx
+        .accesskit_node_builder(response.id, |_| ())
+        .is_some()
+    {
+        response.ctx.plugin_or_default::<LogicalFocus>().lock().0 = Some(response.id);
+    }
+}
+
+pub fn expanded(response: &Response, state: impl FnOnce() -> Option<bool>) {
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        if let Some(open) = state() {
+            node.set_expanded(open);
+        }
+    });
+}
 
 /// A tree or agent row in the sidebar.
 pub fn tree_row(response: &Response, selected: bool, name: &str, status: Option<&str>) {
     response.widget_info(|| match status {
         Some(word) if !word.is_empty() => {
-            WidgetInfo::selected(Role::TreeItem, true, selected, format!("{name}, {word}"))
+            WidgetInfo::labeled(Role::TreeItem, true, format!("{name}, {word}"))
         }
-        _ => WidgetInfo::selected(Role::TreeItem, true, selected, name),
+        _ => WidgetInfo::labeled(Role::TreeItem, true, name),
     });
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_selected(selected));
 }
 
 /// A tab in the tab bar or sidebar panel switch.
 pub fn tab(response: &Response, selected: bool, label: &str) {
-    response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, label));
+    response.widget_info(|| WidgetInfo::labeled(Role::Tab, true, label));
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_selected(selected));
 }
 
 /// One entry in the conversation transcript.
@@ -51,11 +102,13 @@ pub fn prompt(response: &Response, enabled: bool, mode: Option<&str>) {
 /// A modal sheet or dialog container.
 pub fn dialog(response: &Response, title: &str) {
     response.widget_info(|| WidgetInfo::labeled(Role::Dialog, true, title));
+    logical_focus(response);
 }
 
 /// A confirmation dialog container.
 pub fn alert_dialog(response: &Response, title: &str) {
     response.widget_info(|| WidgetInfo::labeled(Role::AlertDialog, true, title));
+    logical_focus(response);
 }
 
 /// A button, especially icon-only or symbol-only controls.
@@ -136,8 +189,11 @@ mod tests {
                 Sense::click(),
             );
             button(&r, "Settings");
+            expanded(&r, || panic!("inactive reader requested tree state"));
+            logical_focus(&r);
         });
         assert!(output.platform_output.accesskit_update.is_none());
+        assert!(ctx.plugin_opt::<LogicalFocus>().is_none());
         output.textures_delta.clear();
     }
 
@@ -150,6 +206,8 @@ mod tests {
                 |ui: &mut eframe::egui::Ui, sense| ui.allocate_exact_size(vec2(80., 24.), sense).1;
             let row = slot(ui, Sense::click());
             tree_row(&row, true, "main", Some("working"));
+            expanded(&row, || Some(true));
+
             let t = slot(ui, Sense::click());
             tab(&t, true, "Session 1");
             let msg = slot(ui, Sense::hover());
@@ -173,6 +231,25 @@ mod tests {
                 .any(|(_, node)| node.role() == role && node.label() == Some(expected))
         };
         assert!(has(Role::TreeItem, "main, working"));
+        let (_, row) = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::TreeItem)
+            .unwrap();
+        assert_eq!(row.is_selected(), Some(true));
+        assert_eq!(row.is_expanded(), Some(true));
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(id, n)| *id == update.focus && n.role() == Role::Dialog)
+        );
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(_, n)| n.role() == Role::Tab && n.is_selected() == Some(true))
+        );
         assert!(has(Role::Tab, "Session 1"));
         assert!(has(Role::Article, "Assistant: Hello world"));
         assert!(has(Role::MultilineTextInput, "Prompt (INSERT)"));

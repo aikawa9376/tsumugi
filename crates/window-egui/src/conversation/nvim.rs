@@ -187,6 +187,9 @@ impl Field {
         );
         let response = ui.allocate_rect(rect, egui::Sense::click());
         crate::a11y::prompt(&response, true, self.frame.as_ref().map(|f| f.mode.0));
+        if focused {
+            crate::a11y::logical_focus(&response);
+        }
         let Some(gpu) = draw.gpu else { return response };
         let font = settings.font_size as f32 * scale;
         if self
