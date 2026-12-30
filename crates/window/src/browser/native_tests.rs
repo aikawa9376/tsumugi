@@ -162,7 +162,9 @@ fn browser_pages_keep_input_and_history_while_profiles_isolate_website_data() {
             &layer,
             PageStart {
                 url: format!("{}/one", site.url),
-                scripts: vec![include_str!("../../assets/js/browser-annotate.js")],
+                scripts: vec![include_str!(
+                    "../../../window-shared/assets/js/browser-annotate.js"
+                )],
             },
             PageEvents {
                 navigation: Box::new(allowed),
@@ -592,7 +594,9 @@ pub(super) fn reads_and_acts(context: impl FnOnce(PathBuf) -> TestContext) {
         &layer,
         PageStart {
             url: format!("{}/one", site.url),
-            scripts: vec![include_str!("../../assets/js/browser-agent.js")],
+            scripts: vec![include_str!(
+                "../../../window-shared/assets/js/browser-agent.js"
+            )],
         },
         PageEvents {
             load: sets(&ready),
@@ -788,7 +792,9 @@ pub(super) fn waits_reads_logs_and_photographs(context: impl FnOnce(PathBuf) -> 
         &layer,
         PageStart {
             url: format!("{}/one", site.url),
-            scripts: vec![include_str!("../../assets/js/browser-agent.js")],
+            scripts: vec![include_str!(
+                "../../../window-shared/assets/js/browser-agent.js"
+            )],
         },
         PageEvents {
             load: sets(&ready),

@@ -338,13 +338,13 @@ mod tests {
 
     #[test]
     fn until_a_theme_is_read_the_window_is_drawn_as_nightfox_draws_it() {
-        let tokens = include_str!("../../window/assets/css/tokens.css");
+        let tokens = include_str!("../tests/fixtures/nightfox.txt");
         let w = window(&Palette::default());
         for (name, value) in w.vars.iter().filter(|(n, _)| !n.starts_with("--ansi-")) {
             let declared = format!("{name}: {value};");
             assert!(tokens.contains(&declared), "{declared}");
         }
-        assert!(tokens.contains("color-scheme: dark;"));
+        assert!(w.dark);
     }
 
     #[test]

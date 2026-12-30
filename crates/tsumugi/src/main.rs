@@ -321,7 +321,9 @@ fn main() {
         Some(Command::Session(rest)) => std::process::exit(tsumugi_host::session_cli(&rest)),
         Some(Command::Skills(rest)) => std::process::exit(tsumugi_host::skills::cli(&rest)),
         #[cfg(feature = "desktop")]
-        Some(Command::Metrics(rest)) => std::process::exit(tsumugi_window::metrics::cli(&rest)),
+        Some(Command::Metrics(rest)) => {
+            std::process::exit(tsumugi_window_shared::metrics::cli(&rest))
+        }
         #[cfg(not(feature = "desktop"))]
         Some(Command::Metrics(_)) => {
             eprintln!("tsumugi: metrics requires a desktop build");
@@ -358,7 +360,7 @@ fn main() {
 
 #[cfg(feature = "desktop")]
 fn editor(args: &[String]) -> i32 {
-    tsumugi_window::editor::cli(args)
+    tsumugi_window_shared::editor::cli(args)
 }
 
 #[cfg(not(feature = "desktop"))]
@@ -375,7 +377,7 @@ fn window(_: bool, _: bool) {
 
 #[cfg(feature = "desktop")]
 fn window(new: bool, classic: bool) {
-    match tsumugi_window::open_window(new) {
+    match tsumugi_window_shared::window_socket::open_window(new) {
         // An open window came to the front.
         Ok(false) => return,
         Ok(true) => {}

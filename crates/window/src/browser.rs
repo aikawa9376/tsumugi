@@ -211,10 +211,10 @@ fn termination_message(reason: Termination) -> &'static str {
 /// What runs in every page before its own scripts.
 fn scripts() -> Vec<&'static str> {
     vec![
-        include_str!("../assets/js/browser.js"),
-        include_str!("../assets/js/browser-annotate.js"),
+        include_str!("../../window-shared/assets/js/browser.js"),
+        include_str!("../../window-shared/assets/js/browser-annotate.js"),
         find::SCRIPT,
-        include_str!("../assets/js/browser-agent.js"),
+        include_str!("../../window-shared/assets/js/browser-agent.js"),
     ]
 }
 

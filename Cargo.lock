@@ -8490,6 +8490,7 @@ dependencies = [
  "tsumugi-term",
  "tsumugi-window",
  "tsumugi-window-egui",
+ "tsumugi-window-shared",
 ]
 
 [[package]]
@@ -8802,6 +8803,7 @@ dependencies = [
  "resvg",
  "rfd 0.18.0",
  "serde_json",
+ "tempfile",
  "tokio",
  "toml 1.1.8+spec-1.1.0",
  "tsumugi-cef",

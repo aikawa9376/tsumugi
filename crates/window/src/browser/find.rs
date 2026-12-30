@@ -12,7 +12,7 @@ use super::engine::PageView;
 use crate::icons::{Icon, IconView};
 use tsumugi_window_shared::browser::find::Outcome;
 
-pub(super) const SCRIPT: &str = include_str!("../../assets/js/browser-find.js");
+pub(super) const SCRIPT: &str = include_str!("../../../window-shared/assets/js/browser-find.js");
 
 thread_local! {
     /// The windows whose page was asked to open its search bar, until their

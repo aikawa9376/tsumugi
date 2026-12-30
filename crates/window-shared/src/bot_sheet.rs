@@ -276,3 +276,134 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod sheet_tests {
+    use super::*;
+    #[test]
+    fn the_bot_sheet_offers_the_roles_and_fills_in_the_description_of_the_one_chosen() {
+        let reviewer = tsumugi_model::bot::role("reviewer").unwrap().description;
+        let ops = tsumugi_model::bot::role("ops").unwrap().description;
+        assert_eq!(prefilled("", None, Some("reviewer")), reviewer);
+        assert_eq!(prefilled(reviewer, Some("reviewer"), Some("ops")), ops);
+        assert_eq!(prefilled(reviewer, Some("reviewer"), None), "");
+        assert_eq!(prefilled("Mine", Some("reviewer"), Some("ops")), "Mine");
+        assert_eq!(prefilled("Mine", None, Some("ops")), "Mine");
+    }
+
+    #[test]
+    fn a_connector_row_says_how_far_its_sign_in_is_and_offers_to_make_it_again_once_made() {
+        let row = |client, signed_in| BotConnector {
+            id: "google".into(),
+            label: "Google Workspace".into(),
+            enabled: true,
+            client,
+            signed_in,
+            sign_in: String::new(),
+        };
+        assert_eq!(sign_in_label(&row(true, false)), "Sign in…");
+        assert_eq!(sign_in_label(&row(true, true)), "Sign in again…");
+    }
+
+    #[test]
+    fn the_last_tidy_is_told_with_whether_the_soul_was_put_back_and_what_became_of_the_home_chat() {
+        let last = |changed, soul_restored| tsumugi_protocol::BotTidyLast {
+            started_ms: 1,
+            ended_ms: 2,
+            changed,
+            soul_restored,
+            chat_switched_ms: None,
+            chat_ended: false,
+            chat_left: false,
+        };
+        assert_eq!(
+            tidied(&last(true, false)),
+            "The last tidy changed the memory:"
+        );
+        assert_eq!(
+            tidied(&last(false, false)),
+            "The last tidy changed nothing."
+        );
+        assert!(tidied(&last(false, true)).ends_with("SOUL.md, which was put back."));
+        let ended = tsumugi_protocol::BotTidyLast {
+            chat_ended: true,
+            ..last(false, false)
+        };
+        assert!(tidied(&ended).contains("Home Chat ended"));
+        let switched = tsumugi_protocol::BotTidyLast {
+            chat_switched_ms: Some(3),
+            ..last(true, false)
+        };
+        assert!(tidied(&switched).ends_with("switched to a new one after it."));
+        let left = tsumugi_protocol::BotTidyLast {
+            chat_left: true,
+            ..last(true, false)
+        };
+        assert!(tidied(&left).ends_with("so it was left as it was."));
+    }
+
+    #[test]
+    fn a_saved_change_of_agent_or_model_offers_a_new_home_chat_only_where_one_runs_or_would_be_resumed()
+     {
+        let launch = |profile, model| Launch::of(profile, model, None);
+        let same = launch(Some("claude"), Some("opus"));
+        assert!(!offers_switch(&same, &same, true), "only the name changed");
+        assert!(offers_switch(&same, &launch(Some("codex"), None), true));
+        assert!(
+            offers_switch(&same, &launch(Some("claude"), Some("sonnet")), true),
+            "a model within the same agent"
+        );
+        assert!(offers_switch(&same, &launch(Some("claude"), None), true));
+        assert!(offers_switch(&same, &launch(None, Some("opus")), true));
+        assert!(offers_switch(&launch(None, None), &same, true));
+        assert!(
+            !offers_switch(&same, &launch(Some("codex"), None), false),
+            "no Home Chat to switch"
+        );
+        assert_eq!(
+            launch(Some(" "), Some("")),
+            launch(None, None),
+            "empty is Default"
+        );
+    }
+}
+
+#[cfg(test)]
+mod sign_in_tests {
+    use super::*;
+    #[test]
+    fn a_kept_client_is_reused_unless_the_user_replaces_it() {
+        assert_eq!(client_to_send(true, false, "", ""), Ok(None));
+        assert_eq!(
+            client_to_send(true, true, " id ", " secret "),
+            Ok(Some(("id".into(), Secret::new("secret"))))
+        );
+        assert!(client_to_send(true, true, "id", "").is_err());
+        assert!(client_to_send(false, false, "", "s").is_err());
+        assert!(client_to_send(false, false, "id", "s").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_pasted_address_that_fails_leaves_the_wait_for_another_paste_and_a_redirect_that_fails_ends_it()
+     {
+        let waiting = Step::Waiting {
+            url: "u".into(),
+            listening: true,
+        };
+        assert_eq!(
+            after_failure(waiting.clone(), true),
+            Step::Waiting {
+                url: "u".into(),
+                listening: false
+            }
+        );
+        assert_eq!(after_failure(waiting, false), Step::Guide);
+    }
+
+    #[test]
+    fn the_guide_hints_at_what_the_service_needs() {
+        assert!(hint("google").contains("AI-powered agent"));
+        assert!(hint("slack").contains("http://localhost"));
+        assert_eq!(hint("other"), "");
+    }
+}

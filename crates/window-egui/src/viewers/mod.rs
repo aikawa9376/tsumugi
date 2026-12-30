@@ -33,7 +33,6 @@ use formats::{CellKind, CellOutput, Format};
 
 // The renderer's own tests live in the desktop crate.
 #[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
-#[path = "../../../window/src/viewers/pdf.rs"]
 mod pdf;
 
 #[derive(Default)]

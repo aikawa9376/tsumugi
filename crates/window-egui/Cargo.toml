@@ -44,6 +44,7 @@ rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] 
 tsumugi-cef.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tsumugi-protocol = { workspace = true, features = ["testing"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

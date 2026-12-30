@@ -143,10 +143,10 @@ pub fn has_keys(view: &ViewState) -> bool {
 /// What runs in every page before its own scripts, as in the old window.
 fn scripts() -> Vec<String> {
     [
-        include_str!("../../../window/assets/js/browser.js"),
-        include_str!("../../../window/assets/js/browser-annotate.js"),
-        include_str!("../../../window/assets/js/browser-find.js"),
-        include_str!("../../../window/assets/js/browser-agent.js"),
+        include_str!("../../../window-shared/assets/js/browser.js"),
+        include_str!("../../../window-shared/assets/js/browser-annotate.js"),
+        include_str!("../../../window-shared/assets/js/browser-find.js"),
+        include_str!("../../../window-shared/assets/js/browser-agent.js"),
     ]
     .map(Into::into)
     .into()

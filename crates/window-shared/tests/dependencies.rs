@@ -10,7 +10,12 @@ use std::path::Path;
 const KEPT_OFF: [&str; 3] = ["tsumugi-host", "tsumugi-agents", "tsumugi-vcs"];
 
 /// The window's crate and those it holds the work by.
-const WINDOW_SIDE: [&str; 3] = ["tsumugi-window", "tsumugi-core", "tsumugi-protocol"];
+const WINDOW_SIDE: [&str; 4] = [
+    "tsumugi-window-egui",
+    "tsumugi-window-shared",
+    "tsumugi-core",
+    "tsumugi-protocol",
+];
 
 /// The dependency tables a crate builds with; a test's own are read for the
 /// crate the walk starts from alone.

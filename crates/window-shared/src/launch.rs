@@ -99,3 +99,100 @@ mod tests {
         assert_eq!(with_profile(TryAs::default(), &default), TryAs::default());
     }
 }
+
+#[cfg(test)]
+mod effort_tests {
+    use super::*;
+    fn claude(models: Option<Vec<ProviderModel>>) -> Vec<ProfileModels> {
+        vec![ProfileModels {
+            profile: "claude".parse().unwrap(),
+            agent: Agent::Claude,
+            home: None,
+            default: true,
+            models,
+        }]
+    }
+
+    fn listed(id: &str, efforts: &[&str]) -> ProviderModel {
+        ProviderModel {
+            id: id.into(),
+            name: id.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    fn names(choices: &[(String, String)]) -> Vec<&str> {
+        choices.iter().map(|(value, _)| value.as_str()).collect()
+    }
+
+    #[test]
+    fn an_effort_is_offered_only_from_what_the_profiles_model_takes() {
+        let profile: ProfileId = "claude".parse().unwrap();
+        let catalog = claude(Some(vec![
+            listed("opus", &["low", "high"]),
+            listed("haiku", &[]),
+        ]));
+        assert_eq!(
+            names(&effort_choices(&catalog, &profile, Agent::Claude, "opus")),
+            ["", "low", "high"]
+        );
+        assert!(effort_choices(&catalog, &profile, Agent::Claude, "haiku").is_empty());
+        // A model the provider has not described takes what its agent does.
+        assert_eq!(
+            names(&effort_choices(
+                &claude(None),
+                &profile,
+                Agent::Claude,
+                "anything"
+            ))
+            .first(),
+            Some(&"")
+        );
+        let cursor = vec![ProfileModels {
+            profile: "cursor".parse().unwrap(),
+            agent: Agent::Cursor,
+            home: None,
+            default: false,
+            models: None,
+        }];
+        assert!(effort_choices(&cursor, &"cursor".parse().unwrap(), Agent::Cursor, "").is_empty());
+    }
+
+    #[test]
+    fn a_typed_antigravity_model_can_fix_the_effort_before_the_catalog_arrives() {
+        let profile = "agy".parse().unwrap();
+        assert!(effort_choices(&[], &profile, Agent::Antigravity, "neon-high").is_empty());
+        assert_eq!(
+            kept_effort(&[], &profile, Agent::Antigravity, "neon-high", "xhigh"),
+            ""
+        );
+    }
+
+    #[test]
+    fn changing_the_model_clears_an_effort_it_does_not_take() {
+        let profile: ProfileId = "claude".parse().unwrap();
+        let catalog = claude(Some(vec![
+            listed("opus", &["low", "high"]),
+            listed("sonnet", &["low"]),
+        ]));
+        assert_eq!(
+            kept_effort(&catalog, &profile, Agent::Claude, "opus", "high"),
+            "high"
+        );
+        assert_eq!(
+            kept_effort(&catalog, &profile, Agent::Claude, "sonnet", "high"),
+            ""
+        );
+        assert_eq!(
+            kept_effort(&catalog, &profile, Agent::Claude, "sonnet", ""),
+            ""
+        );
+        // With no list from the provider, the agent's own efforts decide.
+        assert_eq!(
+            kept_effort(&[], &profile, Agent::Claude, "any", "max"),
+            "max"
+        );
+        assert_eq!(kept_effort(&[], &profile, Agent::Cursor, "any", "max"), "");
+    }
+}

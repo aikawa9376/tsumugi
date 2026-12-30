@@ -47,3 +47,74 @@ impl Closed {
         Some(self.0.remove(at).url)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn env(name: &str) -> EnvironmentId {
+        EnvironmentId::new(name)
+    }
+    #[test]
+    fn the_page_closed_last_in_a_worktree_comes_back_first() {
+        let mut closed = Closed::default();
+        closed.close(env("a"), "/w".into(), "https://one.example/".into());
+        closed.close(env("a"), "/w".into(), "https://two.example/".into());
+
+        assert_eq!(
+            closed.reopen(&env("a"), Path::new("/w")).as_deref(),
+            Some("https://two.example/")
+        );
+        assert_eq!(
+            closed.reopen(&env("a"), Path::new("/w")).as_deref(),
+            Some("https://one.example/")
+        );
+        assert_eq!(closed.reopen(&env("a"), Path::new("/w")), None);
+    }
+
+    #[test]
+    fn a_worktree_gets_back_only_its_own_pages() {
+        let mut closed = Closed::default();
+        closed.close(env("a"), "/w".into(), "https://one.example/".into());
+        closed.close(env("b"), "/w".into(), "https://two.example/".into());
+        closed.close(env("a"), "/v".into(), "https://three.example/".into());
+
+        assert_eq!(
+            closed.reopen(&env("a"), Path::new("/w")).as_deref(),
+            Some("https://one.example/")
+        );
+        assert_eq!(closed.reopen(&env("a"), Path::new("/w")), None);
+    }
+
+    #[test]
+    fn a_page_that_showed_nothing_is_not_kept() {
+        let mut closed = Closed::default();
+        closed.close(env("a"), "/w".into(), "about:blank".into());
+        closed.close(env("a"), "/w".into(), String::new());
+
+        assert_eq!(closed.reopen(&env("a"), Path::new("/w")), None);
+    }
+
+    #[test]
+    fn a_worktree_keeps_the_last_ten_pages_and_others_are_left_alone() {
+        let mut closed = Closed::default();
+        closed.close(env("a"), "/v".into(), "https://other.example/".into());
+        for n in 0..12 {
+            closed.close(env("a"), "/w".into(), format!("https://{n}.example/"));
+        }
+
+        let mut back = Vec::new();
+        while let Some(url) = closed.reopen(&env("a"), Path::new("/w")) {
+            back.push(url);
+        }
+        assert_eq!(back.len(), KEPT);
+        assert_eq!(
+            back.first().map(String::as_str),
+            Some("https://11.example/")
+        );
+        assert_eq!(back.last().map(String::as_str), Some("https://2.example/"));
+        assert_eq!(
+            closed.reopen(&env("a"), Path::new("/v")).as_deref(),
+            Some("https://other.example/")
+        );
+    }
+}

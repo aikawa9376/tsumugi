@@ -3,6 +3,7 @@
 
 mod conversation;
 mod markdown;
+#[path = "../../window-egui/src/viewers/pdf.rs"]
 mod pdf;
 mod serve;
 mod session_codes;
