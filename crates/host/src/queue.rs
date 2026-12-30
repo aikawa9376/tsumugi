@@ -805,7 +805,7 @@ mod tests {
         q.finish("a", true);
         assert_eq!(Queues::open(dir.path()).listed("a"), ["one", "three"]);
         assert!(q.cut("a", id).is_err());
-        let first = q.take_head("a");
+        let first = q.take_head("a").unwrap();
         assert!(q.cut("a", first[0].id).is_err());
         assert_eq!(q.listed("a"), ["three"]);
     }
@@ -912,7 +912,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut q = queues(dir.path(), &["x"; LIMIT - 1]);
         assert!(q.claim("a"));
-        let taken = q.take_batch("a");
+        let taken = q.take_batch("a").unwrap();
         q.push("a", Agent::Codex, prompt("last")).unwrap();
         assert!(q.push("a", Agent::Codex, prompt("extra")).is_err());
         q.restore("a", Agent::Codex, taken);
@@ -920,7 +920,7 @@ mod tests {
         assert_eq!(q.listed("a").len(), LIMIT);
 
         assert!(q.claim("a"));
-        q.take_head("a");
+        q.take_head("a").unwrap();
         assert!(q.push("a", Agent::Codex, prompt("extra")).is_err());
         q.typed("a", Instant::now());
         q.release("a");
@@ -971,7 +971,7 @@ mod tests {
         let done = [codex(State::Done)];
 
         assert_eq!(queues.claim_due(&done).len(), 1);
-        assert_eq!(texts(queues.take_head("a")), ["one"]);
+        assert_eq!(texts(queues.take_head("a").unwrap()), ["one"]);
         queues.typed("a", start);
         queues.release("a");
 
@@ -980,7 +980,7 @@ mod tests {
 
         queues.observe(&[codex(State::Working)], start + Duration::from_secs(4));
         assert_eq!(queues.claim_due(&done).len(), 1);
-        assert_eq!(texts(queues.take_head("a")), ["two"]);
+        assert_eq!(texts(queues.take_head("a").unwrap()), ["two"]);
         assert!(queues.listed("a").is_empty());
     }
 
@@ -1002,7 +1002,7 @@ mod tests {
         let mut queues = queues(dir.path(), &["one"]);
         assert!(queues.pending("a"));
         queues.claim("a");
-        queues.take_head("a");
+        queues.take_head("a").unwrap();
         assert!(queues.pending("a"));
         queues.typed("a", Instant::now());
         queues.release("a");
@@ -1011,10 +1011,31 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_save_blocks_delivery_until_the_queue_can_be_saved() {
+        for batch in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut q = queues(dir.path(), &["one", "two", "/command"]);
+            let ids = q.ids("a");
+            let take = |q: &mut Queues| if batch { q.take_batch("a") } else { q.take_head("a") };
+            let path = q.path.clone();
+            q.path = dir.path().to_owned();
+            assert!(take(&mut q).is_err());
+            assert_eq!(q.ids("a"), ids);
+            assert!(!q.in_flight.contains_key("a"));
+            assert_eq!(Queues::open(dir.path()).ids("a"), ids);
+            q.path = path;
+            let sent = texts(take(&mut q).unwrap());
+            let count = if batch { 2 } else { 1 };
+            assert_eq!(sent, &["one", "two"][..count]);
+            assert_eq!(Queues::open(dir.path()).ids("a"), ids[count..]);
+        }
+    }
+
+    #[test]
     fn what_was_refused_goes_back_to_the_head() {
         let dir = tempfile::tempdir().unwrap();
         let mut queues = queues(dir.path(), &["one", "two", "three"]);
-        let taken = queues.take_batch("a");
+        let taken = queues.take_batch("a").unwrap();
         queues.push("a", Agent::Codex, prompt("four")).unwrap();
 
         queues.restore("a", Agent::Codex, taken);
@@ -1037,10 +1058,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut queues = queues(dir.path(), &["one", "two", "!ls", "/compact", "three"]);
 
-        assert_eq!(texts(queues.take_batch("a")), ["one", "two"]);
-        assert_eq!(texts(queues.take_batch("a")), ["!ls"]);
-        assert_eq!(texts(queues.take_batch("a")), ["/compact"]);
-        assert_eq!(texts(queues.take_batch("a")), ["three"]);
+        assert_eq!(texts(queues.take_batch("a").unwrap()), ["one", "two"]);
+        assert_eq!(texts(queues.take_batch("a").unwrap()), ["!ls"]);
+        assert_eq!(texts(queues.take_batch("a").unwrap()), ["/compact"]);
+        assert_eq!(texts(queues.take_batch("a").unwrap()), ["three"]);
     }
 
     #[test]

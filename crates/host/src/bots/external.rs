@@ -483,6 +483,32 @@ mod tests {
     }
 
     #[test]
+    fn a_slack_retry_can_read_the_previous_home_chat_after_a_switch() {
+        let home = std::path::Path::new("/bots/b");
+        let old = tsumugi_model::testing::session("old")
+            .cwd(home)
+            .session_id("saved")
+            .state(State::Done)
+            .build();
+        let new = tsumugi_model::testing::session("new")
+            .cwd(home)
+            .session_id("next")
+            .build();
+        let chats = RecentChats::default();
+        let now = Instant::now();
+        chats.remember(&old, now);
+        let shown = [new];
+        let lookup = |automatic, at| chats.find(&shown, home, "old", automatic, at);
+        assert!(lookup(false, now).is_none());
+        for seconds in [1, 59] {
+            let chat = lookup(true, now + Duration::from_secs(seconds)).unwrap();
+            assert_eq!(chat.session_id, "saved");
+            assert!(readable(&chat, true));
+        }
+        assert!(lookup(true, now + Duration::from_secs(60)).is_none());
+    }
+
+    #[test]
     fn a_slack_draft_reads_the_designated_answer_from_a_saved_conversation() {
         assert_eq!(
             saved_draft(true, "Slack reply [example]\nhello").as_deref(),
