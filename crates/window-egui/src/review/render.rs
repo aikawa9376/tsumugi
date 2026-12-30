@@ -344,7 +344,8 @@ pub(super) fn diff_line(
     look: Look,
     theme: &theme::Theme,
 ) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    // The keys of the review move among the lines, not Tab.
+    let (rect, r) = ui.allocate_exact_size(size, Sense::CLICK);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     let ink = theme.var(match of.kind {
         DiffKind::Added => "--done",

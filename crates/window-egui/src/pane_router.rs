@@ -89,12 +89,18 @@ impl Router {
     }
 
     pub fn draw(&mut self, ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) {
+        let pane = ui.max_rect();
         if !self
             .panes
             .iter_mut()
             .any(|pane| pane.show(ui, id, tab, draw))
         {
             ui.label(placeholder(&draw.state.view, tab));
+        }
+        if matches!(tab, Tab::Diff { .. } | Tab::GitHub { .. })
+            && draw.state.view.content.windows.focused_window() == Some(id)
+        {
+            crate::input::keep_controls(ui, pane);
         }
     }
 }

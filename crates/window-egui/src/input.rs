@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Event, ImeEvent, Key, Modifiers};
+use eframe::egui::{Event, Id, ImeEvent, Key, Modifiers, Rect, StrokeKind, Ui};
 
 #[derive(Default)]
 pub struct Input {
@@ -30,12 +30,13 @@ impl Input {
         self.tabbed
     }
 
+    /// Whether egui is to have `event`, when it is for the controls of a review.
     pub fn review_control(
         &mut self,
         view: &tsumugi_core::state::ViewState,
         event: &Event,
         ctx: &eframe::egui::Context,
-    ) -> bool {
+    ) -> Option<bool> {
         use tsumugi_core::{
             content::{Area, Tab},
             keymap::Context,
@@ -50,23 +51,32 @@ impl Input {
             if matches!(event, Event::PointerButton { pressed: true, .. }) {
                 self.tabbed = false;
             }
-            return false;
+            return None;
         };
         let context = match (view.content.focus, view.content.active()) {
             (Area::Console, Some(Tab::Diff { .. })) => Context::Viewer,
             (Area::Console, Some(Tab::GitHub { .. })) => Context::GitHub,
             _ => {
                 self.tabbed = false;
-                return false;
+                return None;
             }
         };
-        self.review_key(
-            &view.chrome.keymap,
-            context,
-            *key,
-            *modifiers,
-            ctx.memory(|m| m.focused().is_some()),
-        )
+        let focused = ctx.memory(|m| m.focused());
+        let controls = ctx.data(|d| d.get_temp::<Vec<Id>>(controls_id()));
+        let controls = controls.unwrap_or_default();
+        let at = focused.and_then(|id| controls.iter().position(|c| *c == id));
+        if !self.review_key(&view.chrome.keymap, context, *key, *modifiers, at.is_some()) {
+            return None;
+        }
+        if *key != Key::Tab {
+            return Some(true);
+        }
+        // egui would walk every control of the window, from the header on.
+        if let Some(next) = beside(controls.len(), at, modifiers.shift) {
+            ctx.memory_mut(|m| m.request_focus(controls[next]));
+            ctx.request_repaint();
+        }
+        Some(false)
     }
 
     pub fn guard(&mut self, events: &mut Vec<Event>, now: Instant) {
@@ -153,6 +163,49 @@ pub fn key(key: Key, m: Modifiers) -> tsumugi_model::Key {
     }
 }
 
+fn controls_id() -> Id {
+    Id::unique("review controls")
+}
+
+/// The control Tab goes to of `count`, around the ends.
+fn beside(count: usize, at: Option<usize>, back: bool) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some(match (at, back) {
+        (None | Some(0), true) => last,
+        (Some(at), true) => at - 1,
+        (Some(at), false) if at < last => at + 1,
+        (_, false) => 0,
+    })
+}
+
+/// Keeps which controls of the review just drawn in `pane` Tab goes through.
+pub fn keep_controls(ui: &Ui, pane: Rect) {
+    let layer = ui.layer_id();
+    let controls: Vec<Id> = ui.ctx().viewport(|v| {
+        let drawn = v.this_pass.widgets.get_layer(layer);
+        drawn
+            .filter(|w| {
+                w.enabled
+                    && w.sense.is_focusable()
+                    && w.sense.senses_click()
+                    && w.interact_rect.is_positive()
+                    && pane.contains_rect(w.interact_rect)
+            })
+            .map(|w| w.id)
+            .collect()
+    });
+    let focused = ui.ctx().memory(|m| m.focused());
+    if let Some(id) = focused.filter(|id| controls.contains(id))
+        && let Some(r) = ui.ctx().read_response(id)
+        && !r.sense.senses_drag()
+    {
+        let accent = ui.visuals().selection.stroke.color;
+        ui.painter()
+            .rect_stroke(r.interact_rect, 4., (1., accent), StrokeKind::Inside);
+    }
+    ui.data_mut(|d| d.insert_temp(controls_id(), controls));
+}
+
 pub fn message(code: Key, m: Modifiers) -> tsumugi_core::msg::Msg {
     use tsumugi_core::msg::Msg;
     if m == Modifiers::default()
@@ -164,6 +217,16 @@ pub fn message(code: Key, m: Modifiers) -> tsumugi_core::msg::Msg {
         key: key(code, m),
         probe: Box::default(),
     }
+}
+
+#[test]
+fn tab_goes_round_the_controls_of_a_review() {
+    assert_eq!(beside(0, None, false), None);
+    assert_eq!(beside(3, None, false), Some(0));
+    assert_eq!(beside(3, None, true), Some(2));
+    assert_eq!(beside(3, Some(1), false), Some(2));
+    assert_eq!(beside(3, Some(2), false), Some(0));
+    assert_eq!(beside(3, Some(0), true), Some(2));
 }
 
 #[test]

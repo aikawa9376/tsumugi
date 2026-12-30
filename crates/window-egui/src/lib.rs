@@ -180,8 +180,9 @@ impl eframe::App for App {
                 }
                 return true;
             }
-            if !editing && self.input.review_control(&self.state.view, event, ctx) {
-                return true;
+            if !editing && let Some(keep) = self.input.review_control(&self.state.view, event, ctx)
+            {
+                return keep;
             }
             if !editing && self.sidebar.input(&self.state, event) {
                 self.keys.push(now);
