@@ -33,6 +33,7 @@ private val markdownCache = RenderCache<String, List<MarkdownBlock>>(4 * MiB) { 
         128 + block.marker.estimatedBytes() + when (val kind = block.kind) {
             is BlockKind.Paragraph -> kind.spans.sumOf(Span::estimatedBytes)
             is BlockKind.Heading -> kind.spans.sumOf(Span::estimatedBytes)
+            is BlockKind.Math -> kind.tex.estimatedBytes()
             is BlockKind.Code -> kind.text.estimatedBytes() + kind.language.estimatedBytes()
             is BlockKind.Table -> 8L * kind.align.size + kind.header.estimatedBytes() +
                 kind.rows.sumOf(TableRow::estimatedBytes)

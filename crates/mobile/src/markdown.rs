@@ -4,8 +4,12 @@
 //! but a mark on each block inside it, which keeps the records the app
 //! receives free of recursion.
 
-use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
-use tsumugi_model::{CodeStanding, KnownCodes, Run, RunKind, code_mentions, issue_references};
+use pulldown_cmark::{
+    Alignment, BlockQuoteKind, CodeBlockKind, Event, HeadingLevel, Options, Tag, TagEnd,
+};
+use tsumugi_model::{
+    CodeStanding, KnownCodes, Run, RunKind, code_mentions, issue_references, math,
+};
 
 /// A run of text in one style.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
@@ -22,6 +26,8 @@ pub struct Span {
     /// The session its code leads to, once [`session_links`] looked for one.
     #[uniffi(default = None)]
     pub session: Option<SessionLink>,
+    #[uniffi(default = false)]
+    pub math: bool,
 }
 
 /// A session's code said in a text, which a tap follows.
@@ -57,6 +63,7 @@ pub fn session_links(spans: Vec<Span>, known: SessionCodes) -> Vec<Span> {
         .map(|span| Run {
             text: &span.text,
             kind: match (&span.link, span.code) {
+                _ if span.math => RunKind::Kept,
                 (Some(_), _) => RunKind::Kept,
                 (None, true) => RunKind::Code,
                 (None, false) => RunKind::Prose,
@@ -131,7 +138,26 @@ pub enum BlockKind {
         header: TableRow,
         rows: Vec<TableRow>,
     },
+    Math {
+        tex: String,
+    },
     Rule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AlertKind {
+    Note,
+    Tip,
+    Important,
+    Warning,
+    Caution,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MarkdownAlert {
+    pub kind: AlertKind,
+    /// Number of consecutive blocks in the card, including this one.
+    pub blocks: u64,
 }
 
 /// A block, and what it is inside of.
@@ -145,15 +171,23 @@ pub struct MarkdownBlock {
     /// opens.
     pub marker: Option<String>,
     pub kind: BlockKind,
+    #[uniffi(default = None)]
+    pub checked: Option<bool>,
+    #[uniffi(default = None)]
+    pub alert: Option<MarkdownAlert>,
 }
 
 /// `text` read as Markdown.
 #[uniffi::export]
 pub fn markdown(text: String) -> Vec<MarkdownBlock> {
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options = Options::ENABLE_GFM
+        | Options::ENABLE_MATH
+        | Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS;
     let mut reader = Reader::default();
-    for event in Parser::new_ext(&text, options) {
+    let prepared = math::prepare(&text);
+    for event in math::events(&prepared, options) {
         reader.take(event);
     }
     reader.finish()
@@ -162,7 +196,8 @@ pub fn markdown(text: String) -> Vec<MarkdownBlock> {
 #[derive(Default)]
 struct Reader {
     blocks: Vec<MarkdownBlock>,
-    quote: u8,
+    quotes: Vec<(usize, Option<BlockQuoteKind>)>,
+    items: Vec<Option<bool>>,
     /// Each open list: the number its next item takes, when it is ordered.
     lists: Vec<Option<u64>>,
     /// The marker of the item just opened, for the first block in it.
@@ -197,6 +232,16 @@ impl Reader {
                     self.text(&text);
                 }
             }
+            Event::DisplayMath(tex) if self.table.is_none() => {
+                self.flush();
+                self.push(BlockKind::Math {
+                    tex: tex.into_string(),
+                });
+            }
+            Event::InlineMath(tex) | Event::DisplayMath(tex) => self.spans.push(Span {
+                math: true,
+                ..self.style(&tex)
+            }),
             Event::Code(text) => self.spans.push(Span {
                 code: true,
                 ..self.style(&text)
@@ -209,6 +254,9 @@ impl Reader {
                 self.push(BlockKind::Rule);
             }
             Event::TaskListMarker(checked) => {
+                if let Some(task) = self.items.last_mut() {
+                    *task = Some(checked);
+                }
                 self.marker = Some(if checked { "☑" } else { "☐" }.into());
             }
             _ => {}
@@ -229,9 +277,9 @@ impl Reader {
                     HeadingLevel::H6 => 6,
                 });
             }
-            Tag::BlockQuote(_) => {
+            Tag::BlockQuote(kind) => {
                 self.flush();
-                self.quote = self.quote.saturating_add(1);
+                self.quotes.push((self.blocks.len(), kind));
             }
             Tag::CodeBlock(kind) => {
                 self.flush();
@@ -251,6 +299,7 @@ impl Reader {
             }
             Tag::Item => {
                 self.flush();
+                self.items.push(None);
                 self.marker = Some(match self.lists.last_mut() {
                     Some(Some(number)) => {
                         let marker = format!("{number}.");
@@ -301,18 +350,40 @@ impl Reader {
             }
             TagEnd::Item => {
                 self.flush();
+                self.items.pop();
                 self.marker = None;
             }
             TagEnd::BlockQuote(_) => {
                 self.flush();
-                self.quote = self.quote.saturating_sub(1);
+                if let Some((start, Some(kind))) = self.quotes.pop() {
+                    if start == self.blocks.len() {
+                        self.push(BlockKind::Paragraph { spans: Vec::new() });
+                    }
+                    let kind = match kind {
+                        BlockQuoteKind::Note => AlertKind::Note,
+                        BlockQuoteKind::Tip => AlertKind::Tip,
+                        BlockQuoteKind::Important => AlertKind::Important,
+                        BlockQuoteKind::Warning => AlertKind::Warning,
+                        BlockQuoteKind::Caution => AlertKind::Caution,
+                    };
+                    self.blocks[start].alert = Some(MarkdownAlert {
+                        kind,
+                        blocks: (self.blocks.len() - start) as u64,
+                    });
+                }
             }
             TagEnd::CodeBlock => {
                 if let Some((language, mut text)) = self.code.take() {
                     while text.ends_with('\n') {
                         text.pop();
                     }
-                    self.push(BlockKind::Code { language, text });
+                    if language.as_deref().and_then(math::fenced_kind)
+                        == Some(math::Kind::DisplayMath)
+                    {
+                        self.push(BlockKind::Math { tex: text });
+                    } else {
+                        self.push(BlockKind::Code { language, text });
+                    }
                 }
             }
             TagEnd::List(_) => {
@@ -364,7 +435,8 @@ impl Reader {
             text: text.into(),
             bold: self.bold > 0,
             italic: self.italic > 0,
-            strike: self.strike > 0,
+            strike: self.strike > 0 || self.items.last() == Some(&Some(true)),
+            math: false,
             code: false,
             link: self.links.last().cloned(),
             issue_number: None,
@@ -401,7 +473,9 @@ impl Reader {
 
     fn push(&mut self, kind: BlockKind) {
         self.blocks.push(MarkdownBlock {
-            quote: self.quote,
+            quote: self.quotes.len().min(u8::MAX as usize) as u8,
+            checked: self.items.last().copied().flatten(),
+            alert: None,
             indent: self.lists.len().min(u8::MAX as usize) as u8,
             marker: self.marker.take(),
             kind,
@@ -428,7 +502,7 @@ fn with_issue_references(spans: Vec<Span>) -> Vec<Span> {
             && range.start < end
         {
             let (range, number) = numbers.next().unwrap();
-            if range.end > end || span.link.is_some() {
+            if range.end > end || span.math || span.link.is_some() {
                 continue;
             }
             if offset < range.start {
@@ -472,7 +546,10 @@ fn merged(spans: Vec<Span>) -> Vec<Span> {
 }
 
 fn same_style(a: &Span, b: &Span) -> bool {
-    (a.bold, a.italic, a.strike, a.code, &a.link) == (b.bold, b.italic, b.strike, b.code, &b.link)
+    !a.math
+        && !b.math
+        && (a.bold, a.italic, a.strike, a.code, &a.link)
+            == (b.bold, b.italic, b.strike, b.code, &b.link)
 }
 
 /// `text` cut at the web addresses in it, each with itself as its link.

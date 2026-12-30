@@ -43,6 +43,7 @@ private fun MarkdownBlock.line(limit: Int): WidgetLine {
     when (val body = kind) {
         is BlockKind.Paragraph -> body.spans.forEach(::add)
         is BlockKind.Heading -> body.spans.forEach(::add)
+        is BlockKind.Math -> add(plain(body.tex))
         is BlockKind.Code -> add(plain(body.text.trimEnd('\n')))
         is BlockKind.Table -> {
             row(body.header, true)
