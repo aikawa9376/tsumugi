@@ -1,4 +1,7 @@
-use crate::sidebar::Draw;
+use crate::{
+    forms::parts::{self, Weight},
+    sidebar::Draw,
+};
 use eframe::egui;
 use tsumugi_core::{icons::Icon, msg::Msg, overlay::interrupted_banner};
 
@@ -32,24 +35,19 @@ fn daemon(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     };
     let theme = draw.theme;
     let said = format!("{note} Restarting it ends every session it holds.");
-    let frame = egui::Frame::NONE
-        .outer_margin(egui::Margin::symmetric(16, 4))
-        .inner_margin(egui::Margin::symmetric(12, 6))
-        .stroke((1., theme.var("--wait")))
-        .corner_radius(10)
-        .fill(theme.var("--raised"));
+    let frame = daemon_frame(theme.var("--wait"), theme.var("--raised"));
     egui::Panel::bottom("daemon")
-        .exact_size(50.)
+        .exact_size(52.)
         .frame(frame)
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 8.;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let restart = egui::RichText::new("Restart…").color(theme.var("--fail"));
-                if ui.button(restart).clicked() {
+                if parts::button(ui, theme, Weight::Danger, "Restart…", true) {
                     let ask =
                         tsumugi_core::overlay::confirm::Ask::RestartDaemon(environment.clone());
                     draw.out.push(Msg::Confirm(Box::new(ask)));
                 }
-                if ui.button("Later").clicked() {
+                if parts::compact(ui, theme, "Later", true).clicked() {
                     draw.out.push(Msg::BannerClose);
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -57,11 +55,18 @@ fn daemon(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
                         ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
                     let wait = theme.var("--wait");
                     draw.pictures.icon(ui, Icon::ServerBolt, rect, wait);
-                    let title = egui::RichText::new(title).font(crate::theme::bold(13.));
+                    let title = egui::RichText::new(title).font(crate::theme::bold(12.));
                     ui.add(egui::Label::new(title.color(wait)).truncate());
                     if ui.available_width() > 80. {
-                        ui.add(egui::Label::new(&said).truncate())
-                            .on_hover_text(&said);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&said)
+                                    .size(12.)
+                                    .color(theme.var("--text-2")),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(&said);
                     }
                 });
             });
@@ -87,52 +92,49 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     let title = format!("The sessions' daemon{host} went, taking {what}");
     let theme = draw.theme;
     let wait = theme.var("--wait");
-    let margin = egui::Margin {
-        left: 16,
-        right: 16,
-        top: 0,
-        bottom: 6,
-    };
-    let frame = egui::Frame::NONE
-        .outer_margin(margin)
-        .inner_margin(egui::Margin::symmetric(12, 6))
-        .stroke((1., wait))
-        .corner_radius(10)
-        .fill(theme.var("--raised"));
+    let frame = daemon_frame(wait, theme.var("--raised"));
     let note = "Agents resume their conversations; shells open again where they ran.";
     egui::Panel::bottom("interrupted")
-        .exact_size(50.)
+        .exact_size(52.)
         .frame(frame)
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 8.;
             ui.horizontal_centered(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(16., 16.), egui::Sense::hover());
                 draw.pictures.icon(ui, Icon::Restore, rect, wait);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let back = egui::RichText::new("Bring Back").color(theme.var("--on-accent"));
-                    if ui.add(egui::Button::new(back).fill(theme.accent)).clicked() {
+                    if parts::button(ui, theme, Weight::Primary, "Bring Back", true) {
                         draw.out.push(Msg::BringBackAll);
                     }
-                    if ui.button("Choose…").clicked() {
+                    if parts::compact(ui, theme, "Choose…", true).clicked() {
                         draw.out.push(Msg::InterruptedOpen(environment));
                     }
-                    if ui.button("Let Go").clicked() {
+                    if parts::compact(ui, theme, "Let Go", true).clicked() {
                         draw.out.push(Msg::LetGoAll);
                     }
-                    if ui.button("Later").clicked() {
+                    if parts::compact(ui, theme, "Later", true).clicked() {
                         draw.out.push(Msg::InterruptedLater);
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(&title)
-                                    .font(crate::theme::bold(13.))
+                                    .font(crate::theme::bold(12.))
                                     .color(wait),
                             )
                             .truncate(),
                         )
                         .on_hover_text(title);
                         if ui.available_width() > 80. {
-                            ui.add(egui::Label::new(note).truncate());
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(note)
+                                        .size(12.)
+                                        .color(theme.var("--text-2")),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(note);
                         }
                     });
                 });
@@ -209,4 +211,27 @@ fn settings(ui: &mut egui::Ui, draw: &Draw<'_>) {
             );
         }
     }
+}
+
+#[test]
+fn daemon_frame_leaves_room_for_a_button_and_the_footer_gap() {
+    let frame = daemon_frame(egui::Color32::WHITE, egui::Color32::BLACK);
+    assert_eq!(frame.outer_margin.bottom, 6);
+    assert_eq!(frame.outer_margin.top, 0);
+    assert_eq!(frame.inner_margin, egui::Margin::symmetric(12, 6));
+}
+
+fn daemon_frame(wait: egui::Color32, raised: egui::Color32) -> egui::Frame {
+    let margin = egui::Margin {
+        left: 16,
+        right: 16,
+        top: 0,
+        bottom: 6,
+    };
+    egui::Frame::NONE
+        .outer_margin(margin)
+        .inner_margin(egui::Margin::symmetric(12, 6))
+        .stroke((1., wait))
+        .corner_radius(10)
+        .fill(raised)
 }
