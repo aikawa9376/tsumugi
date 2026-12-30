@@ -256,14 +256,19 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                     if rect.width() < 20. {
                         return;
                     }
-                    if ui
-                        .interact(
-                            rect,
-                            ui.make_persistent_id("move-window"),
-                            egui::Sense::drag(),
-                        )
-                        .drag_started()
-                    {
+                    let title = ui.interact(
+                        rect,
+                        ui.make_persistent_id("move-window"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    crate::a11y::button(
+                        &title,
+                        "Move window or double-click to maximize or restore",
+                    );
+                    if title.double_clicked() {
+                        let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+                        ui.ctx().send_viewport_cmd(Command::Maximized(!max));
+                    } else if title.drag_started() {
                         ui.ctx().send_viewport_cmd(Command::StartDrag);
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
