@@ -69,6 +69,7 @@ fn daemon(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
 }
 
 pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
+    settings(ui, draw);
     daemon(ui, draw);
     let v = &draw.state.view;
     let Some((environment, waiting)) =
@@ -137,4 +138,75 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
                 });
             });
         });
+}
+
+#[test]
+fn environment_warning_clears_when_the_file_is_fixed() {
+    use tsumugi_protocol::{ConfigFile, FileText};
+    let file = |text: &str| ConfigFile {
+        path: "settings.toml".into(),
+        text: FileText::Read { text: text.into() },
+    };
+    let mut warning = Warning::default();
+    assert!(warning.read(Some(&file("zoom = "))).is_some());
+    assert!(warning.read(Some(&file("zoom = 1.5"))).is_none());
+}
+
+#[derive(Clone, Default)]
+struct Warning {
+    file: Option<tsumugi_protocol::ConfigFile>,
+    error: Option<String>,
+}
+
+impl Warning {
+    fn read(&mut self, file: Option<&tsumugi_protocol::ConfigFile>) -> Option<String> {
+        if self.file.as_ref() != file {
+            self.file = file.cloned();
+            self.error = file.and_then(|f| tsumugi_core::settings::Settings::read(f).err());
+        }
+        self.error.clone()
+    }
+}
+
+fn settings(ui: &mut egui::Ui, draw: &Draw<'_>) {
+    let v = &draw.state.view;
+    let tell = |ui: &mut egui::Ui, id: &'static str, colour: &str, text: String| {
+        egui::Panel::top(id).exact_size(26.).show(ui, |ui| {
+            ui.add(
+                egui::Label::new(egui::RichText::new(&text).color(draw.theme.var(colour)))
+                    .truncate(),
+            )
+            .on_hover_text(text);
+        });
+    };
+    if let Some(error) = &v.config.settings_error {
+        tell(
+            ui,
+            "settings-error",
+            "--fail",
+            format!("{error}. Fix the configuration file before saving settings."),
+        );
+    }
+    if let Some(note) = tsumugi_core::profiles::unshared_notice(&v.config.settings) {
+        tell(ui, "settings-notice", "--wait", note);
+    }
+    let env = &v.details.shown.environment;
+    if v.chrome.panels.layout.show_details && env != &v.hosts.environment {
+        let file = v.hosts.work(env).and_then(|w| w.config.settings.as_ref());
+        let error = ui.data_mut(|data| {
+            data.get_temp_mut_or_default::<Warning>(egui::Id::new("environment-settings"))
+                .read(file)
+        });
+        if let Some(error) = error {
+            tell(
+                ui,
+                "environment-error",
+                "--fail",
+                format!(
+                    "The settings of {} cannot be read: {error}",
+                    draw.state.name(env)
+                ),
+            );
+        }
+    }
 }
