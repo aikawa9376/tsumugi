@@ -367,6 +367,14 @@ impl Row {
         let quiet = theme.var(if self.empty { "--text-4" } else { "--text-3" });
         let colour = self.status.as_ref().map_or(quiet, |s| theme.tone(s.tone));
         let keys = view.content.focus == tsumugi_core::content::Area::Sidebar;
+        crate::a11y::expanded(&response, || match &self.target {
+            Target::Tree(item) => item.fold_key().map(|_| view.tree.is_open(item)),
+            Target::Agent(_) if self.fold => Some(matches!(self.icon, Icon::ChevronDown)),
+            _ => None,
+        });
+        if selected && keys {
+            crate::a11y::logical_focus(&response);
+        }
         let fill = if selected {
             theme.var(if keys { "--select" } else { "--raised" })
         } else if self.shown {
