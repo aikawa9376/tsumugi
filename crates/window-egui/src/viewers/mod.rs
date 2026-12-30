@@ -104,6 +104,20 @@ impl Part for Stage {
                 page.play(ui.ctx());
                 let (rect, r) = ui
                     .allocate_exact_size(egui::vec2(room.x, (room.y - 48.).max(1.)), Sense::drag());
+                if r.hovered() {
+                    let delta = ui.input(|i| {
+                        i.events
+                            .iter()
+                            .filter_map(|event| match event {
+                                egui::Event::MouseWheel { delta, .. } => Some(delta.y),
+                                _ => None,
+                            })
+                            .sum()
+                    });
+                    if let Some(action) = wheel_zoom(delta) {
+                        draw.out.push(Msg::LightboxAction(action));
+                    }
+                }
                 if r.dragged() {
                     let d = r.drag_delta() / rect.size();
                     draw.out.push(Msg::LightboxPan {
@@ -276,6 +290,16 @@ impl Page {
         let line = self.search_matches[self.search_cursor];
         self.selected_line = Some(line);
         self.pending_scroll_line = Some(line);
+    }
+}
+
+fn wheel_zoom(delta: f32) -> Option<Action> {
+    if delta > 0. {
+        Some(Action::LightboxZoomIn)
+    } else if delta < 0. {
+        Some(Action::LightboxZoomOut)
+    } else {
+        None
     }
 }
 
