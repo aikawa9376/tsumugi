@@ -99,10 +99,19 @@ impl eframe::App for App {
         );
         let mut out = Vec::new();
         let mut skip_text = false;
+        let mut previous = ctx.input(|i| i.modifiers);
         if editing || !browser::has_keys(&self.state.view) {
             terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
         }
         raw.events.retain(|event| {
+            if let egui::Event::Key { modifiers, .. } = event {
+                if self.state.view.overlays.switcher.is_some()
+                    && input::switcher_released(previous, *modifiers)
+                {
+                    out.push(Msg::SwitcherRelease);
+                }
+                previous = *modifiers;
+            }
             // Only a page has a use for one pressed alone.
             if input::modifier(event) && !browser::has_keys(&self.state.view) {
                 return true;
@@ -147,6 +156,7 @@ impl eframe::App for App {
             let over = &self.state.view.overlays;
             let help = self.state.view.chrome.keys_help.is_some();
             if over.menu.is_some()
+                || over.switcher.is_some()
                 || over.local_issues.is_some()
                 || over.report.is_some()
                 || over.ended.is_some()
@@ -241,6 +251,11 @@ impl eframe::App for App {
         });
         for msg in out {
             self.state.dispatch(msg);
+        }
+        if self.state.view.overlays.switcher.is_some()
+            && input::switcher_released(previous, raw.modifiers)
+        {
+            self.state.dispatch(Msg::SwitcherRelease);
         }
     }
 

@@ -245,3 +245,25 @@ fn tab_reaches_review_buttons_without_taking_enter_from_diff_editing() {
         assert!(!pass(Key::Enter, true));
     }
 }
+
+#[test]
+fn the_last_switcher_modifier_can_be_released_with_shift_still_down() {
+    assert!(switcher_released(Modifiers::CTRL, Modifiers::SHIFT));
+    assert!(switcher_released(
+        Modifiers {
+            mac_cmd: true,
+            ..Default::default()
+        },
+        Modifiers::NONE
+    ));
+    assert!(!switcher_released(
+        Modifiers::CTRL | Modifiers::ALT,
+        Modifiers::ALT
+    ));
+    assert!(!switcher_released(Modifiers::SHIFT, Modifiers::NONE));
+}
+
+pub fn switcher_released(before: Modifiers, after: Modifiers) -> bool {
+    let held = |m: Modifiers| m.ctrl || m.alt || m.mac_cmd || m.command;
+    held(before) && !held(after)
+}
