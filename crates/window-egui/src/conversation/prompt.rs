@@ -274,9 +274,11 @@ impl Editor {
         let env = tab.environment();
         let place = match tab {
             Tab::Session(env, session) => hosts.session(env, session).map(|(place, _)| place),
-            Tab::Draft { worktree, .. } => {
-                Some(tsumugi_core::tree::Place::at(env, worktree.clone()))
-            }
+            Tab::Draft { worktree, .. }
+            | Tab::GitHub {
+                repository: worktree,
+                ..
+            } => Some(tsumugi_core::tree::Place::at(env, worktree.clone())),
             _ => None,
         };
         let Some(place) = place else {
@@ -678,6 +680,25 @@ impl Editor {
         }
     }
     pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
+        if let Tab::GitHub { number, .. } = tab {
+            let busy = draw.state.view.prompt.is_sending() && !self.sending;
+            let mut send = self.write(ui, draw, id, tab, rows, busy);
+            let can = !busy && !self.empty() && draw.state.connected_in(tab.environment());
+            send |= self.foot(ui, draw, tab, &format!("GitHub #{number}"), None, can);
+            if can && send {
+                draw.out
+                    .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
+                        tab: Some(tab.clone()),
+                        text: self.text.clone(),
+                        images: Vec::new(),
+                        agent: tsumugi_core::content::agent_of(&draw.state.view, Some(tab)),
+                        shell: false,
+                        image_missing: false,
+                        typing: vec![],
+                    })));
+            }
+            return;
+        }
         if matches!(tab, Tab::Draft { .. }) {
             return self.draft(ui, draw, id, tab, rows);
         }

@@ -54,6 +54,11 @@ pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut
     if !types(state) {
         return false;
     }
+    if matches!(state.view.content.active(), Some(Tab::GitHub { .. }))
+        && leave(state.view.content.focus, event)
+    {
+        return false;
+    }
     if crate::terminal::key(event, out, pairs, paired) {
         return true;
     }
@@ -233,6 +238,28 @@ impl crate::pane_router::Pane for Pane {
 #[derive(Default)]
 pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
 impl Editors {
+    fn github_text(&self, tab: &Tab, text: &str) {
+        let mut editors = self.0.borrow_mut();
+        let editor = editors.entry(tab.clone()).or_default();
+        if editor.text != text {
+            text.clone_into(&mut editor.text);
+            if let Some(field) = &editor.field {
+                field.replace(text);
+            }
+        }
+    }
+
+    fn github_sent(&self, tab: &Tab, sent: &str) {
+        if let Some(editor) = self.0.borrow_mut().get_mut(tab)
+            && editor.text == sent
+        {
+            editor.text.clear();
+            if let Some(field) = &editor.field {
+                field.consume(sent.to_owned());
+            }
+        }
+    }
+
     fn start(&self, tab: &Tab) {
         self.0
             .borrow_mut()
@@ -315,7 +342,7 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     let rect = ui.available_rect_before_wrap();
     let env = match tab {
         Tab::Session(env, _) => env,
-        Tab::Draft { environment, .. } => environment,
+        Tab::Draft { environment, .. } | Tab::GitHub { environment, .. } => environment,
         _ => return rect,
     };
     let client = draw.state;
@@ -482,6 +509,7 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
 #[derive(Default)]
 struct Delivery {
     keeper: keep::Keeper,
+    posting: Option<(Tab, String)>,
 }
 
 pub fn part() -> Box<dyn crate::part::Part> {
@@ -493,6 +521,31 @@ impl crate::part::Part for Delivery {
         self.keeper.work(ctx, draw.state);
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
+        match &effect {
+            Effect::PromptRestore {
+                tab: Some(tab @ Tab::GitHub { .. }),
+                text,
+                ..
+            } => {
+                if self.posting.take().is_none() {
+                    state.editors.github_text(tab, text);
+                }
+                return None;
+            }
+            Effect::GitHubWrite { prompt: true, .. } => {
+                if let Some(tab @ Tab::GitHub { .. }) = state.view.content.active()
+                    && let Some(editor) = state.editors.0.borrow().get(tab)
+                {
+                    self.posting = Some((tab.clone(), editor.text.clone()));
+                }
+            }
+            Effect::PromptSent => {
+                if let Some((tab, text)) = self.posting.take() {
+                    state.editors.github_sent(&tab, &text);
+                }
+            }
+            _ => {}
+        }
         if matches!(effect, Effect::TakePrompt) {
             if !state.editors.effect(&state.view, &effect) {
                 out.push(Msg::PromptEmpty);
@@ -540,4 +593,22 @@ impl crate::part::Part for Delivery {
         });
         None
     }
+}
+
+#[test]
+fn github_template_and_acknowledgement_belong_to_their_tab() {
+    let tab = Tab::GitHub {
+        environment: Default::default(),
+        repository: "/work".into(),
+        listing: tsumugi_model::github::Listing::Pulls,
+        number: 42,
+    };
+    let editors = Editors::default();
+    editors.github_text(&tab, "React: ");
+    assert!(!editors.empty(&tab));
+    editors.github_sent(&tab, "React: ");
+    assert!(editors.empty(&tab));
+    editors.github_text(&tab, "next comment");
+    editors.github_sent(&tab, "earlier comment");
+    assert_eq!(editors.0.borrow()[&tab].text, "next comment");
 }
