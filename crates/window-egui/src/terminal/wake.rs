@@ -15,6 +15,7 @@ pub(super) enum Wake {
 pub(super) fn show(
     ui: &mut egui::Ui,
     services: &Services,
+    theme: &crate::theme::Theme,
     tab: &Tab,
     rest: Option<Rest>,
     wakes: &mut HashMap<Tab, Wake>,
@@ -29,9 +30,25 @@ pub(super) fn show(
         }
         Some(Wake::Failed(error)) => {
             ui.label(error.as_str());
-            ui.button("Retry").clicked()
+            crate::forms::parts::button(
+                ui,
+                theme,
+                crate::forms::parts::Weight::Plain,
+                "Retry",
+                true,
+            )
         }
-        None => automatic(rest) || rest == Some(Rest::Exited) && ui.button("Restart").clicked(),
+        None => {
+            automatic(rest)
+                || rest == Some(Rest::Exited)
+                    && crate::forms::parts::button(
+                        ui,
+                        theme,
+                        crate::forms::parts::Weight::Plain,
+                        "Restart",
+                        true,
+                    )
+        }
     };
     if !retry {
         return;

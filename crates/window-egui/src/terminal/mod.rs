@@ -355,12 +355,20 @@ impl Store {
                     ui.label("Program unavailable");
                 }
             }
-            wake::show(ui, s, tab, content::rest_of(&view.hosts, tab), wakes);
+            wake::show(
+                ui,
+                s,
+                draw.theme,
+                tab,
+                content::rest_of(&view.hosts, tab),
+                wakes,
+            );
             return true;
         }
         wakes.remove(tab);
         let scale = ui.ctx().pixels_per_point();
-        let rect = grid_rect(area, scale);
+        let screen = Rect::from_min_max(area.min + vec2(12., 10.), area.max - vec2(12., 0.));
+        let rect = grid_rect(screen, scale);
         if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {
             return true;
         }
