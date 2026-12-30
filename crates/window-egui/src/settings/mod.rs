@@ -443,6 +443,11 @@ impl Window {
                         if !kept.is_empty() {
                             crate::forms::parts::note(ui, theme, kept);
                         }
+                        if let Some(note) =
+                            tsumugi_core::profiles::unshared_notice(&self.values.now)
+                        {
+                            crate::forms::parts::note(ui, theme, &note);
+                        }
                         self.values.status(ui, theme);
                         let enabled = !pane.works() || values::writable(draw.state, &self.env);
                         ui.add_enabled_ui(enabled, |ui| {

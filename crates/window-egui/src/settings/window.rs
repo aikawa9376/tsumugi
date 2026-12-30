@@ -1,10 +1,17 @@
 //! How this computer's window looks and behaves.
 use super::widgets::Cx;
 use eframe::egui::Ui;
-use tsumugi_core::{
-    settings::{BrowserEngine, Settings},
-    zoom::LEVELS,
-};
+#[cfg(any(target_os = "linux", test))]
+use tsumugi_core::settings::BrowserEngine;
+use tsumugi_core::{settings::Settings, zoom::LEVELS};
+
+#[cfg(any(target_os = "linux", test))]
+fn failure(engine: BrowserEngine, reason: Option<&str>) -> String {
+    match (engine, reason) {
+        (BrowserEngine::Webkit, _) | (_, None) => String::new(),
+        (_, Some(reason)) => format!(" Now Chromium cannot draw them: {reason}."),
+    }
+}
 
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     cx.toggle(
@@ -73,11 +80,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         now.agent_in_tree,
         |s, on| s.agent_in_tree = on,
     );
-    if cfg!(target_os = "linux") {
+    #[cfg(target_os = "linux")]
+    {
+        let why = failure(now.browser.engine, crate::browser::failure().as_deref());
         cx.choice(
             ui,
             "Browser engine",
-            "What draws the pages of Tsumugi's browser. Automatic takes Chromium where it is installed for Tsumugi. Pages opened from now on use it; close and reopen one to change it. Each engine has its own cookies and website data.",
+            &format!("What draws the pages of Tsumugi's browser. Automatic takes Chromium where it is installed for Tsumugi. Pages opened from now on use it; close and reopen one to change it. Each engine has its own cookies and website data.{why}"),
             now.browser.engine,
             BrowserEngine::ALL.map(|engine| {
                 let name = match engine {
@@ -125,4 +134,18 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         now.browser.memory_saver_hours,
         |s, n| s.browser.memory_saver_hours = n,
     );
+}
+
+#[test]
+fn chromium_failure_explains_the_selected_engine_only() {
+    assert_eq!(
+        failure(BrowserEngine::Auto, Some("missing")),
+        " Now Chromium cannot draw them: missing."
+    );
+    assert_eq!(
+        failure(BrowserEngine::Cef, Some("missing")),
+        " Now Chromium cannot draw them: missing."
+    );
+    assert_eq!(failure(BrowserEngine::Webkit, Some("missing")), "");
+    assert_eq!(failure(BrowserEngine::Auto, None), "");
 }
