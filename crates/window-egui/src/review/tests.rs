@@ -230,12 +230,15 @@ fn review_row_heights_match_the_design_system() {
 
 #[test]
 fn a_long_diff_in_a_narrow_details_panel_takes_more_than_one_row() {
-    egui::__run_test_ui(|ui| {
+    let ctx = egui::Context::default();
+    let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
+    crate::theme::fonts(&ctx);
+    let output = ctx.run_ui(Default::default(), |ui| {
         ui.set_width(224.);
-        let theme = crate::theme::Theme::apply(ui.ctx(), &tsumugi_term::Palette::default());
         let line = diff_line(DiffKind::Added, &"long line ".repeat(10));
         let top = ui.cursor().top();
         plain_line(ui, &line, &theme);
         assert!(ui.cursor().top() - top >= LINE_H * 2.);
     });
+    output.drop_without_applying_deltas();
 }
