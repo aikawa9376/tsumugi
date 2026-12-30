@@ -32,6 +32,7 @@ pub mod pairing;
 pub mod panel;
 pub mod project_sheet;
 pub mod prompt;
+pub mod pull_comments;
 pub mod qr;
 pub mod resources;
 pub mod schedules;

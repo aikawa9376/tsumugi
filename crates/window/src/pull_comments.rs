@@ -3,33 +3,17 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use tsumugi_core::host::{Hosts, Link};
+use tsumugi_core::host::Link;
 use tsumugi_core::msg::Msg;
 use tsumugi_model::EnvironmentId;
 use tsumugi_model::github::PullKey;
-use tsumugi_protocol::{
-    Answer, Ask, PULL_REQUEST_COMMENTS, PullRequestComment, PullRequestCommentDelivery,
-    PullRequestCommentKind, PullRequestCommentSelection, PullRequestCommentSide,
-    PullRequestCommentsDraft,
-};
+use tsumugi_protocol::{Ask, PullRequestComment, PullRequestCommentSide};
+use tsumugi_window_shared::pull_comments::{Inbox, kind};
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog};
 
-pub(crate) fn supported(hosts: &Hosts, environment: &EnvironmentId) -> bool {
-    matches!(hosts.get(environment).map(|host| &host.link),
-        Some(Link::Ready { version }) if *version >= PULL_REQUEST_COMMENTS)
-}
-
 pub(crate) use tsumugi_window_shared::issues::inbox_mark;
-
-#[derive(Default)]
-struct Inbox {
-    pending: Vec<PullRequestComment>,
-    draft: Option<PullRequestCommentsDraft>,
-    stale: bool,
-    send_unavailable: Option<String>,
-}
 
 async fn read_inbox(
     app: AppCtx,
@@ -38,49 +22,14 @@ async fn read_inbox(
     mut inbox: Signal<Option<Inbox>>,
     mut chosen: Signal<BTreeMap<String, String>>,
 ) -> Result<(), String> {
-    match app
+    let answer = app
         .ask_in(
             environment,
             Ask::ReadPullRequestComments { pull: pull.clone() },
         )
-        .await
-    {
-        Answer::PullRequestComments {
-            pending,
-            draft,
-            stale,
-            send_unavailable,
-            ..
-        } => {
-            chosen.write().retain(|id, revision| {
-                pending
-                    .iter()
-                    .any(|entry| &entry.id == id && &entry.revision == revision)
-            });
-            inbox.set(Some(Inbox {
-                pending,
-                draft,
-                stale,
-                send_unavailable,
-            }));
-            Ok(())
-        }
-        Answer::Failed { text } => Err(text),
-        _ => Err("The work host did not return review comments".into()),
-    }
-}
-
-fn selected_revisions<'a>(
-    selected: &BTreeMap<String, String>,
-    current: impl Iterator<Item = (&'a str, &'a str)>,
-) -> Vec<PullRequestCommentSelection> {
-    current
-        .filter(|(id, revision)| selected.get(*id).is_some_and(|value| value == revision))
-        .map(|(id, revision)| PullRequestCommentSelection {
-            id: id.into(),
-            revision: revision.into(),
-        })
-        .collect()
+        .await;
+    inbox.set(Some(Inbox::read(answer, &mut chosen.write())?));
+    Ok(())
 }
 
 #[component]
@@ -123,62 +72,27 @@ pub(crate) fn ReviewComments(
     let send = {
         let (environment, pull) = (environment.clone(), pull.clone());
         move |_| {
-            let entries = inbox.peek().as_ref().map_or_else(Vec::new, |inbox| {
-                selected_revisions(
-                    &chosen.peek(),
-                    inbox
-                        .pending
-                        .iter()
-                        .map(|entry| (entry.id.as_str(), entry.revision.as_str())),
-                )
-            });
-            if entries.is_empty() || *busy.peek() || *uncertain.peek() || problem.peek().is_some() {
+            if *busy.peek() || *uncertain.peek() || problem.peek().is_some() {
                 return;
             }
+            let Some(request) = inbox
+                .peek()
+                .as_ref()
+                .and_then(|inbox| inbox.send(&pull, &chosen.peek()))
+            else {
+                return;
+            };
             busy.set(true);
             delivery.set(None);
             let (environment, pull) = (environment.clone(), pull.clone());
             spawn(async move {
-                match app
-                    .ask_in(
-                        &environment,
-                        Ask::SendPullRequestComments {
-                            pull: pull.clone(),
-                            entries,
-                        },
-                    )
-                    .await
-                {
-                    Answer::PullRequestCommentsSent { delivery: sent } => {
-                        chosen.write().clear();
-                        delivery.set(Some(match sent {
-                            PullRequestCommentDelivery::Session {
-                                session,
-                                queued: true,
-                            } => format!("Queued for session {session}"),
-                            PullRequestCommentDelivery::Session {
-                                session,
-                                queued: false,
-                            } => format!("Sent to session {session}"),
-                            PullRequestCommentDelivery::Draft { .. } => {
-                                "A new session’s draft is ready".into()
-                            }
-                        }));
-                    }
-                    Answer::Failed { text } => delivery.set(Some(text)),
-                    answer => {
-                        chosen.write().clear();
-                        uncertain.set(true);
-                        let why = match answer {
-                            Answer::Unconfirmed { text } => text,
-                            _ => "The work host did not confirm delivery.".into(),
-                        };
-                        delivery.set(Some(format!(
-                            "{why} Refresh before choosing any more comments."
-                        )));
-                        busy.set(false);
-                        return;
-                    }
+                let answer = app.ask_in(&environment, request).await;
+                let (message, refresh) = Inbox::delivered(answer, &mut chosen.write());
+                delivery.set(Some(message));
+                if !refresh {
+                    uncertain.set(true);
+                    busy.set(false);
+                    return;
                 }
                 problem.set(
                     read_inbox(app, &environment, &pull, inbox, chosen)
@@ -267,12 +181,7 @@ fn ReviewComment(
     onchoose: EventHandler<(String, String, bool)>,
 ) -> Element {
     let app = use_context::<AppCtx>();
-    let kind = match comment.kind {
-        _ if comment.id.starts_with("ci:") => "CI failure",
-        PullRequestCommentKind::Inline => "Inline comment",
-        PullRequestCommentKind::Review => "Review",
-        PullRequestCommentKind::Conversation => "Conversation comment",
-    };
+    let kind = kind(&comment);
     let author = comment.author.as_deref().unwrap_or("Unknown author");
     rsx! {
         article { class: "review-comment",
@@ -342,33 +251,5 @@ pub(crate) fn FailedChecks(environment: EnvironmentId) -> Element {
         if let Some(pull) = chosen() {
             ReviewComments { environment, pull, close:move |_| chosen.set(None) }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_reloaded_comment_must_be_selected_again_if_its_revision_changed() {
-        let selected = BTreeMap::from([
-            ("unchanged".into(), "1".into()),
-            ("edited".into(), "1".into()),
-            ("removed".into(), "1".into()),
-        ]);
-        let selection = |id: &str, revision: &str| PullRequestCommentSelection {
-            id: id.into(),
-            revision: revision.into(),
-        };
-        let current = [selection("unchanged", "1"), selection("edited", "2")];
-        assert_eq!(
-            selected_revisions(
-                &selected,
-                current
-                    .iter()
-                    .map(|entry| (entry.id.as_str(), entry.revision.as_str()))
-            ),
-            vec![selection("unchanged", "1")],
-        );
     }
 }

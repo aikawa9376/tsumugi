@@ -38,6 +38,7 @@ pub(super) struct Page {
     pub(super) selected: Option<usize>,
     follow: bool,
     entering: Option<String>,
+    feedback: Option<crate::review::Feedback>,
 }
 
 impl Page {
@@ -101,6 +102,14 @@ impl Page {
             return;
         }
         let mut actions = Actions::take(ui, id, tab);
+        if let Some(feedback) = &mut self.feedback {
+            if state.view.content.windows.focused_window() == Some(id)
+                && feedback.show(ui.ctx(), draw, environment, actions.contains(&V::Close))
+            {
+                self.feedback = None;
+            }
+            actions.clear();
+        }
         if actions.contains(&V::Close) {
             if self.entering.is_some() {
                 self.entering = None;
@@ -206,6 +215,27 @@ impl Page {
                                 url: thread.item.url.clone(),
                                 modifier: false,
                             });
+                        }
+                    }
+                    if is_pull
+                        && let Some(label) = tsumugi_window_shared::pull_comments::label(
+                            &state.hosts,
+                            environment,
+                            slug,
+                            *number,
+                        )
+                    {
+                        let button = parts::compact(ui, draw.theme, &label, true);
+                        a11y::button(&button, &label);
+                        if button.clicked() {
+                            draw.out.push(Msg::WindowFocus(id));
+                            self.feedback = Some(crate::review::Feedback::open(
+                                state,
+                                environment,
+                                slug,
+                                *number,
+                            ));
+                            ui.ctx().request_repaint();
                         }
                     }
                     for (label, key) in [

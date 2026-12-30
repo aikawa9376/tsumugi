@@ -213,16 +213,11 @@ pub(crate) fn GitHubWindow(
 
     let reviewers_supported =
         listing == Listing::Pulls && supports_handoff(&app.hosts.read(), &environment);
-    let comment_label = (listing == Listing::Pulls
-        && !slug.is_empty()
-        && crate::pull_comments::supported(&app.hosts.read(), &environment))
-    .then(|| {
-        crate::pull_comments::inbox_mark(app.hosts.read().work(&environment), &slug, number)
-            .map_or_else(
-                || "Review comments".into(),
-                |mark| format!("Review comments · {mark}"),
-            )
-    });
+    let comment_label = if listing == Listing::Pulls {
+        tsumugi_window_shared::pull_comments::label(&app.hosts.read(), &environment, &slug, number)
+    } else {
+        None
+    };
     let act_on_thread = {
         let environment = environment.clone();
         let mut select = select.clone();

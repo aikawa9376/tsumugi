@@ -21,6 +21,8 @@ use tsumugi_protocol::{Answer, Ask, GitOp};
 
 mod cards;
 mod effects;
+mod feedback;
+pub(crate) use feedback::Feedback;
 mod long;
 mod pictures;
 mod render;
