@@ -2,15 +2,21 @@
 //! written in.
 use crate::forms::parts;
 use crate::theme::{self, Theme};
+use crate::tokens::{radius, space};
 use eframe::egui::{self, Align2, FontId, Galley, Rect, StrokeKind, Ui, pos2, vec2};
 use std::sync::Arc;
 use tsumugi_core::review::Mode;
 use tsumugi_model::review::{Freshness, Judged};
 
-const HEAD: f32 = 26.;
+const HEADER: f32 = space::LG + space::MD;
+const BODY: f32 = HEADER + space::MD;
 const LEFT: f32 = 76.;
 const WIDE: f32 = 760.;
 const WRITING: f32 = 128.;
+
+fn comment_height(text: f32) -> f32 {
+    2. * (space::BASE + space::MD) + BODY + text
+}
 
 pub struct Card<'a> {
     /// The row it is drawn under.
@@ -63,11 +69,11 @@ impl<'a> Card<'a> {
             note.comment.text.clone(),
             FontId::proportional(13.),
             ink,
-            across(width) - 24.,
+            across(width) - 2. * space::LG,
         );
         Self {
             row,
-            height: HEAD + text.size().y + 22.,
+            height: comment_height(text.size().y),
             note: Some(note),
             text: Some(text),
             on,
@@ -94,8 +100,8 @@ impl<'a> Card<'a> {
         said: &mut Said,
     ) {
         let card = Rect::from_min_size(
-            rect.min + vec2(LEFT, 5.),
-            vec2(across(rect.width()), rect.height() - 10.),
+            rect.min + vec2(LEFT, space::BASE),
+            vec2(across(rect.width()), rect.height() - 2. * space::BASE),
         );
         let edge = if self.on {
             theme.accent
@@ -103,9 +109,9 @@ impl<'a> Card<'a> {
             theme.var("--line")
         };
         let painter = ui.painter().with_clip_rect(card.intersect(ui.clip_rect()));
-        painter.rect_filled(card, 5., theme.var("--raised"));
-        painter.rect_stroke(card, 5., (1., edge), StrokeKind::Inside);
-        let inner = card.shrink2(vec2(12., 6.));
+        painter.rect_filled(card, radius::MD, theme.var("--raised"));
+        painter.rect_stroke(card, radius::MD, (1., edge), StrokeKind::Inside);
+        let inner = card.shrink2(vec2(space::LG, space::MD));
         if let (Some(note), Some(text)) = (self.note, &self.text) {
             let tint = if self.on {
                 theme.accent
@@ -122,7 +128,7 @@ impl<'a> Card<'a> {
                 tint,
             );
             let (by, states) = told(note);
-            let y = card.top() + 15.;
+            let y = inner.top() + HEADER / 2.;
             let by = theme::line(
                 &painter,
                 &by,
@@ -141,7 +147,7 @@ impl<'a> Card<'a> {
                     + 8.;
             }
             painter.galley(
-                pos2(inner.left(), card.top() + HEAD),
+                pos2(inner.left(), inner.top() + BODY),
                 text.clone(),
                 theme.accent,
             );
@@ -151,7 +157,7 @@ impl<'a> Card<'a> {
             return;
         };
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
-        ui.spacing_mut().item_spacing.y = 6.;
+        ui.spacing_mut().item_spacing.y = space::MD;
         egui::ScrollArea::vertical()
             .id_salt("comment")
             .max_height(66.)
@@ -162,7 +168,7 @@ impl<'a> Card<'a> {
                         .frame(
                             egui::Frame::NONE
                                 .stroke((1., theme.var("--line-strong")))
-                                .corner_radius(5.)
+                                .corner_radius(radius::MD)
                                 .inner_margin(egui::Margin::symmetric(8, 5)),
                         )
                         .hint_text("Comment on this line")
@@ -192,6 +198,12 @@ mod tests {
         repository::Rev,
         review::{Anchor, Comment, Side},
     };
+
+    #[test]
+    fn comment_height_reserves_both_margins_and_the_body_gap() {
+        assert_eq!(BODY - HEADER, 6.);
+        assert_eq!(comment_height(40.), 8. + 6. + HEADER + 6. + 40. + 6. + 8.);
+    }
 
     #[test]
     fn a_comment_says_who_left_it_and_how_it_stands() {
