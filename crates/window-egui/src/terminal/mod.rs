@@ -691,8 +691,12 @@ impl Entry {
                             rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
                                 .collect()
                         },
+                        |copies| tsumugi_term::picture::closest(&pic.url, copies),
                     )
                 {
+                    if let tsumugi_core::content::Tab::Drawn { id, .. } = &target {
+                        crate::viewers::keep_drawn(ui.ctx(), *id, pic.url.clone());
+                    }
                     out.push(Msg::LightboxOpen(target));
                     return;
                 }

@@ -24,6 +24,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn issue(id: &str, dir: &Path, state: LocalIssueState) -> LocalIssue {
     LocalIssue {
+        times: Default::default(),
         hidden: false,
         id: id.into(),
         number: 0,

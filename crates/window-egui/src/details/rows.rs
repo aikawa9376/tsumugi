@@ -215,28 +215,32 @@ pub fn fact_badge(
     dismissed
 }
 
-/// How much of something is used: its name and value over a bar.
+/// How much of something is used: its name and value over a bar, and what is
+/// told of it below. `high` has the value in the bar's colour too.
 pub fn gauge(
     ui: &mut Ui,
     draw: &mut Draw<'_>,
     icon: Option<Icon>,
-    (label, value): (&str, &str),
+    (label, value, note): (&str, &str, &str),
     used: f32,
-    ink: Color32,
+    (ink, high): (Color32, bool),
 ) -> Response {
+    const METER: f32 = 25.;
     let theme = draw.theme;
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::hover());
+    let told = if note.is_empty() { 0. } else { 17. };
+    let size = vec2(ui.available_width(), METER + told);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
     let y = rect.top() + 8.;
     let mut x = rect.left();
     if let Some(icon) = icon {
-        let mark = Rect::from_center_size(pos2(x + 6., y).round(), vec2(12., 12.));
+        let mark = Rect::from_center_size(pos2(x + 6., y).round(), vec2(14., 14.));
         draw.pictures.icon(ui, icon, mark, ink);
-        x += 17.;
+        x += 20.;
     }
     let painter = ui.painter();
     let font = FontId::proportional(12.);
     let end = pos2(rect.right(), y);
-    let text = theme.var("--text");
+    let text = if high { ink } else { theme.var("--text") };
     let shown = painter.text(end, Align2::RIGHT_CENTER, value, font.clone(), text);
     let name = theme::line(
         painter,
@@ -247,11 +251,17 @@ pub fn gauge(
     );
     painter.galley(pos2(x, y - tail(&name)), name, text);
     let track = Rect::from_min_max(
-        pos2(rect.left(), rect.bottom() - 7.),
-        rect.max - vec2(0., 2.),
+        pos2(rect.left(), rect.top() + METER - 6.),
+        pos2(rect.right(), rect.top() + METER - 1.),
     );
     meter(painter, track, used, ink, theme);
-    r
+    if !note.is_empty() {
+        let (font, ink) = (FontId::proportional(11.), theme.var("--text-3"));
+        let line = theme::line(painter, note, font, ink, rect.width());
+        let y = rect.top() + METER + 3.;
+        painter.galley(pos2(rect.left(), y), line, ink);
+    }
+    r.on_hover_text(note)
 }
 
 /// The colour a class of the panel names, as `state-glyph run`.
@@ -462,6 +472,10 @@ pub fn part(
             };
             let name = match group {
                 Group::Branch | Group::Changed => format!("{} · {count} changed", group.title()),
+                Group::Profiles => {
+                    let agents = if *count == 1 { "agent" } else { "agents" };
+                    format!("{} · {count} {agents}", group.title())
+                }
                 _ => part
                     .said
                     .clone()

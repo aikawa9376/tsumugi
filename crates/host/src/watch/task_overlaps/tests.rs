@@ -62,6 +62,7 @@ fn task(repo: &Path, folder: &Path, name: &str, number: u64) -> LocalIssue {
     let base = git(repo, &["rev-parse", "HEAD"]);
     worktree(repo, &path, name, &base);
     LocalIssue {
+        times: Default::default(),
         id: name.into(),
         dir: folder.into(),
         number,

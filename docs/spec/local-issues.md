@@ -489,6 +489,10 @@ calls out requests for your reply without pulsing.
   work and an issue done or closed already, and changes nothing but its state.
 - A done issue is reopened as a closed one is, and holds back no issue that
   follows it.
+- Overview tells an issue's state with its time, its priority and when it was
+  saved and edited; one whose times were not kept tells none.
+- An issue's times follow each change of its state, title or request, whoever
+  made it, and an older database gains those Catch Up remembers.
 - The details of an issue that can be closed offer Done beside Close, and the
   command line and the agents mark an issue done by their own verb and tool.
 - A merge made with the issue to be finished marks it done, leaves one closed

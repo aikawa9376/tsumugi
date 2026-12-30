@@ -146,6 +146,29 @@ pub struct LocalIssue {
     /// user started from a window, the command line or the phone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requester: Option<Requester>,
+    #[serde(default, skip_serializing_if = "IssueTimes::is_unknown")]
+    pub times: IssueTimes,
+}
+
+/// When what happened to an issue, in milliseconds since the Unix epoch; each
+/// is none where the host kept no time of it, as of an issue from before it
+/// kept any.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueTimes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_ms: Option<u64>,
+    /// When its title or request was last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_ms: Option<u64>,
+    /// When it came to the state it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_ms: Option<u64>,
+}
+
+impl IssueTimes {
+    pub fn is_unknown(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The session that queued a task, and where its reports now go. The work
@@ -752,6 +775,7 @@ mod tests {
 
     fn task(state: LocalIssueState, kept: &[Option<&str>]) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t".into(),
             number: 0,

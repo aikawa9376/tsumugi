@@ -454,7 +454,7 @@ internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier 
                 )
             }
         }
-        val word = usageWord(row.state)
+        val word = usageWord(row.state) ?: return@Column
         if (word.isNotEmpty()) Quiet(word)
         else if (row.limits.isEmpty()) Quiet("The agent reports no limits.")
         else for (limit in row.limits) LimitBar(limit, nowMs)

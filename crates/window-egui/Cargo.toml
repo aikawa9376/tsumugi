@@ -28,8 +28,6 @@ unicode-segmentation.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
-tsumugi-cef.workspace = true
 tsumugi-connect.workspace = true
 tsumugi-core.workspace = true
 tsumugi-model.workspace = true
@@ -39,5 +37,17 @@ tsumugi-nvim.workspace = true
 tsumugi-sys.workspace = true
 tsumugi-window-shared = { path = "../window-shared" }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+tsumugi-cef.workspace = true
+
 [dev-dependencies]
 tsumugi-protocol = { workspace = true, features = ["testing"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "=0.17.2", default-features = false }
+objc2-app-kit.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-pdf-kit.workspace = true
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }

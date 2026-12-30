@@ -91,3 +91,11 @@ can pause output to check idle load. Use `--rate N` for 1–240 lines per
 second (default 60). Logs count terminal submissions separately from UI
 passes. Frame and key timings end when the UI has been built, before display
 presentation. The demo uses no session data.
+
+## macOS preview
+
+GitHub's macOS runners build the window, pass its tests and open it with the
+native menu bar and the GPU terminal. Nobody has used it by hand yet: Japanese
+input, the PDF viewer and pasted pictures are untried. The system's title bar
+has the window's buttons, so the header shows none. File dialogs, diagrams and
+the built-in browser report that they are unavailable.

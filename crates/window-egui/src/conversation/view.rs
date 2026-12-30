@@ -63,10 +63,15 @@ pub(crate) fn chips(
         // another line when the text wraps there.
         let start = galley.pos_from_cursor(CCursor::new(k));
         let end = galley.pos_from_cursor(CCursor::new(k + 1));
-        let right = if end.top() == start.top() {
-            end.left()
+        let wraps = end.top() != start.top();
+        // A place between two rows is told as the end of the first: a
+        // character that opens a row starts at that row's edge, not there.
+        let (start, right) = if wraps && end.left() > 0.5 {
+            (Rect::from_min_max(pos2(0., end.top()), end.max), end.left())
+        } else if wraps {
+            (start, start.left() + 8.5)
         } else {
-            start.left() + 8.5
+            (start, end.left())
         };
         // Before more text the room beside the code is in `right` already.
         let edge = if k + 1 == b && b + 1 < bytes.len() {
@@ -2282,5 +2287,42 @@ impl View {
         } else {
             self.top as f32 / n as f32
         }
+    }
+}
+
+#[cfg(test)]
+mod chip_tests {
+    use super::*;
+    use eframe::egui::{Color32, Context, FontId, RawInput};
+
+    #[test]
+    fn a_chip_that_wraps_to_the_next_row_leaves_nothing_at_the_end_of_the_first() {
+        let ctx = Context::default();
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            let text = "some words before crates/window/src/review.rs";
+            let font = FontId::proportional(14.);
+            let code = 18..text.len();
+            let bytes: Vec<usize> = (0..=text.len()).collect();
+            let laid = |room| {
+                ui.painter()
+                    .layout(text.into(), font.clone(), Color32::WHITE, room)
+            };
+            let whole = laid(f32::INFINITY);
+            let before = whole.pos_from_cursor(CCursor::new(18)).left();
+            assert_eq!(chips(&whole, &bytes, &code).len(), 1);
+            let wrapped = laid(before + 20.);
+            assert!(wrapped.rows.len() > 1);
+            for chip in chips(&wrapped, &bytes, &code) {
+                assert!(
+                    chip.top() > 1.,
+                    "a chip was left on the first row: {chip:?}"
+                );
+                assert!(
+                    chip.left() < 1.,
+                    "a row's chip starts past its edge: {chip:?}"
+                );
+            }
+        });
+        out.textures_delta.clear();
     }
 }

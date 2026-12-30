@@ -139,6 +139,8 @@ pub struct UsageProfile {
     pub account: Account,
     /// Whether its limits are asked of the agent at all.
     pub poll_usage: bool,
+    #[serde(default)]
+    pub usage_limits: tsumugi_model::usage::ShownLimits,
     /// How its login stands; unknown where it was not probed.
     pub standing: tsumugi_model::profile::LoginStanding,
 }

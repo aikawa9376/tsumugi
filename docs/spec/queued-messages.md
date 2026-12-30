@@ -7,7 +7,10 @@ and can be sent at once.
 ## Who keeps the queue
 
 Claude Code keeps its own queue and takes it in at its next step; Tsumugi
-lists what Claude Code says waits there.
+lists what Claude Code says waits there. When Claude Code says only that
+something left the queue, not what, a message you typed is taken to have gone
+before a background task's notice, and the turn that follows tells which one it
+was. A message typed before that one no longer waits.
 
 For Codex, Antigravity, Cursor CLI, OpenCode and Pi the work host keeps the
 queue. A prompt sent to such a session while it works, from a phone or a
@@ -48,6 +51,7 @@ the other action is unavailable for that queue.
 - sending_now_and_starting_a_side_chat_exclude_each_other
 - the_queue_handles_mouse_down_and_disables_both_actions_while_busy
 - ordinary_text_steers_only_at_a_working_input
+- what_waits_in_claude_code_s_queue_is_what_the_user_typed_and_has_not_been_taken_in
 - blank_rows_below_the_input_do_not_interrupt_a_working_turn
 - antigravity_steers_with_the_alternate_key_by_default
 - queue_submit_preserves_modifiers

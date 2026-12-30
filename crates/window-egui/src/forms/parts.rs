@@ -375,22 +375,59 @@ pub enum Weight {
 }
 
 pub fn button(ui: &mut Ui, theme: &Theme, weight: Weight, label: &str, enabled: bool) -> bool {
-    let (ink, fill) = match weight {
-        Weight::Primary => (theme.var("--on-accent"), theme.accent),
-        Weight::Plain => (theme.var("--text"), theme.var("--raised")),
-        Weight::Danger => (theme.var("--fail"), Color32::TRANSPARENT),
+    press(ui, theme, weight, label, enabled, false).clicked()
+}
+
+/// The small button of a row or a band.
+pub fn compact(ui: &mut Ui, theme: &Theme, label: &str, enabled: bool) -> egui::Response {
+    press(ui, theme, Weight::Plain, label, enabled, true)
+}
+
+fn press(
+    ui: &mut Ui,
+    theme: &Theme,
+    weight: Weight,
+    label: &str,
+    enabled: bool,
+    compact: bool,
+) -> egui::Response {
+    let (height, pad, size) = if compact {
+        (28., 8., 12.)
+    } else {
+        (32., 12., 13.)
     };
-    let text = RichText::new(label)
-        .font(FontId::proportional(13.))
-        .color(ink);
-    let mut button = egui::Button::new(text)
-        .fill(fill)
-        .corner_radius(6.)
-        .min_size(vec2(0., 28.));
-    if weight == Weight::Danger {
-        button = button.stroke((1., theme.var("--fail").gamma_multiply(0.5)));
+    let (ink, fill) = match weight {
+        Weight::Primary => (theme.accent, theme.var("--accent-tint")),
+        Weight::Plain => (theme.var("--text"), theme.var("--select")),
+        Weight::Danger => (theme.var("--fail"), theme.var("--fail-tint")),
+    };
+    let font = match weight {
+        Weight::Primary => theme::bold(size),
+        _ => FontId::proportional(size),
+    };
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
+    let wide = vec2(text.size().x + 2. * pad, height);
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, r) = ui.allocate_exact_size(wide, sense);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(0.5) };
+    let fill = match weight {
+        Weight::Plain if r.hovered() && enabled => theme.var("--line-strong"),
+        _ => fill,
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6., faint(fill));
+    if r.has_focus() {
+        let edge = (1., theme.accent);
+        painter.rect_stroke(rect, 6., edge, egui::StrokeKind::Inside);
     }
-    ui.add_enabled(enabled, button).clicked()
+    let at = rect.center() - text.size() / 2.;
+    painter.galley_with_override_text_color(at, text, faint(ink));
+    r
 }
 
 /// The key that closes what is open, drawn at the end of a sheet's foot.

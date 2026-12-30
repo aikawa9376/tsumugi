@@ -1452,6 +1452,7 @@ fn files_are_ranked_by_the_fuzzy_match_on_their_path_and_choosing_one_opens_it()
 /// `/web`, beside the session `a` in `/r/a`.
 fn task_listing() -> tsumugi_protocol::testing::SnapshotBuilder {
     let task = tsumugi_model::LocalIssue {
+        times: Default::default(),
         hidden: false,
         number: 0,
         members: Vec::new(),

@@ -220,6 +220,10 @@ impl State {
 
     /// The port of this computer's loopback that reaches `port` of
     /// `environment`'s loopback (`port` itself when local).
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Only pages of the built-in browser ask.")
+    )]
     pub fn forward_port(&self, environment: &EnvironmentId, port: u16) -> Result<u16, String> {
         match self.link_in(environment) {
             Some(link) => link.forward_port(port),
@@ -229,6 +233,10 @@ impl State {
 
     /// The port of `environment`'s work machine that `local` reaches through a
     /// forward; none for a local environment.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "Only pages of the built-in browser ask.")
+    )]
     pub fn work_port(&self, environment: &EnvironmentId, local: u16) -> Option<u16> {
         self.link_in(environment)?.work_port(local)
     }

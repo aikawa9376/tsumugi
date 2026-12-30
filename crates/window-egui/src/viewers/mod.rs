@@ -4,7 +4,11 @@ use crate::{a11y, client::State, pane_router, part::Part, review::Actions, sideb
 use eframe::egui::{
     self, Color32, FontId, RichText, ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
 };
-use std::{collections::HashMap, path::Path, sync::mpsc};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, mpsc},
+};
 use tsumugi_core::{
     actions::Action,
     content::{Tab, WindowId},
@@ -25,8 +29,8 @@ mod tests;
 
 use formats::{CellKind, CellOutput, Format};
 
-// The renderer's own tests and platform dependencies live in the desktop crate.
-#[cfg(all(target_os = "linux", not(test)))]
+// The renderer's own tests live in the desktop crate.
+#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
 #[path = "../../../window/src/viewers/pdf.rs"]
 mod pdf;
 
@@ -280,6 +284,16 @@ fn markdown_size(zoom: Zoom) -> f32 {
 fn log_offset(error: Option<usize>, stride: f32, height: f32) -> f32 {
     error.map_or(f32::MAX, |at| (at as f32 * stride - height / 2.).max(0.))
 }
+fn drawn_key() -> egui::Id {
+    egui::Id::unique("console picture opened")
+}
+
+/// Holds the pixels of the console picture `id` as its program sent them,
+/// for the viewer about to open it: the panel keeps only its small copy.
+pub(crate) fn keep_drawn(ctx: &egui::Context, id: u64, url: Arc<str>) {
+    ctx.data_mut(|d| d.insert_temp(drawn_key(), (id, url)));
+}
+
 fn picture(url: &str) -> Read {
     use base64::Engine;
     let (head, data) = url.split_once(',').ok_or("Cannot decode this picture")?;
@@ -339,14 +353,17 @@ fn moving(bytes: &[u8]) -> Option<Vec<Frame>> {
 fn local(path: &Path, page: usize, pdf_w: u32) -> Read {
     match Format::of(path) {
         Format::Pdf => {
-            #[cfg(all(target_os = "linux", not(test)))]
+            #[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
             {
-                let pages =
-                    pdf::page_count(path).ok_or("Cannot count PDF pages with Ghostscript")?;
+                let pages = pdf::page_count(path).ok_or(if cfg!(target_os = "macos") {
+                    "Cannot count PDF pages with PDFKit"
+                } else {
+                    "Cannot count PDF pages with Ghostscript"
+                })?;
                 let png = pdf::page_png(path, page, pdf_w).ok_or("Cannot render this PDF page")?;
                 image(&png, pages)
             }
-            #[cfg(not(all(target_os = "linux", not(test))))]
+            #[cfg(not(all(any(target_os = "linux", target_os = "macos"), not(test))))]
             {
                 let _ = (page, pdf_w);
                 Err("PDF rendering is unavailable on this platform".into())
@@ -531,7 +548,9 @@ impl Page {
             ),
             Tab::Drawn { id, session, .. } => {
                 let shown = &state.view.details.shown;
-                let url = shown
+                let whole = ui.data(|d| d.get_temp::<(u64, Arc<str>)>(drawn_key()));
+                let whole = whole.filter(|(of, _)| of == id).map(|(_, url)| url);
+                let small = shown
                     .drawn
                     .iter()
                     .find(|s| {
@@ -539,7 +558,7 @@ impl Page {
                             && shown.session.as_ref() == Some(session)
                     })
                     .and_then(|s| s.thumb.as_deref());
-                let _ = tx.send(url.map_or_else(
+                let _ = tx.send(whole.as_deref().or(small).map_or_else(
                     || Err("This console picture is no longer available".into()),
                     picture,
                 ));

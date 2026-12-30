@@ -78,6 +78,8 @@ impl Transcript {
         for v in values {
             if !self.counting || v["type"] == "queue-operation" {
                 self.found.take(&v, exists);
+            } else {
+                self.found.turned(&v);
             }
             if !self.counting {
                 self.agents.feed(&v);

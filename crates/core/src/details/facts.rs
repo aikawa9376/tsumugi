@@ -311,6 +311,110 @@ fn estimated_cost(dollars: f64) -> String {
     format!("{} · inferred pricing", tsumugi_model::cost::show(dollars))
 }
 
+/// The time `at`, by the clock of `zone` and by how long ago it is.
+fn moment(at: u64, now_ms: u64, zone: &jiff::tz::TimeZone) -> String {
+    let back = ago(now_ms.saturating_sub(at));
+    let local = |ms: u64| {
+        let ms = i64::try_from(ms).ok()?;
+        let time = jiff::Timestamp::from_millisecond(ms).ok()?;
+        Some(time.to_zoned_datetime(zone.clone()))
+    };
+    let Some((then, now)) = local(at).zip(local(now_ms)) else {
+        return back;
+    };
+    let clock = if then.date() == now.date() {
+        then.strftime("%H:%M")
+    } else if then.year() == now.year() {
+        then.strftime("%m-%d %H:%M")
+    } else {
+        then.strftime("%Y-%m-%d %H:%M")
+    };
+    format!("{clock} · {back}")
+}
+
+/// What an issue's Overview says of it before its request: how it stands and
+/// since when, how urgent it is, when it was saved and edited, who queued it
+/// and where it belongs. `home` is the home of this computer's user, for an
+/// issue of this computer.
+pub fn issue_facts(
+    issue: &tsumugi_model::LocalIssue,
+    work: Option<&tsumugi_protocol::WorkSnapshot>,
+    home: Option<&Path>,
+    now_ms: u64,
+) -> Vec<Fact> {
+    issue_facts_in(issue, work, home, now_ms, &jiff::tz::TimeZone::system())
+}
+
+pub(super) fn issue_facts_in(
+    issue: &tsumugi_model::LocalIssue,
+    work: Option<&tsumugi_protocol::WorkSnapshot>,
+    home: Option<&Path>,
+    now_ms: u64,
+    zone: &jiff::tz::TimeZone,
+) -> Vec<Fact> {
+    use tsumugi_model::{LocalIssueState, Priority};
+    let status = crate::tone::issue_status(issue, work);
+    let times = issue.times;
+    // An issue never moved is open since it was saved, which is said below.
+    let since = status.since.or(times
+        .state_ms
+        .filter(|at| issue.state != LocalIssueState::Open || times.created_ms != Some(*at)));
+    let badge = |label, value: String, tone: crate::standing::Tone, note| Fact {
+        label,
+        value,
+        tone: Some(tone.class()),
+        note,
+    };
+    let mut out = vec![badge(
+        "State",
+        status.display(),
+        status.tone,
+        since.map(|at| moment(at, now_ms, zone)),
+    )];
+    let word = match issue.priority {
+        Priority::High => "High",
+        Priority::Normal => "Normal",
+        Priority::Low => "Low",
+    };
+    out.push(if issue.priority == Priority::High {
+        let tone = crate::tone::priority(issue.priority);
+        badge("Priority", word.into(), tone, None)
+    } else {
+        Fact::plain("Priority", word.into())
+    });
+    for (label, at) in [("Created", times.created_ms), ("Edited", times.edited_ms)] {
+        if let Some(at) = at {
+            out.push(Fact::plain(label, moment(at, now_ms, zone)));
+        }
+    }
+    if let Some(requester) = &issue.requester {
+        out.push(Fact::plain("Queued by", requester.name.clone()));
+    }
+    if let Some(id) = &issue.schedule {
+        let schedule = work.and_then(|w| w.tree.schedules.iter().find(|s| s.id == *id));
+        let name = schedule.map_or_else(|| id.clone(), |s| format!("#{} {}", s.number, s.name));
+        out.push(Fact::plain("Schedule", name));
+    }
+    let project = issue.project.as_ref().and_then(|id| {
+        let projects = crate::tree::listed_projects(work);
+        projects.iter().find(|p| p.id == *id)
+    });
+    if let Some(project) = project {
+        out.push(Fact::plain("Project", project.name.clone()));
+    }
+    if !issue.dir.as_os_str().is_empty() {
+        out.push(Fact {
+            note: Some(issue.dir.display().to_string()),
+            ..Fact::plain("Folder", directory_drawn(&issue.dir, home))
+        });
+    }
+    let usage = work.and_then(|w| w.details.task_usage.get(&issue.id));
+    for (label, value) in usage.map(task_usage_facts).unwrap_or_default() {
+        out.push(Fact::plain(label, value));
+    }
+    out
+}
+
 /// What a task's details show of the usage recorded by its sessions.
 pub fn task_usage_facts(usage: &tsumugi_model::TaskUsage) -> Vec<(&'static str, String)> {
     let mut facts = Vec::new();

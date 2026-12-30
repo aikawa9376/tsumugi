@@ -141,6 +141,7 @@ pub(crate) mod tests {
 
     pub(crate) fn issue(id: &str) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             number: 0,
             members: Vec::new(),

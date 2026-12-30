@@ -795,6 +795,7 @@ mod tests {
 
     fn saved(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             number: 0,
             members: Vec::new(),

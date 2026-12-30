@@ -203,6 +203,7 @@ async fn disconnect_before_send_skips_the_remaining_rows_without_an_unknown_outc
 
 fn local(number: u64, state: State, project: Option<&str>, dir: &str) -> tsumugi_model::LocalIssue {
     tsumugi_model::LocalIssue {
+        times: Default::default(),
         id: format!("id-{number}"),
         number,
         dir: dir.into(),

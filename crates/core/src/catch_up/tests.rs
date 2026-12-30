@@ -153,6 +153,7 @@ fn catch_up_opens_a_hidden_done_task_by_id_from_the_keyboard() {
     use tsumugi_model::{Key, LocalIssueState};
 
     let task = tsumugi_model::LocalIssue {
+        times: Default::default(),
         id: "hidden-task".into(),
         number: 206,
         dir: "/task".into(),

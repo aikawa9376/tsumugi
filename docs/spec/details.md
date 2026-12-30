@@ -13,6 +13,10 @@ session's console drew is described as that session, and one showing a file
 in the worktree already described keeps the session described before.
 While the keys are in Tree or Agents, the panel follows the cursor too, once it rests: on
 a local issue or task, Overview shows the issue, its dependencies and attempts.
+It begins with how the issue stands and since when, how urgent it is, when it was
+saved and last edited, who queued it, its schedule, project and folder, and what
+it used. A time is told by the clock and by how long ago it is; one the work host
+did not keep, as of an issue from before it kept any, is left out.
 You can act on it there or jump to its session. Selecting the session under
 a task shows the session itself. Other rows without a window describe their worktree. Moving into Details keeps
 that selection until you focus the console or prompt or switch content tabs.

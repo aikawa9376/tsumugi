@@ -8,6 +8,7 @@ use crate::testing::record;
 
 fn issue(id: &str, state: LocalIssueState) -> LocalIssue {
     LocalIssue {
+        times: Default::default(),
         id: id.into(),
         number: 0,
         dir: "/repo".into(),
