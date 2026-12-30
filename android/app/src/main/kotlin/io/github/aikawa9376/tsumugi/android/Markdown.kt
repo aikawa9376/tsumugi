@@ -1,45 +1,49 @@
 package io.github.aikawa9376.tsumugi.android
 
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -55,9 +59,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.aikawa9376.tsumugi.core.AlertKind
 import io.github.aikawa9376.tsumugi.core.BlockKind
 import io.github.aikawa9376.tsumugi.core.ColumnAlign
 import io.github.aikawa9376.tsumugi.core.MarkdownBlock
@@ -67,6 +73,7 @@ import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Span
 import io.github.aikawa9376.tsumugi.core.TableRow
 import io.github.aikawa9376.tsumugi.core.sessionLinks
+import kotlinx.coroutines.delay
 
 private val ListMarkerWidth = 24.dp
 private val ListIndent = 16.dp
@@ -96,24 +103,47 @@ internal fun isOpenable(url: String): Boolean {
     return url.contains(':') && scheme in setOf("http", "https", "mailto")
 }
 
+internal fun headingColor(level: Int, kinds: KindColors, muted: Color) = when (level) {
+    1 -> kinds.session
+    2 -> kinds.port
+    3 -> kinds.repo
+    4 -> kinds.project
+    else -> muted
+}
+
+internal fun inlineColor(kinds: KindColors, linked: Boolean, code: Boolean) = when {
+    linked -> kinds.session
+    code -> kinds.project
+    else -> Color.Unspecified
+}
+
+internal fun linkDecoration(strike: Boolean) =
+    if (strike) TextDecoration.Underline + TextDecoration.LineThrough else TextDecoration.Underline
+
 /** `spans` as one string, links tappable. */
 @Composable
-internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: Color): AnnotatedString {
+internal fun rememberSpans(spans: List<Span>): AnnotatedString {
+    val kinds = LocalKindColors.current
+    val codeBackground = MaterialTheme.colorScheme.surfaceContainerHigh
     val uri = LocalUriHandler.current
     val issueLinks = LocalIssueLinks.current
     val openIssue = rememberUpdatedState(issueLinks.open)
     val sessionLinks = LocalSessionLinks.current
     val openSession = rememberUpdatedState(sessionLinks.open)
     val endedColor = MaterialTheme.colorScheme.onSurfaceVariant
-    return remember(spans, linkColor, codeBackground, endedColor, uri, issueLinks.numbers, sessionLinks.codes) {
-        val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
+    return remember(spans, kinds, codeBackground, endedColor, uri, issueLinks.numbers, sessionLinks.codes) {
+        val linkColor = inlineColor(kinds, linked = true, code = false)
+        val normal = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = linkDecoration(false)))
+        val struck = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = linkDecoration(true)))
         // Its underline is dotted, which no text decoration is: [SpansText] draws it.
         val endedStyles = TextLinkStyles(SpanStyle(color = endedColor))
         val codes = sessionLinks.codes
         val linked = if (mayLink(spans, codes)) sessionLinks(spans, codes) else spans
         buildAnnotatedString {
             for (span in linked) {
+                val styles = if (span.strike) struck else normal
                 val style = SpanStyle(
+                    color = inlineColor(kinds, linked = false, code = span.code),
                     fontWeight = if (span.bold) FontWeight.SemiBold else null,
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     textDecoration = if (span.strike) TextDecoration.LineThrough else null,
@@ -157,12 +187,12 @@ private const val ENDED_LINK = "ended-session/"
 @Composable
 private fun SpansText(
     spans: List<Span>,
-    text: AnnotatedString,
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
 ) {
+    val text = rememberSpans(spans)
     val inline = mutableMapOf<String, InlineTextContent>()
     for (span in spans) {
         if (span.math) mathInline(span.text)?.let { inline[span.text] = it }
@@ -213,7 +243,9 @@ internal fun MarkdownText(
             if (blocks == null) {
                 Text(text, style = style, color = color)
             } else {
-                for ((index, block) in blocks.withIndex()) {
+                var index = 0
+                while (index < blocks.size) {
+                    val block = blocks[index]
                     if (index > 0) {
                         val gap = when {
                             block.kind is BlockKind.Heading -> TsumugiSpacing.xl
@@ -223,25 +255,74 @@ internal fun MarkdownText(
                         }
                         Spacer(Modifier.height(gap))
                     }
-                    MarkdownBlockView(block, style, color)
+                    val alert = block.alert
+                    if (alert == null) {
+                        MarkdownBlockView(block, style, color)
+                        index++
+                    } else {
+                        val end = index + alert.blocks.toInt()
+                        val group = blocks.subList(index, end)
+                        AlertCard(alert.kind) {
+                            for (part in group) MarkdownBlockView(part, style, color, inAlert = true)
+                        }
+                        index = end
+                    }
                 }
             }
         }
     }
 }
 
+internal class AlertStyle(val title: String, val icon: Int, val palette: StatusPalette)
+
+internal fun alertStyle(kind: AlertKind, status: StatusColors, kinds: KindColors) = when (kind) {
+    AlertKind.NOTE -> AlertStyle("Note", R.drawable.ic_info_circle, status.working)
+    AlertKind.TIP -> AlertStyle("Tip", R.drawable.ic_check, status.done)
+    AlertKind.IMPORTANT -> AlertStyle(
+        "Important", R.drawable.ic_message_question, StatusPalette(kinds.bot.copy(alpha = 0.1f), kinds.bot),
+    )
+    AlertKind.WARNING -> AlertStyle("Warning", R.drawable.ic_alert_triangle, status.attention)
+    AlertKind.CAUTION -> AlertStyle("Caution", R.drawable.ic_alert_triangle, status.error)
+}
+
 @Composable
-private fun MarkdownBlockView(block: MarkdownBlock, style: TextStyle, color: Color) {
+private fun AlertCard(kind: AlertKind, content: @Composable () -> Unit) {
+    val alert = alertStyle(kind, LocalStatusColors.current, LocalKindColors.current)
+    val accent = alert.palette.content
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(alert.palette.container)
+            .drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height)) }
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WorkspaceIcon(alert.icon, Modifier.size(18.dp), tint = accent)
+            Text(alert.title, color = accent, style = MaterialTheme.typography.titleSmall)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun MarkdownBlockView(block: MarkdownBlock, style: TextStyle, base: Color, inAlert: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    val level = block.quote.toInt()
+    val level = block.quote.toInt() - if (inAlert) 1 else 0
+    val color = if (level > 0 || block.checked == true) colors.onSurfaceVariant else base
     val indent = block.indent.toInt()
-    Quoted(level) {
+    val bar = colors.outlineVariant
+    val quote = if (level <= 0) Modifier else Modifier.drawBehind {
+        repeat(level) { drawRect(bar, Offset(it * 12.dp.toPx(), 0f), Size(3.dp.toPx(), size.height)) }
+    }.padding(start = 12.dp * level)
+    Column(quote) {
         if (indent == 0) {
             MarkdownBody(block.kind, style, color)
         } else {
             Row(Modifier.padding(start = ListIndent * (indent - 1))) {
                 Box(Modifier.width(ListMarkerWidth)) {
-                    block.marker?.let { Text(it, style = style, color = colors.onSurfaceVariant) }
+                    block.marker?.let {
+                        val markerColor = if (block.checked == true) LocalStatusColors.current.done.content else colors.onSurfaceVariant
+                        Text(it, style = style, color = markerColor)
+                    }
                 }
                 Box(Modifier.weight(1f)) { MarkdownBody(block.kind, style, color) }
             }
@@ -249,30 +330,12 @@ private fun MarkdownBlockView(block: MarkdownBlock, style: TextStyle, color: Col
     }
 }
 
-/** `content` set inside `depth` quotes, each with a bar beside it. */
-@Composable
-private fun Quoted(depth: Int, content: @Composable () -> Unit) {
-    if (depth <= 0) {
-        content()
-        return
-    }
-    Row(Modifier.height(IntrinsicSize.Min)) {
-        Box(
-            Modifier.width(3.dp).fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) { Quoted(depth - 1, content) }
-    }
-}
-
 @Composable
 private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
     val colors = MaterialTheme.colorScheme
-    val codeBackground = color.copy(alpha = 0.1f)
     when (kind) {
         is BlockKind.Paragraph ->
-            SpansText(kind.spans, rememberSpans(kind.spans, colors.primary, codeBackground), style = style, color = color)
+            SpansText(kind.spans, style = style, color = color)
         is BlockKind.Heading -> {
             val heading = when (kind.level.toInt()) {
                 1 -> MaterialTheme.typography.titleLarge
@@ -280,10 +343,11 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
                 else -> MaterialTheme.typography.titleSmall
             }
             SpansText(
-                kind.spans, rememberSpans(kind.spans, colors.primary, codeBackground),
+                kind.spans,
                 style = heading,
-                color = color,
+                color = headingColor(kind.level.toInt(), LocalKindColors.current, colors.onSurfaceVariant),
             )
+            if (kind.level.toInt() <= 2) HorizontalDivider(color = colors.outlineVariant)
         }
         is BlockKind.Code -> if (kind.language == "mermaid") {
             DiagramBlock(kind.text) { CodeBlock(kind.text, kind.language, color) }
@@ -300,16 +364,41 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
 @Composable
 internal fun CodeBlock(text: String, language: String?, color: Color, modifier: Modifier = Modifier) {
     val code = rememberCode(text, language)
-    Column(
-        modifier.fillMaxWidth().background(color.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (language != null) {
-            Text(language, style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(8.dp)
+    var copies by remember(text) { mutableStateOf(0) }
+    LaunchedEffect(copies, text) {
+        if (copies > 0) {
+            delay(1500)
+            copies = 0
         }
+    }
+    Column(modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerLowest)
+        .border(1.dp, colors.outlineVariant, shape)) {
+        DisableSelection {
+            Row(
+                Modifier.fillMaxWidth().background(colors.surfaceContainerHigh).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(language.orEmpty(), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant)
+                TextButton(
+                    onClick = {
+                        copyToClipboard(context, text, "Code")
+                        copies++
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    if (copies > 0) Text("Copied", color = LocalStatusColors.current.done.content)
+                    else Text("Copy")
+                }
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
         Text(
             code,
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
             style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, lineHeight = 18.sp),
             color = color,
             softWrap = false,
@@ -339,16 +428,18 @@ private fun MarkdownTable(table: BlockKind.Table, style: TextStyle, color: Color
                             else -> TextAlign.Start
                         }
                         val spans = cells.cells.getOrNull(column)?.spans.orEmpty()
-                        val lastRow = row == rows.lastIndex
-                        val lastColumn = column == columns - 1
+                        val background = when {
+                            row == 0 -> colors.surfaceContainerHigh
+                            row % 2 == 0 -> colors.surfaceContainerLow
+                            else -> Color.Transparent
+                        }
+                        val divider = if (row == 0) colors.outline else border
                         SpansText(
-                            spans, rememberSpans(spans, colors.primary, color.copy(alpha = 0.1f)),
-                            modifier = Modifier
-                                .then(if (row == 0) Modifier.background(color.copy(alpha = 0.06f)) else Modifier)
+                            spans,
+                            modifier = Modifier.background(background)
                                 .drawBehind {
                                     val w = 1.dp.toPx()
-                                    if (!lastRow) drawRect(border, Offset(0f, size.height - w), Size(size.width, w))
-                                    if (!lastColumn) drawRect(border, Offset(size.width - w, 0f), Size(w, size.height))
+                                    drawRect(divider, Offset(0f, size.height - w), Size(size.width, w))
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             style = style.copy(fontWeight = if (row == 0) FontWeight.SemiBold else null),
@@ -358,7 +449,6 @@ private fun MarkdownTable(table: BlockKind.Table, style: TextStyle, color: Color
                     }
                 }
             },
-            modifier = Modifier.border(1.dp, border, RoundedCornerShape(6.dp)),
         ) { measurables, _ ->
             val cap = maxCell.roundToPx()
             val widths = IntArray(columns) { column ->
