@@ -739,7 +739,7 @@ impl PickerScope {
     pub fn defaults() -> Vec<Self> {
         use PickerSource::*;
         vec![
-            Self::of("Go", "", &[Sessions, Bots, Projects, Directories]),
+            Self::of("Go", "", &[Sessions, Projects, Bots, Directories]),
             Self::of("Actions", ">", &[Actions]),
             Self::of("Files", ";", &[Files]),
             Self::of("Resources", "*", &[Resources]),

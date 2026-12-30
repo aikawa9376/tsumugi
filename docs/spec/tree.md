@@ -859,7 +859,7 @@ round, and the scopes are listed above the rows, where a click goes to one.
 What is typed stays. A scope with a prefix is entered by typing the prefix
 first, and what follows is what is searched for, as `>` for the actions: the
 prefix wins over the scope stepped to. A prefix of letters stands alone as a
-word. Go lists sessions, bots, named projects and directories. Each other
+word. Go lists sessions, named projects, bots and directories. Each other
 source has its own scope, including branches (`!`). Project (`&`) searches
 sessions, bots, worktrees, resources and files within the project followed
 when the picker opened, or just the current workspace outside a named
