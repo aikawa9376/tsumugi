@@ -149,11 +149,18 @@ impl pane_router::Pane for Pane {
             .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         match tab {
             Tab::Board(_) => self.board(ui, id, tab, draw),
-            Tab::GitHub { .. } => self
-                .pages
-                .entry((id, tab.clone()))
-                .or_default()
-                .show(ui, id, tab, draw),
+            Tab::GitHub { .. } => {
+                let page = self.pages.entry((id, tab.clone())).or_default();
+                if windows.focused_window() == Some(id) {
+                    let body = crate::conversation::prompt(ui, id, tab, draw);
+                    let mut thread =
+                        ui.new_child(egui::UiBuilder::new().id_salt("thread").max_rect(body));
+                    thread.shrink_clip_rect(body);
+                    page.show(&mut thread, id, tab, draw);
+                } else {
+                    page.show(ui, id, tab, draw);
+                }
+            }
             _ => return false,
         }
         true
