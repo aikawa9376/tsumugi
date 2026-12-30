@@ -5,9 +5,10 @@ use std::sync::Arc;
 #[cfg(test)]
 use tsumugi_core::content::Tab;
 use tsumugi_core::host::Link;
+use tsumugi_core::icons::RoleIcon;
 use tsumugi_model::{
     EnvironmentId,
-    bot::{Bot, automatic_picture},
+    bot::{Bot, PICTURE_TILE_ALPHA, PictureColour, automatic_picture},
 };
 use tsumugi_protocol::{Answer, Ask};
 
@@ -179,7 +180,8 @@ fn symbol_size(picture: u16) -> u16 {
 /// Only changes visible in the picture should invalidate the tab strip.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Picture {
-    slot: &'static str,
+    colour: PictureColour,
+    icon: Option<RoleIcon>,
     symbol: String,
     hash: Option<String>,
 }
@@ -188,30 +190,65 @@ impl Picture {
     pub(crate) fn of(bot: &Bot) -> Self {
         let auto = automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
         Self {
-            slot: auto.colour.slot,
+            colour: auto.colour,
+            icon: bot.role.as_deref().and_then(RoleIcon::for_role),
             symbol: auto.symbol.to_owned(),
             hash: bot.picture.clone(),
         }
     }
 
     pub(crate) fn render(&self, environment: &EnvironmentId, size: u16) -> Element {
-        let slot = self.slot;
-        let style = format!(
-            "width:{size}px;height:{size}px;font-size:{}px;color:var(--hue-{slot});background:var(--hue-{slot}-tint)",
-            symbol_size(size)
-        );
         rsx! {
-            span { class: "bot-picture", style, aria_hidden: "true",
-                if let Some(hash) = &self.hash {
-                    Chosen { key: "{environment}:{hash}", environment: environment.clone(), hash: hash.clone(), symbol: self.symbol.clone() }
-                } else { "{self.symbol}" }
+            PictureView {
+                picture: self.clone(),
+                environment: environment.clone(),
+                size,
+            }
+        }
+    }
+}
+
+fn tile_style(colour: PictureColour, dark: bool, size: u16) -> String {
+    let (r, g, b) = colour.rgb(dark);
+    let alpha = f64::from(PICTURE_TILE_ALPHA) / 255.0;
+    format!(
+        "width:{size}px;height:{size}px;font-size:{}px;color:#{r:02x}{g:02x}{b:02x};background:rgba({r},{g},{b},{alpha:.4})",
+        symbol_size(size)
+    )
+}
+
+#[component]
+fn PictureView(picture: Picture, environment: EnvironmentId, size: u16) -> Element {
+    let dark = try_use_context::<crate::shell::Ui>()
+        .map(|ui| ui.hub.palette.read().is_dark())
+        .unwrap_or(true);
+    let style = tile_style(picture.colour, dark, size);
+    rsx! {
+        span { class: "bot-picture", style, aria_hidden: "true",
+            if let Some(hash) = &picture.hash {
+                Chosen {
+                    key: "{environment}:{hash}",
+                    environment: environment.clone(),
+                    hash: hash.clone(),
+                    icon: picture.icon,
+                    symbol: picture.symbol.clone(),
+                }
+            } else if let Some(icon) = picture.icon {
+                span { class: "bot-picture-icon", dangerous_inner_html: icon.svg() }
+            } else {
+                "{picture.symbol}"
             }
         }
     }
 }
 
 #[component]
-fn Chosen(environment: EnvironmentId, hash: String, symbol: String) -> Element {
+fn Chosen(
+    environment: EnvironmentId,
+    hash: String,
+    icon: Option<RoleIcon>,
+    symbol: String,
+) -> Element {
     let app = use_context::<AppCtx>();
     let mut cache = app.bot_pictures;
     let key = (environment, hash);
@@ -239,7 +276,11 @@ fn Chosen(environment: EnvironmentId, hash: String, symbol: String) -> Element {
     rsx! {
         if let Some(url) = url {
             img { src: "{url}", alt: "", onerror: move |_| cache.write().finish(&key, None) }
-        } else { "{symbol}" }
+        } else if let Some(icon) = icon {
+            span { class: "bot-picture-icon", dangerous_inner_html: icon.svg() }
+        } else {
+            "{symbol}"
+        }
     }
 }
 
@@ -332,5 +373,44 @@ mod tests {
         }
         work.tree.projects[0].bots.clear();
         assert!(of_tab(Some(&work), &tab).is_none());
+    }
+
+    #[test]
+    fn bot_picture_uses_fixed_palette_and_shared_role_shapes() {
+        use tsumugi_model::testing::project;
+        for role in tsumugi_model::bot::roles() {
+            let mut bot = project("p", "P")
+                .bot(role.id, "Bot", "/bot")
+                .build()
+                .bots
+                .remove(0);
+            bot.role = Some(role.id.into());
+            let picture = Picture::of(&bot);
+            let auto = automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+            assert_eq!(picture.colour, auto.colour);
+            assert_eq!(picture.icon, RoleIcon::for_role(role.id));
+            for dark in [false, true] {
+                let (r, g, b) = auto.colour.rgb(dark);
+                let style = tile_style(picture.colour, dark, ROW);
+                assert!(!style.contains("--hue-"), "{style}");
+                assert!(
+                    style.contains(&format!("color:#{r:02x}{g:02x}{b:02x}")),
+                    "{style}"
+                );
+                assert!(
+                    style.contains(&format!("background:rgba({r},{g},{b},0.1412)")),
+                    "{style}"
+                );
+            }
+        }
+        let plain = Picture::of(
+            &project("p", "P")
+                .bot("plain", "桜", "/bot")
+                .build()
+                .bots
+                .remove(0),
+        );
+        assert_eq!(plain.icon, None);
+        assert_eq!(plain.symbol, "桜");
     }
 }

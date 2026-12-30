@@ -6,10 +6,13 @@ use crate::{
 use base64::Engine;
 use eframe::egui::{self, Color32, ColorImage, Rect, TextureHandle};
 use std::{collections::HashMap, sync::mpsc};
-use tsumugi_core::icons::{Icon, agent_svg};
+use tsumugi_core::icons::{Icon, RoleIcon, agent_svg};
 use tsumugi_model::{
     Agent, EnvironmentId,
-    bot::{Bot, automatic_picture},
+    bot::{
+        Bot, PICTURE_CORNER_RATIO, PICTURE_ICON_RATIO, PICTURE_TILE_ALPHA, PictureColour,
+        automatic_picture,
+    },
 };
 use tsumugi_protocol::{Answer, Ask};
 use tsumugi_window_shared::bot_picture::{self, Cache, Key};
@@ -17,8 +20,9 @@ use tsumugi_window_shared::bot_picture::{self, Cache, Key};
 #[derive(Clone)]
 pub struct Portrait {
     key: Option<Key>,
+    colour: PictureColour,
+    icon: Option<RoleIcon>,
     symbol: String,
-    hue: String,
 }
 impl Portrait {
     /// The picture of the bot whose session `tab` shows.
@@ -34,10 +38,19 @@ impl Portrait {
         let auto = automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
         Self {
             key: bot.picture.as_ref().map(|hash| (env.clone(), hash.clone())),
+            colour: auto.colour,
+            icon: bot.role.as_deref().and_then(RoleIcon::for_role),
             symbol: auto.symbol.into(),
-            hue: format!("--hue-{}", auto.colour.slot),
         }
     }
+}
+
+fn palette_colors(colour: PictureColour, dark: bool) -> (Color32, Color32) {
+    let (r, g, b) = colour.rgb(dark);
+    (
+        Color32::from_rgb(r, g, b),
+        Color32::from_rgba_unmultiplied(r, g, b, PICTURE_TILE_ALPHA),
+    )
 }
 
 type Connection = tokio::sync::watch::Receiver<(u64, Option<bool>)>;
@@ -47,6 +60,7 @@ type Loaded = (
 );
 pub struct Pictures {
     icons: HashMap<(Icon, u32), TextureHandle>,
+    role_icons: HashMap<(RoleIcon, u32), TextureHandle>,
     agents: HashMap<(Agent, u32, Color32), Option<TextureHandle>>,
     bots: HashMap<Key, TextureHandle>,
     pub emoji: Emoji,
@@ -60,6 +74,7 @@ impl Default for Pictures {
         let (tx, rx) = mpsc::channel();
         Self {
             icons: HashMap::new(),
+            role_icons: HashMap::new(),
             agents: HashMap::new(),
             bots: HashMap::new(),
             emoji: Emoji::default(),
@@ -158,8 +173,14 @@ impl Pictures {
                 });
             }
         }
+        let (ink, tile) = palette_colors(portrait.colour, theme.palette.is_dark());
         ui.painter()
-            .rect_filled(rect, 4., theme.var(&format!("{}-tint", portrait.hue)));
+            .rect_filled(rect, rect.width() * PICTURE_CORNER_RATIO, tile);
+        if let Some(icon) = portrait.icon {
+            let icon_rect = Rect::from_center_size(rect.center(), rect.size() * PICTURE_ICON_RATIO);
+            self.role_icon(ui, icon, icon_rect, ink);
+            return;
+        }
         let size = rect.height() * 0.75;
         if self
             .emoji
@@ -172,8 +193,27 @@ impl Pictures {
             egui::Align2::CENTER_CENTER,
             &portrait.symbol,
             theme::bold(size.floor()),
-            theme.var(&portrait.hue),
+            ink,
         );
+    }
+
+    fn role_icon(&mut self, ui: &egui::Ui, icon: RoleIcon, rect: Rect, color: Color32) {
+        let px = (rect.width() * ui.ctx().pixels_per_point()).round().max(1.) as u32;
+        let tex = self.role_icons.entry((icon, px)).or_insert_with(|| {
+            let drawn = raster(icon.svg(), px).expect("embedded role icon");
+            let pixels = drawn
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| Color32::from_white_alpha(p[3]))
+                .collect();
+            ui.ctx().load_texture(
+                icon.name(),
+                ColorImage::new([px as usize; 2], pixels),
+                Default::default(),
+            )
+        });
+        paint(ui, tex, rect, color);
     }
 
     /// The mark of an agent in its own colours; one that takes the text's is
@@ -253,4 +293,53 @@ fn a_failed_portrait_waits_for_reconnection_but_a_missing_one_stays_cached() {
     tx.send_replace((3, Some(true)));
     pictures.retry();
     assert!(!pictures.cache.begin(&key));
+}
+
+#[test]
+fn bot_portraits_use_fixed_palette_and_shared_role_shapes() {
+    let env = EnvironmentId::default();
+    let bot = |id: &str, role: Option<&str>, name: &str| Bot {
+        id: id.into(),
+        project: "p".into(),
+        name: name.into(),
+        description: String::new(),
+        role: role.map(str::to_owned),
+        picture: None,
+        profile: None,
+        model: None,
+        effort: None,
+        connectors: Vec::new(),
+        mcp_servers: Vec::new(),
+        cross_project_read: false,
+        home: std::path::PathBuf::new(),
+    };
+    for role in tsumugi_model::bot::roles() {
+        let b = bot(role.id, Some(role.id), "Bot");
+        let portrait = Portrait::new(&env, &b);
+        let auto = automatic_picture(&b.id, b.role.as_deref(), &b.name);
+        assert_eq!(portrait.colour, auto.colour);
+        assert_eq!(portrait.icon, RoleIcon::for_role(role.id));
+        let (light_ink, light_tile) = palette_colors(portrait.colour, false);
+        let (dark_ink, dark_tile) = palette_colors(portrait.colour, true);
+        let (lr, lg, lb) = auto.colour.rgb(false);
+        let (dr, dg, db) = auto.colour.rgb(true);
+        assert_eq!(light_ink, Color32::from_rgb(lr, lg, lb));
+        assert_eq!(
+            light_tile,
+            Color32::from_rgba_unmultiplied(lr, lg, lb, PICTURE_TILE_ALPHA)
+        );
+        assert_eq!(dark_ink, Color32::from_rgb(dr, dg, db));
+        assert_eq!(
+            dark_tile,
+            Color32::from_rgba_unmultiplied(dr, dg, db, PICTURE_TILE_ALPHA)
+        );
+        let icon = portrait.icon.unwrap();
+        let drawn = raster(icon.svg(), 36).expect("role icon raster");
+        let pixels: Vec<&[u8]> = drawn.chunks(4).collect();
+        assert!(pixels.iter().any(|p| p[3] > 0), "{}", role.id);
+        assert_eq!(pixels[0][3], 0, "{} corner should be clear", role.id);
+    }
+    let plain = Portrait::new(&env, &bot("plain", None, "👩🏽‍💻 Dev"));
+    assert_eq!(plain.icon, None);
+    assert_eq!(plain.symbol, "👩🏽‍💻");
 }
