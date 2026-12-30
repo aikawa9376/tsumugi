@@ -1,8 +1,9 @@
 //! GitHub issue and pull request thread viewer with full action parity:
 //! comment, reply, react, review, resolve, reviewers, draft/ready, close/reopen,
 //! merge / auto-merge, fix checks / fix threads, file viewed toggles, and check logs.
+use crate::forms::parts;
 use crate::{a11y, client::State, review::Actions, sidebar::Draw, theme};
-use eframe::egui::{self, Color32, FontId, RichText, ScrollArea, Sense, StrokeKind, Ui, vec2};
+use eframe::egui::{self, Color32, FontId, RichText, ScrollArea, Sense, Ui, vec2};
 use std::{
     sync::mpsc,
     time::{Duration, Instant},
@@ -155,7 +156,7 @@ impl Page {
             Err(e) => {
                 ui.horizontal(|ui| {
                     ui.strong(format!("{slug}#{number}"));
-                    let r = ui.button("Refresh");
+                    let r = parts::compact(ui, draw.theme, "Refresh", true);
                     a11y::button(&r, "Refresh thread");
                     if r.clicked() {
                         self.read = None;
@@ -191,13 +192,13 @@ impl Page {
                     if self.pending.is_some() {
                         ui.spinner();
                     }
-                    let refresh_r = ui.button("Refresh");
+                    let refresh_r = parts::compact(ui, draw.theme, "Refresh", true);
                     a11y::button(&refresh_r, "Refresh thread");
                     if refresh_r.clicked() {
                         actions.push(V::Reload);
                     }
                     if !thread.item.url.is_empty() {
-                        let open_r = ui.button("Open on GitHub");
+                        let open_r = parts::compact(ui, draw.theme, "Open on GitHub", true);
                         a11y::button(&open_r, "Open on GitHub");
                         if open_r.clicked() {
                             draw.out.push(Msg::OpenLink {
@@ -212,7 +213,7 @@ impl Page {
                         ("Reply", Github::Reply),
                         ("React", Github::React),
                     ] {
-                        let r = ui.button(label);
+                        let r = parts::compact(ui, draw.theme, label, true);
                         a11y::button(&r, label);
                         if r.clicked() {
                             actions.push(V::Github(key));
@@ -222,21 +223,21 @@ impl Page {
                         for (label, key) in
                             [("Review", Github::Review), ("Resolve", Github::Resolve)]
                         {
-                            let r = ui.button(label);
+                            let r = parts::compact(ui, draw.theme, label, true);
                             a11y::button(&r, label);
                             if r.clicked() {
                                 actions.push(V::Github(key));
                             }
                         }
                         if let Some(label) = draft_ready_label(stage) {
-                            let r = ui.button(label);
+                            let r = parts::compact(ui, draw.theme, label, true);
                             a11y::button(&r, label);
                             if r.clicked() {
                                 actions.push(V::Github(Github::Ready));
                             }
                         }
                         if reviewers_supported && is_open && stage != Some(PullStage::Draft) {
-                            let r = ui.button("Request reviewers");
+                            let r = parts::compact(ui, draw.theme, "Request reviewers", true);
                             a11y::button(&r, "Request reviewers");
                             if r.clicked() {
                                 actions.push(V::Github(Github::Reviewers));
@@ -244,10 +245,11 @@ impl Page {
                         }
                         if can_merge {
                             let methods = merge_methods(thread);
-                            ui.menu_button("Merge ▾", |ui| {
+                            let merge = parts::compact(ui, draw.theme, "Merge ▾", true);
+                            egui::Popup::from_toggle_button_response(&merge).show(|ui| {
                                 for m in &methods {
                                     let label = m.label();
-                                    let r = ui.button(label);
+                                    let r = parts::compact(ui, draw.theme, label, true);
                                     a11y::button(&r, label);
                                     if r.clicked() {
                                         actions.push(V::Github(Github::Merge(Some(*m))));
@@ -261,7 +263,7 @@ impl Page {
                                     } else {
                                         "Enable auto-merge"
                                     };
-                                let ar = ui.button(auto_label);
+                                let ar = parts::compact(ui, draw.theme, auto_label, true);
                                 a11y::button(&ar, auto_label);
                                 if ar.clicked() {
                                     actions.push(V::Github(Github::AutoMerge));
@@ -270,14 +272,14 @@ impl Page {
                             });
                         }
                         if failing_checks {
-                            let r = ui.button("Fix checks");
+                            let r = parts::compact(ui, draw.theme, "Fix checks", true);
                             a11y::button(&r, "Ask agent to fix failing checks");
                             if r.clicked() {
                                 actions.push(V::Github(Github::FixChecks));
                             }
                         }
                         if unresolved_threads {
-                            let r = ui.button("Fix threads");
+                            let r = parts::compact(ui, draw.theme, "Fix threads", true);
                             a11y::button(&r, "Ask agent to address review threads");
                             if r.clicked() {
                                 actions.push(V::Github(Github::FixThreads));
@@ -285,7 +287,7 @@ impl Page {
                         }
                     }
                     if let Some(label) = close_reopen_label(is_pull, &thread.state, stage) {
-                        let r = ui.button(label);
+                        let r = parts::compact(ui, draw.theme, label, true);
                         a11y::button(&r, label);
                         if r.clicked() {
                             actions.push(V::Github(Github::Close));
@@ -350,12 +352,12 @@ impl Page {
                             submit = true;
                         }
                         let valid = pull_change::reviewers(text).is_ok();
-                        let sr = ui.add_enabled(valid, egui::Button::new("Request reviewers"));
+                        let sr = parts::compact(ui, draw.theme, "Request reviewers", valid);
                         a11y::button(&sr, "Submit reviewer request");
                         if sr.clicked() {
                             submit = true;
                         }
-                        let cr = ui.button("Cancel");
+                        let cr = parts::compact(ui, draw.theme, "Cancel", true);
                         a11y::button(&cr, "Cancel reviewer request");
                         if cr.clicked() {
                             cancel = true;
@@ -388,7 +390,7 @@ impl Page {
                         ui.scroll_with_delta(egui::vec2(0., delta))
                     }
                     // Thread header: title, state badge, branch, changes, labels.
-                    ui.heading(&thread.item.title);
+                    ui.label(RichText::new(&thread.item.title).font(theme::bold(1.6 * 16.)));
                     ui.horizontal_wrapped(|ui| {
                         state_pill(ui, theme, &thread.state, stage);
                         if let Some(pull) = &thread.item.pull {
@@ -463,12 +465,12 @@ impl Page {
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
                                     ui.horizontal_wrapped(|ui| {
-                                        let head_r = ui.add(
-                                            egui::Button::new(
-                                                RichText::new(format!("@{}", p.author))
-                                                    .font(theme::bold(12.5)),
-                                            )
-                                            .frame(false),
+                                        let head_r = parts::option(
+                                            ui,
+                                            theme,
+                                            false,
+                                            RichText::new(format!("@{}", p.author))
+                                                .font(theme::bold(13.)),
                                         );
                                         if head_r.clicked() {
                                             self.selected = Some(i);
@@ -482,7 +484,7 @@ impl Page {
                                         if let Some(at) = parse_utc(&p.at) {
                                             ui.label(
                                                 RichText::new(ago(now.saturating_sub(at)))
-                                                    .size(11.5)
+                                                    .size(12.)
                                                     .color(theme.var("--text-3")),
                                             );
                                         }
@@ -490,7 +492,7 @@ impl Page {
                                             ui.label(
                                                 RichText::new(&t.path)
                                                     .monospace()
-                                                    .size(11.5)
+                                                    .size(12.)
                                                     .color(theme.var("--coord")),
                                             );
                                             let (word, ink) = if t.resolved {
@@ -498,7 +500,7 @@ impl Page {
                                             } else {
                                                 ("Open", theme.var("--wait"))
                                             };
-                                            ui.label(RichText::new(word).size(11.5).color(ink));
+                                            ui.label(RichText::new(word).size(12.).color(ink));
                                         }
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
@@ -509,20 +511,24 @@ impl Page {
                                                     } else {
                                                         "Resolve"
                                                     };
-                                                    let r = ui.small_button(lbl);
+                                                    let r =
+                                                        parts::compact(ui, draw.theme, lbl, true);
                                                     a11y::button(&r, lbl);
                                                     if r.clicked() {
                                                         card_action = Some((i, Github::Resolve));
                                                     }
                                                 }
                                                 if !p.id.is_empty() {
-                                                    let r = ui.small_button("React");
+                                                    let r = parts::compact(
+                                                        ui, draw.theme, "React", true,
+                                                    );
                                                     a11y::button(&r, "React to post");
                                                     if r.clicked() {
                                                         card_action = Some((i, Github::React));
                                                     }
                                                 }
-                                                let r = ui.small_button("Reply");
+                                                let r =
+                                                    parts::compact(ui, draw.theme, "Reply", true);
                                                 a11y::button(&r, "Reply to post");
                                                 if r.clicked() {
                                                     card_action = Some((i, Github::Reply));
@@ -557,7 +563,7 @@ impl Page {
                                                             reaction_emoji(&rx.content),
                                                             rx.count
                                                         ))
-                                                        .size(11.5),
+                                                        .size(12.),
                                                     );
                                                 });
                                         }
@@ -595,7 +601,7 @@ impl Page {
                             ui.horizontal(|ui| {
                                 if !thread.pull_id.is_empty() {
                                     let mut v = f.viewed;
-                                    let cb = ui.checkbox(&mut v, "");
+                                    let cb = parts::check(ui, &mut v, "");
                                     a11y::toggle(&cb, f.viewed, &format!("Mark {} viewed", f.path));
                                     if cb.changed() {
                                         viewed_toggle =
@@ -689,7 +695,7 @@ impl Page {
                                     egui::pos2(rect.right() - 8., rect.center().y),
                                     egui::Align2::RIGHT_CENTER,
                                     &check.by,
-                                    FontId::proportional(11.5),
+                                    FontId::proportional(12.),
                                     theme.var("--text-3"),
                                 );
                             }
@@ -817,12 +823,10 @@ fn state_pill(ui: &mut Ui, theme: &theme::Theme, state: &str, stage: Option<Pull
     let fill = theme.var(tint_var);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), FontId::proportional(11.5), ink);
-    let size = galley.size() + vec2(12., 4.);
+        .layout_no_wrap(label.to_owned(), FontId::proportional(13.), ink);
+    let size = galley.size() + vec2(24., 6.);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, 4., fill);
+    ui.painter().rect_filled(rect, rect.height() / 2., fill);
     ui.painter()
-        .rect_stroke(rect, 4., (1., ink.gamma_multiply(0.35)), StrokeKind::Inside);
-    ui.painter()
-        .galley(rect.min + vec2(6., 2.), galley, Color32::WHITE);
+        .galley(rect.min + vec2(12., 3.), galley, Color32::WHITE);
 }
