@@ -1208,11 +1208,17 @@ fn compact_boundary_and_marked_summary_make_one_folded_card_with_the_full_text()
     use tsumugi_model::conversation::runs::{self, Part};
     let mut c = Collector::new("/w", "/home/me");
     let body = "Summary of work so far.\n".repeat(300);
-    c.take(&json!({"type":"system","subtype":"compact_boundary","content":"Conversation compacted",
-        "compactMetadata":{"trigger":"auto","preTokens":381876,"postTokens":47963}}), &|_| false);
-    c.take(&json!({"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,
+    c.take(
+        &json!({"type":"system","subtype":"compact_boundary","content":"Conversation compacted",
+        "compactMetadata":{"trigger":"auto","preTokens":381876,"postTokens":47963}}),
+        &|_| false,
+    );
+    c.take(
+        &json!({"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,
         "timestamp":"2026-12-01T00:00:00.000Z","uuid":"s1",
-        "message":{"role":"user","content":body}}), &|_| false);
+        "message":{"role":"user","content":body}}),
+        &|_| false,
+    );
     c.feed(&user(json!(body)), &|_| false);
     let messages = c.messages();
     let parts = runs::parts(&messages);

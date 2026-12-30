@@ -11,6 +11,7 @@ pub(super) struct Conversation {
     pub turn_start: usize,
     pending_turn_start: Option<usize>,
     turn_ended: bool,
+    compact_tokens: Option<(u64, u64)>,
     deliveries: std::collections::HashSet<String>,
     last_delivery: Option<(usize, bool, Option<String>)>,
     /// The pictures each user message carried and each call returned, by the
@@ -108,6 +109,10 @@ impl Conversation {
 
     pub fn take(&mut self, record: &Value) {
         if record["type"] == "system" {
+            if record["subtype"] == "compact_boundary" {
+                let meta = &record["compactMetadata"];
+                self.compact_tokens = meta["preTokens"].as_u64().zip(meta["postTokens"].as_u64());
+            }
             if matches!(
                 record["subtype"].as_str(),
                 Some("turn_duration" | "stop_hook_summary")
@@ -122,10 +127,12 @@ impl Conversation {
             _ => return,
         };
         let at_ms = record["timestamp"].as_str().and_then(crate::time::epoch_ms);
-        if role == Role::User
-            && record["origin"]["kind"] != "peer"
-            && record["isCompactSummary"] != true
-        {
+        let tokens = self.compact_tokens.take();
+        if role == Role::User && record["isCompactSummary"] == true {
+            self.messages.push(compaction(record, at_ms, tokens));
+            return;
+        }
+        if role == Role::User && record["origin"]["kind"] != "peer" {
             let text = flatten(&record["message"]["content"]);
             if let Some((body, id)) = channel(&text)
                 && let Some(m) = incoming::parse(body, at_ms)
@@ -161,14 +168,8 @@ impl Conversation {
             }
             return;
         }
-        if role == Role::User
-            && let Some(tool) = summary_of(record)
-        {
-            self.messages.push(notice_message(tool, at_ms));
-            return;
-        }
         if super::from_the_system(record) {
-            if role == Role::User && self.turn_ended && record["isCompactSummary"] != true {
+            if role == Role::User && self.turn_ended {
                 self.note_boundary();
             }
             return;
@@ -460,26 +461,34 @@ pub fn call_message(id: &str, name: &str, input: &Value, at_ms: Option<u64>) -> 
     }
 }
 
-/// The notice Claude Code put in the user's turn that a task it ran in the
-/// background ended, as a call folded in among the others: what ended in
-/// its line, and what it returned to open. A worker's report that came
-/// through Tsumugi says whose it is.
-/// The summary Claude Code puts in the user's turn when it compacts a long
-/// conversation: a notice that folds, not words the user said.
-fn summary_of(record: &Value) -> Option<Tool> {
-    if record["isCompactSummary"] != true {
-        return None;
+fn compaction(record: &Value, at_ms: Option<u64>, tokens: Option<(u64, u64)>) -> Message {
+    fn count(n: u64) -> String {
+        if n < 1000 {
+            n.to_string()
+        } else {
+            format!("{}k", n.saturating_add(500) / 1000)
+        }
     }
-    let text = flatten(&record["message"]["content"]);
-    Some(Tool {
+    let tool = Tool {
         id: record["uuid"].as_str().unwrap_or_default().to_string(),
         name: tsumugi_model::conversation::tools::NOTICE.into(),
-        summary: "Summarized the conversation so far".into(),
+        summary: tokens
+            .map(|(pre, post)| format!("{} → {} tokens", count(pre), count(post)))
+            .unwrap_or_default(),
         input: String::new(),
-        output: Some(kept(&text)),
+        output: Some(flatten(&record["message"]["content"])),
         failed: false,
         lines: None,
-    })
+    };
+    let mut message = notice_message(tool, at_ms);
+    message.incoming = Some(incoming::Incoming {
+        kind: incoming::Kind::Report,
+        compaction: true,
+        sender: "Conversation compacted".into(),
+        code: None,
+        role: None,
+    });
+    message
 }
 
 fn channel(text: &str) -> Option<(&str, Option<String>)> {
