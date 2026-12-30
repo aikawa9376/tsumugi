@@ -222,5 +222,10 @@ fn details_rows_reserve_their_full_height() {
 #[test]
 fn the_default_pull_footer_uses_the_github_renderer_for_checks() {
     let layout = d::Surface::github();
-    assert!(layout.foot.iter().any(|p| p.component == Component::GithubChecks && github_part(p.component)));
+    assert!(
+        layout
+            .foot
+            .iter()
+            .any(|p| p.component == Component::GithubChecks && github_part(p.component))
+    );
 }
