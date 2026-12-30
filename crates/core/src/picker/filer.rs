@@ -179,10 +179,12 @@ impl Filer {
 
     pub(super) fn select(&mut self, row: Row, toggle: bool) {
         if toggle {
-            let key=(row.root.clone(),row.path.clone());
-            if !self.expanded.remove(&key) {self.expanded.insert(key);}
+            let key = (row.root.clone(), row.path.clone());
+            if !self.expanded.remove(&key) {
+                self.expanded.insert(key);
+            }
         }
-        self.cursor=Some(row);
+        self.cursor = Some(row);
     }
 
     /// Open the directory under the cursor and move onto its first child,
