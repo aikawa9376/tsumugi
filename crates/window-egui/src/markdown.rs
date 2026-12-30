@@ -410,6 +410,7 @@ fn parse(source: &str) -> Vec<Block> {
 }
 
 type LocalImage = (egui::TextureHandle, egui::Vec2);
+
 /// Fill and divide a table row without covering its selectable text.
 pub(crate) fn table_row(
     p: &egui::Painter,
@@ -506,7 +507,7 @@ fn properties(
         p.galley(pos2(origin.x + 12., y + 2.), key, muted);
         if let Some(items) = value.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             let mut x = left;
-            for item in items.split(',') {
+            for item in items.split(',').filter(|i| !i.trim().is_empty()) {
                 let label = theme::line(
                     p,
                     item.trim(),
@@ -915,17 +916,13 @@ pub(crate) fn display(
 /// The room above a block: little between the items of a list, more above a
 /// heading.
 fn space(blocks: &[Block], at: usize, size: f32) -> f32 {
-    if let Kind::Heading(level, _) = blocks[at].kind {
-        return size * heading(level).above;
-    }
-    if matches!(blocks[at].kind, Kind::Rule) {
-        return 0.;
-    }
     let Some(before) = at.checked_sub(1).map(|i| &blocks[i]) else {
         return 0.;
     };
     let block = &blocks[at];
     match block.kind {
+        Kind::Heading(level, _) => size * heading(level).above,
+        Kind::Rule => 0.,
         _ if matches!(before.kind, Kind::Rule) || block.alert.is_some() && !block.first => 0.,
         _ if block.list > 0 && before.list > 0 && block.mark.is_some() => size * 0.25,
         _ => size * 0.65,

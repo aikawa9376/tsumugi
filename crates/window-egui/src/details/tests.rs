@@ -196,7 +196,7 @@ fn details_rows_reserve_their_full_height() {
     let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
     let mut pictures = crate::pictures::Pictures::default();
     let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-        let draw = Draw {
+        let mut draw = Draw {
             state: &state,
             gpu: None,
             theme: &theme,
@@ -207,7 +207,7 @@ fn details_rows_reserve_their_full_height() {
         assert!(fact.response.rect.height() >= 24.);
         let meter = rows::gauge(
             ui,
-            &draw,
+            &mut draw,
             None,
             ("CPU", "1%", "idle"),
             0.01,

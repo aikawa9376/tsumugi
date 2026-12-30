@@ -763,7 +763,10 @@ impl View {
                 let table = doc.tables.get(&row_idx).copied();
                 let task = doc.tasks.get(&row_idx).copied();
                 let (before, mut after) = markdown_spacing(style, list.is_some(), level);
-                y += before;
+                // What opens a message needs no room above its heading.
+                if style != Style::Heading || row_idx > 0 {
+                    y += before;
+                }
                 if first {
                     y += md::ALERT_TOP;
                 }
@@ -2262,7 +2265,7 @@ impl View {
                     }
                     md::code_frame(
                         ui,
-                        ui.id().with(("copy", index, run_index)),
+                        ui.scope_id().with(("copy", index, run_index)),
                         block,
                         code,
                         syntax,
