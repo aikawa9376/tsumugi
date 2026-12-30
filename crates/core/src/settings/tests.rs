@@ -626,6 +626,7 @@ fn the_picker_starts_with_one_scope_going_to_sessions_bots_and_directories_and_o
         [
             PickerSource::Sessions,
             PickerSource::Bots,
+            PickerSource::Projects,
             PickerSource::Directories
         ]
     );
@@ -641,9 +642,9 @@ fn the_picker_starts_with_one_scope_going_to_sessions_bots_and_directories_and_o
             (";", &PickerSource::Files),
             ("*", &PickerSource::Resources),
             (":", &PickerSource::Worktrees),
-            ("@", &PickerSource::Branches),
+            ("!", &PickerSource::Branches),
             ("#", &PickerSource::Conversations),
-            ("&", &PickerSource::Worktrees),
+            ("&", &PickerSource::Sessions),
             ("%", &PickerSource::Bots),
         ]
     );
@@ -1597,4 +1598,28 @@ fn agent_reserves_round_trip_and_inherit_each_limit_independently() {
     assert_eq!(guard.week_min_left_pct_for(Agent::Claude), 100);
     assert_eq!(written_and_read(&s), s);
     assert!(Settings::parse(&format!("{table}\nagent='codex'\nunknown=1")).is_err());
+}
+
+#[test]
+fn old_scopes_keep_their_prefixes_and_have_no_project_limit() {
+    let scopes = Settings::parse(
+        r#"
+[[picker.scopes]]
+name = "Go"
+sources = ["sessions","bots","directories"]
+[[picker.scopes]]
+name = "Branches"
+prefix = "@"
+sources = ["branches"]
+[[picker.scopes]]
+name = "Project"
+prefix = "&"
+sources = ["worktrees","resources","files"]
+"#,
+    )
+    .unwrap()
+    .picker
+    .scopes;
+    assert_eq!(scopes[1].prefix, "@");
+    assert!(!scopes[2].current_project);
 }

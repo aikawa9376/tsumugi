@@ -124,3 +124,40 @@ fn a_hint_names_the_escape_key_short_wherever_it_stands() {
     assert_eq!(Hint::new("Escape/q", "x").keys, "Esc/q");
     assert_eq!(Hint::new("Ctrl+e", "x").keys, "Ctrl+e");
 }
+
+#[test]
+fn the_selected_row_controls_the_picker_shortcuts() {
+    use crate::picker::{BranchOffer, Choice, ProjectOffer};
+    let hints = |row| {
+        picker_for_choice(
+            &Keymap::defaults(),
+            &go(Purpose::Go, Mode::List),
+            Some(&row),
+        )
+    };
+    let project = hints(Choice::Project(ProjectOffer {
+        environment: crate::testing::here(),
+        id: "id".into(),
+        name: "name".into(),
+    }));
+    assert!(shown(&project).contains(&("Enter", "go to project")));
+    assert!(shown(&project).contains(&("Ctrl+Enter", "new task")));
+    let branch = hints(Choice::Branch(BranchOffer {
+        environment: crate::testing::here(),
+        worktree: "/r".into(),
+        point: tsumugi_model::StartPoint::Local {
+            branch: "main".into(),
+        },
+        subject: String::new(),
+        checked_out: None,
+    }));
+    assert!(shown(&branch).contains(&("Ctrl+o", "switch branch")));
+    for rows in [project, branch, hints(Choice::Pair)] {
+        assert!(
+            !rows
+                .iter()
+                .any(|h| matches!(h.keys.as_str(), "Ctrl+s" | "Ctrl+e" | "Ctrl+t"))
+        );
+    }
+    assert!(shown(&hints(Choice::Scratch)).contains(&("Ctrl+t", "add to tree")));
+}
