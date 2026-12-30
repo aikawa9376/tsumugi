@@ -9,8 +9,11 @@ use tsumugi_model::conversation::{
 pub fn column(width: f32) -> f32 {
     (width.min(960.) - 48.).max(1.)
 }
-pub fn bubble(width: f32, text: f32) -> f32 {
-    (text + 30.).min(width * 0.8)
+pub const USER_INDENT: f32 = crate::tokens::space::XL;
+
+/// Space for a user's text beside the vertical rule.
+pub fn user_width(width: f32) -> f32 {
+    (width - USER_INDENT).max(1.)
 }
 
 /// Whether `m` belongs in a foldable work run rather than its own card.

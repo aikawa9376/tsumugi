@@ -190,7 +190,7 @@ struct ItemHeader {
 
 enum Card {
     None,
-    Bubble(Rect),
+    User(f32),
     Incoming {
         icon: Icon,
         sender: String,
@@ -243,16 +243,6 @@ struct Run {
     muted: bool,
     error_label: bool,
     indented: f32,
-}
-
-impl Run {
-    fn size(&self) -> Vec2 {
-        match &self.graphic {
-            Some(BlockGraphic::Ready { size, .. }) => vec2(size.x, size.y + 16.),
-            Some(BlockGraphic::Failed { .. }) => self.galley.size() + vec2(0., 20.),
-            None => self.galley.size(),
-        }
-    }
 }
 
 struct Layout {
@@ -608,12 +598,15 @@ impl View {
             } else {
                 user = m.role == Role::User;
                 doc = document::message(m, false);
-                y = if user { 11. } else { 0. };
+                if user {
+                    inset_x = rows::USER_INDENT;
+                }
+                y = 0.;
             }
 
             doc.link_issues(issues);
             let width = if user {
-                (full * 0.8 - 30.).max(1.)
+                rows::user_width(full)
             } else {
                 (full - inset_x - if matches!(card, Card::None) { 0. } else { 12. }).max(1.)
             };
@@ -888,17 +881,7 @@ impl View {
                 y += 92.;
             }
             if user {
-                let used = runs
-                    .iter()
-                    .map(|r| r.pos.x + r.size().x)
-                    .fold(0f32, f32::max)
-                    .max(pictures.len() as f32 * 146.);
-                let w = rows::bubble(full, used);
-                for r in &mut runs {
-                    r.pos.x += full - w + 15.;
-                }
-                y += 4.;
-                card = Card::Bubble(Rect::from_min_size(pos2(full - w, 0.), vec2(w, y)));
+                card = Card::User(y);
             }
             match &mut card {
                 Card::Incoming {
@@ -1373,14 +1356,11 @@ impl View {
             // Card chrome behind the runs
             match &l.card {
                 Card::None => {}
-                Card::Bubble(rect) => {
-                    let accent = draw.theme.accent;
-                    painter.rect(
-                        rect.translate(origin),
-                        12,
-                        accent.gamma_multiply(0.18),
-                        (1., accent.gamma_multiply(0.4)),
-                        StrokeKind::Inside,
+                Card::User(height) => {
+                    painter.vline(
+                        left + 1.25,
+                        y..=(y + *height),
+                        (2.5, draw.theme.var("--line-strong")),
                     );
                 }
                 Card::Incoming {
@@ -1774,7 +1754,7 @@ impl View {
             // Clickable conversation pictures (open in Lightbox)
             if draw.state.reaches(tab.environment()) && !l.pictures.is_empty() {
                 let x = match l.card {
-                    Card::Bubble(r) => r.left() + 15.,
+                    Card::User(_) => rows::USER_INDENT,
                     _ if l.work => 24.,
                     _ => 0.,
                 };
@@ -2030,8 +2010,8 @@ impl View {
                         | Card::Progress { .. }
                 );
             if show_footer && ui.rect_contains_pointer(row) {
-                let x = if matches!(l.card, Card::Bubble(_)) {
-                    row.right() - 154.
+                let x = if matches!(l.card, Card::User(_)) {
+                    left + rows::USER_INDENT
                 } else {
                     left
                 };
@@ -2071,8 +2051,7 @@ impl View {
                 }
             }
             let right_edge = match l.card {
-                Card::Bubble(b) => left + b.right() - 12.,
-                Card::None => left + width,
+                Card::User(_) | Card::None => left + width,
                 _ => left + width - 12.,
             };
             for r in &l.runs {
