@@ -188,3 +188,31 @@ fn long_revision_stays_inside_the_right_panel() {
         });
     }
 }
+
+#[test]
+fn details_rows_reserve_their_full_height() {
+    let state = State::default();
+    let ctx = egui::Context::default();
+    let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
+    let mut pictures = crate::pictures::Pictures::default();
+    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let draw = Draw {
+            state: &state,
+            gpu: None,
+            theme: &theme,
+            pictures: &mut pictures,
+            out: &mut Vec::new(),
+        };
+        let fact = ui.scope(|ui| rows::fact(ui, &draw, "Name", "main"));
+        assert!(fact.response.rect.height() >= 24.);
+        let meter = rows::gauge(
+            ui,
+            &draw,
+            None,
+            ("CPU", "1%", "idle"),
+            0.01,
+            (theme.quiet, false),
+        );
+        assert_eq!(meter.rect.height(), 48.);
+    });
+}

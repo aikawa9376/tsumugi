@@ -34,7 +34,7 @@ pub(super) fn show<'a>(
         ui.spacing_mut().item_spacing.y = 0.;
         for ((at, c), row) in commits.into_iter().zip(rows) {
             let on = selected == Some(at);
-            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 48.), Sense::click());
+            let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 52.), Sense::click());
             let subject = if c.subject.is_empty() {
                 "(no description)"
             } else {
@@ -65,15 +65,15 @@ pub(super) fn show<'a>(
             let y = rect.center().y;
             let lane = |i| theme.var(["--run", "--coord", "--done", "--wait"][i]);
             let x = |i| rect.left() + 4. + graph::x(i);
-            for (edges, top) in [(&row.top, y - graph::ROW / 2.), (&row.bottom, y)] {
+            for (edges, top) in [(&row.top, y - rect.height() / 2.), (&row.bottom, y)] {
                 for edge in edges {
                     let (a, b) = (x(edge.from), x(edge.to));
-                    let mid = top + graph::ROW / 4.;
+                    let mid = top + rect.height() / 4.;
                     let points = [
                         pos2(a, top),
                         pos2(a, mid),
                         pos2(b, mid),
-                        pos2(b, top + graph::ROW / 2.),
+                        pos2(b, top + rect.height() / 2.),
                     ];
                     let curve = egui::epaint::CubicBezierShape::from_points_stroke(
                         points,
@@ -107,7 +107,7 @@ pub(super) fn show<'a>(
                 ),
             );
             let hash = p.text(
-                pos2(rect.left() + 10. + graph::LANE * lanes as f32, y - 9.),
+                pos2(rect.left() + 10. + graph::LANE * lanes as f32, y - 11.),
                 Align2::LEFT_CENTER,
                 &c.short,
                 FontId::monospace(12.),
@@ -122,18 +122,18 @@ pub(super) fn show<'a>(
                 quiet,
                 rect.right() - left - 8.,
             );
-            p.galley(pos2(left, y + 9. - when.size().y / 2.), when, quiet);
+            p.galley(pos2(left, y - 2. + crate::tokens::space::SM), when, quiet);
             for (label, color) in marks(c) {
                 let ink = theme.var(color);
                 let g = p.layout_no_wrap(label.to_owned(), FontId::proportional(11.), ink);
-                let chip = Rect::from_min_size(pos2(left, y - 18.), vec2(g.size().x + 12., 18.));
+                let chip = Rect::from_min_size(pos2(left, y - 20.), vec2(g.size().x + 12., 18.));
                 let edge = if matches!(color, "--accent" | "--fail") {
                     ink
                 } else {
                     theme.var("--line")
                 };
                 p.rect_stroke(chip, 4., (1., edge), egui::StrokeKind::Inside);
-                p.galley(pos2(left + 6., y - 9. - g.size().y / 2.), g, ink);
+                p.galley(pos2(left + 6., y - 11. - g.size().y / 2.), g, ink);
                 left = chip.right() + 6.;
             }
             let ink = if c.subject.is_empty() {
@@ -143,7 +143,7 @@ pub(super) fn show<'a>(
             };
             draw.pictures.emoji.line(
                 &p,
-                pos2(left, y - 9.),
+                pos2(left, y - 11.),
                 subject,
                 FontId::proportional(13.),
                 ink,
