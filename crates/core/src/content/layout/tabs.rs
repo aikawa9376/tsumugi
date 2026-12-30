@@ -913,10 +913,12 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
 
     /// Show `thing` where `how` says; in a new tab when nothing is open.
     pub fn open_in(&mut self, thing: T, how: Opening) {
-        if self.focused() == Some(&thing) {
-            self.promote_preview();
-        } else if !matches!(how, Opening::Split(_)) {
-            self.preview = None;
+        if !matches!(how, Opening::Split(_)) {
+            if self.focused() == Some(&thing) {
+                self.promote_preview();
+            } else {
+                self.preview = None;
+            }
         }
 
         match how {
@@ -938,7 +940,12 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
     /// Split the focused window along `axis`, the new window after it showing
     /// `thing` and taking the focus.
     pub fn split(&mut self, axis: Axis, thing: T) {
-        self.promote_preview();
+        // What is only previewed goes beside the tab its preview covers.
+        if !self.tabs.is_empty() && self.previewing() && self.focused() == Some(&thing) {
+            self.preview = None;
+        } else {
+            self.promote_preview();
+        }
         if thing.is_unique() && self.shows_anywhere(&thing) {
             if self
                 .current()

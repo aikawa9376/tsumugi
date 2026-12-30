@@ -1130,6 +1130,20 @@ fn tabs_of_one_group_open_where_the_shown_tab_leaves_them_when_none_is_the_other
 }
 
 #[test]
+fn a_previewed_row_splits_the_tab_its_preview_covers() {
+    let mut c = one("a");
+    c.open_preview("b");
+    c.open_in("b", Opening::Split(Axis::Row));
+    assert_eq!(drawn(&c), "(a | b)");
+    assert_eq!((c.tabs().len(), c.focused()), (1, Some(&"b")));
+    // With no tab to split, it opens as one.
+    let mut c = Content::default();
+    c.open_preview("b");
+    c.open_in("b", Opening::Split(Axis::Row));
+    assert_eq!((drawn(&c).as_str(), c.tabs().len()), ("b", 1));
+}
+
+#[test]
 fn previews_stay_outside_numbered_and_saved_tabs_until_promoted() {
     let mut c = one("a");
     c.open("b");

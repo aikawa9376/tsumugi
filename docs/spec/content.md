@@ -24,7 +24,8 @@ interface animations.
 Moving through sessions and terminals in the tree previews unopened work
 outside the tab bar. Opening it, entering its console or prompt, or changing
 its layout keeps it as a tab. Selecting a tab or ending the previewed work
-returns to regular tabs. Previews have no number and do not survive restart.
+returns to regular tabs. Opened in a split, it goes beside the tab its preview
+covers. Previews have no number and do not survive restart.
 
 The tabs line up above the windows, numbered from 1. Conversations, the tabs
 of sessions and sessions not started yet, come first and tools, such as
@@ -745,6 +746,7 @@ by its key, its close button or a click outside it.
 - project headings, idle bots and worktrees switch layouts without opening tabs
 - legacy and mixed layouts separate by project on restore
 - previews stay outside numbered and saved tabs until promoted
+- a previewed row splits the tab its preview covers
 - live tabs move between splits and tabs and references may repeat
 - replacing and restoring live tabs removes duplicates across groups
 - window splits start a new draft in either direction
