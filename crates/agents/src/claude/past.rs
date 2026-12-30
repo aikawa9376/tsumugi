@@ -202,6 +202,38 @@ mod tests {
     }
 
     #[test]
+    fn listing_reuses_only_unchanged_files_and_forgets_deleted_ones() {
+        let root = tempfile::tempdir().unwrap();
+        let projects = root.path();
+        let path = write(projects, "/a", "one", &[user("/a", json!("first"))]);
+        let other = write(projects, "/b", "two", &[user("/b", json!("other"))]);
+        let cache = Cache::default();
+        let calls = std::cell::Cell::new(0);
+        let list = |dir: Option<&Path>| cache.list(projects, dir, |path| {
+            calls.set(calls.get() + 1);
+            conversation(path)
+        });
+        assert_eq!(list(None).len(), 2);
+        assert_eq!(list(Some(Path::new("/a")))[0].title, "first");
+        assert_eq!(list(None).len(), 2);
+        assert_eq!(calls.get(), 2);
+
+        let old = path.metadata().unwrap().modified().unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        std::fs::write(&path, user("/a", json!("later"))).unwrap();
+        let changed = old + std::time::Duration::from_secs(10);
+        file.set_modified(changed).unwrap();
+        assert_eq!(list(Some(Path::new("/a")))[0].title, "later");
+        std::fs::write(&path, user("/a", json!("longer"))).unwrap();
+        file.set_modified(changed).unwrap();
+        assert_eq!(list(Some(Path::new("/a")))[0].title, "longer");
+        assert_eq!(calls.get(), 4);
+        std::fs::remove_file(other).unwrap();
+        assert_eq!(list(None).len(), 1);
+        assert_eq!(cache.0.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn listing_never_reads_a_byte_twice_even_when_head_and_tail_overlap() {
         struct Once(std::io::Cursor<Vec<u8>>);
         impl Read for Once {
