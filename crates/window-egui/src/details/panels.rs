@@ -419,7 +419,7 @@ pub(super) fn session_head(
                 draw.theme,
                 rect,
             );
-            ui.label(RichText::new(&bot.name).size(13.).strong());
+            ui.add(egui::Label::new(RichText::new(&bot.name).size(13.).strong()).truncate());
         });
         bot_actions(ui, draw, &shown.environment, bot, true);
         if s.started_as.is_none()
@@ -624,11 +624,14 @@ pub(super) fn revision_description(
                         .size(12.)
                         .color(theme.var("--text-2")),
                 );
-                ui.label(
-                    RichText::new(&revision.short)
-                        .monospace()
-                        .size(12.)
-                        .color(theme.var("--run")),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&revision.short)
+                            .monospace()
+                            .size(12.)
+                            .color(theme.var("--run")),
+                    )
+                    .truncate(),
                 )
                 .on_hover_text(&revision.id);
             });
@@ -649,7 +652,12 @@ pub(super) fn revision_description(
                         };
                         let (ir, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
                         draw.pictures.icon(ui, icon, ir, theme.quiet);
-                        ui.label(RichText::new(first).size(13.).color(theme.var("--text")))
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(first).size(13.).color(theme.var("--text")),
+                            )
+                            .truncate(),
+                        )
                     });
                     let r = toggle_r.response.interact(Sense::click());
                     a11y::toggle(&r, *unfolded, "Toggle full description");
@@ -657,15 +665,21 @@ pub(super) fn revision_description(
                         *unfolded = !*unfolded;
                     }
                     if *unfolded {
-                        ui.label(
-                            RichText::new(rest)
-                                .monospace()
-                                .size(12.)
-                                .color(theme.var("--text-2")),
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(rest)
+                                    .monospace()
+                                    .size(12.)
+                                    .color(theme.var("--text-2")),
+                            )
+                            .wrap(),
                         );
                     }
                 } else {
-                    ui.label(RichText::new(first).size(13.).color(theme.var("--text")));
+                    ui.add(
+                        egui::Label::new(RichText::new(first).size(13.).color(theme.var("--text")))
+                            .truncate(),
+                    );
                 }
             }
         });
@@ -1012,7 +1026,7 @@ pub(super) fn opened_subagent(ui: &mut Ui, draw: &mut Draw<'_>, agent: &SubAgent
     let kind = subagent::badge(agent.kind.as_deref());
     let (tone_class, icon) = d::agent_glyph(agent.standing);
     head(ui, draw, &label);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.add_space(8.);
         let (ir, _) = ui.allocate_exact_size(vec2(13., 13.), Sense::hover());
         let ink = rows::tone_color(theme, tone_class).unwrap_or(theme.quiet);
@@ -1359,11 +1373,14 @@ fn github_card(
     }
     ui.horizontal(|ui| {
         ui.add_space(8.);
-        ui.label(
-            RichText::new(format!("{slug}#{number}"))
-                .monospace()
-                .size(12.)
-                .color(theme.var("--text-3")),
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!("{slug}#{number}"))
+                    .monospace()
+                    .size(12.)
+                    .color(theme.var("--text-3")),
+            )
+            .truncate(),
         );
     });
     let (word, tone) = gh_state(item);

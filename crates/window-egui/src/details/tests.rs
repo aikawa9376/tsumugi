@@ -140,3 +140,51 @@ fn how_the_branch_stands_is_parted_from_the_rows_after_it() {
     assert_eq!((branch.at, branch.rows.len()), (4, 1));
     assert_eq!((rest.at, rest.rows.len()), (5, 1));
 }
+
+#[test]
+fn long_revision_stays_inside_the_right_panel() {
+    let state = State::default();
+    let ctx = egui::Context::default();
+    let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
+    crate::theme::fonts(&ctx);
+    let mut pictures = crate::pictures::Pictures::default();
+    let subject = "W".repeat(180);
+    for (description, mut unfolded) in [
+        (subject.clone(), false),
+        (format!("{subject}\nbody"), false),
+        (format!("{subject}\n{subject}"), true),
+    ] {
+        let revision = tsumugi_model::repository::Revision {
+            id: "abcdef012345".into(),
+            short: "abcdef0".into(),
+            description,
+        };
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let right = ui.max_rect().right();
+            let panel = egui::Panel::right("details")
+                .exact_size(280.)
+                .show(ui, |ui| {
+                    let scroll =
+                        ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                let mut draw = Draw {
+                                    state: &state,
+                                    gpu: None,
+                                    theme: &theme,
+                                    pictures: &mut pictures,
+                                    out: &mut Vec::new(),
+                                };
+                                panels::revision_description(
+                                    ui,
+                                    &mut draw,
+                                    &revision,
+                                    &mut unfolded,
+                                );
+                            });
+                    assert!(scroll.content_size.x <= scroll.inner_rect.width() + 1.);
+                });
+            assert!(panel.response.rect.left() >= right - 281.);
+        });
+    }
+}

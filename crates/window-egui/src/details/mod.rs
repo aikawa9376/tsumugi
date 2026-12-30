@@ -127,7 +127,12 @@ impl Part for Stage {
             .exact_size(width)
             .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
             .show(ui, |ui| {
-                self.panel(ui, draw);
+                // Keep oversized descendants out of the right panel's minimum size.
+                let rect = ui.available_rect_before_wrap();
+                let mut content = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                content.shrink_clip_rect(rect);
+                self.panel(&mut content, draw);
+                ui.take_available_space();
             });
         crate::shell::splitter(ui, panel.response.rect, Side::Details, draw);
     }
@@ -244,6 +249,7 @@ impl Stage {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.;
+                ui.set_max_width(ui.available_width());
                 let scroll = self.scroll.take();
                 match scroll {
                     Some(Scroll::Top) => ui.scroll_to_cursor(Some(egui::Align::Min)),
@@ -641,7 +647,7 @@ fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
     ui.horizontal(|ui| {
         ui.add_space(8.);
         let title = RichText::new(title).size(12.);
-        ui.label(title.color(draw.theme.var("--text-2")));
+        ui.add(egui::Label::new(title.color(draw.theme.var("--text-2"))).truncate());
     });
 }
 
