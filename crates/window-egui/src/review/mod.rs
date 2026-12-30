@@ -22,6 +22,7 @@ use tsumugi_protocol::{Answer, Ask, GitOp};
 mod cards;
 mod effects;
 mod long;
+mod pictures;
 mod render;
 mod toolbar;
 pub(crate) use effects::Actions;
@@ -91,6 +92,7 @@ struct Prepared {
     breaks: Vec<Vec<usize>>,
     wrap: Option<u32>,
     widest: f32,
+    picture_heights: HashMap<usize, f32>,
     github: Vec<Judged>,
     all_comments: Vec<Judged>,
     standing: Vec<bool>,
@@ -121,6 +123,7 @@ fn build_prefix_y(
     folds: &HashMap<usize, u32>,
     two: bool,
     breaks: &[Vec<usize>],
+    pictures: &HashMap<usize, f32>,
 ) -> Vec<f32> {
     let whole;
     let rows = if two {
@@ -139,7 +142,9 @@ fn build_prefix_y(
                 h += FOLD_H;
             }
             if lines[i].kind == DiffKind::File {
-                h = FILE_H + if folds.contains_key(&i) { FOLD_H } else { 0. };
+                h = FILE_H
+                    + pictures.get(&i).copied().unwrap_or_default()
+                    + if folds.contains_key(&i) { FOLD_H } else { 0. };
             }
         }
         y += h;
@@ -386,7 +391,8 @@ impl pane_router::Pane for Pane {
         let mut comments_changed = false;
         let mut threads_changed = false;
         let mut viewed_changed = false;
-        if !page.started || actions.contains(&V::Reload) {
+        let reload = !page.started || actions.contains(&V::Reload);
+        if reload {
             page.started = true;
             page.pending.push(ask(
                 state,
@@ -1177,7 +1183,37 @@ impl pane_router::Pane for Pane {
         };
         let room = (room - 8.).max(80.);
         let wrap = view.wrap.then_some(room as u32);
-        if cache.prefix_y.is_empty() || cache.wrap != wrap {
+        let pictures = pictures::for_tab(ui, id, tab);
+        let mut pictures = pictures.lock().unwrap();
+        if source_changed || reload {
+            pictures.clear();
+        }
+        let images = listed_changes
+            .unwrap_or_default()
+            .iter()
+            .filter(|f| diff_view::is_picture(f))
+            .map(|f| (f.path.as_str(), f))
+            .collect::<HashMap<_, _>>();
+        let mut heights = HashMap::new();
+        if !images.is_empty() {
+            for (path, range) in &cache.files {
+                if images.contains_key(path.as_str())
+                    && !(if guided {
+                        seen.contains(path)
+                    } else {
+                        collapsed.contains(path)
+                    })
+                {
+                    let h = pictures
+                        .get_mut(path)
+                        .map_or(LINE_H, |pair| pair.height(ui, width, view.pictures));
+                    heights.insert(range.start, h);
+                }
+            }
+        }
+        let resized = heights != cache.picture_heights;
+        cache.picture_heights = heights;
+        if cache.prefix_y.is_empty() || cache.wrap != wrap || resized {
             let texts = || lines.iter().filter(|l| l.kind != DiffKind::File);
             cache.wrap = wrap;
             cache.breaks = match wrap {
@@ -1193,7 +1229,14 @@ impl pane_router::Pane for Pane {
                 Some(_) => 0.,
                 None => long::widest(ui, texts().map(|l| l.text.as_str())),
             };
-            cache.prefix_y = build_prefix_y(lines, &cache.rows, &cache.folds, two, &cache.breaks);
+            cache.prefix_y = build_prefix_y(
+                lines,
+                &cache.rows,
+                &cache.folds,
+                two,
+                &cache.breaks,
+                &cache.picture_heights,
+            );
         }
         let across = page.across;
         let stream = ui.available_rect_before_wrap();
@@ -1320,6 +1363,23 @@ impl pane_router::Pane for Pane {
                                 clicked = Some(i);
                             }
                             row_h += h;
+                            if let Some(&height) = cache.picture_heights.get(&i) {
+                                let pair = pictures.entry(path.clone()).or_insert_with(|| {
+                                    pictures::Pair::read(
+                                        state,
+                                        environment,
+                                        worktree,
+                                        rev,
+                                        images[path.as_str()],
+                                    )
+                                });
+                                let rect = egui::Rect::from_min_size(
+                                    rect.left_bottom(),
+                                    egui::vec2(width, height),
+                                );
+                                pair.show(ui, rect, view.pictures, draw.theme);
+                                row_h += height;
+                            }
                         }
                         Row::Whole(i) => {
                             let h = row_height(row, &cache.breaks);

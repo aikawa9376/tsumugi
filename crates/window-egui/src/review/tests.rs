@@ -56,7 +56,7 @@ fn prefix_y_and_first_visible_locate_rows_with_headers_and_folds() {
     let rows = diff_view::rows(&lines);
     let folds: HashMap<usize, u32> = diff_view::folds(&lines).into_iter().collect();
     assert_eq!(folds.get(&1), Some(&9));
-    let prefix = build_prefix_y(&lines, &rows, &folds, false, &[]);
+    let prefix = build_prefix_y(&lines, &rows, &folds, false, &[], &HashMap::new());
     assert_eq!(
         prefix,
         vec![
@@ -69,7 +69,7 @@ fn prefix_y_and_first_visible_locate_rows_with_headers_and_folds() {
     );
     // A line broken into three rows is as tall as the three.
     let broken = [vec![], vec![], vec![4, 8], vec![]];
-    let tall = build_prefix_y(&lines, &rows, &folds, false, &broken);
+    let tall = build_prefix_y(&lines, &rows, &folds, false, &broken, &HashMap::new());
     assert_eq!(tall[3] - tall[2], LINE_H * 3.);
     let slot_bottom = |r: usize| prefix[r + 1];
     assert_eq!(first_visible(lines.len(), 0., slot_bottom), 0);

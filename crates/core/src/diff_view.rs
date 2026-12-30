@@ -119,6 +119,11 @@ pub fn compared(text: &str) -> Option<(String, String)> {
         .then(|| (from.to_string(), to.to_string()))
 }
 
+pub fn is_picture(change: &Change) -> bool {
+    use crate::viewers::{FileKind, is_text};
+    FileKind::of(&change.path) == FileKind::Image && !is_text(&change.path)
+}
+
 /// How the two versions of a picture are drawn against each other.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Pictures {
@@ -132,6 +137,14 @@ pub enum Pictures {
 }
 
 impl Pictures {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SideBySide => "Side by side",
+            Self::Swipe => "Swipe",
+            Self::Onion => "Onion skin",
+        }
+    }
+
     pub fn next(self) -> Pictures {
         match self {
             Pictures::SideBySide => Pictures::Swipe,

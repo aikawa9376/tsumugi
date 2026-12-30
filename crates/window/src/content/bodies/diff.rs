@@ -11,12 +11,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tsumugi_core::content::{Area, Opening, Tab, WindowId};
 use tsumugi_core::diff_view::{
-    self, Choice, DiffMode, GuideHeading, GuideLayout, GuideOffer, Pictures, hunk_from, hunk_starts,
+    self, Choice, DiffMode, GuideHeading, GuideLayout, GuideOffer, Pictures, hunk_from,
+    hunk_starts, is_picture,
 };
 use tsumugi_core::msg::Msg;
 use tsumugi_core::overlay::context_menu::Target;
 use tsumugi_core::review_resume;
-use tsumugi_core::viewers::{Diff, FileKind, ViewerAction, is_text};
+use tsumugi_core::viewers::{Diff, ViewerAction};
 use tsumugi_model::{
     EnvironmentId,
     repository::{Change, DiffLine, Listing, Rev, Spot},
@@ -132,11 +133,6 @@ fn use_layout(
 #[component]
 fn StructuralRows(lines: Lines) -> Element {
     rsx! { DiffRows { lines: lines.to_vec() } }
-}
-
-/// Whether a diff of the file is drawn as two pictures rather than lines.
-fn is_picture(change: &Change) -> bool {
-    FileKind::of(&change.path) == FileKind::Image && !is_text(&change.path)
 }
 
 #[component]
@@ -656,11 +652,7 @@ pub(crate) fn DiffWindow(
                 if picture {
                     button { title: "Compare the pictures another way (m)",
                         onclick: { let choose = choose.clone(); move |_| choose(Choice::Pictures) },
-                        match view.pictures {
-                            Pictures::SideBySide => "Side by side",
-                            Pictures::Swipe => "Swipe",
-                            Pictures::Onion => "Onion skin",
-                        }
+                        {view.pictures.label()}
                     }
                 }
             }

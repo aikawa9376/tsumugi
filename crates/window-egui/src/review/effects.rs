@@ -33,7 +33,8 @@ impl Actions {
     }
 }
 impl Part for Stage {
-    fn side(&mut self, ui: &mut Ui, _: &mut Draw<'_>) {
+    fn side(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
+        pictures::retain(ui, draw.state);
         self.0.publish(ui)
     }
     fn effect(&mut self, state: &State, e: Effect, _: &mut Vec<Msg>) -> Option<Effect> {

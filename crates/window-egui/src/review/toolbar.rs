@@ -138,6 +138,19 @@ impl Shown<'_> {
                 if tool(ui, theme, view.files, "List", "Show or hide the list (f)") {
                     self.choose(Choice::Files, draw);
                 }
+                if self.files.is_some_and(|files| {
+                    files
+                        .iter()
+                        .any(|f| page.here.as_ref() == Some(&f.path) && diff_view::is_picture(f))
+                }) && tool(
+                    ui,
+                    theme,
+                    false,
+                    view.pictures.label(),
+                    "Compare the pictures another way (m)",
+                ) {
+                    self.choose(Choice::Pictures, draw);
+                }
                 let columns = match view.columns {
                     Columns::Auto => "Columns: auto",
                     Columns::One => "One column",
