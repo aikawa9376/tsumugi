@@ -707,6 +707,34 @@ impl PickerScope {
         ]
     }
 
+    /// Whether `scopes` are what the picker started with in an earlier
+    /// version. Saving any setting wrote them out, so they are no choice of
+    /// the user's.
+    fn were_defaults(scopes: &[Self]) -> bool {
+        use PickerSource::*;
+        let full = [
+            Self::of("Go", "", &[Sessions, Bots, Directories]),
+            Self::of("Actions", ">", &[Actions]),
+            Self::of("Files", ";", &[Files]),
+            Self::of("Resources", "*", &[Resources]),
+            Self::of("Worktrees", ":", &[Worktrees]),
+            Self::of("Branches", "@", &[Branches]),
+            Self::of("Conversations", "#", &[Conversations]),
+            Self::of("Project", "&", &[Worktrees, Resources, Files]),
+            Self::of("Bots", "%", &[Bots]),
+        ];
+        let without = |absent: &[&str]| -> Vec<Self> {
+            let mut kept = full.to_vec();
+            kept.retain(|scope| !absent.contains(&scope.name.as_str()));
+            kept[0].sources.retain(|source| *source != Bots);
+            kept
+        };
+        scopes == full
+            || scopes == without(&["Bots"])
+            || scopes == without(&["Bots", "Conversations"])
+            || scopes == without(&["Bots", "Conversations", "Branches"])
+    }
+
     /// The scopes used when the settings list none.
     pub fn defaults() -> Vec<Self> {
         use PickerSource::*;
@@ -830,7 +858,7 @@ impl Settings {
             .into_iter()
             .filter_map(PickerScope::sane)
             .collect();
-        if self.picker.scopes.is_empty() {
+        if self.picker.scopes.is_empty() || PickerScope::were_defaults(&self.picker.scopes) {
             self.picker.scopes = PickerScope::defaults();
         }
         self

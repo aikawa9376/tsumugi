@@ -107,7 +107,7 @@ impl Side {
         let Self::Ready(texture) = self else {
             return vec2(0., LINE_H);
         };
-        let size = texture.size_vec2();
+        let size = texture.resolution_vec2();
         size * (width / size.x).clamp(0., 1.)
     }
 
@@ -254,6 +254,6 @@ fn a_non_png_picture_is_scaled_to_the_texture_limit_before_upload() {
         .unwrap();
     let data = base64::engine::general_purpose::STANDARD.encode(bytes.into_inner());
     let url = format!("data:image/bmp;base64,{data}");
-    assert_eq!(decode(&url, 4).unwrap().size, [4, 2]);
+    assert_eq!(decode(&url, 4).unwrap().resolution(), [4, 2]);
     assert!(decode("data:image/png;base64,AA==", 4).is_none());
 }

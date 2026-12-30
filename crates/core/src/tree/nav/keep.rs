@@ -22,15 +22,21 @@ pub fn row_kept(
     if list.contains(selected) {
         return None;
     }
-    if let Some(row) = rows_of_same(selected).find_map(|row| listed_as(list, &row)) {
+    if let Some(row) = standing_for(list, selected) {
         return Some(row);
     }
     row_of(list, tree, selected.environment(), shown, place)
 }
 
+/// The row of `list` that is `item` or stands for the same.
+pub(crate) fn standing_for(list: &[Item], item: &Item) -> Option<Item> {
+    listed_as(list, item).or_else(|| rows_of_same(item).find_map(|row| listed_as(list, &row)))
+}
+
 /// The other rows of what `item` stands for: a session's under its
 /// repository's heading, under its worktree's and in the inbox, a terminal's
-/// under its repository's heading and under its worktree's.
+/// under its repository's heading and under its worktree's, and the
+/// workspace's that stands for a worktree with no row of its own.
 fn rows_of_same(item: &Item) -> impl Iterator<Item = Item> + '_ {
     let own = match item.own() {
         Item::Waiting(environment, id) | Item::Session(environment, id) => {
@@ -45,11 +51,18 @@ fn rows_of_same(item: &Item) -> impl Iterator<Item = Item> + '_ {
         }
         _ => None,
     };
+    let workspace = match item.own() {
+        Item::Worktree(environment, path) => {
+            Some(Item::Workspace(environment.clone(), path.clone()))
+        }
+        _ => None,
+    };
     own.clone()
         .map(|own| Item::Gathered(Box::new(own)))
         .into_iter()
         .chain(own)
         .chain(waiting)
+        .chain(workspace)
         .filter(move |row| row != item)
 }
 

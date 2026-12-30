@@ -1623,3 +1623,33 @@ sources = ["worktrees","resources","files"]
     assert_eq!(scopes[1].prefix, "@");
     assert!(!scopes[2].current_project);
 }
+
+#[test]
+fn scopes_an_earlier_version_started_with_and_wrote_out_follow_the_new_ones() {
+    let scope = |name: &str, prefix: &str, sources: &str| {
+        format!("[[picker.scopes]]\nname = {name:?}\nprefix = {prefix:?}\nsources = [{sources}]\n")
+    };
+    let written = |go: &str, branches: &str| {
+        [
+            scope("Go", "", go),
+            scope("Actions", ">", r#""actions""#),
+            scope("Files", ";", r#""files""#),
+            scope("Resources", "*", r#""resources""#),
+            scope("Worktrees", ":", r#""worktrees""#),
+            scope("Branches", branches, r#""branches""#),
+            scope("Conversations", "#", r##""conversations""##),
+            scope("Project", "&", r#""worktrees", "resources", "files""#),
+        ]
+        .concat()
+    };
+    let read = |text: &str| Settings::parse(text).unwrap().picker.scopes;
+
+    let old = written(r#""sessions", "directories""#, "@");
+    assert_eq!(read(&old), PickerScope::defaults());
+    let own = written(r#""sessions", "directories""#, "~");
+    assert_eq!(read(&own)[5].prefix, "~", "one changed is the user's own");
+    assert_eq!(read(&own).len(), 8);
+    let bots =
+        written(r#""sessions", "bots", "directories""#, "@") + &scope("Bots", "%", r#""bots""#);
+    assert_eq!(read(&bots), PickerScope::defaults());
+}

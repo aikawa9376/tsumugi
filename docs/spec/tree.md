@@ -865,7 +865,8 @@ sessions, bots, worktrees, resources and files within the project followed
 when the picker opened, or just the current workspace outside a named
 project. Set `current_project = true` to apply this limit to these sources
 in a custom scope. The settings replace the scopes with any mix and any
-prefixes ([settings](reference/settings.md#picker)). Adding a repository
+prefixes ([settings](reference/settings.md#picker)). Scopes that are just
+those an earlier version started with count as none listed. Adding a repository
 offers directories alone, whatever the scopes say.
 
 ## Scratch sessions

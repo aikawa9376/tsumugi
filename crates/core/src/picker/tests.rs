@@ -2116,7 +2116,8 @@ fn choosing_a_project_or_its_worktree_reveals_the_project_and_changes_tabs() {
     let project = nav::Item::Project(here(), "p2".into());
     for (query, row) in [
         ("Beta", project.clone()),
-        (":second", nav::Item::Worktree(here(), "/two".into())),
+        // The project's own checkout is its repository's row.
+        (":second", nav::Item::Workspace(here(), "/two".into())),
     ] {
         let run = two_projects()
             .send(Msg::PickerClose)

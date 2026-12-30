@@ -997,6 +997,7 @@ fn go_to_worktree(state: &mut ViewState, w: WorktreeOffer) -> Vec<Effect> {
         folds.set(&nav::Item::Workspace(w.environment.clone(), root), true);
     }
     let row = nav::Item::Worktree(w.environment, w.path);
+    let row = nav::standing_for(state.tree.rows(), &row).unwrap_or(row);
     reveal(state, row)
 }
 
