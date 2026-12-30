@@ -1,4 +1,5 @@
 use crate::diagrams::{Kind as DiagramKind, math};
+use crate::markdown::{Alert, language};
 use pulldown_cmark::{CodeBlockKind, Event, Options, Tag, TagEnd};
 use std::{
     collections::{HashMap, HashSet},
@@ -30,13 +31,22 @@ pub fn copy(n: usize, a: Point, b: Point, mut row: impl FnMut(usize) -> String) 
 
 #[derive(Default)]
 pub struct Document {
+    pub headings: HashMap<usize, u8>,
+    pub languages: HashMap<usize, String>,
+    pub alerts: HashMap<usize, Alert>,
+    pub alert_heads: HashSet<usize>,
+    pub tasks: HashMap<usize, bool>,
+    pub tables: HashMap<usize, (usize, bool)>,
     pub spans: Vec<Span>,
     pub text: String,
     pub rows: Vec<(Range<usize>, Style)>,
     /// The rows in lists: how deep, and the bytes of the mark before the text.
     pub lists: HashMap<usize, (usize, usize)>,
 }
+#[derive(Default)]
 pub struct Span {
+    pub italic: bool,
+    pub strike: bool,
     pub bytes: Range<usize>,
     pub bold: bool,
     pub code: bool,
@@ -53,6 +63,7 @@ pub enum Style {
     Math,
     Quote,
     Table,
+    Rule,
     Label,
     DiffAdded,
     DiffRemoved,
@@ -94,6 +105,8 @@ impl Document {
                 }
                 _ => Span {
                     bytes: range.clone(),
+                    italic: false,
+                    strike: false,
                     bold: false,
                     code: false,
                     math: false,
@@ -102,6 +115,8 @@ impl Document {
             };
             let part = |bytes: Range<usize>, url| Span {
                 bytes,
+                italic: around.italic,
+                strike: around.strike,
                 bold: around.bold,
                 code: around.code,
                 math: around.math,
@@ -141,22 +156,67 @@ pub fn parse(source: &str) -> Document {
     let mut lists = Vec::new();
     let mut cell = 0;
     let mut bold = 0usize;
+    let (mut italic, mut strike) = (0usize, 0usize);
+    let mut table_row = 0;
+    let mut alert_start = None;
     let mut url = None;
     let mut mark = 0;
 
     let prepared = math::prepare(source);
-    let options = Options::ENABLE_TABLES | Options::ENABLE_MATH;
+    let options = Options::ENABLE_GFM
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_TABLES
+        | Options::ENABLE_MATH;
     for e in math::events(&prepared, options) {
         match e {
-            Event::Start(Tag::Heading { .. }) => style = Style::Heading,
-            Event::Start(Tag::BlockQuote(_)) => quote += 1,
-            Event::End(TagEnd::BlockQuote(_)) => quote = quote.saturating_sub(1),
+            Event::Start(Tag::Heading { level, .. }) => {
+                doc.headings.insert(doc.rows.len(), level as u8);
+                style = Style::Heading;
+            }
+            Event::Start(Tag::BlockQuote(kind)) => {
+                if let Some(kind) = kind {
+                    alert_start = Some((doc.rows.len(), Alert::from(kind)));
+                }
+                quote += 1;
+            }
+            Event::End(TagEnd::BlockQuote(_)) => {
+                quote = quote.saturating_sub(1);
+                if quote == 0
+                    && let Some((start, alert)) = alert_start.take()
+                {
+                    if start < doc.rows.len() {
+                        doc.alert_heads.insert(start);
+                    }
+                    for row in start..doc.rows.len() {
+                        doc.alerts.insert(row, alert);
+                    }
+                }
+            }
+            Event::Rule => doc.line("", Style::Rule),
+            Event::TaskListMarker(done) => {
+                doc.tasks.insert(doc.rows.len(), done);
+                line.clear();
+                line.push_str(if done { "[x] " } else { "[ ] " });
+                mark = line.len();
+            }
+            Event::Start(Tag::Table(_)) => table_row = 0,
+            Event::End(TagEnd::Table) => {
+                if let Some(row) = doc.tables.get_mut(&doc.rows.len().saturating_sub(1)) {
+                    row.1 = true;
+                }
+            }
             Event::Start(Tag::CodeBlock(kind)) => {
                 style = match kind {
                     CodeBlockKind::Fenced(info) => match math::fenced_kind(&info) {
                         Some(DiagramKind::Mermaid) => Style::Mermaid,
                         Some(DiagramKind::DisplayMath) => Style::Math,
-                        _ => Style::Code,
+                        _ => {
+                            if let Some(lang) = language(&info) {
+                                doc.languages.insert(doc.rows.len(), lang);
+                            }
+                            Style::Code
+                        }
                     },
                     CodeBlockKind::Indented => Style::Code,
                 };
@@ -182,6 +242,8 @@ pub fn parse(source: &str) -> Document {
             }
             Event::Start(Tag::TableRow | Tag::TableHead) => {
                 cell = 0;
+                doc.tables.insert(doc.rows.len(), (table_row, false));
+                table_row += 1;
                 style = Style::Table
             }
             Event::Start(Tag::TableCell) => {
@@ -190,6 +252,10 @@ pub fn parse(source: &str) -> Document {
                 }
                 cell += 1
             }
+            Event::Start(Tag::Emphasis) => italic += 1,
+            Event::End(TagEnd::Emphasis) => italic = italic.saturating_sub(1),
+            Event::Start(Tag::Strikethrough) => strike += 1,
+            Event::End(TagEnd::Strikethrough) => strike = strike.saturating_sub(1),
             Event::Start(Tag::Strong) => bold += 1,
             Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
             Event::Start(Tag::Link { dest_url, .. }) => {
@@ -202,10 +268,18 @@ pub fn parse(source: &str) -> Document {
                     Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => t,
                     _ => unreachable!(),
                 };
-                if code || bold > 0 || url.is_some() {
+                if italic > 0
+                    || strike > 0
+                    || doc.tasks.get(&doc.rows.len()) == Some(&true)
+                    || code
+                    || bold > 0
+                    || url.is_some()
+                {
                     let start = doc.text.len() + usize::from(!doc.rows.is_empty()) + line.len();
                     doc.spans.push(Span {
                         bytes: start..start + t.len(),
+                        italic: italic > 0,
+                        strike: strike > 0 || doc.tasks.get(&doc.rows.len()) == Some(&true),
                         bold: bold > 0,
                         code,
                         math: false,
@@ -220,6 +294,8 @@ pub fn parse(source: &str) -> Document {
                     bytes: start..start + t.len(),
                     bold: false,
                     code: false,
+                    italic: false,
+                    strike: false,
                     math: true,
                     url: None,
                 });
@@ -253,7 +329,7 @@ pub fn parse(source: &str) -> Document {
                     doc.item(lists.len(), &mut mark);
                     let row_style = if matches!(style, Style::Mermaid | Style::Math) {
                         style
-                    } else if quote > 0 {
+                    } else if quote > 0 && style == Style::Body {
                         Style::Quote
                     } else {
                         style

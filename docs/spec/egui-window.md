@@ -35,6 +35,10 @@ picked element lies over the live page, which takes no pointer meanwhile.
 What a session, an agent or a timer asks goes on while the window is out of
 sight, though nothing is drawn then: `App::logic` and `Part::work` carry it.
 
+Markdown uses the window palette throughout. Code blocks offer a copy button
+and highlight recognised languages. Only Markdown files show leading YAML
+properties as a card.
+
 A Mermaid block or a formula, in a conversation or a Markdown file, is drawn by
 one hidden Chromium page without network, which closes after a minute without
 use. Until its picture is there, and where it cannot be made, the source shows;

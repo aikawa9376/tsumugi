@@ -41,9 +41,54 @@ pub struct LaidOut {
 #[derive(Default, PartialEq)]
 pub struct Ink {
     pub link: Color32,
+    pub body: Color32,
+    pub code: Color32,
+    pub muted: Color32,
+    pub syntax: [Color32; 8],
 }
 
 impl Ink {
+    /// Keep all cached glyph colours in the transcript cache key.
+    pub fn new(theme: &theme::Theme) -> Self {
+        Self {
+            link: theme.var("--accent"),
+            body: Color32::PLACEHOLDER,
+            code: theme.var("--hue-project"),
+            muted: theme.var("--text-3"),
+            syntax: [
+                theme.var("--text"),
+                theme.var("--text-3"),
+                theme.var("--done"),
+                theme.var("--usage-cpu"),
+                theme.var("--coord"),
+                theme.var("--hue-issue"),
+                theme.var("--done"),
+                theme.var("--fail"),
+            ],
+        }
+    }
+
+    /// Apply inline styles identically beside text and formula placeholders.
+    pub fn styled(&self, plain: &TextFormat, span: &Span) -> TextFormat {
+        let mut format = plain.clone();
+        if span.bold {
+            format.font_id = theme::bold(format.font_id.size);
+        }
+        if span.code {
+            format.font_id = FontId::monospace(format.font_id.size * 0.88);
+            format.color = self.code;
+        }
+        if span.url.is_some() {
+            format.color = self.link;
+        }
+        format.italics = span.italic;
+        if span.strike {
+            format.color = self.muted;
+            format.strikethrough = egui::Stroke::new(1., self.muted);
+        }
+        format
+    }
+
     pub fn layout(
         &self,
         ui: &Ui,
@@ -53,16 +98,7 @@ impl Ink {
         font: FontId,
         width: f32,
     ) -> (Arc<egui::Galley>, Links, Codes) {
-        let laid = self.layout_inner(
-            ui,
-            cell,
-            start,
-            spans,
-            font,
-            width,
-            None,
-            ui.visuals().text_color(),
-        );
+        let laid = self.layout_inner(ui, cell, start, spans, font, width, None, self.body);
         (laid.galley, laid.links, laid.codes)
     }
 
@@ -232,17 +268,12 @@ impl Ink {
                 at = b;
                 continue;
             }
-            let mut format = plain.clone();
-            if span.bold {
-                format.font_id = theme::bold(format.font_id.size);
-            }
+            let format = self.styled(&plain, span);
             if span.code {
-                format.font_id = FontId::monospace(13.5);
                 codes.push(span.bytes.start.max(start)..span.bytes.end.min(end));
                 room += 5.;
             }
             if let Some(url) = &span.url {
-                format.color = self.link;
                 links.push((span.bytes.clone(), url.clone()));
             }
             push_slice(

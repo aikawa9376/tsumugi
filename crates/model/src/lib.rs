@@ -20,6 +20,7 @@ pub mod ended;
 mod environment;
 pub mod files;
 pub mod github;
+pub mod highlight;
 mod inbox;
 mod interrupted;
 mod key;
