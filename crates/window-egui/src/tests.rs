@@ -240,3 +240,22 @@ fn a_modifier_pressed_alone_is_no_input_but_a_key_pressed_with_one_is() {
     assert!(!input::modifier(&press(Key::Escape)));
     assert!(!input::modifier(&Event::Text("a".into())));
 }
+
+#[test]
+fn reopening_keeps_tree_and_agent_folds_separate() {
+    use tsumugi_core::{sidebar::{Identity, NodeKey}, tree::nav::Item};
+    let mut state = client::State::default();
+    let project = Item::Project(Default::default(), "one".into());
+    state.view.tree.folds.set(&project, false);
+    let group = NodeKey {
+        environment: tsumugi_model::EnvironmentId::new("remote"),
+        identity: Identity::Project(Some("two".into())),
+    };
+    state.view.sidebar.collapsed.insert(group.clone());
+    let saved = sidebar::folds(&state.view).unwrap();
+    let mut reopened = client::State::default();
+    sidebar::restore_folds(&mut reopened.view, &saved);
+    assert!(!reopened.view.tree.folds.is_open(&project));
+    assert!(reopened.view.sidebar.collapsed.contains(&group));
+    assert!(reopened.view.tree.folds.is_open(&Item::Project(Default::default(), "two".into())));
+}
