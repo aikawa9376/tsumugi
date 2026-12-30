@@ -1,4 +1,7 @@
-use super::{Draw, filter, summary::Count};
+use super::{
+    Draw, filter,
+    summary::{self, Count},
+};
 use crate::{chrome, emoji, machines::ui as machine_ui, pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, pos2, vec2};
 use std::time::{Duration, Instant};
@@ -561,7 +564,7 @@ impl Row {
                     colour,
                 )
                 .left()
-                - 5.;
+                - 8.;
         }
         if wide && let Some(since) = self.since {
             let now = tsumugi_model::time::now_ms();
@@ -579,7 +582,7 @@ impl Row {
                     theme.quiet,
                 )
                 .left()
-                - 5.;
+                - 8.;
         }
         if !self.chips.is_empty() {
             right = painter
@@ -614,6 +617,8 @@ impl Row {
                 .left()
                 - 5.;
         }
+        // An agents' group has the room to say what its numbers count.
+        let said = self.heading && matches!(self.target, Target::Agent(_)) && rect.width() > 255.;
         for &(icon, n, tone) in self.counts.iter().rev() {
             if right < x + 55. {
                 break;
@@ -623,8 +628,11 @@ impl Row {
                 .text(
                     pos2(right, y),
                     Align2::RIGHT_CENTER,
-                    n.to_string(),
-                    FontId::proportional(10.),
+                    match summary::word(tone).filter(|_| said) {
+                        Some(word) => format!("{n} {word}"),
+                        None => n.to_string(),
+                    },
+                    FontId::proportional(if said { 11. } else { 10. }),
                     color,
                 )
                 .left()
@@ -635,7 +643,7 @@ impl Row {
             } else {
                 draw.pictures.icon(ui, icon, mark, color);
             }
-            right -= 14.;
+            right -= if said { 20. } else { 14. };
         }
         let name_rect = Rect::from_min_max(pos2(x, rect.top()), pos2(right.max(x), rect.bottom()));
         if let Some(edit) = view.overlays.rename.as_ref()

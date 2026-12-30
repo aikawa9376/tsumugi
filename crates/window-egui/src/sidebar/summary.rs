@@ -18,6 +18,16 @@ fn tone(label: &str) -> Tone {
     }
 }
 
+pub fn word(tone: Tone) -> Option<&'static str> {
+    match tone {
+        Tone::Working => Some("run"),
+        Tone::Attention => Some("wait"),
+        Tone::Error => Some("fail"),
+        Tone::Idle => Some("idle"),
+        _ => None,
+    }
+}
+
 /// Every agent by state, in words, as the line over the lists says it.
 pub fn totals(c: &Counts) -> (String, Vec<(Icon, Tone, String)>) {
     let total = c.total();

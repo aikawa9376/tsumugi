@@ -237,7 +237,7 @@ impl Ink {
                 format.font_id = theme::bold(format.font_id.size);
             }
             if span.code {
-                format.font_id = FontId::monospace(14.);
+                format.font_id = FontId::monospace(13.5);
                 codes.push(span.bytes.start.max(start)..span.bytes.end.min(end));
                 room += 5.;
             }

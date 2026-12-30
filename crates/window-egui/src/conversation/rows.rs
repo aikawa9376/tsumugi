@@ -7,7 +7,7 @@ use tsumugi_model::conversation::{
 };
 
 pub fn column(width: f32) -> f32 {
-    (width.min(820.) - 48.).max(1.)
+    (width.min(960.) - 48.).max(1.)
 }
 pub fn bubble(width: f32, text: f32) -> f32 {
     (text + 30.).min(width * 0.8)
@@ -27,6 +27,8 @@ pub fn is_work(m: &Message) -> bool {
 pub struct Group {
     pub range: Range<usize>,
     pub title: String,
+    /// What the only call of the run was on, at the end of its title.
+    pub target: String,
     pub icon: Icon,
     /// The lines its edits added and removed.
     pub lines: (usize, usize),
@@ -56,13 +58,14 @@ impl Groups {
                 let range = a + work.first()?.0..a + work.last()?.0 + 1;
                 let live = working && range.end == messages.len();
                 let single = runs::items(&work).len() == 1;
-                let (title, icon, lines, failed) = if let [(_, m)] = work.as_slice()
+                let (title, target, icon, lines, failed) = if let [(_, m)] = work.as_slice()
                     && let Some(tool) = &m.tool
                 {
                     let phase = Phase::of(tool, live);
                     let line = tools::line(tool, phase);
                     (
                         format!("{} {}", line.verb, line.target).trim().to_owned(),
+                        line.target,
                         match phase {
                             Phase::Running => Icon::Loader,
                             Phase::Failed => Icon::X,
@@ -75,6 +78,7 @@ impl Groups {
                     let h = runs::heading(&work, live);
                     (
                         h.text,
+                        String::new(),
                         match h.state {
                             runs::RunState::Running => Icon::Loader,
                             runs::RunState::Failed => Icon::AlertTriangle,
@@ -87,6 +91,7 @@ impl Groups {
                 let group = std::sync::Arc::new(Group {
                     range,
                     title,
+                    target,
                     icon,
                     lines,
                     failed,
@@ -110,6 +115,19 @@ pub fn duration(messages: &[Message], i: usize, working: bool) -> Option<String>
     let end = messages[i].at_ms?;
     let start = messages[..=i].iter().rev().find(|m| user(m))?.at_ms?;
     (end > start).then(|| format!("Worked for {}", tools::took(end - start)))
+}
+/// The colour each kind of work has in a conversation.
+pub fn work_ink(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Check | Icon::ListTree => "--done",
+        Icon::X | Icon::AlertTriangle => "--fail",
+        Icon::Terminal2 | Icon::Message => "--coord",
+        Icon::File | Icon::World | Icon::Loader => "--accent",
+        Icon::FilePencil => "--wait",
+        Icon::Search | Icon::FolderSearch => "--hue-port",
+        Icon::UsersGroup => "--hue-project",
+        _ => "--text-3",
+    }
 }
 pub fn kind_icon(kind: Kind) -> Icon {
     match kind {

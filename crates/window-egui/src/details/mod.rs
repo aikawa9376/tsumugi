@@ -9,7 +9,7 @@ use std::{
 use tsumugi_core::{
     chrome::panels::layout::Side,
     content::Area,
-    details::{self as d, Component, Entry, Key, Listing, Scroll},
+    details::{self as d, Component, Entry, Listing, Scroll},
     effect::Effect,
     msg::Msg,
     tree::nav::Item,
@@ -165,7 +165,7 @@ impl Stage {
         let tab = details.drill.tab();
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
-            ui.add_space(6.);
+            ui.add_space(2.);
             let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
             let strip = ScrollArea::horizontal().scroll_bar_visibility(hidden);
             strip.show(ui, |ui| {
@@ -202,6 +202,13 @@ impl Stage {
         if parts.iter().any(|p| p.foot) {
             egui::Panel::bottom("details-foot")
                 .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                    left: 8,
+                    right: 8,
+                    top: 0,
+                    bottom: 12,
+                }))
                 .show(ui, |ui| {
                     // The heading over the meters; one further down stands
                     // over what follows it.
@@ -258,7 +265,7 @@ impl Stage {
             .id_salt(("details", tab, &shown.session, &shown.worktree, &shown.environment, shown.issue_id()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
+                ui.spacing_mut().item_spacing.y = 0.;
                 let scroll = self.scroll.take();
                 match scroll {
                     Some(Scroll::Top) => ui.scroll_to_cursor(Some(egui::Align::Min)),
@@ -354,6 +361,7 @@ impl Stage {
                     });
                     for p in parts.iter().filter(|p| !p.foot) {
                         let mut skip_rows = false;
+                        let top = ui.cursor().top();
                         match p.placed.component {
                             Component::Bot => panels::bot_head(ui, draw, details, work, now, &mut self.previous),
                             Component::Project => panels::project_head(ui, draw, details, work),
@@ -396,7 +404,7 @@ impl Stage {
                                     && let Some(read) = work
                                         .and_then(|w| w.details.sessions.get(&s.id))
                                         .and_then(|sr| sr.turn_snapshots.as_ref())
-                                    && !read.snapshots.is_empty() && shown.worktree.as_ref() == Some(&read.worktree)
+                                    && shown.worktree.as_ref() == Some(&read.worktree)
                                 {
                                     self.snapshots.show(
                                         ui,
@@ -436,20 +444,10 @@ impl Stage {
                                 }
                             }
                             Component::Changes => {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x=4.; ui.spacing_mut().button_padding.x=4.; for (label, k) in [
-                                        (stage_label(ui.available_width()), Key::Stage),
-                                        ("Stage all", Key::StageAll),
-                                        ("Commit", Key::Commit),
-                                        ("Diff", Key::OpenDiff),
-                                    ] {
-                                        let name=if matches!(k,Key::Stage) {"Stage / unstage"} else {label}; let r = crate::forms::parts::compact(ui, draw.theme, label, true).on_hover_text(name);
-                                        a11y::button(&r, name);
-                                        if r.clicked() {
-                                            draw.out.push(Msg::DetailsKey(k))
-                                        }
-                                    }
-                                });
+                                // How the branch stands comes before what the
+                                // current change says.
+                                let (branch, rest) = below_branch(p);
+                                rows::part(ui, draw, &branch, selected, follow, now);
                                 if let Some(v) = &wc {
                                     if let Some(revision) = &v.revision {
                                         panels::revision_description(
@@ -492,6 +490,8 @@ impl Stage {
                                             .color(draw.theme.var("--text-3")),
                                     );
                                 }
+                                rows::part(ui, draw, &rest, selected, follow, now);
+                                skip_rows = true;
                             }
                             Component::Log => {
                                 let has_commits =
@@ -556,7 +556,10 @@ impl Stage {
                         if !skip_rows {
                             rows::part(ui, draw, p, selected, follow, now);
                         }
-                        ui.add_space(10.);
+                        // A part with nothing to say takes no room.
+                        if ui.cursor().top() > top {
+                            ui.add_space(10.);
+                        }
                     }
                 }
                 if matches!(scroll, Some(Scroll::Bottom)) {
@@ -631,12 +634,16 @@ impl Stage {
     }
 }
 
-fn stage_label(width: f32) -> &'static str {
-    if width < 320. {
-        "Stage"
-    } else {
-        "Stage / unstage"
-    }
+/// The rows of Changes that tell how the branch stands, and those after them.
+fn below_branch(part: &d::Part) -> (d::Part, d::Part) {
+    let (mut branch, mut rest) = (part.clone(), part.clone());
+    let cards = part
+        .rows
+        .iter()
+        .take_while(|e| matches!(e, Entry::Branch(_)));
+    rest.rows = branch.rows.split_off(cards.count());
+    rest.at += branch.rows.len();
+    (branch, rest)
 }
 
 pub(crate) fn markdown(ui: &mut Ui, text: &str, draw: &mut Draw<'_>) {
@@ -650,7 +657,7 @@ fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
     ui.add_space(6.);
     ui.horizontal(|ui| {
         ui.add_space(8.);
-        let title = RichText::new(title).font(crate::theme::bold(12.));
+        let title = RichText::new(title).size(12.);
         ui.label(title.color(draw.theme.var("--text-2")));
     });
 }

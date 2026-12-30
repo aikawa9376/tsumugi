@@ -125,26 +125,35 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
                 });
         });
     form.add_space(12.);
-    egui::Grid::new("launch-hints")
-        .spacing(egui::vec2(12., 6.))
-        .show(&mut form, |ui| {
-            if let Some(keys) = send {
-                crate::theme::keycap(ui, &keys, theme);
-                ui.label(
-                    RichText::new("Send the prompt written below")
-                        .size(12.)
-                        .color(theme.var("--text-3")),
-                );
-                ui.end_row();
-            }
-            crate::theme::keycap(ui, "name: …", theme);
-            ui.label(
-                RichText::new("As its first line, names the session")
-                    .size(12.)
-                    .color(theme.var("--text-3")),
-            );
-            ui.end_row();
-        });
+    // The space that does not break keeps the example in one key.
+    let hints = [
+        send.map(|keys| (keys, "Send the prompt written below")),
+        Some((
+            "name:\u{a0}…".to_owned(),
+            "As its first line, names the session",
+        )),
+    ];
+    let hints: Vec<_> = hints.into_iter().flatten().collect();
+    let widest = |of: &dyn Fn(&(String, &str)) -> f32| hints.iter().map(of).fold(0., f32::max);
+    let keys = widest(&|(keys, _)| crate::theme::keycap_width(&form, keys, theme));
+    let words = widest(&|(_, does)| {
+        let font = egui::FontId::proportional(12.);
+        let laid = (form.painter()).layout_no_wrap((*does).to_owned(), font, theme.quiet);
+        laid.size().x
+    });
+    form.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(((width - keys - 12. - words) / 2.).max(0.));
+        egui::Grid::new("launch-hints")
+            .spacing(egui::vec2(12., 6.))
+            .show(ui, |ui| {
+                for (keys, does) in &hints {
+                    crate::theme::keycap(ui, keys, theme);
+                    ui.label(RichText::new(*does).size(12.).color(theme.var("--text-3")));
+                    ui.end_row();
+                }
+            });
+    });
 }
 
 /// The model, effort and permissions it starts with, those `profile` offers.

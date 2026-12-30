@@ -129,15 +129,13 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 Picking::CatchUp(list) => super::catch_up::show(ui, list, draw),
             }
             ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                for hint in tsumugi_core::overlay::hints::picker(&view.chrome.keymap, picking) {
-                    crate::theme::keycap(ui, &hint.keys, draw.theme);
-                    ui.label(
-                        egui::RichText::new(hint.does)
-                            .size(12.)
-                            .color(draw.theme.var("--text-3")),
-                    );
-                }
+            inset(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(16., 6.);
+                    for hint in tsumugi_core::overlay::hints::picker(&view.chrome.keymap, picking) {
+                        crate::theme::hint(ui, &hint.keys, hint.does, draw.theme);
+                    }
+                })
             });
         });
     let label = match picking {
@@ -155,7 +153,15 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
 }
 
 pub(super) fn title(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(theme::bold(16.)));
+    inset(ui, |ui| {
+        ui.label(egui::RichText::new(text).font(theme::bold(16.)))
+    });
+}
+
+/// What stands over and under the list starts where its rows' words do.
+fn inset<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let side = egui::Margin::symmetric(PAD as i8, 0);
+    egui::Frame::NONE.inner_margin(side).show(ui, add).inner
 }
 
 fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
@@ -185,19 +191,18 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
 
 pub(super) fn field(ui: &mut egui::Ui, list: &ListState, draw: &mut Draw<'_>) {
     let mut query = list.query.clone();
-    let field = ui.add(
-        egui::TextEdit::singleline(&mut query)
-            .id(egui::Id::unique("picker-query"))
-            .font(FontId::proportional(13.))
-            .margin(egui::Margin::symmetric(8, 6))
-            .frame(
-                egui::Frame::NONE
-                    .fill(draw.theme.var("--ground"))
-                    .stroke((1., draw.theme.var("--line-strong")))
-                    .corner_radius(6),
-            )
-            .desired_width(f32::INFINITY),
-    );
+    let edit = egui::TextEdit::singleline(&mut query)
+        .id(egui::Id::unique("picker-query"))
+        .font(FontId::proportional(13.))
+        .frame(
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(8, 7))
+                .fill(draw.theme.var("--ground"))
+                .stroke((1., draw.theme.accent))
+                .corner_radius(6),
+        )
+        .desired_width(f32::INFINITY);
+    let field = inset(ui, |ui| ui.add(edit));
     if !field.has_focus() {
         field.request_focus();
     }
@@ -211,38 +216,40 @@ fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
         return;
     }
     let shown = picker.aim().scope;
-    ui.horizontal_wrapped(|ui| {
-        for (i, scope) in picker.scopes.iter().enumerate() {
-            let on = i == shown;
-            let theme = draw.theme;
-            let name = ui.painter().layout_no_wrap(
-                scope.name.to_string(),
-                FontId::proportional(11.),
-                theme.var("--text-3"),
-            );
-            let (slot, button) =
-                ui.allocate_exact_size(vec2(name.size().x + 18., 22.), Sense::click());
-            crate::a11y::toggle(&button, on, &scope.name);
-            if on {
-                ui.painter()
-                    .rect_filled(slot, 10, theme.var("--accent-tint"));
+    inset(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (i, scope) in picker.scopes.iter().enumerate() {
+                let on = i == shown;
+                let theme = draw.theme;
+                let name = ui.painter().layout_no_wrap(
+                    scope.name.to_string(),
+                    FontId::proportional(11.),
+                    theme.var("--text-3"),
+                );
+                let (slot, button) =
+                    ui.allocate_exact_size(vec2(name.size().x + 18., 22.), Sense::click());
+                crate::a11y::toggle(&button, on, &scope.name);
+                if on {
+                    ui.painter()
+                        .rect_filled(slot, 10, theme.var("--accent-tint"));
+                }
+                let ink = if on {
+                    theme.accent
+                } else if button.hovered() || button.has_focus() {
+                    theme.var("--text")
+                } else {
+                    theme.var("--text-3")
+                };
+                ui.painter().galley_with_override_text_color(
+                    slot.center() - name.size() * 0.5,
+                    name,
+                    ink,
+                );
+                if button.on_hover_text(&scope.prefix).clicked() {
+                    draw.out.push(Msg::PickerScope(i));
+                }
             }
-            let ink = if on {
-                theme.accent
-            } else if button.hovered() || button.has_focus() {
-                theme.var("--text")
-            } else {
-                theme.var("--text-3")
-            };
-            ui.painter().galley_with_override_text_color(
-                slot.center() - name.size() * 0.5,
-                name,
-                ink,
-            );
-            if button.on_hover_text(&scope.prefix).clicked() {
-                draw.out.push(Msg::PickerScope(i));
-            }
-        }
+        });
     });
 }
 

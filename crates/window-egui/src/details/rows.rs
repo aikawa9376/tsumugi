@@ -165,6 +165,7 @@ pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note
         ui.add_space(8.);
         let label = egui::RichText::new(key)
             .size(12.)
+            .line_height(Some(20.8))
             .color(theme.var("--text-3"));
         ui.allocate_ui(vec2(KEY, 21.), |ui| {
             ui.set_width(KEY);
@@ -200,6 +201,7 @@ pub fn fact_badge(
         ui.add_space(8.);
         let label = egui::RichText::new(key)
             .size(12.)
+            .line_height(Some(20.8))
             .color(theme.var("--text-3"));
         ui.allocate_ui(vec2(KEY, 21.), |ui| {
             ui.set_width(KEY);
@@ -367,7 +369,7 @@ fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
         Entry::Changed(change) => file(draw, change),
         Entry::Compared(compared) => file(draw, &compared.change),
         Entry::Branch(b) => Line {
-            icon: Some((Icon::GitBranch, ink("--coord"))),
+            quiet: true,
             name: match &b.base {
                 Some(base) => format!("{} → {base}", b.head),
                 None => b.head.clone(),
@@ -474,7 +476,11 @@ pub fn part(
                 Icon::ChevronDown
             };
             let name = match group {
-                Group::Branch | Group::Changed => format!("{} · {count} changed", group.title()),
+                Group::Branch => format!("{} · {count} changed", group.title()),
+                Group::Changed => part
+                    .said
+                    .clone()
+                    .unwrap_or_else(|| format!("{count} changed")),
                 Group::Profiles => {
                     let agents = if *count == 1 { "agent" } else { "agents" };
                     format!("{} · {count} {agents}", group.title())

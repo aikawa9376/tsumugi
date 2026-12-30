@@ -79,7 +79,11 @@ struct Card {
     held: Option<(String, bool)>,
     folded: bool,
     sent: bool,
+    /// Why the work host did not take the answer.
+    refusal: Option<String>,
     submit_requested: bool,
+    /// Pressed last, so that the window's keys are its own.
+    pressed: bool,
 }
 
 fn secret_field_id(session: &str, wait: u64, index: usize) -> egui::Id {
@@ -124,8 +128,13 @@ impl Editor {
     pub fn empty(&self) -> bool {
         self.images.is_empty() && self.text.trim().is_empty()
     }
-    pub fn card_folded(&self) -> bool {
-        self.card.as_ref().is_some_and(|c| c.folded)
+    pub fn card_pressed(&self) -> bool {
+        self.card.as_ref().is_some_and(|c| c.pressed && !c.folded)
+    }
+    pub fn leave_card(&mut self) {
+        if let Some(card) = &mut self.card {
+            card.pressed = false;
+        }
     }
     pub fn pick(&mut self, n: u8, read: &QuestionRead) -> bool {
         let Some(card) = &mut self.card else {
@@ -206,12 +215,16 @@ impl Editor {
         match action {
             Action::Submit => self.finish(answer),
             Action::Reply(session, wait) => {
-                self.error = failure(answer);
-                if self.error.is_none()
-                    && let Some(card) = &mut self.card
-                    && card.session == session
-                    && card.read.wait == wait
-                {
+                let card = self
+                    .card
+                    .as_mut()
+                    .filter(|card| card.session == session && card.read.wait == wait);
+                let Some(card) = card else {
+                    self.error = failure(answer);
+                    return;
+                };
+                card.refusal = failure(answer);
+                if card.refusal.is_none() {
                     card.sent = true;
                     for i in 0..card.secrets.len() {
                         parts::forget(ctx, secret_field_id(&card.session, card.read.wait, i));
@@ -418,6 +431,11 @@ impl Editor {
             let end = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(end, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.;
+                if super::answering(&draw.state.view, tab) {
+                    let note = small("keys answer above", theme.var("--wait"));
+                    ui.add(egui::Label::new(note).selectable(false));
+                    return;
+                }
                 let keymap = &draw.state.view.chrome.keymap;
                 let keys = keymap.keys_for(Context::Prompt, &Act::PromptSend);
                 let hint = ui.scope(|ui| {
@@ -560,35 +578,24 @@ impl Editor {
                 })));
         }
     }
-    pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
-        if matches!(tab, Tab::Draft { .. }) {
-            return self.draft(ui, draw, id, tab, rows);
-        }
+    /// What the session of `tab` waits to be answered, over the bottom of
+    /// `above`, and how high it stands there.
+    pub fn asks(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        id: WindowId,
+        tab: &Tab,
+        above: egui::Rect,
+    ) -> f32 {
         let Tab::Session(env, session) = tab else {
-            return;
+            return 0.;
         };
         let state = draw.state;
         let hosts = &state.view.hosts;
         let Some((_, s)) = hosts.session(env, session) else {
-            return;
+            return 0.;
         };
-        if let Some(rx) = self.submitted.take() {
-            match rx.try_recv() {
-                Ok(taken) => self.consume_side(taken),
-                Err(mpsc::TryRecvError::Empty) => self.submitted = Some(rx),
-                Err(_) => {}
-            }
-        }
-        if let Some(rx) = &self.side
-            && let Ok(taken) = rx.try_recv()
-        {
-            self.consume_side(taken);
-            self.side = None;
-        }
-        self.receive(ui.ctx());
-        if let Some(error) = &self.error {
-            parts::failed(ui, draw.theme, error);
-        }
         let ready = self.waiting.is_none() && self.submitted.is_none() && state.connected_in(env);
         let pending = question::pending(hosts.whole(env), session)
             .map(|q| (session.clone(), s.agent, q.clone(), None))
@@ -620,25 +627,86 @@ impl Editor {
                     held,
                     folded,
                     sent: false,
+                    refusal: None,
                     submit_requested: false,
+                    pressed: false,
                 });
             } else if let Some(card) = &mut self.card {
                 card.held = held;
             }
             let sending_reply = matches!(self.waiting, Some((Action::Reply(..), _)));
-            if let Some(card) = &mut self.card
-                && let Some(ask) =
-                    card.show(ui, draw.theme, draw.pictures, agent, ready, sending_reply)
-            {
+            let Some(card) = &mut self.card else {
+                return 0.;
+            };
+            let keys = state.view.content.focus != Area::Prompt
+                && (card.pressed || state.view.content.conversation(tab));
+            // Over the console, whose size stays what its program drew for.
+            let shown = egui::Area::new(ui.scope_id().with(("asks", id)))
+                .order(egui::Order::Middle)
+                .constrain(false)
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(above.left_bottom() + vec2(14., -4.))
+                .show(ui.ctx(), |ui| {
+                    ui.set_width((above.width() - 28.).max(1.));
+                    let most = (above.height() * 0.6).max(120.);
+                    card.show(ui, draw, agent, ready, sending_reply, (most, keys))
+                });
+            if let Some(at) = ui.input(|i| {
+                i.pointer
+                    .primary_pressed()
+                    .then(|| i.pointer.interact_pos())
+                    .flatten()
+            }) {
+                card.pressed = shown.response.rect.contains(at)
+                    && ui.ctx().layer_id_at(at) == Some(shown.response.layer_id);
+                if card.pressed {
+                    draw.out.push(Msg::WindowFocus(id));
+                    draw.out.push(Msg::Focus(Area::Console));
+                }
+            }
+            if let Some(ask) = shown.inner {
                 self.ask(ui, state, env, Action::Reply(target, read.wait), ask);
             }
+            shown.response.rect.height() + 4.
         } else {
             if let Some(card) = self.card.take() {
                 for i in 0..card.secrets.len() {
                     parts::forget(ui.ctx(), secret_field_id(&card.session, card.read.wait, i));
                 }
             }
+            0.
         }
+    }
+    pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
+        if matches!(tab, Tab::Draft { .. }) {
+            return self.draft(ui, draw, id, tab, rows);
+        }
+        let Tab::Session(env, session) = tab else {
+            return;
+        };
+        let state = draw.state;
+        let hosts = &state.view.hosts;
+        let Some((_, s)) = hosts.session(env, session) else {
+            return;
+        };
+        if let Some(rx) = self.submitted.take() {
+            match rx.try_recv() {
+                Ok(taken) => self.consume_side(taken),
+                Err(mpsc::TryRecvError::Empty) => self.submitted = Some(rx),
+                Err(_) => {}
+            }
+        }
+        if let Some(rx) = &self.side
+            && let Ok(taken) = rx.try_recv()
+        {
+            self.consume_side(taken);
+            self.side = None;
+        }
+        self.receive(ui.ctx());
+        if let Some(error) = &self.error {
+            parts::failed(ui, draw.theme, error);
+        }
+        let ready = self.waiting.is_none() && self.submitted.is_none() && state.connected_in(env);
         let busy = self.waiting.is_some();
         self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
@@ -683,12 +751,19 @@ impl Card {
     fn show(
         &mut self,
         ui: &mut Ui,
-        theme: &theme::Theme,
-        pictures: &mut crate::pictures::Pictures,
+        draw: &mut Draw<'_>,
         agent: tsumugi_model::Agent,
         ready: bool,
         sending: bool,
+        (most, keys): (f32, bool),
     ) -> Option<Ask> {
+        let theme = draw.theme;
+        let shadow = egui::Shadow {
+            offset: [0, -6],
+            blur: 30,
+            spread: 0,
+            color: theme.var("--shadow"),
+        };
         let (bar, head, open_label, sent_label, leave_hint) = match &self.held {
             None => (
                 "The session asks a question".to_string(),
@@ -716,15 +791,17 @@ impl Card {
 
         if self.folded {
             let frame = egui::Frame::new()
-                .fill(theme.var("--ground"))
-                .stroke((1., theme.var("--line-strong")))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(egui::Margin::symmetric(10, 6));
+                .fill(theme.var("--raised"))
+                .stroke((1., theme.var("--wait")))
+                .corner_radius(CornerRadius::same(10))
+                .shadow(shadow)
+                .inner_margin(egui::Margin::symmetric(12, 6));
             frame.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (slot, _) = ui.allocate_exact_size(vec2(15., 15.), egui::Sense::hover());
-                    pictures.icon(ui, Icon::MessageQuestion, slot, theme.accent);
-                    ui.add(egui::Label::new(RichText::new(&bar).size(12.5)).truncate());
+                    draw.pictures
+                        .icon(ui, Icon::MessageQuestion, slot, theme.var("--wait"));
+                    ui.add(egui::Label::new(RichText::new(&bar).size(13.)).truncate());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if parts::button(ui, theme, parts::Weight::Primary, open_label, true) {
                             self.folded = false;
@@ -732,7 +809,6 @@ impl Card {
                     });
                 });
             });
-            ui.add_space(6.);
             return None;
         }
 
@@ -744,168 +820,188 @@ impl Card {
             .fill(theme.var("--raised"))
             .stroke((1., theme.var("--wait")))
             .corner_radius(CornerRadius::same(10))
+            .shadow(shadow)
             .inner_margin(egui::Margin::symmetric(16, 8));
         frame.show(ui, |ui| {
             // Card header + key hints
             ui.horizontal(|ui| {
                 let (slot, _) = ui.allocate_exact_size(vec2(15., 15.), egui::Sense::hover());
-                pictures.icon(ui, Icon::MessageQuestion, slot, theme.var("--wait"));
+                draw.pictures
+                    .icon(ui, Icon::MessageQuestion, slot, theme.var("--wait"));
                 ui.label(
                     RichText::new(&head)
                         .font(theme::bold(12.))
                         .color(theme.var("--wait")),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.colored_label(theme.var("--text-2"), "keys back");
-                    theme::keycap(ui, "Esc", theme);
-                    ui.colored_label(theme.var("--text-2"), "answer,");
-                    theme::keycap(ui, "Enter", theme);
-                    if !secrets {
-                        ui.colored_label(theme.var("--text-2"), "pick,");
-                        theme::keycap(ui, "1-9", theme);
-                    }
-                });
+                if keys {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        theme::hint(ui, "Enter", "answer", theme);
+                        if !secrets {
+                            theme::hint(ui, "1-9", "pick", theme);
+                        }
+                    });
+                }
             });
             ui.add_space(4.);
 
             let read = &self.read;
             let mut enter_submit = std::mem::take(&mut self.submit_requested);
-            for (at, q) in read.questions.iter().enumerate() {
-                if !q.header.is_empty() {
-                    ui.label(
-                        RichText::new(q.header.to_uppercase())
-                            .size(11.)
-                            .color(theme.var("--text-3")),
-                    );
-                }
-                if !q.text.is_empty() {
-                    ui.add(egui::Label::new(RichText::new(&q.text).size(13.)).wrap());
-                }
-                if secrets {
-                    if !self.sent {
-                        for (i, (name, value)) in
-                            read.secrets.iter().zip(&mut self.secrets).enumerate()
-                        {
-                            ui.label(RichText::new(name).size(11.5).color(theme.var("--text-2")));
-                            let id = secret_field_id(&self.session, read.wait, i);
+            // The list gives way, so that the buttons under it stay in sight.
+            let list = egui::ScrollArea::vertical()
+                .id_salt("question-list")
+                .max_height((most - 92.).max(40.));
+            list.show(ui, |ui| {
+                for (at, q) in read.questions.iter().enumerate() {
+                    if !q.header.is_empty() {
+                        ui.label(
+                            RichText::new(q.header.to_uppercase())
+                                .size(11.)
+                                .color(theme.var("--text-3")),
+                        );
+                    }
+                    if !q.text.is_empty() {
+                        ui.add(egui::Label::new(RichText::new(&q.text).size(13.)).wrap());
+                    }
+                    if secrets {
+                        if !self.sent {
+                            for (i, (name, value)) in
+                                read.secrets.iter().zip(&mut self.secrets).enumerate()
+                            {
+                                ui.label(
+                                    RichText::new(name).size(11.5).color(theme.var("--text-2")),
+                                );
+                                let id = secret_field_id(&self.session, read.wait, i);
+                                let r = ui.add_enabled(
+                                    !busy,
+                                    TextEdit::singleline(value)
+                                        .id(id)
+                                        .frame(parts::boxed(theme).fill(theme.var("--ground")))
+                                        .password(true)
+                                        .desired_width(f32::INFINITY)
+                                        .hint_text(name.clone()),
+                                );
+                                crate::a11y::field(&r, name);
+                                track(ui, &r);
+                                if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
+                                    enter_submit = true;
+                                }
+                            }
+                        }
+                    } else {
+                        for (i, opt) in q.options.iter().enumerate() {
+                            let Ok(n) = u8::try_from(i + 1) else { continue };
+                            let picked = self
+                                .draft
+                                .choices
+                                .get(at)
+                                .is_some_and(|c| c.picked.contains(&n));
+                            let r = ui
+                                .add_enabled_ui(!busy, |ui| {
+                                    let width = ui.available_width();
+                                    let ink = theme.var("--text");
+                                    let muted = theme.var("--text-2");
+                                    let label = ui.painter().layout(
+                                        opt.label.clone(),
+                                        egui::FontId::proportional(13.),
+                                        ink,
+                                        (width - 62.).max(1.),
+                                    );
+                                    let note = (!opt.about.is_empty()).then(|| {
+                                        ui.painter().layout(
+                                            opt.about.clone(),
+                                            egui::FontId::proportional(12.),
+                                            muted,
+                                            (width - 62.).max(1.),
+                                        )
+                                    });
+                                    let height = label.size().y
+                                        + note.as_ref().map_or(0., |g| g.size().y)
+                                        + 12.;
+                                    let (rect, r) = ui.allocate_exact_size(
+                                        vec2(width, height),
+                                        egui::Sense::click(),
+                                    );
+                                    let painter = ui.painter();
+                                    if picked || r.hovered() || r.has_focus() {
+                                        painter.rect_filled(
+                                            rect,
+                                            6,
+                                            theme.var(if picked {
+                                                "--wait-tint"
+                                            } else {
+                                                "--select"
+                                            }),
+                                        );
+                                    }
+                                    let mark = egui::Rect::from_min_size(
+                                        rect.min + vec2(8., 10.),
+                                        vec2(12., 12.),
+                                    );
+                                    let radius = if q.multiple { 2 } else { 6 };
+                                    painter.rect_stroke(
+                                        mark,
+                                        radius,
+                                        (1., theme.var("--wait")),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    if picked {
+                                        painter.rect_filled(
+                                            mark.shrink(3.),
+                                            radius,
+                                            theme.var("--wait"),
+                                        );
+                                    }
+                                    painter.text(
+                                        rect.min + vec2(28., 6.),
+                                        egui::Align2::LEFT_TOP,
+                                        n,
+                                        egui::FontId::monospace(12.),
+                                        theme.var("--text-3"),
+                                    );
+                                    let at = rect.min + vec2(54., 6.);
+                                    if let Some(note) = note {
+                                        painter.galley(at + vec2(0., label.size().y), note, muted);
+                                    }
+                                    painter.galley(at, label, ink);
+                                    r
+                                })
+                                .inner;
+                            crate::a11y::toggle(&r, picked, &opt.label);
+                            if r.clicked() {
+                                self.draft.pick(read, at, n);
+                            }
+                        }
+                        if q.allows_own {
+                            let mut own = self
+                                .draft
+                                .choices
+                                .get(at)
+                                .map(|c| c.own.clone())
+                                .unwrap_or_default();
                             let r = ui.add_enabled(
                                 !busy,
-                                TextEdit::singleline(value)
-                                    .id(id)
-                                    .password(true)
+                                TextEdit::singleline(&mut own)
+                                    .frame(parts::boxed(theme).fill(theme.var("--ground")))
                                     .desired_width(f32::INFINITY)
-                                    .hint_text(name.clone()),
+                                    .hint_text("Or write your own answer…"),
                             );
-                            crate::a11y::field(&r, name);
+                            crate::a11y::field(&r, "Your own answer");
                             track(ui, &r);
+                            if r.changed() {
+                                self.draft.write(read, at, &own);
+                            }
                             if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
                                 enter_submit = true;
                             }
                         }
                     }
-                } else {
-                    for (i, opt) in q.options.iter().enumerate() {
-                        let Ok(n) = u8::try_from(i + 1) else { continue };
-                        let picked = self
-                            .draft
-                            .choices
-                            .get(at)
-                            .is_some_and(|c| c.picked.contains(&n));
-                        let r = ui
-                            .add_enabled_ui(!busy, |ui| {
-                                let width = ui.available_width();
-                                let ink = theme.var("--text");
-                                let muted = theme.var("--text-2");
-                                let label = ui.painter().layout(
-                                    opt.label.clone(),
-                                    egui::FontId::proportional(13.),
-                                    ink,
-                                    (width - 62.).max(1.),
-                                );
-                                let note = (!opt.about.is_empty()).then(|| {
-                                    ui.painter().layout(
-                                        opt.about.clone(),
-                                        egui::FontId::proportional(12.),
-                                        muted,
-                                        (width - 62.).max(1.),
-                                    )
-                                });
-                                let height =
-                                    label.size().y + note.as_ref().map_or(0., |g| g.size().y) + 12.;
-                                let (rect, r) = ui
-                                    .allocate_exact_size(vec2(width, height), egui::Sense::click());
-                                let painter = ui.painter();
-                                if picked || r.hovered() || r.has_focus() {
-                                    painter.rect_filled(
-                                        rect,
-                                        6,
-                                        theme.var(if picked { "--wait-tint" } else { "--select" }),
-                                    );
-                                }
-                                let mark = egui::Rect::from_min_size(
-                                    rect.min + vec2(8., 10.),
-                                    vec2(12., 12.),
-                                );
-                                let radius = if q.multiple { 2 } else { 6 };
-                                painter.rect_stroke(
-                                    mark,
-                                    radius,
-                                    (1., theme.var("--wait")),
-                                    egui::StrokeKind::Inside,
-                                );
-                                if picked {
-                                    painter.rect_filled(
-                                        mark.shrink(3.),
-                                        radius,
-                                        theme.var("--wait"),
-                                    );
-                                }
-                                painter.text(
-                                    rect.min + vec2(28., 6.),
-                                    egui::Align2::LEFT_TOP,
-                                    n,
-                                    egui::FontId::monospace(12.),
-                                    theme.var("--text-3"),
-                                );
-                                let at = rect.min + vec2(54., 6.);
-                                if let Some(note) = note {
-                                    painter.galley(at + vec2(0., label.size().y), note, muted);
-                                }
-                                painter.galley(at, label, ink);
-                                r
-                            })
-                            .inner;
-                        crate::a11y::toggle(&r, picked, &opt.label);
-                        if r.clicked() {
-                            self.draft.pick(read, at, n);
-                        }
-                    }
-                    if q.allows_own {
-                        let mut own = self
-                            .draft
-                            .choices
-                            .get(at)
-                            .map(|c| c.own.clone())
-                            .unwrap_or_default();
-                        let r = ui.add_enabled(
-                            !busy,
-                            TextEdit::singleline(&mut own)
-                                .desired_width(f32::INFINITY)
-                                .hint_text("Or write your own answer…"),
-                        );
-                        crate::a11y::field(&r, "Your own answer");
-                        track(ui, &r);
-                        if r.changed() {
-                            self.draft.write(read, at, &own);
-                        }
-                        if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
-                            enter_submit = true;
-                        }
-                    }
+                    ui.add_space(4.);
                 }
-                ui.add_space(4.);
-            }
+            });
 
+            if let Some(why) = &self.refusal {
+                parts::failed(ui, theme, why);
+            }
             if self.sent {
                 ui.colored_label(theme.var("--text-2"), sent_label);
             }
@@ -961,7 +1057,6 @@ impl Card {
                 }
             });
         });
-        ui.add_space(6.);
         ask
     }
 }

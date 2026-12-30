@@ -189,8 +189,16 @@ impl eframe::App for App {
             }
             if !editing
                 && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
-                && (conversation::card_key(&self.state, event)
-                    || self.router.input(&self.state, event, &mut out))
+                && conversation::card_key(&self.state, event)
+            {
+                self.keys.push(now);
+                // The number it makes is not the program's under the card.
+                skip_text = true;
+                return false;
+            }
+            if !editing
+                && self.state.view.content.focus != tsumugi_core::content::Area::Sidebar
+                && self.router.input(&self.state, event, &mut out)
             {
                 self.keys.push(now);
                 return false;

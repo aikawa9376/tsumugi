@@ -163,6 +163,7 @@ impl crate::pane_router::Pane for Pane {
         if !state.content.conversation(tab) {
             return false;
         }
+        let rect = ui.available_rect_before_wrap();
         let body = prompt(ui, id, tab, draw);
         if !body.is_positive() {
             return true;
@@ -171,8 +172,24 @@ impl crate::pane_router::Pane for Pane {
         history.shrink_clip_rect(body);
         let ui = &mut history;
         let read = content::conversation_read(&state.hosts, tab);
-        ui.horizontal(|ui| {
-            ui.label("Conversation");
+        // Its heading, over the whole width of the pane.
+        let strip = rect.with_max_y(rect.top() + 38.);
+        ui.painter()
+            .with_clip_rect(rect)
+            .rect_filled(strip, 0, draw.theme.var("--ground"));
+        let row = strip.shrink2(egui::vec2(16., 0.));
+        ui.advance_cursor_after_rect(strip);
+        let across = egui::Layout::left_to_right(egui::Align::Center);
+        let mut heading = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(across));
+        {
+            let ui = &mut heading;
+            ui.spacing_mut().item_spacing.x = 12.;
+            let said = |text: &str, ink| {
+                egui::RichText::new(text)
+                    .size(12.)
+                    .color(draw.theme.var(ink))
+            };
+            ui.label(said("Conversation", "--text"));
             let env = tab.environment();
             if let Some(bot) = bot_picture::of_tab(state.hosts.work(env), tab) {
                 let (slot, _) =
@@ -180,9 +197,9 @@ impl crate::pane_router::Pane for Pane {
                 let portrait = crate::pictures::Portrait::new(env, bot);
                 draw.pictures
                     .portrait(ui, draw.state, &portrait, draw.theme, slot);
-                ui.weak(&bot.name);
+                ui.label(said(&bot.name, "--text-3"));
             } else {
-                ui.weak("You and the assistant");
+                ui.label(said("You and the assistant", "--text-3"));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let answering = matches!(tab, Tab::Session(env, id)
@@ -199,7 +216,7 @@ impl crate::pane_router::Pane for Pane {
                     })
                 }
             });
-        });
+        }
         let Some(read) = read else {
             ui.weak("Waiting for messages");
             return true;
@@ -295,9 +312,9 @@ impl Editors {
 
 pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
-    let (env, session) = match tab {
-        Tab::Session(env, session) => (env, session.as_str()),
-        Tab::Draft { environment, .. } => (environment, ""),
+    let env = match tab {
+        Tab::Session(env, _) => env,
+        Tab::Draft { environment, .. } => environment,
         _ => return rect,
     };
     let client = draw.state;
@@ -310,10 +327,6 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     }
     let editor = editors.entry(tab.clone()).or_default();
     let settings = state.hosts.settings(env, &state.config.settings);
-    let pending = tsumugi_core::question::pending(state.hosts.whole(env), session).is_some()
-        || tsumugi_core::held::asked_by(state.hosts.work(env), session)
-            .next()
-            .is_some();
     let width = (rect.width() - 56.).max(1.);
     let lines = editor
         .field
@@ -333,14 +346,7 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     let queue =
         tsumugi_core::prompt::queue::card(&state.hosts, &draw.state.readings, &state.prompt, tab);
     let band = queue.as_ref().map_or(0., |_| editor.band_height());
-    let card_height = if !pending {
-        0.
-    } else if editor.card_folded() {
-        46.
-    } else {
-        196.
-    };
-    let extra = card_height + editor.extra();
+    let extra = editor.extra();
     // What is written keeps its room, however much waits before it.
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65) + band;
     let mut foot = rect.shrink(14.);
@@ -352,13 +358,23 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     bottom.shrink_clip_rect(foot);
     let focused = state.content.focus == content::Area::Prompt
         && state.content.windows.focused_window() == Some(id);
+    if state.content.focus == content::Area::Console
+        && state.content.windows.focused_window() == Some(id)
+    {
+        bottom.set_opacity(0.45);
+    }
     let painter = bottom.painter();
     painter.rect_filled(foot, 10, draw.theme.var("--raised"));
     if focused {
+        let (width, edge) = if answering(state, tab) {
+            (1., "--wait")
+        } else {
+            (2., "--focus-border")
+        };
         painter.rect_stroke(
             foot,
             10,
-            (2., draw.theme.var("--focus-border")),
+            (width, draw.theme.var(edge)),
             egui::StrokeKind::Inside,
         );
     }
@@ -383,6 +399,9 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     egui::ScrollArea::vertical()
         .max_height(inside.height())
         .show(&mut fields, |ui| editor.show(ui, draw, id, tab, rows));
+    let above = rect.with_max_y(foot.min.y);
+    let read = state.content.conversation(tab);
+    let asked = editor.asks(ui, draw, id, tab, above);
     // A Neovim for each of the few tabs written in last; the others' text is kept.
     if editors.values().filter(|e| e.field.is_some()).count() > 4
         && let Some(oldest) = editors
@@ -394,7 +413,24 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     }
     let mut body = rect;
     body.max.y = foot.min.y - 8.;
+    // A conversation is read to its end above the card.
+    if read {
+        body.max.y = (body.max.y - asked).max(body.min.y);
+    }
     body
+}
+
+/// Whether what is typed goes to a dialog the console of `tab` shows.
+fn answering(state: &ViewState, tab: &Tab) -> bool {
+    let Tab::Session(env, session) = tab else {
+        return false;
+    };
+    !state.content.conversation(tab)
+        && (state.console.dialog && state.content.active() == Some(tab)
+            || state
+                .hosts
+                .session(env, session)
+                .is_some_and(|(_, s)| s.state.takes_every_key()))
 }
 
 pub fn card_key(state: &State, event: &egui::Event) -> bool {
@@ -407,15 +443,21 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
     else {
         return false;
     };
-    // In the console the digit/Enter is the program's: its own dialog takes it.
-    let Some(tab) = state
-        .view
-        .content
-        .active()
-        .filter(|tab| state.view.content.conversation(tab))
-    else {
+    let Some(tab) = state.view.content.active() else {
         return false;
     };
+    // Over the console the keys are the program's until the card is pressed.
+    let mut editors = state.editors.0.borrow_mut();
+    let Some(editor) = editors.get_mut(tab) else {
+        return false;
+    };
+    if !editor.card_pressed() && !state.view.content.conversation(tab) {
+        return false;
+    }
+    if *key == Key::Escape && editor.card_pressed() {
+        editor.leave_card();
+        return true;
+    }
     let Tab::Session(env, s) = tab else {
         return false;
     };
@@ -428,20 +470,10 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
         return false;
     };
     if let Some(n) = prompt::digit(*key, *modifiers) {
-        return state
-            .editors
-            .0
-            .borrow_mut()
-            .get_mut(tab)
-            .is_some_and(|editor| editor.pick(n, read));
+        return editor.pick(n, read);
     }
     if *key == Key::Enter && modifiers.is_none() {
-        return state
-            .editors
-            .0
-            .borrow_mut()
-            .get_mut(tab)
-            .is_some_and(|editor| editor.submit_card(read));
+        return editor.submit_card(read);
     }
     false
 }

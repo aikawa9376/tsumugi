@@ -42,10 +42,9 @@ pub(super) fn show(
             let y = (p.y - rect.top()) / rect.height();
             *over = content::side_at(x.into(), y.into()).map(|side| DropAt::Side(id, side));
         }
-        if ui
-            .interact(rect, ui.make_persistent_id(("focus", id)), Sense::click())
-            .clicked()
-        {
+        // At the press, so that what the pane itself makes of it comes after.
+        let pane = ui.interact(rect, ui.make_persistent_id(("focus", id)), Sense::click());
+        if pane.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
             draw.out.push(Msg::WindowFocus(id));
         }
         if tab.rects().len() > 1 && id == tab.focused().id {

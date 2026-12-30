@@ -102,6 +102,9 @@ pub(super) fn prefix(before: usize, index: usize) -> f32 {
     }
 }
 
+/// The size of what is written, as the other window has it.
+const BODY: f32 = 16.;
+
 pub fn whole(before: usize, n: usize) -> Option<usize> {
     (before > 0).then(|| before.saturating_add(n))
 }
@@ -134,8 +137,21 @@ enum AskedState {
     Dismissed,
 }
 
+/// What a row of a question drawn in the conversation is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AskedRow {
+    Header,
+    Text,
+    /// An option: its number, whether it was picked, whether a row about it
+    /// follows.
+    Option(usize, bool, bool),
+    About(bool),
+    Own,
+}
+
 struct RunHeader {
     title: String,
+    target: String,
     icon: Icon,
     lines: (usize, usize),
     failed: usize,
@@ -183,7 +199,7 @@ enum Card {
         state: AskedState,
         title: &'static str,
         foot: String,
-        picked_rows: Vec<bool>,
+        rows: Vec<AskedRow>,
         box_height: f32,
     },
     Progress {
@@ -353,6 +369,7 @@ impl View {
                 if first == i {
                     header = Some(RunHeader {
                         title: g.title.clone(),
+                        target: g.target.clone(),
                         icon: g.icon,
                         lines: g.lines,
                         failed: g.failed,
@@ -515,22 +532,22 @@ impl View {
                     (None, false) => (AskedState::Dismissed, "Not answered".to_string()),
                 };
                 let mut d = document::Document::default();
-                let mut picked_rows = Vec::new();
-                let mut push_row = |text: &str, style: Style, picked: bool| {
+                let mut asked_rows = Vec::new();
+                let mut push_row = |text: &str, style: Style, row: AskedRow| {
                     if !d.rows.is_empty() {
                         d.text.push('\n');
                     }
                     let start = d.text.len();
                     d.text.push_str(text);
                     d.rows.push((start..d.text.len(), style));
-                    picked_rows.push(picked);
+                    asked_rows.push(row);
                 };
                 for (at, q) in asked.iter().enumerate() {
                     if !q.header.is_empty() {
-                        push_row(&q.header, Style::Label, false);
+                        push_row(&q.header, Style::Body, AskedRow::Header);
                     }
                     if !q.text.is_empty() {
-                        push_row(&q.text, Style::Body, false);
+                        push_row(&q.text, Style::Body, AskedRow::Text);
                     }
                     let (chosen, own) = answers
                         .get(at)
@@ -539,15 +556,14 @@ impl View {
                         .unwrap_or_default();
                     for (n, (label, about)) in q.options.iter().enumerate() {
                         let picked = chosen.contains(label);
-                        let line = if about.is_empty() {
-                            format!("{}. {label}", n + 1)
-                        } else {
-                            format!("{}. {label} — {about}", n + 1)
-                        };
-                        push_row(&line, Style::Body, picked);
+                        let more = !about.is_empty();
+                        push_row(label, Style::Body, AskedRow::Option(n + 1, picked, more));
+                        if more {
+                            push_row(about, Style::Body, AskedRow::About(picked));
+                        }
                     }
                     if let Some(own) = own {
-                        push_row(&own, Style::Quote, false);
+                        push_row(&own, Style::Quote, AskedRow::Own);
                     }
                 }
                 doc = d;
@@ -561,7 +577,7 @@ impl View {
                         "Questions"
                     },
                     foot,
-                    picked_rows,
+                    rows: asked_rows,
                     box_height: 0.,
                 };
             } else if m.narration && m.tool.is_none() {
@@ -596,6 +612,32 @@ impl View {
                 };
                 // In a list the text hangs right of its mark.
                 let list = doc.lists.get(&row_idx).copied();
+                let asked = match &card {
+                    Card::Asked { rows, state, .. } => {
+                        let left = *state == AskedState::Waiting;
+                        rows.get(row_idx).map(|row| (*row, left))
+                    }
+                    _ => None,
+                };
+                let step = match &card {
+                    Card::Plan { steps, .. } => steps.get(row_idx).copied(),
+                    _ => None,
+                };
+                // The room its box leaves around an option.
+                let (inset_x, width) = match asked {
+                    Some((AskedRow::Header, _)) => {
+                        if row_idx > 0 {
+                            y += 16.;
+                        }
+                        (inset_x + 8., width - 8.)
+                    }
+                    Some((AskedRow::Option(..), _)) => {
+                        y += 6.;
+                        (inset_x + 38., width - 68.)
+                    }
+                    Some((AskedRow::About(_), _)) => (inset_x + 38., width - 68.),
+                    _ => (inset_x, width),
+                };
                 // Space again between a list and the text after it.
                 if std::mem::replace(&mut listed, list.is_some()) && list.is_none() {
                     y += 6.;
@@ -713,8 +755,13 @@ impl View {
                 let mut height = if diff != DiffBand::None { 16f32 } else { 18f32 };
                 for (col, cell) in cells.into_iter().enumerate() {
                     let font = match style {
-                        Style::Heading => theme::bold(18.),
-                        Style::Code => FontId::monospace(14.),
+                        _ if matches!(asked, Some((AskedRow::Header | AskedRow::About(_), _))) => {
+                            FontId::proportional(12.)
+                        }
+                        _ if matches!(asked, Some((AskedRow::Text, _))) => theme::bold(14.),
+                        _ if step == Some(Step::Doing) => theme::bold(13.),
+                        Style::Heading => theme::bold(21.),
+                        Style::Code => FontId::monospace(13.5),
                         Style::DiffAdded
                         | Style::DiffRemoved
                         | Style::DiffSame
@@ -726,7 +773,7 @@ impl View {
                         {
                             FontId::proportional(13.)
                         }
-                        _ => FontId::proportional(14.),
+                        _ => FontId::proportional(BODY),
                     };
                     let math_palette = (!matches!(
                         style,
@@ -765,7 +812,15 @@ impl View {
                         None => pos2(inset_x + col as f32 * column, y),
                     };
                     let error_label = matches!(style, Style::Label) && cell == "Error";
-                    let muted = dim_body || matches!(style, Style::Label) && !error_label;
+                    let passed = |picked: bool, open: bool| !picked && !open;
+                    let muted = dim_body
+                        || matches!(style, Style::Label) && !error_label
+                        || step == Some(Step::Done)
+                        || match asked {
+                            Some((AskedRow::Header | AskedRow::About(_), _)) => true,
+                            Some((AskedRow::Option(_, picked, _), open)) => passed(picked, open),
+                            _ => false,
+                        };
                     runs.push(Run {
                         links: laid.links,
                         chips,
@@ -784,7 +839,16 @@ impl View {
                         indented: inset_x,
                     });
                 }
-                let gap = if diff != DiffBand::None {
+                let gap = if let Some((row, _)) = asked {
+                    match row {
+                        AskedRow::Option(_, _, true) => 0.,
+                        AskedRow::Option(..) | AskedRow::About(_) => 10.,
+                        AskedRow::Header => 6.,
+                        AskedRow::Text | AskedRow::Own => 8.,
+                    }
+                } else if step.is_some() {
+                    6.
+                } else if diff != DiffBand::None {
                     2.
                 } else if matches!(style, Style::Label) {
                     4.
@@ -1292,11 +1356,12 @@ impl View {
             match &l.card {
                 Card::None => {}
                 Card::Bubble(rect) => {
+                    let accent = draw.theme.accent;
                     painter.rect(
                         rect.translate(origin),
                         12,
-                        draw.theme.var("--raised"),
-                        (1., draw.theme.var("--line-strong")),
+                        accent.gamma_multiply(0.18),
+                        (1., accent.gamma_multiply(0.4)),
                         StrokeKind::Inside,
                     );
                 }
@@ -1529,7 +1594,7 @@ impl View {
                         ui,
                         Icon::ListTree,
                         Rect::from_min_size(hdr.min + vec2(10., 7.), vec2(16., 16.)),
-                        draw.theme.accent,
+                        draw.theme.quiet,
                     );
                     painter.text(
                         pos2(hdr.left() + 32., hdr.center().y),
@@ -1559,13 +1624,24 @@ impl View {
                             Vec2::splat(14.),
                         );
                         draw.pictures.icon(ui, ic, at, color);
+                        if *step == Step::Done {
+                            let at = pos2(row.left() + run.pos.x, y + run.pos.y);
+                            let ink = draw.theme.var("--text-2");
+                            for line in &run.galley.rows {
+                                let line = line.rect().translate(at.to_vec2());
+                                painter.line_segment(
+                                    [line.left_center(), line.right_center()],
+                                    (1., ink),
+                                );
+                            }
+                        }
                     }
                 }
                 Card::Asked {
                     state,
                     title,
                     foot,
-                    picked_rows,
+                    rows,
                     box_height,
                 } => {
                     let box_rect = Rect::from_min_size(row.min, vec2(width, *box_height));
@@ -1597,22 +1673,58 @@ impl View {
                         theme::bold(13.),
                         ic_color,
                     );
-                    for (picked, run) in picked_rows.iter().zip(&l.runs) {
-                        if *picked {
-                            let band = Rect::from_min_size(
-                                pos2(box_rect.left() + 10., y + run.pos.y - 2.),
-                                vec2(width - 20., run.galley.size().y + 4.),
-                            );
-                            painter.rect_filled(band, 4, draw.theme.var("--done-tint"));
-                            draw.pictures.icon(
-                                ui,
-                                Icon::Check,
-                                Rect::from_center_size(
-                                    pos2(band.right() - 12., band.center().y),
-                                    Vec2::splat(14.),
-                                ),
-                                draw.theme.var("--done"),
-                            );
+                    for (at, (asked, run)) in rows.iter().zip(&l.runs).enumerate() {
+                        let top = y + run.pos.y;
+                        let bottom = top + run.galley.size().y;
+                        match *asked {
+                            AskedRow::Header => {
+                                let pill = Rect::from_min_max(
+                                    pos2(row.left() + run.pos.x - 8., top - 1.),
+                                    pos2(
+                                        row.left() + run.pos.x + run.galley.size().x + 8.,
+                                        bottom + 1.,
+                                    ),
+                                );
+                                painter.rect_filled(pill, 10, draw.theme.var("--raised"));
+                            }
+                            AskedRow::Option(n, picked, more) => {
+                                let end = l
+                                    .runs
+                                    .get(at + 1)
+                                    .filter(|_| more)
+                                    .map_or(bottom, |r| y + r.pos.y + r.galley.size().y);
+                                let option = Rect::from_min_max(
+                                    pos2(box_rect.left() + 14., top - 6.),
+                                    pos2(box_rect.right() - 14., end + 6.),
+                                );
+                                let (fill, edge) = if picked {
+                                    (draw.theme.var("--done-tint"), draw.theme.var("--done"))
+                                } else {
+                                    (Color32::TRANSPARENT, draw.theme.var("--line-strong"))
+                                };
+                                painter.rect(option, 8, fill, (1., edge), StrokeKind::Inside);
+                                let number = Rect::from_min_size(
+                                    option.min + vec2(8., 6.),
+                                    Vec2::splat(20.),
+                                );
+                                painter.rect_filled(number, 6, draw.theme.var("--raised"));
+                                painter.text(
+                                    number.center(),
+                                    Align2::CENTER_CENTER,
+                                    n,
+                                    FontId::monospace(12.),
+                                    draw.theme.var("--text-2"),
+                                );
+                                if picked {
+                                    let mark = Rect::from_min_size(
+                                        pos2(option.right() - 24., option.top() + 8.),
+                                        Vec2::splat(16.),
+                                    );
+                                    let ink = draw.theme.var("--done");
+                                    draw.pictures.icon(ui, Icon::Check, mark, ink);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     painter.text(
@@ -1694,11 +1806,7 @@ impl View {
                 if response.clicked() {
                     toggle = Some(Toggle::Run(i));
                 }
-                let icon_ink = match h.icon {
-                    Icon::Check => draw.theme.var("--done"),
-                    Icon::X | Icon::AlertTriangle => draw.theme.var("--fail"),
-                    icon => theme::kind(icon).map_or(draw.theme.quiet, |v| draw.theme.var(v)),
-                };
+                let icon_ink = draw.theme.var(rows::work_ink(h.icon));
                 draw.pictures.icon(
                     ui,
                     h.icon,
@@ -1709,11 +1817,20 @@ impl View {
                     + emoji.line(
                         &painter,
                         rect.left_center() + vec2(24., 0.),
-                        &h.title,
+                        h.title.strip_suffix(&h.target).unwrap_or(&h.title),
                         FontId::proportional(13.),
                         draw.theme.quiet,
                         (width - 140.).max(40.),
                     );
+                if !h.target.is_empty() {
+                    let ink = draw.theme.var("--text");
+                    let room = (width - x - 116.).max(40.);
+                    let target =
+                        theme::line(&painter, &h.target, FontId::monospace(12.), ink, room);
+                    let at = rect.left_center() + vec2(x + 4., -target.size().y * 0.5);
+                    x += 4. + target.size().x;
+                    painter.galley(at, target, ink);
+                }
                 if h.lines != (0, 0) {
                     use tsumugi_core::standing::Tone;
                     for (text, tone) in [
@@ -1793,7 +1910,7 @@ impl View {
                 let icon_ink = if ih.failed {
                     draw.theme.var("--fail")
                 } else {
-                    theme::kind(ih.icon).map_or(draw.theme.quiet, |v| draw.theme.var(v))
+                    draw.theme.var(rows::work_ink(ih.icon))
                 };
                 draw.pictures.icon(
                     ui,

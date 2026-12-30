@@ -2,7 +2,7 @@
 //! session/bot/project heads, turn snapshots (compare + rewind), GitHub cards
 //! and lists, readiness checks with actions, host process usage, and opened
 //! process/subagent/message/prompt/task views.
-use crate::{a11y, client::State, pictures::Portrait, sidebar::Draw, theme};
+use crate::{a11y, client::State, forms::parts, pictures::Portrait, sidebar::Draw, theme};
 use eframe::egui::{self, Align2, FontId, RichText, Sense, Ui, pos2, vec2};
 use std::{
     path::{Path, PathBuf},
@@ -90,10 +90,20 @@ impl SnapshotPanel {
         let target = chosen(self.to).or_else(|| read.snapshots.last());
         let source = chosen(self.from).or_else(|| read.snapshots.iter().rev().nth(1));
 
+        let (Some(source), Some(target)) = (source, target) else {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(8, 0))
+                .show(ui, |ui| {
+                    let said =
+                        |text: &str, ink| RichText::new(text).size(12.).color(theme.var(ink));
+                    ui.label(said("Turn snapshots", "--text-2"));
+                    ui.label(said("No turn snapshots yet", "--text-3"));
+                });
+            return;
+        };
+
         let head_line = rows::Line {
-            icon: Some((Icon::Clock, theme.var("--text-3"))),
             name: "Turn snapshots".into(),
-            strong: true,
             ..rows::Line::default()
         };
         let head_r = head_line.show(ui, draw, selected);
@@ -101,18 +111,6 @@ impl SnapshotPanel {
             draw.out
                 .extend([Msg::Focus(Area::Details), Msg::DetailsClick(base)]);
         }
-
-        let (Some(source), Some(target)) = (source, target) else {
-            ui.horizontal(|ui| {
-                ui.add_space(8.);
-                ui.label(
-                    RichText::new("No turn snapshots yet")
-                        .size(12.)
-                        .color(theme.var("--text-3")),
-                );
-            });
-            return;
-        };
 
         let busy = self.pending.is_some();
         let disabled = busy
@@ -496,7 +494,13 @@ fn bot_actions(
     ui.horizontal_wrapped(|ui| {
         ui.add_space(8.);
         if !running {
-            let r = crate::forms::parts::compact(ui, draw.theme, "Start Home Chat", true);
+            let r = parts::pictured(
+                ui,
+                draw,
+                parts::Weight::Primary,
+                Icon::MessagePlus,
+                "Start Home Chat",
+            );
             a11y::button(&r, "Start Home Chat");
             if r.clicked() {
                 draw.out.push(Msg::OpenRow {
@@ -506,7 +510,8 @@ fn bot_actions(
                 });
             }
         }
-        let edit_r = crate::forms::parts::compact(ui, draw.theme, "Edit Bot", true);
+        let plain = parts::Weight::Plain;
+        let edit_r = parts::pictured(ui, draw, plain, Icon::Settings, "Edit Bot");
         a11y::button(&edit_r, "Edit Bot");
         if edit_r.clicked() {
             draw.out.push(Msg::EditBot(
@@ -517,7 +522,7 @@ fn bot_actions(
         }
         if running {
             for (label, path) in [("SOUL.md", bot.soul()), ("MEMORY.md", bot.memory())] {
-                let r = crate::forms::parts::compact(ui, draw.theme, label, true);
+                let r = parts::link(ui, draw, Icon::FileText, label);
                 a11y::button_for(&r, "Open", label);
                 if r.clicked() {
                     draw.out.push(Msg::OpenFile(environment.clone(), path));
@@ -611,13 +616,13 @@ pub(super) fn revision_description(
 ) {
     let theme = draw.theme;
     egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Description")
                         .size(12.)
-                        .color(theme.var("--text-3")),
+                        .color(theme.var("--text-2")),
                 );
                 ui.label(
                     RichText::new(&revision.short)

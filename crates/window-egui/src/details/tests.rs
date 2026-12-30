@@ -63,12 +63,6 @@ fn github_status_letters_match_old_window() {
 }
 
 #[test]
-fn narrow_code_actions_keep_the_full_label_for_wider_panels() {
-    assert_eq!(stage_label(240.), "Stage");
-    assert_eq!(stage_label(400.), "Stage / unstage");
-}
-
-#[test]
 fn previous_reply_preview_spends_its_lines_on_text() {
     let text = "# Result\n\n**Done** with `git`\nNext\nMore";
     assert_eq!(
@@ -115,4 +109,34 @@ fn log_marks_precede_the_subject_in_repository_order() {
     };
     let labels: Vec<_> = log::marks(&commit).map(|(label, _)| label).collect();
     assert_eq!(labels, ["@", "conflict", "empty", "main"]);
+}
+
+#[test]
+fn how_the_branch_stands_is_parted_from_the_rows_after_it() {
+    let card = d::BranchCard {
+        head: "topic".into(),
+        detached: false,
+        base: None,
+        ahead: 0,
+        behind: 0,
+        added: 0,
+        removed: 0,
+        note: None,
+    };
+    let heading = Entry::Heading {
+        group: d::Group::Changed,
+        folded: false,
+        count: 0,
+    };
+    let part = d::Part {
+        placed: d::Placed::new(Component::Changes),
+        place: 0,
+        at: 4,
+        rows: vec![Entry::Branch(card), heading],
+        foot: false,
+        said: None,
+    };
+    let (branch, rest) = below_branch(&part);
+    assert_eq!((branch.at, branch.rows.len()), (4, 1));
+    assert_eq!((rest.at, rest.rows.len()), (5, 1));
 }

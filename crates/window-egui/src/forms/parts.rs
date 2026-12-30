@@ -458,12 +458,61 @@ pub enum Weight {
 }
 
 pub fn button(ui: &mut Ui, theme: &Theme, weight: Weight, label: &str, enabled: bool) -> bool {
-    press(ui, theme, weight, label, enabled, false).clicked()
+    press(ui, theme, weight, label, enabled, false, 0.).clicked()
 }
 
 /// The small button of a row or a band.
 pub fn compact(ui: &mut Ui, theme: &Theme, label: &str, enabled: bool) -> egui::Response {
-    press(ui, theme, Weight::Plain, label, enabled, true)
+    press(ui, theme, Weight::Plain, label, enabled, true, 0.)
+}
+
+/// [`compact`] with its picture before the words.
+pub fn pictured(
+    ui: &mut Ui,
+    draw: &mut crate::sidebar::Draw<'_>,
+    weight: Weight,
+    icon: tsumugi_core::icons::Icon,
+    label: &str,
+) -> egui::Response {
+    let ink = draw.theme.var(match weight {
+        Weight::Primary => "--accent",
+        Weight::Plain => "--text-2",
+        Weight::Danger => "--fail",
+    });
+    let r = press(ui, draw.theme, weight, label, true, true, 19.);
+    let at = r.rect.left_center() + vec2(14.5, 0.);
+    let slot = egui::Rect::from_center_size(at, vec2(13., 13.));
+    draw.pictures.icon(ui, icon, slot, ink);
+    r
+}
+
+/// A quiet button of a picture and words, which gets its ink under the pointer.
+pub fn link(
+    ui: &mut Ui,
+    draw: &mut crate::sidebar::Draw<'_>,
+    icon: tsumugi_core::icons::Icon,
+    label: &str,
+) -> egui::Response {
+    let font = FontId::proportional(11.);
+    let quiet = draw.theme.var("--text-3");
+    let text = ui.painter().layout_no_wrap(label.to_owned(), font, quiet);
+    let size = vec2(text.size().x + 24., 24.);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let ink = if r.hovered() || r.has_focus() {
+        draw.theme.var("--text")
+    } else {
+        quiet
+    };
+    if ink != quiet {
+        ui.painter()
+            .rect_filled(rect, 4., draw.theme.var("--raised"));
+    }
+    let slot = egui::Rect::from_center_size(rect.left_center() + vec2(10., 0.), vec2(12., 12.));
+    draw.pictures.icon(ui, icon, slot, ink);
+    let at = rect.left_center() + vec2(20., -text.size().y / 2.);
+    ui.painter().galley_with_override_text_color(at, text, ink);
+    r
 }
 
 fn press(
@@ -473,6 +522,8 @@ fn press(
     label: &str,
     enabled: bool,
     compact: bool,
+    // Room for a picture before the words.
+    lead: f32,
 ) -> egui::Response {
     let (height, pad, size) = if compact {
         (28., 8., 12.)
@@ -489,7 +540,7 @@ fn press(
         _ => FontId::proportional(size),
     };
     let text = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
-    let wide = vec2(text.size().x + 2. * pad, height);
+    let wide = vec2(lead + text.size().x + 2. * pad, height);
     let sense = if enabled {
         egui::Sense::click()
     } else {
@@ -508,7 +559,7 @@ fn press(
         let edge = (1., theme.accent);
         painter.rect_stroke(rect, 6., edge, egui::StrokeKind::Inside);
     }
-    let at = rect.center() - text.size() / 2.;
+    let at = rect.center() + (vec2(lead, 0.) - text.size()) / 2.;
     painter.galley_with_override_text_color(at, text, faint(ink));
     r
 }

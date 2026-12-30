@@ -283,14 +283,8 @@ const CAP: f32 = 20.;
 
 /// Keys as the bindings write them, a cap for each of a sequence.
 pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
-    let chords = keys.split(' ').filter(|k| !k.is_empty()).map(|chord| {
-        let font = FontId::monospace(10.);
-        let ink = theme.var("--kbd-text");
-        ui.painter().layout_no_wrap(chord.to_owned(), font, ink)
-    });
-    let chords: Vec<_> = chords.collect();
-    let gaps = 4. * chords.len().saturating_sub(1) as f32;
-    let wide = chords.iter().map(|c| c.size().x + 10.).sum::<f32>() + gaps;
+    let chords = chords(ui, keys, theme);
+    let wide = caps_width(&chords);
     // A size of its own: a frame would grow to the height of its row.
     let (rect, r) = ui.allocate_exact_size(egui::vec2(wide, CAP), egui::Sense::hover());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, keys));
@@ -307,6 +301,45 @@ pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
         painter.galley(top.center() - chord.size() / 2., chord, ink);
         x = cap.right() + 4.;
     }
+}
+
+type Chords = Vec<std::sync::Arc<egui::Galley>>;
+
+fn chords(ui: &egui::Ui, keys: &str, theme: &Theme) -> Chords {
+    let chords = keys.split(' ').filter(|k| !k.is_empty()).map(|chord| {
+        let font = FontId::monospace(10.);
+        let ink = theme.var("--kbd-text");
+        ui.painter().layout_no_wrap(chord.to_owned(), font, ink)
+    });
+    chords.collect()
+}
+
+fn caps_width(chords: &Chords) -> f32 {
+    let gaps = 4. * chords.len().saturating_sub(1) as f32;
+    chords.iter().map(|c| c.size().x + 10.).sum::<f32>() + gaps
+}
+
+/// How wide [`keycap`] draws these keys.
+pub fn keycap_width(ui: &egui::Ui, keys: &str, theme: &Theme) -> f32 {
+    caps_width(&chords(ui, keys, theme))
+}
+
+/// Keys and what they do, kept together where a row of them wraps.
+pub fn hint(ui: &mut egui::Ui, keys: &str, does: &str, theme: &Theme) {
+    let quiet = theme.var("--text-3");
+    let font = FontId::proportional(12.);
+    let does = ui.painter().layout_no_wrap(does.to_owned(), font, quiet);
+    let wide = keycap_width(ui, keys, theme) + 6. + does.size().x;
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(wide, CAP), egui::Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, does.text()));
+    let mut caps = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    keycap(&mut caps, keys, theme);
+    let at = rect.right_center() - egui::vec2(does.size().x, does.size().y / 2.);
+    ui.painter().galley(at, does, quiet);
 }
 
 #[cfg(test)]
