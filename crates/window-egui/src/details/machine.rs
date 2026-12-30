@@ -43,7 +43,7 @@ pub(super) fn card(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, now: u
         ui.horizontal(|ui| {
             ui.add_space(8.);
             let host = RichText::new(&remote.host).monospace().size(12.);
-            ui.label(host.color(theme.var("--text-3")));
+            ui.add(egui::Label::new(host.color(theme.var("--text-3"))).truncate());
         });
     }
     ui.add_space(8.);

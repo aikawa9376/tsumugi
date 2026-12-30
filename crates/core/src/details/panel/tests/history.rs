@@ -430,3 +430,66 @@ fn a_worktree_is_asked_for_starting_at_the_commit_selected() {
         Effect::WorktreeStarts { repository, .. } if repository == std::path::Path::new("/r")
     )));
 }
+
+#[test]
+fn worktree_overview_counts_changes_and_compares_the_branch() {
+    let run = branching(&[(" M", "a.rs")], None, vec![]);
+    let mut details = run.state().details.clone();
+    details.shown.session = None;
+    let facts = worktree_facts(&details, run.state().hosts.own_work(), None);
+    for pair in [
+        ("Branch", "feature"),
+        ("Base", "origin/main"),
+        ("Ahead / behind", "2 / 1"),
+        ("Uncommitted", "1"),
+    ] {
+        assert!(
+            facts.iter().any(|f| (f.label, f.value.as_str()) == pair),
+            "{facts:?}"
+        );
+    }
+}
+
+#[test]
+fn checkout_lists_only_its_own_sessions_terminals_and_ports() {
+    use crate::testing::shell;
+    let snapshot = snapshot()
+        .listed(
+            listed()
+                .outside_git()
+                .session(session("a").cwd("/w"))
+                .session(session("b").cwd("/other"))
+                .terminal(shell(7, "/w"))
+                .terminal(shell(8, "/other")),
+        )
+        .details(read(
+            "b",
+            SessionRead {
+                ports: Some(vec![listening(8080, "localhost")]),
+                ..Default::default()
+            },
+        ))
+        .build();
+    let mut d = of_window();
+    d.shown.open = true;
+    d.shown.worktree = Some("/w".into());
+    d.shown.selected = Some(Item::Worktree(here(), "/w".into()));
+    let work = Work::whole(&snapshot);
+    assert!(sight(&d).all_ports);
+    assert!(listeners(&d, work).is_empty());
+    let targets: Vec<_> = parts(&d, Some(work))
+        .into_iter()
+        .flat_map(|p| p.rows)
+        .filter_map(|e| match e {
+            Entry::Overview(r) => r.target,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            Tab::Session(d.shown.environment.clone(), "a".into()),
+            Tab::Terminal(d.shown.environment.clone(), 7)
+        ]
+    );
+}

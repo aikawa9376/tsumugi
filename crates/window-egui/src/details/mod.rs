@@ -127,7 +127,12 @@ impl Part for Stage {
             .exact_size(width)
             .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
             .show(ui, |ui| {
-                self.panel(ui, draw);
+                // Keep oversized descendants out of the right panel's minimum size.
+                let rect = ui.available_rect_before_wrap();
+                let mut content = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                content.shrink_clip_rect(rect);
+                self.panel(&mut content, draw);
+                ui.take_available_space();
             });
         crate::shell::splitter(ui, panel.response.rect, Side::Details, draw);
     }
@@ -178,13 +183,13 @@ impl Stage {
         self.cursor = Some(next);
         let parts = d::parts(details, work);
         if parts.iter().any(|p| p.foot) {
-            egui::Panel::bottom("details-foot")
+            let foot_panel = egui::Panel::bottom("details-foot")
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                     left: 8,
                     right: 8,
-                    top: 0,
+                    top: 10,
                     bottom: 12,
                 }))
                 .show(ui, |ui| {
@@ -237,13 +242,20 @@ impl Stage {
                         }
                     }
                 });
+            let rect = foot_panel.response.rect;
+            ui.painter().hline(
+                rect.x_range(),
+                rect.top() + 0.5,
+                (1., draw.theme.var("--divider")),
+            );
         }
         let h = ui.available_height();
         ScrollArea::vertical()
             .id_salt(("details", tab, &shown.session, &shown.worktree, &shown.environment, shown.issue_id()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.;
+                ui.spacing_mut().item_spacing.y = crate::tokens::space::SM;
+                ui.set_max_width(ui.available_width());
                 let scroll = self.scroll.take();
                 match scroll {
                     Some(Scroll::Top) => ui.scroll_to_cursor(Some(egui::Align::Min)),
@@ -637,12 +649,13 @@ fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
     let Some(title) = &placed.title else {
         return;
     };
-    ui.add_space(6.);
+    ui.add_space(crate::tokens::space::LG);
     ui.horizontal(|ui| {
         ui.add_space(8.);
         let title = RichText::new(title).size(12.);
-        ui.label(title.color(draw.theme.var("--text-2")));
+        ui.add(egui::Label::new(title.color(draw.theme.var("--text-2"))).truncate());
     });
+    after_heading(ui);
 }
 
 /// How much of a limit or of the context is used.
@@ -711,7 +724,7 @@ fn sheet(ui: &mut Ui, draw: &mut Draw<'_>, tab: &d::DetailsTab, on: bool) -> egu
 /// What the panel is about.
 fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
     let (rect, r) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.), egui::Sense::hover());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::hover());
     let ink = draw.theme.var("--text-2");
     let font = egui::FontId::proportional(12.);
     (draw.pictures.emoji).line(
@@ -723,4 +736,11 @@ fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
         (rect.width() - 16.).max(0.),
     );
     r.on_hover_text(name);
+    if ui.layout().is_vertical() {
+        after_heading(ui);
+    }
+}
+
+fn after_heading(ui: &mut Ui) {
+    ui.add_space((crate::tokens::space::MD - ui.spacing().item_spacing.y).max(0.));
 }

@@ -366,10 +366,10 @@ pub(super) fn session_head(
     let state = draw.state;
     let shown = &details.shown;
     let Some(s) = d::shown_session(details, work.as_deref()) else {
-        if let Some(path) = &shown.worktree {
-            let home = &state.view.picker.home;
-            let text = d::directory_drawn(path, Some(home));
-            rows::fact(ui, draw, "Folder", &text);
+        let home = (shown.environment == state.hosts.environment)
+            .then_some(state.view.picker.home.as_path());
+        for fact in d::worktree_facts(details, work, home) {
+            rows::fact(ui, draw, fact.label, &fact.value);
         }
         return;
     };
@@ -419,7 +419,7 @@ pub(super) fn session_head(
                 draw.theme,
                 rect,
             );
-            ui.label(RichText::new(&bot.name).size(13.).strong());
+            ui.add(egui::Label::new(RichText::new(&bot.name).size(13.).strong()).truncate());
         });
         bot_actions(ui, draw, &shown.environment, bot, true);
         if s.started_as.is_none()
@@ -471,6 +471,7 @@ pub(super) fn bot_head(
         );
         head(ui, draw, &bot.name);
     });
+    super::after_heading(ui);
     if let Some(role) = &bot.role {
         rows::fact(ui, draw, "Role", role);
     }
@@ -624,11 +625,14 @@ pub(super) fn revision_description(
                         .size(12.)
                         .color(theme.var("--text-2")),
                 );
-                ui.label(
-                    RichText::new(&revision.short)
-                        .monospace()
-                        .size(12.)
-                        .color(theme.var("--run")),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&revision.short)
+                            .monospace()
+                            .size(12.)
+                            .color(theme.var("--run")),
+                    )
+                    .truncate(),
                 )
                 .on_hover_text(&revision.id);
             });
@@ -649,7 +653,12 @@ pub(super) fn revision_description(
                         };
                         let (ir, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
                         draw.pictures.icon(ui, icon, ir, theme.quiet);
-                        ui.label(RichText::new(first).size(13.).color(theme.var("--text")))
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(first).size(13.).color(theme.var("--text")),
+                            )
+                            .truncate(),
+                        )
                     });
                     let r = toggle_r.response.interact(Sense::click());
                     a11y::toggle(&r, *unfolded, "Toggle full description");
@@ -657,15 +666,21 @@ pub(super) fn revision_description(
                         *unfolded = !*unfolded;
                     }
                     if *unfolded {
-                        ui.label(
-                            RichText::new(rest)
-                                .monospace()
-                                .size(12.)
-                                .color(theme.var("--text-2")),
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(rest)
+                                    .monospace()
+                                    .size(12.)
+                                    .color(theme.var("--text-2")),
+                            )
+                            .wrap(),
                         );
                     }
                 } else {
-                    ui.label(RichText::new(first).size(13.).color(theme.var("--text")));
+                    ui.add(
+                        egui::Label::new(RichText::new(first).size(13.).color(theme.var("--text")))
+                            .truncate(),
+                    );
                 }
             }
         });
@@ -721,7 +736,7 @@ pub(super) fn host_processes(ui: &mut Ui, draw: &mut Draw<'_>, usage: Option<&Ho
                     );
                 } else {
                     let mut row = |cells: [&str; 3], size: f32, inks: [&str; 2]| {
-                        let room = vec2(ui.available_width(), size + 8.);
+                        let room = vec2(ui.available_width(), size + crate::tokens::space::LG);
                         let (rect, _) = ui.allocate_exact_size(room, Sense::hover());
                         let (y, painter) = (rect.center().y, ui.painter());
                         let font = FontId::proportional(size);
@@ -797,7 +812,7 @@ pub(super) fn readiness_rows(
                 ui.label(
                     RichText::new(&title)
                         .font(theme::bold(13.))
-                        .line_height(Some(21.)),
+                        .line_height(Some(26.)),
                 );
             });
             let id = ui.make_persistent_id(("readiness", environment, worktree));
@@ -918,7 +933,7 @@ pub(super) fn readiness_rows(
                     Sense::hover()
                 };
                 let (rect, r) =
-                    ui.allocate_exact_size(vec2(width, 21_f32.max(value.size().y)), sense);
+                    ui.allocate_exact_size(vec2(width, 26_f32.max(value.size().y)), sense);
                 if msg.is_some() {
                     a11y::button_for(&r, row.label, &row.text);
                     if r.hovered() || r.has_focus() {
@@ -1012,7 +1027,7 @@ pub(super) fn opened_subagent(ui: &mut Ui, draw: &mut Draw<'_>, agent: &SubAgent
     let kind = subagent::badge(agent.kind.as_deref());
     let (tone_class, icon) = d::agent_glyph(agent.standing);
     head(ui, draw, &label);
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.add_space(8.);
         let (ir, _) = ui.allocate_exact_size(vec2(13., 13.), Sense::hover());
         let ink = rows::tone_color(theme, tone_class).unwrap_or(theme.quiet);
@@ -1359,11 +1374,14 @@ fn github_card(
     }
     ui.horizontal(|ui| {
         ui.add_space(8.);
-        ui.label(
-            RichText::new(format!("{slug}#{number}"))
-                .monospace()
-                .size(12.)
-                .color(theme.var("--text-3")),
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!("{slug}#{number}"))
+                    .monospace()
+                    .size(12.)
+                    .color(theme.var("--text-3")),
+            )
+            .truncate(),
         );
     });
     let (word, tone) = gh_state(item);
@@ -1528,7 +1546,7 @@ fn gh_review(review: Option<Review>) -> (&'static str, &'static str) {
 }
 
 fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
-    ui.add_space(6.);
+    ui.add_space(crate::tokens::space::LG);
     ui.horizontal(|ui| {
         ui.add_space(8.);
         ui.label(
@@ -1537,6 +1555,7 @@ fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
                 .color(theme.var("--text-3")),
         );
     });
+    super::after_heading(ui);
 }
 
 fn badge_chip(ui: &mut Ui, theme: &theme::Theme, text: &str) {
@@ -1561,6 +1580,7 @@ pub(super) fn state_badge(ui: &mut Ui, theme: &theme::Theme, text: &str, tone: &
         "done" => ("--done", "--done-tint"),
         "fail" | "error" => ("--fail", "--fail-tint"),
         "coord" => ("--coord", "--coord-tint"),
+        "dropped" => ("--dropped", "--dropped-tint"),
         _ => ("--text-2", "--raised"),
     };
     let ink = theme.var(ink_var);
@@ -1572,10 +1592,10 @@ pub(super) fn state_badge(ui: &mut Ui, theme: &theme::Theme, text: &str, tone: &
         ink,
         ui.available_width() - 20.,
     );
-    let size = vec2(galley.size().x + 20., 24.);
+    let size = vec2(galley.size().x + 20., crate::tokens::height::FACT);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
-        .rect_filled(rect.shrink2(vec2(2., 0.)), 10., fill);
+        .rect_filled(rect.shrink2(vec2(2., 1.)), crate::tokens::radius::LG, fill);
     ui.painter().galley(
         pos2(rect.left() + 10., rect.center().y - galley.size().y / 2.),
         galley,

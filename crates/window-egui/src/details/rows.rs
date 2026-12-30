@@ -165,15 +165,16 @@ pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note
         ui.add_space(8.);
         let label = egui::RichText::new(key)
             .size(12.)
-            .line_height(Some(20.8))
+            .line_height(Some(crate::tokens::height::FACT))
             .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, 21.), |ui| {
+        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
             ui.set_width(KEY);
+            ui.set_min_height(crate::tokens::height::FACT);
             ui.add(egui::Label::new(label).truncate());
         });
         ui.add_space(8.);
         let value_text = egui::RichText::new(value)
-            .line_height(Some(20.8))
+            .line_height(Some(crate::tokens::height::FACT))
             .size(13.)
             .color(theme.var("--text"));
         let r = ui.add(egui::Label::new(value_text).wrap().selectable(true));
@@ -201,10 +202,11 @@ pub fn fact_badge(
         ui.add_space(8.);
         let label = egui::RichText::new(key)
             .size(12.)
-            .line_height(Some(20.8))
+            .line_height(Some(crate::tokens::height::FACT))
             .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, 21.), |ui| {
+        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
             ui.set_width(KEY);
+            ui.set_min_height(crate::tokens::height::FACT);
             ui.add(egui::Label::new(label).truncate());
         });
         ui.add_space(8.);
@@ -241,10 +243,9 @@ pub fn gauge(
     used: f32,
     (ink, high): (Color32, bool),
 ) -> Response {
-    const METER: f32 = 25.;
+    const METER: f32 = 27.;
     let theme = draw.theme;
-    let told = if note.is_empty() { 0. } else { 17. };
-    let size = vec2(ui.available_width(), METER + told);
+    let size = vec2(ui.available_width(), crate::tokens::height::GAUGE);
     let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
     let y = rect.top() + 8.;
     let mut x = rect.left();
@@ -274,7 +275,7 @@ pub fn gauge(
     if !note.is_empty() {
         let (font, ink) = (FontId::proportional(11.), theme.var("--text-3"));
         let line = theme::line(painter, note, font, ink, rect.width());
-        let y = rect.top() + METER + 3.;
+        let y = rect.bottom() - 5. - line.size().y;
         painter.galley(pos2(rect.left(), y), line, ink);
     }
     r.on_hover_text(note)
@@ -289,6 +290,7 @@ pub(super) fn tone_color(theme: &theme::Theme, tone: &str) -> Option<Color32> {
         "fail" | "error" => "--fail",
         "coord" => "--coord",
         "idle" => "--text-3",
+        "dropped" => "--dropped",
         _ => return None,
     };
     Some(theme.var(name))

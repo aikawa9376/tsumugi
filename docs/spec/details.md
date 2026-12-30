@@ -18,7 +18,10 @@ saved and last edited, who queued it, its schedule, project and folder, and what
 it used. A time is told by the clock and by how long ago it is; one the work host
 did not keep, as of an issue from before it kept any, is left out.
 You can act on it there or jump to its session. Selecting the session under
-a task shows the session itself. Other rows without a window describe their worktree. Moving into Details keeps
+a task shows the session itself. Other rows without a window describe their worktree.
+On a repository or worktree row, the default Overview identifies the checkout,
+how its branch stands and what runs and listens there. Tabs dedicated to a
+session stay out of view until you return to it. Moving into Details keeps
 that selection until you focus the console or prompt or switch content tabs.
 Actions in Details apply to the worktree on the machine the panel describes.
 A confirmation or prompt keeps that target even if the selection moves.
