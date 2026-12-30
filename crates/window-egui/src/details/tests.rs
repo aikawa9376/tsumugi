@@ -159,7 +159,7 @@ fn long_revision_stays_inside_the_right_panel() {
             short: "abcdef0".into(),
             description,
         };
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let right = ui.max_rect().right();
             let panel = egui::Panel::right("details")
                 .exact_size(280.)
@@ -186,6 +186,7 @@ fn long_revision_stays_inside_the_right_panel() {
                 });
             assert!(panel.response.rect.left() >= right - 281.);
         });
+        output.textures_delta.clear();
     }
 }
 
@@ -195,7 +196,7 @@ fn details_rows_reserve_their_full_height() {
     let ctx = egui::Context::default();
     let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
     let mut pictures = crate::pictures::Pictures::default();
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         let mut draw = Draw {
             state: &state,
             gpu: None,
@@ -215,4 +216,5 @@ fn details_rows_reserve_their_full_height() {
         );
         assert_eq!(meter.rect.height(), 48.);
     });
+    output.textures_delta.clear();
 }
