@@ -342,6 +342,15 @@ impl List {
 mod tests {
     use super::*;
 
+    #[test]
+    fn selection_is_outside_the_issue_card_aligned_with_its_first_line() {
+        let row = egui::Rect::from_min_size(pos2(10., 20.), vec2(400., 66.));
+        let (mark, card) = issue_rects(row);
+        assert_eq!(mark.top() - row.top(), 16.);
+        assert_eq!(card.left() - mark.right(), 8.);
+        assert_eq!(card.right(), row.right());
+    }
+
     fn issue(number: u64, title: &str, body: &str, priority: &str) -> LocalIssue {
         serde_json::from_value(serde_json::json!({
             "id": format!("id-{number}"), "number": number, "dir": "/r", "title": title,
