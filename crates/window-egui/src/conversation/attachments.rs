@@ -115,6 +115,7 @@ impl Editor {
         let removed = row
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.;
                     super::tiles::show(ui, draw, &self.images, egui::vec2(96., 80.), !busy)
                 })
                 .inner

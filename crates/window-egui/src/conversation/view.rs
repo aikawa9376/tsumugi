@@ -358,6 +358,9 @@ impl View {
                     let show_detail = if g.single {
                         true
                     } else {
+                        if first == i {
+                            y += 4.;
+                        }
                         let top = y;
                         let ih = if let Some(tool) = &m.tool {
                             let phase = Phase::of(tool, live);
@@ -396,7 +399,8 @@ impl View {
                         item_expanded
                     };
                     if show_detail {
-                        inset_x = if g.single { 20. } else { 36. };
+                        inset_x = if g.single { 24. } else { 46. };
+                        y += 4.;
                         if let Some(tool) = &m.tool {
                             doc = document::tool_detail(tool, live);
                         } else {
@@ -710,8 +714,13 @@ impl View {
                         | Style::DiffSame
                         | Style::DiffGap => FontId::monospace(12.5),
                         Style::Label => theme::bold(12.),
-                        _ if dim_body => FontId::proportional(14.5),
-                        _ => FontId::proportional(16.),
+                        _ if dim_body => FontId::proportional(13.),
+                        _ if group.is_some()
+                            || matches!(card, Card::Plan { .. } | Card::Asked { .. }) =>
+                        {
+                            FontId::proportional(13.)
+                        }
+                        _ => FontId::proportional(14.),
                     };
                     let math_palette = (!matches!(
                         style,
@@ -851,14 +860,18 @@ impl View {
                         | Card::Progress { .. }
                 );
             y += if group.is_some() {
-                let ends = group.is_some_and(|g| i + 1 == g.range.end);
-                if item.is_some() && !item_expanded && !ends {
+                let ends = group.is_some_and(|g| last + 1 == g.range.end);
+                if ends {
+                    16.
+                } else if !item_expanded {
                     4.
                 } else {
                     12.
                 }
             } else if show_footer {
-                44.
+                48.
+            } else if matches!(card, Card::Progress { .. }) {
+                8.
             } else {
                 16.
             };
@@ -1668,6 +1681,9 @@ impl View {
                 let response =
                     ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
                 crate::a11y::button(&response, &h.title);
+                if response.hovered() || response.has_focus() {
+                    painter.rect_filled(rect.expand2(vec2(6., 0.)), 6, draw.theme.var("--select"));
+                }
                 if response.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
@@ -1709,36 +1725,34 @@ impl View {
                 if h.failed > 0 {
                     let at = rect.left_center() + vec2(x + 8., 0.);
                     let text = format!("{} failed", h.failed);
-                    x += 8.
-                        + painter
-                            .text(
-                                at,
-                                Align2::LEFT_CENTER,
-                                text,
-                                FontId::proportional(12.),
-                                draw.theme.var("--fail"),
-                            )
-                            .width();
+                    painter.text(
+                        at,
+                        Align2::LEFT_CENTER,
+                        text,
+                        FontId::proportional(12.),
+                        draw.theme.var("--fail"),
+                    );
                 }
-                let chev = if h.expanded {
-                    Icon::ChevronDown
-                } else {
-                    Icon::ChevronRight
-                };
-                draw.pictures.icon(
-                    ui,
-                    chev,
-                    Rect::from_center_size(
-                        rect.left_center() + vec2((x + 14.).min(width - 10.), 0.),
-                        Vec2::splat(13.),
-                    ),
-                    draw.theme.quiet,
-                );
+                if h.expanded || response.hovered() || response.has_focus() {
+                    draw.pictures.icon(
+                        ui,
+                        if h.expanded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        Rect::from_center_size(
+                            rect.right_center() - vec2(8., 0.),
+                            Vec2::splat(16.),
+                        ),
+                        draw.theme.quiet,
+                    );
+                }
             }
 
             // Individual tool / thought row inside an expanded multi-item work run
             if let Some(ih) = &l.item {
-                let indent = if ih.indented { 16. } else { 0. };
+                let indent = if ih.indented { 22. } else { 0. };
                 if ih.indented {
                     painter.line_segment(
                         [
@@ -1763,6 +1777,9 @@ impl View {
                     format!("{} {}", ih.verb, ih.target)
                 };
                 crate::a11y::button(&resp, &label);
+                if resp.hovered() || resp.has_focus() {
+                    painter.rect_filled(rect.expand2(vec2(6., 0.)), 6, draw.theme.var("--select"));
+                }
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
@@ -1777,40 +1794,33 @@ impl View {
                 draw.pictures.icon(
                     ui,
                     ih.icon,
-                    Rect::from_min_size(rect.min + vec2(0., 5.), vec2(15., 15.)),
+                    Rect::from_min_size(rect.min + vec2(0., 5.), vec2(16., 16.)),
                     icon_ink,
                 );
-                let mut x = 22.;
-                let verb_g = painter.layout_no_wrap(
-                    ih.verb.clone(),
-                    theme::bold(12.5),
-                    if ih.failed {
-                        draw.theme.var("--fail")
-                    } else {
-                        draw.theme.var("--text-2")
-                    },
-                );
+                let mut x = 24.;
+                let verb_g =
+                    painter.layout_no_wrap(ih.verb.clone(), FontId::proportional(13.), icon_ink);
                 let verb_w = verb_g.size().x;
                 painter.galley(
                     pos2(rect.left() + x, rect.center().y - verb_g.size().y * 0.5),
                     verb_g,
                     draw.theme.quiet,
                 );
-                x += verb_w + 6.;
+                x += verb_w + 8.;
                 if !ih.target.is_empty() {
                     let avail = (rect.width() - x - 80.).max(20.);
                     let tgt_g = theme::line(
                         &painter,
                         &ih.target,
                         FontId::monospace(12.),
-                        draw.theme.quiet,
+                        draw.theme.var("--text"),
                         avail,
                     );
                     let tgt_w = tgt_g.size().x;
                     painter.galley(
                         pos2(rect.left() + x, rect.center().y - tgt_g.size().y * 0.5),
                         tgt_g,
-                        draw.theme.quiet,
+                        draw.theme.var("--text"),
                     );
                     x += tgt_w + 6.;
                 }
@@ -1827,26 +1837,27 @@ impl View {
                                     at,
                                     Align2::LEFT_CENTER,
                                     text,
-                                    FontId::proportional(11.5),
+                                    FontId::monospace(12.),
                                     draw.theme.tone(tone),
                                 )
                                 .width();
                     }
                 }
-                let chev = if ih.expanded {
-                    Icon::ChevronDown
-                } else {
-                    Icon::ChevronRight
-                };
-                draw.pictures.icon(
-                    ui,
-                    chev,
-                    Rect::from_center_size(
-                        rect.left_center() + vec2((x + 12.).min(rect.width() - 8.), 0.),
-                        Vec2::splat(12.),
-                    ),
-                    draw.theme.quiet,
-                );
+                if ih.expanded || resp.hovered() || resp.has_focus() {
+                    draw.pictures.icon(
+                        ui,
+                        if ih.expanded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        Rect::from_center_size(
+                            rect.right_center() - vec2(8., 0.),
+                            Vec2::splat(16.),
+                        ),
+                        draw.theme.quiet,
+                    );
+                }
             }
 
             if let Some(took) = &l.duration {
@@ -1864,7 +1875,7 @@ impl View {
                     draw.theme.quiet,
                 );
             }
-            let header_rect = Rect::from_min_size(pos2(left, y + l.footer + 3.), vec2(100., 24.));
+            let header_rect = Rect::from_min_size(pos2(left, y + l.footer + 4.), vec2(100., 24.));
             let show_footer = !l.work
                 && !matches!(
                     l.card,
@@ -1891,7 +1902,15 @@ impl View {
                     );
                 }
                 let copy = Rect::from_min_size(pos2(x + 94., header_rect.top()), vec2(58., 24.));
-                if ui.put(copy, Button::new("Copy").frame(false)).clicked() {
+                if ui
+                    .put(
+                        copy,
+                        Button::new(RichText::new("Copy").size(12.).color(draw.theme.quiet))
+                            .frame(false)
+                            .corner_radius(6),
+                    )
+                    .clicked()
+                {
                     ui.copy_text(m.text.clone())
                 }
             }
@@ -1940,7 +1959,17 @@ impl View {
                     if ui.rect_contains_pointer(block) {
                         let button =
                             Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
-                        if ui.put(button, Button::new("Copy").frame(false)).clicked() {
+                        if ui
+                            .put(
+                                button,
+                                Button::new(
+                                    RichText::new("Copy").size(12.).color(draw.theme.quiet),
+                                )
+                                .frame(false)
+                                .corner_radius(6),
+                            )
+                            .clicked()
+                        {
                             ui.copy_text(source.clone())
                         }
                     }
@@ -1989,7 +2018,15 @@ impl View {
                     painter.rect_filled(block, 6, draw.theme.var("--raised"));
                     let button =
                         Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
-                    if ui.put(button, Button::new("Copy").frame(false)).clicked() {
+                    if ui
+                        .put(
+                            button,
+                            Button::new(RichText::new("Copy").size(12.).color(draw.theme.quiet))
+                                .frame(false)
+                                .corner_radius(6),
+                        )
+                        .clicked()
+                    {
                         ui.copy_text(code.clone())
                     }
                     if let Some(BlockGraphic::Failed { note, label }) = &r.graphic {
@@ -1997,7 +2034,7 @@ impl View {
                         let note_galley = theme::line(
                             &painter,
                             &note_text,
-                            FontId::proportional(11.5),
+                            FontId::monospace(12.),
                             draw.theme.quiet,
                             (block.width() - 12.).max(1.),
                         );
@@ -2265,7 +2302,7 @@ impl View {
         };
         let button = Button::new(
             RichText::new(label)
-                .size(12.5)
+                .size(13.)
                 .color(draw.theme.var("--text-2")),
         )
         .frame(false)

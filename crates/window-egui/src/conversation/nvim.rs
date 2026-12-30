@@ -233,12 +233,16 @@ impl Field {
                 .pivot(egui::Align2::LEFT_BOTTOM)
                 .fixed_pos(cell_at(popup.row, popup.col) - vec2(0., 4.))
                 .show(ui.ctx(), |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    super::complete::popup(draw.theme).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
                         for (i, item) in popup.items.iter().enumerate().skip(first).take(8) {
-                            ui.horizontal(|ui| {
-                                let _ = ui.selectable_label(popup.selected == Some(i), &item.word);
-                                ui.weak(&item.menu);
-                            });
+                            super::complete::suggestion(
+                                ui,
+                                draw.theme,
+                                &item.word,
+                                &item.menu,
+                                popup.selected == Some(i),
+                            );
                         }
                     });
                 });

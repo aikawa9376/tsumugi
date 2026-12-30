@@ -63,7 +63,7 @@ pub fn show(
             None
         };
         // Registered after `open` so the corner cross wins clicks where they overlap.
-        let cross = Rect::from_center_size(rect.right_top() + vec2(-2., 2.), vec2(18., 18.));
+        let cross = Rect::from_center_size(rect.right_top() + vec2(-5., 5.), vec2(22., 22.));
         let press_id = ui.make_persistent_id(("take off", path));
         let press = ui.interact(
             cross,
