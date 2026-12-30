@@ -1,9 +1,11 @@
 //! The conversations Claude Code kept, read from its transcripts: one file
 //! per conversation, in a folder per directory.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 use serde_json::Value;
@@ -17,18 +19,64 @@ const TAIL: u64 = 32 * 1024;
 /// The conversations Claude Code kept under `projects` that ran in `dir`, or
 /// in any directory when none is given.
 pub(crate) fn read(projects: &Path, dir: Option<&Path>) -> Vec<Past> {
-    let folders = match dir {
-        Some(dir) => vec![projects.join(super::places::transcripts_name(dir))],
-        None => entries(projects).filter(|p| p.is_dir()).collect(),
-    };
-    folders
-        .iter()
-        .flat_map(|folder| entries(folder))
-        .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
-        .filter_map(|p| conversation(&p))
-        // The folder's name leaves out what the path's punctuation was.
-        .filter(|p| dir.is_none_or(|dir| p.cwd == dir))
-        .collect()
+    static CACHE: LazyLock<Cache> = LazyLock::new(Cache::default);
+    CACHE.list(projects, dir, conversation)
+}
+
+#[derive(Default)]
+struct Cache(Mutex<HashMap<PathBuf, (u64, Past)>>);
+
+impl Cache {
+    fn list(
+        &self,
+        projects: &Path,
+        dir: Option<&Path>,
+        scan: impl Fn(&Path) -> Option<Past>,
+    ) -> Vec<Past> {
+        let folder = dir.map(|d| projects.join(super::places::transcripts_name(d)));
+        // Leave other logins and folders alone. Do not hold the lock over
+        // disk I/O, and put back only files still in this listing.
+        let mut previous: HashMap<_, _> = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extract_if(|path, _| match &folder {
+                Some(folder) => path.parent() == Some(folder.as_path()),
+                None => path.parent().and_then(Path::parent) == Some(projects),
+            })
+            .collect();
+        let folders = match folder {
+            Some(folder) => vec![folder],
+            None => entries(projects).filter(|p| p.is_dir()).collect(),
+        };
+        let mut current = HashMap::new();
+        let mut listed = Vec::new();
+        for path in folders
+            .iter()
+            .flat_map(|folder| entries(folder))
+            .filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+        {
+            let stamp = crate::tail::file_stamp(&path);
+            let cached = previous
+                .remove(&path)
+                .filter(|(old, _)| Some(*old) == stamp);
+            let Some(past) = cached.map(|(_, past)| past).or_else(|| scan(&path)) else {
+                continue;
+            };
+            // The folder's name leaves out what the path's punctuation was.
+            if dir.is_none_or(|dir| past.cwd == dir) {
+                listed.push(past.clone());
+            }
+            if let Some(stamp) = stamp {
+                current.insert(path, (stamp, past));
+            }
+        }
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(current);
+        listed
+    }
 }
 
 fn entries(dir: &Path) -> impl Iterator<Item = PathBuf> {
@@ -209,10 +257,12 @@ mod tests {
         let other = write(projects, "/b", "two", &[user("/b", json!("other"))]);
         let cache = Cache::default();
         let calls = std::cell::Cell::new(0);
-        let list = |dir: Option<&Path>| cache.list(projects, dir, |path| {
-            calls.set(calls.get() + 1);
-            conversation(path)
-        });
+        let list = |dir: Option<&Path>| {
+            cache.list(projects, dir, |path| {
+                calls.set(calls.get() + 1);
+                conversation(path)
+            })
+        };
         assert_eq!(list(None).len(), 2);
         assert_eq!(list(Some(Path::new("/a")))[0].title, "first");
         assert_eq!(list(None).len(), 2);
