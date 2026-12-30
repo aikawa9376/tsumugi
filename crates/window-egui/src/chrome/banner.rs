@@ -173,13 +173,25 @@ impl Warning {
 fn settings(ui: &mut egui::Ui, draw: &Draw<'_>) {
     let v = &draw.state.view;
     let tell = |ui: &mut egui::Ui, id: &'static str, colour: &str, text: String| {
-        egui::Panel::top(id).exact_size(26.).show(ui, |ui| {
-            ui.add(
-                egui::Label::new(egui::RichText::new(&text).color(draw.theme.var(colour)))
-                    .truncate(),
-            )
-            .on_hover_text(text);
-        });
+        let label = ui.painter().layout(
+            text,
+            egui::TextStyle::Body.resolve(ui.style()),
+            draw.theme.var(colour),
+            (ui.available_width() - 24.).max(1.),
+        );
+        let height = warning_height(label.size().y, ui.ctx().content_rect().height());
+        egui::Panel::top(id)
+            .resizable(false)
+            .exact_size(height)
+            .frame(egui::Frame::NONE.inner_margin(12))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .min_scrolled_height(0.)
+                    .max_height((height - 24.).max(1.))
+                    .show(ui, |ui| {
+                        ui.add(egui::Label::new(label).selectable(true));
+                    });
+            });
     };
     if let Some(error) = &v.config.settings_error {
         tell(
@@ -234,4 +246,14 @@ fn daemon_frame(wait: egui::Color32, raised: egui::Color32) -> egui::Frame {
         .stroke((1., wait))
         .corner_radius(10)
         .fill(raised)
+}
+
+#[test]
+fn a_long_settings_problem_leaves_the_work_visible() {
+    assert_eq!(warning_height(16., 800.), 40.);
+    assert_eq!(warning_height(800., 800.), 240.);
+}
+
+fn warning_height(text: f32, window: f32) -> f32 {
+    (text.ceil() + 24.).min((window * 0.3).round())
 }
