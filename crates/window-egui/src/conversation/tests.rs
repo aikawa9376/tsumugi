@@ -630,8 +630,8 @@ fn press_in(
 fn a_press_beside_the_field_has_the_prompt_take_what_is_typed() {
     use tsumugi_core::{content::Area, msg::Msg};
     let tab = tsumugi_core::content::Tab::draft(tsumugi_model::EnvironmentId::default(), "/work");
-    // Just inside the card's lower edge, under all that is drawn in it.
-    let out = press_in(eframe::egui::pos2(400., 583.), |ui, draw| {
+    // The dock takes clicks right up to the bottom of the pane.
+    let out = press_in(eframe::egui::pos2(400., 597.), |ui, draw| {
         super::prompt(ui, 1, &tab, draw);
     });
     assert!(out.iter().any(|m| matches!(m, Msg::Focus(Area::Prompt))));
