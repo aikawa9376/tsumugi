@@ -203,6 +203,20 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_decodes_one_record_at_a_time_even_after_invalid_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        std::fs::write(&path, b"bad\n1\r\n\"\xff\"\n2\n3").unwrap();
+        let Tailed::Lines { mut values, .. } = Tail::default().read(&path) else {
+            panic!()
+        };
+        assert_eq!(values.next(), Some(json!(1)));
+        assert_eq!(values.next(), Some(json!("�")));
+        assert_eq!(values.next(), Some(json!(2)));
+        assert_eq!(values.next(), None);
+    }
+
+    #[test]
     fn a_long_transcript_leaves_room_only_for_its_unended_line() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.jsonl");
