@@ -84,7 +84,8 @@ drafts survive a work host restart.
 Feedback from the account `gh` uses for that repository is handed to the
 branch's session automatically. When the host cannot establish the account,
 it holds the feedback until it can check who wrote it. For other authors,
-the window and phone show that comments need your attention. Read them and
+the window and phone show that comments need your attention. In the window,
+open **Review comments** on the pull request to read the feedback and
 choose which to **Send**. The host checks that the chosen text and its
 context still match what you read. If feedback has changed or gone away,
 read the current list and choose again.
