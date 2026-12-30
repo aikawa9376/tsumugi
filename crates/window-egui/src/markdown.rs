@@ -1721,6 +1721,23 @@ mod markdown_rendering {
     }
 
     #[test]
+    fn merged_diff_tokens_keep_one_band_per_source_line() {
+        let syntax = Syntax::new("+a\n+b\n context\n-old", Some("diff".into()));
+        assert_eq!(syntax.bands, [TokenKind::Added, TokenKind::Added, TokenKind::Plain, TokenKind::Removed]);
+        let limit = Syntax::new(&"+a\n".repeat(2000), Some("diff".into()));
+        assert_eq!(limit.bands.len(), 2000);
+    }
+
+    #[test]
+    fn tasks_and_table_rows_keep_their_transcript_positions() {
+        let doc = document::parse("- [x] done\n- [ ] next\n\n|a|b|\n|-|-|\n|c|d|");
+        assert!(doc.tasks[&0] && !doc.tasks[&1]);
+        assert!(doc.spans[0].strike);
+        assert_eq!(doc.tables[&2], (0,false));
+        assert_eq!(doc.tables[&3], (1,true));
+    }
+
+    #[test]
     fn long_blocks_skip_the_lexer() {
         let syntax = Syntax::new(&"+a\n".repeat(2001), Some("diff".into()));
         assert!(syntax.tokens.is_empty());
