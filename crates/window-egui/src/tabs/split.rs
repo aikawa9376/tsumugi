@@ -106,12 +106,13 @@ pub(super) fn show(
                 }
                 start.x += space::XL + space::MD;
             }
-            paint.with_clip_rect(bar.with_max_x(close.left())).text(
+            draw.pictures.emoji.line(
+                &paint.with_clip_rect(bar.with_max_x(close.left())),
                 start,
-                egui::Align2::LEFT_CENTER,
-                crate::emoji::gapped(&title).0.as_ref(),
+                &title,
                 crate::theme::bold(13.),
                 theme.var("--text"),
+                (close.left() - start.x).max(0.),
             );
             body
         } else {
