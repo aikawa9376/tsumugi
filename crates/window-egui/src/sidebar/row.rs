@@ -4,7 +4,7 @@ use super::{
 };
 use crate::tokens::{
     height::{CARD, ENV_HEADING, LINE},
-    radius, space,
+    space,
 };
 use crate::{chrome, emoji, machines::ui as machine_ui, pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, pos2, vec2};
@@ -394,8 +394,13 @@ impl Row {
         } else {
             Color32::TRANSPARENT
         };
+        let start = if self.depth == 0 {
+            rect.left()
+        } else {
+            rect.left() + GUIDE + (self.depth - 1) as f32 * INDENT + space::XS
+        };
         painter.rect_filled(
-            rect.shrink2(vec2(
+            rect.with_min_x(start.min(rect.right())).shrink2(vec2(
                 0.,
                 if self.meta.is_some() {
                     space::MD
@@ -403,7 +408,7 @@ impl Row {
                     space::XS
                 } * 0.5,
             )),
-            radius::MD,
+            0.,
             fill,
         );
         for depth in 0..self.depth {

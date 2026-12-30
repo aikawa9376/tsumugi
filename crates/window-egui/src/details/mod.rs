@@ -124,8 +124,13 @@ impl Part for Stage {
         }
         let width = panels.layout.drawn(panels.body).1 as f32;
         let panel = egui::Panel::right("details")
+            .show_separator_line(false)
             .exact_size(width)
-            .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
+            .frame(
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(8, 0))
+                    .fill(draw.theme.var("--side")),
+            )
             .show(ui, |ui| {
                 // Keep oversized descendants out of the right panel's minimum size.
                 let rect = ui.available_rect_before_wrap();
@@ -148,13 +153,17 @@ impl Stage {
         let tab = details.drill.tab();
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
-            ui.add_space(2.);
+            crate::tabs::baseline(
+                ui,
+                ui.available_rect_before_wrap().expand2(egui::vec2(8., 0.)),
+                draw.theme,
+            );
             let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
             let strip = ScrollArea::horizontal().scroll_bar_visibility(hidden);
             strip.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
-                    ui.set_height(40.);
+                    ui.set_height(crate::tokens::height::TAB_BAR);
                     ui.add_space(2.);
                     for (i, t) in tabs.iter().enumerate() {
                         let on = i == tab;
@@ -694,24 +703,18 @@ fn sheet(ui: &mut Ui, draw: &mut Draw<'_>, tab: &d::DetailsTab, on: bool) -> egu
         0.
     };
     let text = name.as_ref().map_or(0., |n| n.size().x);
-    let size = egui::vec2(2. * pad + mark + gap + text, 32.);
+    let size = egui::vec2(2. * pad + mark + gap + text, crate::tokens::height::TAB_BAR);
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
-    if on || r.hovered() {
-        let ground = theme.var(if on { "--select" } else { "--raised" });
-        ui.painter().rect_filled(rect, 6., ground);
-    }
     if on {
-        let line = egui::Rect::from_min_size(
-            egui::pos2(rect.left(), rect.bottom() + 6.),
-            egui::vec2(rect.width(), 2.),
-        );
-        ui.painter().rect_filled(line, 0., theme.accent);
+        crate::tabs::underline(ui, rect, theme);
+    } else if r.hovered() {
+        ui.painter().rect_filled(rect, 0., theme.var("--track"));
     }
     let y = rect.center().y;
     if let Some(icon) = icon {
         let at = egui::pos2(rect.left() + pad + MARK / 2., y);
         let at = egui::Rect::from_center_size(at, egui::Vec2::splat(MARK));
-        let ink = theme.var(if on { "--text-2" } else { "--text-3" });
+        let ink = theme.var(if on { "--text" } else { "--text-3" });
         draw.pictures.icon(ui, icon, at, ink);
     }
     if let Some(name) = name {

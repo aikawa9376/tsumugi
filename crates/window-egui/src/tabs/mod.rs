@@ -5,6 +5,24 @@ use crate::{pane_router::Router, sidebar::Draw};
 use eframe::egui;
 use tsumugi_core::{content::DropAt, msg::Msg};
 
+/// Draw the common lower edge of a tab strip before painting its tabs.
+pub(crate) fn baseline(ui: &egui::Ui, rect: egui::Rect, theme: &crate::theme::Theme) {
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top() + crate::tokens::height::TAB_BAR - 0.5,
+        (1., theme.var("--divider")),
+    );
+}
+
+/// Mark the active tab inside its hit rectangle.
+pub(crate) fn underline(ui: &egui::Ui, rect: egui::Rect, theme: &crate::theme::Theme) {
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.75,
+        (1.5, theme.var("--text")),
+    );
+}
+
 #[derive(Default)]
 pub struct Tabs {
     bar: bar::Bar,

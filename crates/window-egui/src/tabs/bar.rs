@@ -18,15 +18,12 @@ use tsumugi_core::{
 };
 use tsumugi_window_shared::browser::retention;
 
-const HEIGHT: f32 = height::TAB_BAR - 2. * space::XS;
+const HEIGHT: f32 = height::TAB_BAR;
+const GROUP_GAP: f32 = 18.;
 
 /// Conversations and tools stand apart in the strip.
 fn gap(left: bool, right: bool) -> f32 {
-    if left == right {
-        space::XS
-    } else {
-        space::XL + space::XS
-    }
+    if left == right { space::XS } else { GROUP_GAP }
 }
 fn reveal_offset(offset: f32, width: f32, left: f32, right: f32) -> f32 {
     offset.max(right - width).min(left).max(0.)
@@ -137,10 +134,11 @@ impl Bar {
             .frame(
                 egui::Frame::NONE
                     .fill(draw.theme.var("--panel"))
-                    .inner_margin(egui::Margin::symmetric(8, space::XS as i8)),
+                    .inner_margin(egui::Margin::symmetric(space::BASE as i8, 0)),
             )
             .show(ui, |ui| {
                 let area = ui.available_rect_before_wrap();
+                super::baseline(ui, area.expand2(vec2(space::BASE, 0.)), draw.theme);
                 let widths: Vec<_> = self
                     .entries
                     .iter()
@@ -207,6 +205,14 @@ impl Bar {
                     ui.horizontal(|ui| {
                         let mut indicator = None;
                         for (i, entry) in self.entries.iter().enumerate() {
+                            if gaps[i] == GROUP_GAP {
+                                let x = ui.available_rect_before_wrap().left() + GROUP_GAP * 0.5;
+                                ui.painter().vline(
+                                    x,
+                                    (area.top() + space::BASE)..=(area.bottom() - space::BASE),
+                                    (1., draw.theme.var("--divider")),
+                                );
+                            }
                             ui.add_space(gaps[i]);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(widths[i], HEIGHT), Sense::hover());
@@ -272,16 +278,9 @@ impl Bar {
                             if target {
                                 *over = Some(DropAt::Tab(i));
                             }
-                            if selected || r.hovered() || (*moving && target) {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    6.,
-                                    if selected {
-                                        draw.theme.var("--select")
-                                    } else {
-                                        draw.theme.var("--raised")
-                                    },
-                                );
+                            if r.hovered() || (*moving && target) {
+                                ui.painter()
+                                    .rect_filled(rect, 0., draw.theme.var("--track"));
                             }
                             let y = rect.center().y;
                             let x = rect.left();
@@ -380,7 +379,7 @@ impl Bar {
                                 filter::rename(ui, label, edit, draw.out);
                             } else {
                                 let (font, ink) = if selected && !entry.freed {
-                                    (theme::bold(13.), ui.visuals().text_color())
+                                    (theme::bold(13.), draw.theme.var("--text"))
                                 } else {
                                     (
                                         if entry.icon == Icon::Terminal2 {
@@ -388,11 +387,7 @@ impl Bar {
                                         } else {
                                             FontId::proportional(13.)
                                         },
-                                        draw.theme.var(if r.hovered() {
-                                            "--text-2"
-                                        } else {
-                                            "--text-3"
-                                        }),
+                                        draw.theme.var("--text-3"),
                                     )
                                 };
                                 draw.pictures.emoji.line(
@@ -488,11 +483,8 @@ impl Bar {
                                 0.16,
                             );
                             let line =
-                                rect.translate(vec2(left + ui.min_rect().left() - rect.left(), 1.));
-                            ui.painter().line_segment(
-                                [line.left_bottom(), line.right_bottom()],
-                                (2., draw.theme.accent),
-                            );
+                                rect.translate(vec2(left + ui.min_rect().left() - rect.left(), 0.));
+                            super::underline(ui, line, draw.theme);
                         }
                     });
                 });

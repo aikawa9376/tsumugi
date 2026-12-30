@@ -58,25 +58,12 @@ pub fn show(ui: &mut egui::Ui, draw: &mut super::Draw<'_>) {
                     .color(draw.theme.var("--text-3")),
             )
             .font(egui::FontId::monospace(13.))
-            .frame(
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin {
-                        left: 28,
-                        right: 9,
-                        top: 5,
-                        bottom: 4,
-                    })
-                    .fill(draw.theme.var("--raised"))
-                    .corner_radius(6.)
-                    .stroke((
-                        1.,
-                        if on {
-                            draw.theme.var("--line-strong")
-                        } else {
-                            egui::Color32::TRANSPARENT
-                        },
-                    )),
-            )
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                left: 28,
+                right: 9,
+                top: 5,
+                bottom: 4,
+            }))
             .desired_width(width),
     );
     draw.pictures.icon(

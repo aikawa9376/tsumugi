@@ -392,6 +392,7 @@ mod tests {
             include_str!("pictures.rs"),
             include_str!("sidebar/mod.rs"),
             include_str!("sidebar/row.rs"),
+            include_str!("tabs/mod.rs"),
             include_str!("tabs/bar.rs"),
             include_str!("chrome/header.rs"),
             include_str!("chrome/status_bar.rs"),

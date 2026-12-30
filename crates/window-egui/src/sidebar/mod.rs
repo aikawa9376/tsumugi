@@ -303,6 +303,7 @@ impl Sidebar {
         let panels = &view.chrome.panels;
         let width = panels.layout.drawn(panels.body).0 as f32;
         let shown = egui::Panel::left("sidebar")
+            .show_separator_line(false)
             .exact_size(width)
             .frame(
                 egui::Frame::NONE
@@ -313,7 +314,6 @@ impl Sidebar {
                 ui.spacing_mut().scroll.dormant_handle_opacity = 0.22;
                 ui.spacing_mut().scroll.active_handle_opacity = 0.4;
                 ui.spacing_mut().item_spacing.y = 0.;
-                ui.add_space(12.);
                 switch(ui, panel, draw);
                 let before_selection = self.bulk_tree.clone();
                 if panel == Panel::Tree
@@ -411,9 +411,9 @@ impl Sidebar {
                         (1., draw.theme.var("--divider")),
                     );
                 }
-                ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.;
+                let filter = ui.horizontal(|ui| {
+                    ui.set_height(32.);
+                    ui.spacing_mut().item_spacing.x = space::MD;
                     filter::show(ui, draw);
                     ui.spacing_mut().item_spacing.x = 2.;
                     {
@@ -455,7 +455,17 @@ impl Sidebar {
                         draw.out.push(Msg::PickerOpen);
                     }
                 });
-                ui.add_space(12.);
+                let row = filter.response.rect.expand2(vec2(space::LG, 0.));
+                let focused = ui.memory(|m| m.has_focus(filter::find()));
+                ui.painter().hline(
+                    row.x_range(),
+                    row.bottom() - 0.5,
+                    (
+                        1.,
+                        draw.theme
+                            .var(if focused { "--accent" } else { "--divider" }),
+                    ),
+                );
                 let height = ui.available_height();
                 let waiting = panel == Panel::Tree && !self.waiting.rows.is_empty();
                 let reserved = if waiting {
@@ -518,16 +528,11 @@ impl Sidebar {
 
 /// Tree or Agents, the two halves of one control.
 fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.), Sense::hover());
-    let line = egui::Stroke::new(1., draw.theme.var("--divider"));
-    ui.painter().rect(
-        rect,
-        8.,
-        draw.theme.var("--panel"),
-        line,
-        egui::StrokeKind::Inside,
+    let (inner, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), crate::tokens::height::TAB_BAR),
+        Sense::hover(),
     );
-    let inner = rect.shrink(3.);
+    crate::tabs::baseline(ui, inner.expand2(vec2(space::LG, 0.)), draw.theme);
     let half = vec2(inner.width() * 0.5, inner.height());
     for (i, (section, label)) in [(Panel::Tree, "Tree"), (Panel::Agents, "Agents")]
         .into_iter()
@@ -538,13 +543,12 @@ fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
         let response = ui.interact(part, ui.make_persistent_id(label), Sense::click());
         crate::a11y::tab(&response, on, label);
         let (font, ink) = if on {
-            (crate::theme::bold(13.), ui.visuals().text_color())
+            (crate::theme::bold(13.), draw.theme.var("--text"))
         } else {
             (egui::FontId::proportional(13.), draw.theme.var("--text-3"))
         };
         if on {
-            ui.painter()
-                .rect_filled(part, 6., draw.theme.var("--select"));
+            crate::tabs::underline(ui, part, draw.theme);
         }
         ui.painter()
             .text(part.center(), egui::Align2::CENTER_CENTER, label, font, ink);
