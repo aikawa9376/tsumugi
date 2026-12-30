@@ -137,8 +137,31 @@ mod tests {
 
     use super::*;
 
-    /// A server that says `answer` to each request once `ready`, and how
-    /// often it was connected to.
+    /// Whether the client on `port` is this process. A work host that runs on
+    /// this machine asks each new port under a session you look at just the same.
+    #[cfg(target_os = "linux")]
+    fn own(port: u16) -> bool {
+        let local = format!(":{port:04X}");
+        let table = std::fs::read_to_string("/proc/self/net/tcp").unwrap();
+        let socket = table.lines().skip(1).find_map(|line| {
+            let mut fields = line.split_whitespace().skip(1);
+            fields.next()?.ends_with(&local).then_some(())?;
+            fields.nth(7).map(|inode| format!("socket:[{inode}]"))
+        });
+        let Some(socket) = socket else { return false };
+        std::fs::read_dir("/proc/self/fd").unwrap().any(|fd| {
+            fd.and_then(|fd| std::fs::read_link(fd.path()))
+                .is_ok_and(|link| link.as_os_str() == socket.as_str())
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn own(_: u16) -> bool {
+        true
+    }
+
+    /// A server that says `answer` to each request of this process once
+    /// `ready`, and how often this process connected to it.
     async fn server(answer: &'static str, ready: Arc<Notify>) -> (Port, Arc<AtomicUsize>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -146,7 +169,10 @@ mod tests {
         let count = asked.clone();
         tokio::spawn(async move {
             loop {
-                let (mut stream, _) = listener.accept().await.unwrap();
+                let (mut stream, client) = listener.accept().await.unwrap();
+                if !own(client.port()) {
+                    continue;
+                }
                 count.fetch_add(1, Ordering::SeqCst);
                 let ready = ready.clone();
                 tokio::spawn(async move {
