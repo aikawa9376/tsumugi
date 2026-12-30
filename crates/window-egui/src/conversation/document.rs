@@ -34,6 +34,7 @@ pub struct Document {
     pub headings: HashMap<usize, u8>,
     pub languages: HashMap<usize, String>,
     pub alerts: HashMap<usize, Alert>,
+    pub alert_heads: HashSet<usize>,
     pub tasks: HashMap<usize, bool>,
     pub tables: HashMap<usize, (usize, bool)>,
     pub spans: Vec<Span>,
@@ -184,6 +185,9 @@ pub fn parse(source: &str) -> Document {
                 if quote == 0
                     && let Some((start, alert)) = alert_start.take()
                 {
+                    if start < doc.rows.len() {
+                        doc.alert_heads.insert(start);
+                    }
                     for row in start..doc.rows.len() {
                         doc.alerts.insert(row, alert);
                     }

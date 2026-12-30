@@ -1,5 +1,6 @@
 use super::document::{self, Point, Style};
 use super::rows;
+use crate::markdown::{self as md, Syntax};
 use crate::tokens::{height, radius, space};
 use crate::{
     diagrams::{self, Kind as DiagramKind, Picture as DiagramPicture, State as DiagramState},
@@ -104,21 +105,19 @@ pub(super) fn prefix(before: usize, index: usize) -> f32 {
 }
 
 const PAD: f32 = space::BASE + space::XS;
-const COPY_HEIGHT: f32 = 26.;
-
-/// The room above and below a block.
-fn markdown_spacing(style: Style, list: bool) -> (f32, f32) {
-    if style == Style::Code {
-        return (COPY_HEIGHT + PAD, PAD + space::LG);
+/// Reserve the painted margins in the scroll and selection layout.
+fn markdown_spacing(style: Style, list: bool, level: u8) -> (f32, f32) {
+    let gap = if list { space::MD } else { 9. };
+    match style {
+        Style::Code => (md::HEADER + md::CODE_Y, md::CODE_Y + space::LG),
+        Style::Heading => {
+            let h = md::heading(level);
+            (BODY * h.above, h.below + gap)
+        }
+        Style::Table => (7., 7.),
+        Style::Rule => (12., 12.),
+        _ => (0., gap),
     }
-    (
-        if style == Style::Heading {
-            space::LG + space::XS
-        } else {
-            0.
-        },
-        if list { space::MD } else { 9. },
-    )
 }
 
 /// The size of what is written, as the other window has it.
@@ -226,11 +225,21 @@ enum Card {
     },
 }
 
+#[derive(Default)]
+enum Decoration {
+    #[default]
+    None,
+    Divider(f32),
+    Quote(Option<md::Alert>, bool, f32),
+    Task(bool),
+    Table(usize, bool, f32),
+}
+
 struct Run {
     links: super::inline::Links,
     /// The grounds of its pieces of code, a rectangle for each line of one.
     chips: Vec<Rect>,
-    code: Option<String>,
+    code: Option<(String, Syntax)>,
     graphic: Option<BlockGraphic>,
     formulas: Vec<super::inline::InlineFormula>,
     failures: Vec<super::inline::InlineFailure>,
@@ -238,7 +247,8 @@ struct Run {
     galley: Arc<Galley>,
     bytes: Vec<usize>,
     pictures: Vec<Option<char>>,
-    shaded: bool,
+    heading: Option<u8>,
+    decoration: Decoration,
     diff: DiffBand,
     muted: bool,
     error_label: bool,
@@ -700,25 +710,26 @@ impl View {
                                 galley,
                                 bytes: vec![range.start, range.end],
                                 pictures: Vec::new(),
-                                shaded: false,
+                                heading: None,
+                                decoration: Decoration::None,
                                 diff: DiffBand::None,
                                 muted: false,
                                 error_label: false,
                                 indented: inset_x,
                             });
                             y += (fitted.y + 16.).max(28.)
-                                + markdown_spacing(style, list.is_some()).1;
+                                + markdown_spacing(style, list.is_some(), 1).1;
                             continue;
                         }
                         DiagramState::Pending | DiagramState::Failed(_) => {
-                            y += COPY_HEIGHT + PAD;
+                            y += md::HEADER + md::CODE_Y;
                             let laid = self.inline.layout_with_math(
                                 ui,
                                 line,
                                 range.start,
                                 &doc.spans,
                                 FontId::monospace(14.),
-                                (column - 2. * PAD).max(1.),
+                                (column - 2. * md::CODE_X).max(1.),
                                 None,
                             );
                             let graphic = match state {
@@ -732,15 +743,16 @@ impl View {
                             runs.push(Run {
                                 links: laid.links,
                                 chips: Vec::new(),
-                                code: Some(line.to_owned()),
+                                code: Some((line.to_owned(), Syntax::default())),
                                 graphic,
                                 formulas: Vec::new(),
                                 failures: Vec::new(),
-                                pos: pos2(inset_x + hang + PAD, y),
+                                pos: pos2(inset_x + hang + md::CODE_X, y),
                                 galley: laid.galley,
                                 bytes: laid.bytes,
                                 pictures: laid.pictures,
-                                shaded: true,
+                                heading: None,
+                                decoration: Decoration::None,
                                 diff: DiffBand::None,
                                 muted: false,
                                 error_label: false,
@@ -751,9 +763,31 @@ impl View {
                         }
                     }
                 }
-                let (before, after) = markdown_spacing(style, list.is_some());
+                let level = doc.headings.get(&row_idx).copied().unwrap_or(1);
+                let heading = md::heading(level);
+                let alert = doc.alerts.get(&row_idx).copied();
+                let first = doc.alert_heads.contains(&row_idx);
+                let table = doc.tables.get(&row_idx).copied();
+                let task = doc.tasks.get(&row_idx).copied();
+                let (before, mut after) = markdown_spacing(style, list.is_some(), level);
                 y += before;
-                let pad = if style == Style::Code { PAD } else { 0. };
+                if first {
+                    y += md::ALERT_TOP;
+                }
+                if alert.is_some() {
+                    after += md::ALERT_BOTTOM;
+                }
+                let quoted = style == Style::Quote || alert.is_some();
+                let inset_x = inset_x + if quoted { md::QUOTE_X } else { 0. };
+                let width = width
+                    - if quoted { md::QUOTE_X } else { 0. }
+                    - if alert.is_some() { 12. } else { 0. };
+                let pad = match style {
+                    Style::Code => md::CODE_X,
+                    Style::Table => 12.,
+                    _ => 0.,
+                };
+                let row_start = runs.len();
                 let diff = match style {
                     Style::DiffAdded => DiffBand::Added,
                     Style::DiffRemoved => DiffBand::Removed,
@@ -780,7 +814,8 @@ impl View {
                         }
                         _ if matches!(asked, Some((AskedRow::Text, _))) => theme::bold(14.),
                         _ if step == Some(Step::Doing) => theme::bold(13.),
-                        Style::Heading => theme::bold(21.),
+                        Style::Heading => theme::bold(BODY * heading.scale),
+                        Style::Table if table.is_some_and(|(n, _)| n == 0) => theme::bold(BODY),
                         Style::Code => FontId::monospace(13.5),
                         Style::DiffAdded
                         | Style::DiffRemoved
@@ -805,15 +840,33 @@ impl View {
                             | Style::DiffGap
                     ))
                     .then_some(palette);
-                    let laid = self.inline.layout_with_math(
-                        ui,
-                        cell,
-                        start,
-                        &doc.spans,
-                        font,
-                        (column - PAD - pad).max(1.),
-                        math_palette,
-                    );
+                    let room = (column - if pad > 0. { 2. * pad } else { PAD }).max(1.);
+                    let mut code = None;
+                    let laid = if style == Style::Code {
+                        let syntax = Syntax::new(cell, doc.languages.get(&row_idx).cloned());
+                        let galley = syntax.layout(ui, cell, BODY, room, &self.inline.syntax);
+                        code = Some((cell.to_owned(), syntax));
+                        super::inline::LaidOut {
+                            galley,
+                            bytes: bytes(cell, start),
+                            pictures: emoji::gapped(cell).1,
+                            links: vec![],
+                            codes: vec![],
+                            formulas: vec![],
+                            failures: vec![],
+                            has_math: false,
+                        }
+                    } else {
+                        self.inline.layout_with_math(
+                            ui,
+                            cell,
+                            start,
+                            &doc.spans,
+                            font,
+                            room,
+                            math_palette,
+                        )
+                    };
                     has_diagrams |= laid.has_math;
                     start += cell.len();
                     // The tab between two cells; a mark runs on into its text.
@@ -844,7 +897,7 @@ impl View {
                     runs.push(Run {
                         links: laid.links,
                         chips,
-                        code: matches!(style, Style::Code).then(|| cell.to_owned()),
+                        code,
                         graphic: None,
                         formulas: laid.formulas,
                         failures: laid.failures,
@@ -852,12 +905,32 @@ impl View {
                         pos,
                         bytes: laid.bytes,
                         pictures: laid.pictures,
-                        shaded: matches!(style, Style::Table | Style::Code | Style::Quote),
+                        heading: None,
+                        decoration: Decoration::None,
                         diff,
                         muted,
                         error_label,
                         indented: inset_x,
                     });
+                }
+                if style == Style::Rule {
+                    height = 1.;
+                }
+                if let Some(run) = runs.get_mut(row_start) {
+                    run.heading = (style == Style::Heading).then_some(level);
+                    run.decoration = if let Some(done) = task {
+                        Decoration::Task(done)
+                    } else if let Some((row, last)) = table {
+                        Decoration::Table(row, last, height)
+                    } else if quoted {
+                        Decoration::Quote(alert, first, height)
+                    } else if style == Style::Rule {
+                        Decoration::Divider(0.)
+                    } else if style == Style::Heading && heading.below > 0. {
+                        Decoration::Divider(height + heading.below - 1.)
+                    } else {
+                        Decoration::None
+                    };
                 }
                 let gap = if let Some((row, _)) = asked {
                     match row {
@@ -2073,7 +2146,7 @@ impl View {
                 Card::None => left + width,
                 _ => left + width - 12.,
             };
-            for r in &l.runs {
+            for (run_index, r) in l.runs.iter().enumerate() {
                 let origin = (((r.pos + origin).to_vec2() * scale).round() / scale).to_pos2();
                 if let Some(BlockGraphic::Ready {
                     picture,
@@ -2134,6 +2207,56 @@ impl View {
                     continue;
                 }
                 let rect = Rect::from_min_size(origin, r.galley.size());
+                match r.decoration {
+                    Decoration::Divider(offset) => {
+                        painter.hline(
+                            origin.x..=right_edge,
+                            origin.y + offset,
+                            (1., draw.theme.var("--divider")),
+                        );
+                        if offset == 0. {
+                            continue;
+                        }
+                    }
+                    Decoration::Quote(alert, first, height) => {
+                        let min =
+                            origin - vec2(md::QUOTE_X, if first { md::ALERT_TOP } else { 0. });
+                        let max = pos2(
+                            right_edge,
+                            origin.y
+                                + height
+                                + if alert.is_some() {
+                                    md::ALERT_BOTTOM
+                                } else {
+                                    0.
+                                },
+                        );
+                        let ground = ui.painter().add(Shape::Noop);
+                        md::quote(ui, Rect::from_min_max(min, max), alert, first, ground, draw);
+                    }
+                    Decoration::Task(done) => {
+                        md::checkbox(ui, pos2(rect.right() - 7., rect.center().y), done, draw);
+                        continue;
+                    }
+                    Decoration::Table(row, last, height) => {
+                        let rect = Rect::from_min_max(
+                            origin - vec2(12., 7.),
+                            pos2(right_edge, origin.y + height + 7.),
+                        );
+                        let ground = painter.add(Shape::Noop);
+                        md::table_row(&painter, ground, rect, row, last, draw.theme);
+                        let line = (1., draw.theme.var("--divider"));
+                        painter.vline(rect.left(), rect.y_range(), line);
+                        painter.vline(rect.right(), rect.y_range(), line);
+                        if row == 0 {
+                            painter.hline(rect.x_range(), rect.top(), line);
+                        }
+                        if last {
+                            painter.hline(rect.x_range(), rect.bottom(), line);
+                        }
+                    }
+                    Decoration::None => {}
+                }
                 if r.diff != DiffBand::None {
                     let band = Rect::from_min_max(
                         pos2(left + r.indented - 4., rect.top() - 1.),
@@ -2151,27 +2274,22 @@ impl View {
                         }
                         DiffBand::Gap | DiffBand::None => {}
                     }
-                } else if let Some(code) = &r.code {
-                    let mut block = rect.expand(PAD);
-                    block.min.y -= COPY_HEIGHT;
+                } else if let Some((code, syntax)) = &r.code {
+                    let mut block = rect.expand2(vec2(md::CODE_X, md::CODE_Y));
+                    block.min.y -= md::HEADER;
                     block.max.x = right_edge;
                     if matches!(r.graphic, Some(BlockGraphic::Failed { .. })) {
                         block.max.y += 20.;
                     }
-                    painter.rect_filled(block, radius::MD, draw.theme.var("--raised"));
-                    let button =
-                        Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
-                    if ui
-                        .put(
-                            button,
-                            Button::new(RichText::new("Copy").size(12.).color(draw.theme.quiet))
-                                .frame(false)
-                                .corner_radius(6),
-                        )
-                        .clicked()
-                    {
-                        ui.copy_text(code.clone())
-                    }
+                    md::code_frame(
+                        ui,
+                        ui.id().with(("copy", index, run_index)),
+                        block,
+                        code,
+                        syntax,
+                        &r.galley,
+                        draw.theme,
+                    );
                     if let Some(BlockGraphic::Failed { note, label }) = &r.graphic {
                         let note_text = format!("{label} not rendered: {note}");
                         let note_galley = theme::line(
@@ -2187,17 +2305,9 @@ impl View {
                             draw.theme.quiet,
                         );
                     }
-                } else if r.shaded {
-                    painter.rect_filled(rect.expand(3.), 3, draw.theme.var("--surface-faint"));
                 }
                 for chip in &r.chips {
-                    painter.rect(
-                        chip.translate(origin.to_vec2()),
-                        5,
-                        draw.theme.var("--raised"),
-                        (1., draw.theme.var("--line-strong")),
-                        eframe::egui::StrokeKind::Inside,
-                    );
+                    md::chip(&painter, chip.translate(origin.to_vec2()), draw.theme);
                 }
                 if !r.links.is_empty()
                     && let Some(p) = ui.pointer_hover_pos().filter(|p| rect.contains(*p))
@@ -2303,7 +2413,11 @@ impl View {
                     DiffBand::Removed => draw.theme.var("--fail"),
                     DiffBand::Gap => draw.theme.quiet,
                     DiffBand::Same | DiffBand::None => {
-                        if r.error_label {
+                        if let Some(level) = r.heading {
+                            draw.theme.var(md::heading(level).color)
+                        } else if matches!(r.decoration, Decoration::Quote(None, ..)) {
+                            draw.theme.var("--text-2")
+                        } else if r.error_label {
                             draw.theme.var("--fail")
                         } else if r.muted {
                             draw.theme.var("--text-2")
@@ -2477,9 +2591,12 @@ mod chip_tests {
 
     #[test]
     fn markdown_spacing_reserves_code_padding_and_copy_control() {
-        assert_eq!(markdown_spacing(Style::Code, false), (36., 22.));
-        assert_eq!(markdown_spacing(Style::Heading, false), (BODY * 1.4, 16.));
-        assert_eq!(markdown_spacing(Style::Code, true), (36., 22.));
+        assert_eq!(markdown_spacing(Style::Code, false, 1), (36., 22.));
+        assert_eq!(
+            markdown_spacing(Style::Heading, false, 1),
+            (BODY * 1.4, 16.)
+        );
+        assert_eq!(markdown_spacing(Style::Code, true, 1), (36., 22.));
     }
 
     #[test]
