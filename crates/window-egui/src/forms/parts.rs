@@ -84,7 +84,7 @@ impl<'a> Sheet<'a> {
                 ui.horizontal(|ui| {
                     let cross = 26.;
                     let title = RichText::new(self.title).font(theme::bold(16.));
-                    let width = ui.available_width() - cross - 8.;
+                    let width = (ui.available_width() - cross - 8.).max(0.);
                     ui.allocate_ui(vec2(width, cross), |ui| {
                         ui.set_min_width(width);
                         ui.add(egui::Label::new(title).truncate());
@@ -119,7 +119,7 @@ pub fn section(ui: &mut Ui, theme: &Theme, title: &str) {
     ui.label(
         RichText::new(title)
             .font(theme::bold(13.))
-            .color(theme.var("--text-2")),
+            .color(theme.var("--text")),
     );
     ui.add_space(2.);
 }
@@ -142,26 +142,36 @@ pub fn row<R>(
     says: &str,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let width = ui.available_width();
-    let shown = ui.horizontal(|ui| {
-        let left = (width * 0.55).floor();
-        ui.allocate_ui(vec2(left, 0.), |ui| {
-            ui.set_width(left);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 1.;
-                ui.label(RichText::new(label).size(13.));
-                if !says.is_empty() {
-                    note(ui, theme, says);
+    egui::Frame::NONE
+        .fill(theme.var("--panel"))
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            let narrow = ui.ctx().content_rect().width() <= 760. || width < 496.;
+            let caption = |ui: &mut Ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(if narrow { width } else { width - 276. });
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    ui.label(RichText::new(label).size(13.).color(theme.var("--text")));
+                    if !says.is_empty() {
+                        note(ui, theme, says);
+                    }
+                });
+            };
+            if narrow {
+                caption(ui);
+            }
+            ui.horizontal(|ui| {
+                if !narrow {
+                    caption(ui);
+                    ui.add_space(8.);
                 }
-            });
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            control(ui)
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), control)
+                    .inner
+            })
+            .inner
         })
         .inner
-    });
-    ui.add_space(8.);
-    shown.inner
 }
 
 pub fn boxed(theme: &Theme) -> egui::Frame {
@@ -292,6 +302,7 @@ pub fn choice<R>(
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = 32.;
         ui.spacing_mut().button_padding.x = 8.;
+        ui.spacing_mut().icon_width = 10.;
         let widgets = &mut ui.visuals_mut().widgets;
         for state in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
             state.weak_bg_fill = theme.var("--raised");
@@ -305,7 +316,8 @@ pub fn choice<R>(
         closed.bg_stroke = (1., theme.var("--line-strong")).into();
         egui::ComboBox::from_id_salt(id)
             .selected_text(RichText::new(text).size(13.))
-            .width(width)
+            .width(width.min(ui.available_width()))
+            .truncate()
             .height(240.)
             .icon(|ui, rect, _, _| {
                 let c = rect.center();
@@ -710,10 +722,6 @@ impl Default for Timing {
 }
 
 impl Timing {
-    fn content_width(&self, room: f32) -> f32 {
-        (self.width.min(room - 32.) - 34.).max(0.)
-    }
-
     /// Draws its fields, and answers the cadence and time zone they name.
     pub fn show(
         &mut self,

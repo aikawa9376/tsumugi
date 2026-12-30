@@ -538,7 +538,7 @@ impl Keys {
                     };
                     ui.horizontal(|ui| {
                         let row = format!("{keys}   {}  ({action}){mark}", label(action));
-                        if crate::forms::parts::option(ui,theme,false, row).clicked() {
+                        if parts::option(ui, theme, false, row).clicked() {
                             self.form = Some(Form::Area {
                                 ctx,
                                 was: Some(keys.clone()),

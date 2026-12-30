@@ -301,7 +301,12 @@ impl Sheet {
                 let words =
                     format!("{again}On {name}, type this code beside this computer's request.");
                 parts::note(ui, theme, &words);
-                ui.label(RichText::new(code.to_string()).monospace().size(32.));
+                ui.label(
+                    RichText::new(code.to_string())
+                        .monospace()
+                        .size(24.)
+                        .strong(),
+                );
             }
             Some(PairingStep::NotAccepting) => {
                 let words = format!(

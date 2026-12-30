@@ -159,7 +159,7 @@ impl<'d> Cx<'_, 'd> {
     ) {
         let theme = self.theme();
         parts::row(ui, theme, label, says, |ui| {
-            self.input(ui, label, current, lines, hint, 240., set)
+            self.input(ui, label, current, lines, hint, 260., set)
         });
     }
 
