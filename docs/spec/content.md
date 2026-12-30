@@ -111,7 +111,7 @@ Messages delivered through Antigravity notifications appear in the conversation
 even alongside a prompt. Notifications never count as user turns or supply
 the first prompt for a conversation title.
 
-The conversation shows the user's words, as bubbles, and the assistant's
+The conversation shows the user's words and the assistant's
 replies, without injected instructions or the tags an agent wraps pasted text
 in. All replies addressed to the user
 remain visible, including progress reports. What Claude Code says before a
@@ -141,8 +141,8 @@ summary. Choose *Show more* to read the rest of a long message. Older
 windows and phones show these cards as notices folded with the calls.
 Other background task notices still fold with the calls.
 What the user typed while a turn ran, which Claude Code takes in once the
-turn reaches a point to, is the user's own message as well: it shows as a
-bubble where it was taken in, in order with the rest.
+turn reaches a point to, is the user's own message as well. It appears
+where it was taken in, in order with the rest.
 A question the assistant asks shows as a card of numbered options, which
 keeps the answer given once it is answered. Claude Code, Codex, Antigravity and
 OpenCode each ask through a question tool of their own, and a question of any
