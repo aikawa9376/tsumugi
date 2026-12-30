@@ -30,6 +30,7 @@ const NOT_YET: &str = "Not in this window yet: use the old Tsumugi window for it
 
 #[derive(Default)]
 pub struct State {
+    pub metrics: crate::metrics::Frames,
     pub editors: crate::conversation::Editors,
     pub recalls: std::cell::Cell<Vec<crate::conversation::Recall>>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
@@ -380,6 +381,9 @@ impl State {
     }
 
     pub fn dispatch(&mut self, mut msg: Msg) {
+        let timing = crate::DESKTOP
+            .get()
+            .and_then(|_| tsumugi_window_shared::metrics::Start::new(&msg, &self.view));
         if !matches!(
             &msg,
             Msg::WindowMoveOver { .. } | Msg::WindowDragMove(_) | Msg::RenameText { .. }
@@ -407,6 +411,7 @@ impl State {
         let from_host = matches!(msg, Msg::Host { .. });
         let paired = matches!(msg, Msg::AddingPaired);
         let effects = step(&mut self.view, msg);
+        let measurement = timing.and_then(|start| start.measure(&self.view, &effects));
         if from_host {
             self.keep_preferences();
         }
@@ -645,6 +650,9 @@ impl State {
         }
         if self.put_away_unseen() || asked && missing {
             self.dispatch(Msg::Notice(NOT_YET.into()));
+        }
+        if let Some(measurement) = measurement {
+            self.metrics.pending.push(measurement.handled());
         }
     }
 

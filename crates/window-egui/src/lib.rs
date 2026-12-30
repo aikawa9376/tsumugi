@@ -28,6 +28,7 @@ mod forms;
 mod issues;
 mod machines;
 mod markdown;
+mod metrics;
 mod options;
 mod pane_router;
 mod part;
@@ -228,6 +229,7 @@ impl eframe::App for App {
         if self.demo.is_some() {
             return;
         }
+        self.state.metrics.update(ctx);
         self.state.receive();
         self.state.timers(ctx);
         self.state.publish();
@@ -241,6 +243,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let begin = Instant::now();
+        let drawn = self.state.metrics.pending.len();
         if let Some(seconds) = self.options.seconds {
             let left = seconds.saturating_sub(self.start.elapsed());
             if left.is_zero() {
@@ -268,6 +271,10 @@ impl eframe::App for App {
             return;
         }
         let end = Instant::now();
+        if !self.state.metrics.pending.is_empty() {
+            self.state.metrics.submitted(drawn);
+            ui.ctx().request_repaint();
+        }
         if let Some(log) = &mut self.options.log {
             if self.first {
                 let _ = writeln!(log, "first_frame_us={}", (end - self.start).as_micros());

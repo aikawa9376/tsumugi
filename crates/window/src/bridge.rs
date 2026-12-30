@@ -485,7 +485,7 @@ impl AppCtx {
         as_from(self.scope, || {
             self.run(effects);
             if let Some(m) = measurement {
-                m.after_dispatch();
+                crate::metrics::after_dispatch(m);
             }
         });
     }

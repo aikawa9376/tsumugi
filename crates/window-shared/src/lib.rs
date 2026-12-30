@@ -22,6 +22,7 @@ pub mod link;
 pub mod logins;
 pub mod mcp;
 pub mod menu_bar;
+pub mod metrics;
 pub mod model_pick;
 pub mod neovim;
 pub mod obsidian;
