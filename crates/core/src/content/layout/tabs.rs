@@ -941,7 +941,7 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
     /// `thing` and taking the focus.
     pub fn split(&mut self, axis: Axis, thing: T) {
         // What is only previewed goes beside the tab its preview covers.
-        if !self.tabs.is_empty() && self.previewing() && self.focused() == Some(&thing) {
+        if self.previewing() && self.focused() == Some(&thing) {
             self.preview = None;
         } else {
             self.promote_preview();
