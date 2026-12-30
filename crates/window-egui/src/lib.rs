@@ -356,9 +356,14 @@ fn kept(name: &str, preview: &str) -> std::path::PathBuf {
     }
 }
 
+/// What the desktop knows every window of this program by.
+fn app_id(desktop: bool) -> &'static str {
+    if desktop { "tsumugi" } else { "tsumugi-egui" }
+}
+
 fn viewport(desktop: bool) -> egui::ViewportBuilder {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_app_id(if desktop { "tsumugi" } else { "tsumugi-egui" })
+        .with_app_id(app_id(desktop))
         .with_decorations(!desktop || !cfg!(target_os = "linux"))
         .with_title(title(0))
         .with_inner_size(if desktop {
@@ -387,7 +392,7 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     eframe::run_native(
-        if desktop { "tsumugi" } else { "tsumugi-egui" },
+        app_id(desktop),
         native,
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;

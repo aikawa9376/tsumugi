@@ -212,7 +212,7 @@ impl Window {
         let title = format!("Settings · {}", draw.state.name(&self.env));
         let builder = egui::ViewportBuilder::default()
             .with_title(title.clone())
-            .with_app_id("tsumugi-egui")
+            .with_app_id(crate::app_id(crate::DESKTOP.get().is_some()))
             .with_inner_size([820., 580.])
             .with_min_inner_size([640., 420.])
             .with_maximize_button(false)
