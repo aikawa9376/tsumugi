@@ -181,7 +181,7 @@ impl Queues {
         if self.claimed.contains(session) {
             return Err("This queue is already being delivered".into());
         }
-        let gone = "This message is no longer waiting";
+        let gone = "This message was already sent or is no longer waiting";
         let waiting = self.waiting.get_mut(session).ok_or(gone)?;
         let index = waiting
             .prompts
@@ -200,6 +200,18 @@ impl Queues {
         self.claim(session);
         self.leaving.insert(session.into(), cut.clone());
         Ok(cut)
+    }
+
+    fn withdraw(&mut self, session: &str, item: u64) -> Result<Prompt, String> {
+        let cut = self.cut(session, item)?;
+        // A side chat stays on disk until confirmed. Here the save itself confirms removal.
+        self.leaving.remove(session);
+        self.release(session);
+        if let Err(error) = self.keep() {
+            put_back(&mut self.waiting, session, cut);
+            return Err(error);
+        }
+        Ok(cut.prompt)
     }
 
     fn finish(&mut self, session: &str, started: bool) {
@@ -447,6 +459,11 @@ fn with<T>(work: impl FnOnce(&mut Queues) -> T) -> T {
 /// What waits here for `session`, oldest first.
 pub(crate) fn listed(session: &str) -> (Vec<String>, Vec<u64>) {
     with(|q| (q.listed(session), q.ids(session)))
+}
+
+pub(crate) fn withdraw(session: &str, item: u64) -> Result<Answer, String> {
+    let Prompt { text, images, .. } = with(|q| q.withdraw(session, item))?;
+    Ok(Answer::QueuedTaken { text, images })
 }
 
 pub(crate) async fn side_chat(

@@ -237,6 +237,7 @@ pub fn label(request: &Request) -> String {
             Ask::StartBotSideChat { .. } | Ask::StartBotSideChatFromQueued { .. } => {
                 "Start side chat".into()
             }
+            Ask::TakeQueued { .. } => "Remove queued message".into(),
             Ask::SendQueuedNow { .. } => "Send queued messages now".into(),
             Ask::AnswerQuestion { .. } | Ask::AnswerQuestions { .. } => "Answer a question".into(),
             Ask::StartTerminal(start) => format!("Open terminal: {}", start.name),

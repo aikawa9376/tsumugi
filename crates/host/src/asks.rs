@@ -464,6 +464,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             images,
             wait,
         } => crate::queue::submit(&session, agent, &text, &images, wait).await,
+        Ask::TakeQueued { session, item } => crate::queue::withdraw(&session, item),
         Ask::SendQueuedNow { session, agent } => send_queued_now(&session, agent).await,
         Ask::AnswerQuestion {
             session,
