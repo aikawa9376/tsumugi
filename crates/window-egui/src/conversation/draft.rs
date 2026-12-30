@@ -1,7 +1,7 @@
 //! A session not started yet: where it starts and what it starts as. The
 //! prompt written below starts it.
 use crate::{client::State, sidebar::Draw};
-use eframe::egui::{self, ComboBox, Rect, RichText};
+use eframe::egui::{self, Rect, RichText};
 use std::sync::mpsc;
 use tsumugi_core::{
     content::{Tab, fresh_name, label_from},
@@ -32,10 +32,7 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
     let current = tsumugi_core::content::profile_of(view, Some(tab));
     let offered = profiles::offered(settings);
     let width = body.width().min(400.);
-    let place = Rect::from_center_size(
-        body.center() - egui::vec2(0., body.height() * 0.08),
-        egui::vec2(width, 294.),
-    );
+    let place = Rect::from_center_size(body.center(), egui::vec2(width, 350.));
     let mut form = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("draft")
@@ -50,9 +47,16 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
         mark,
         draw.theme.var("--text-3"),
     );
-    form.label(RichText::new("New session").font(crate::theme::bold(20.)));
-    form.colored_label(draw.theme.quiet, short(worktree, &view.picker.home));
-    form.add_space(12.);
+    form.spacing_mut().item_spacing.y = 4.;
+    form.add_space(6.);
+    form.label(RichText::new("New session").font(crate::theme::bold(16.)));
+    form.label(
+        RichText::new(short(worktree, &view.picker.home))
+            .monospace()
+            .size(12.)
+            .color(draw.theme.var("--text-3")),
+    );
+    form.add_space(14.);
     let label = offered
         .iter()
         .find(|p| p.id == current)
@@ -68,49 +72,89 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
         .corner_radius(10)
         .inner_margin(16.)
         .show(&mut form, |ui| {
+            let field_width = (width - 134.).max(60.);
+            ui.set_width((width - 34.).max(1.));
             egui::Grid::new("launch-options")
                 .num_columns(2)
                 .spacing(egui::vec2(16., 8.))
                 .show(ui, |ui| {
-                    ui.colored_label(theme.var("--text-2"), "Agent setup");
-                    ComboBox::from_id_salt(("draft-profile", tab))
-                        .width(228.)
-                        .selected_text(label)
-                        .show_ui(ui, |ui| {
-                            for profile in &offered {
-                                let on = profile.id == current;
-                                if ui
-                                    .selectable_label(on, profiles::offered_as(profile))
-                                    .clicked()
-                                {
-                                    draw.out.push(Msg::DraftProfile {
-                                        tab: Some(tab.clone()),
-                                        profile: profile.id.clone(),
-                                    });
-                                }
+                    ui.label(
+                        RichText::new("Agent setup")
+                            .size(12.)
+                            .color(theme.var("--text-3")),
+                    );
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(field_width, 32.),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if let Some(keys) = view.chrome.keymap.keys_for(
+                                tsumugi_core::keymap::Context::Draft,
+                                &tsumugi_core::actions::Action::SessionProfileNext,
+                            ) {
+                                crate::theme::keycap(ui, &keys, theme);
                             }
-                        });
+                            let field_width = ui.available_width().max(60.);
+                            let choice_id = ui.make_persistent_id(("draft-profile", tab));
+                            crate::forms::parts::choice(
+                                ui,
+                                theme,
+                                choice_id,
+                                &label,
+                                field_width,
+                                |ui| {
+                                    for profile in &offered {
+                                        if super::complete::option(
+                                            ui,
+                                            theme,
+                                            &profiles::offered_as(profile),
+                                            profile.id == current,
+                                        ) {
+                                            ui.close();
+                                            draw.out.push(Msg::DraftProfile {
+                                                tab: Some(tab.clone()),
+                                                profile: profile.id.clone(),
+                                            });
+                                        }
+                                    }
+                                },
+                            );
+                        },
+                    );
                     ui.end_row();
-                    options(ui, draw, tab, &current);
+                    options(ui, draw, tab, &current, field_width);
                 });
         });
-    form.add_space(8.);
+    form.add_space(12.);
     egui::Grid::new("launch-hints")
         .spacing(egui::vec2(12., 6.))
         .show(&mut form, |ui| {
             if let Some(keys) = send {
                 crate::theme::keycap(ui, &keys, theme);
-                ui.weak("Send the prompt written below");
+                ui.label(
+                    RichText::new("Send the prompt written below")
+                        .size(12.)
+                        .color(theme.var("--text-3")),
+                );
                 ui.end_row();
             }
             crate::theme::keycap(ui, "name: …", theme);
-            ui.weak("As its first line, names the session");
+            ui.label(
+                RichText::new("As its first line, names the session")
+                    .size(12.)
+                    .color(theme.var("--text-3")),
+            );
             ui.end_row();
         });
 }
 
 /// The model, effort and permissions it starts with, those `profile` offers.
-fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileId) {
+fn options(
+    ui: &mut egui::Ui,
+    draw: &mut Draw<'_>,
+    tab: &Tab,
+    profile: &ProfileId,
+    field_width: f32,
+) {
     let view = &draw.state.view;
     let catalog = view
         .hosts
@@ -129,18 +173,21 @@ fn options(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, profile: &ProfileI
         }
     };
     let choose = |ui: &mut egui::Ui, title: &str, said: String, list: &[(String, String)]| {
-        ui.colored_label(draw.theme.var("--text-2"), title);
+        ui.label(
+            RichText::new(title)
+                .size(12.)
+                .color(draw.theme.var("--text-3")),
+        );
         let mut picked = None;
-        ComboBox::from_id_salt((title, tab))
-            .width(228.)
-            .selected_text(&said)
-            .show_ui(ui, |ui| {
-                for (value, name) in list {
-                    if ui.selectable_label(*name == said, name).clicked() {
-                        picked = Some(value.clone());
-                    }
+        let choice_id = ui.make_persistent_id((title, tab));
+        crate::forms::parts::choice(ui, draw.theme, choice_id, &said, field_width, |ui| {
+            for (value, name) in list {
+                if super::complete::option(ui, draw.theme, name, *name == said) {
+                    picked = Some(value.clone());
+                    ui.close();
                 }
-            });
+            }
+        });
         ui.end_row();
         picked
     };

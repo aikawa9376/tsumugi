@@ -192,7 +192,7 @@ impl crate::pane_router::Pane for Pane {
                 } else {
                     "Console"
                 };
-                if ui.button(label).clicked() {
+                if crate::forms::parts::compact(ui,draw.theme,label,true).clicked() {
                     draw.out.push(Msg::SessionConversation {
                         tab: tab.clone(),
                         shown: false,
@@ -375,7 +375,9 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
         ui.shrink_clip_rect(above);
         editor.queue(&mut ui, draw, tab, queue);
     }
-    let inside = below.shrink2(egui::vec2(14., 8.));
+    let inside = below
+        .shrink2(egui::vec2(14., 8.))
+        .translate(egui::vec2(0., 2.));
     let mut fields = bottom.new_child(egui::UiBuilder::new().max_rect(inside));
     fields.shrink_clip_rect(inside);
     egui::ScrollArea::vertical()

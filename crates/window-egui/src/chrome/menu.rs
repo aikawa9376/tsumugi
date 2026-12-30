@@ -149,11 +149,11 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     );
                     draw.pictures.icon(ui, icon, mark, theme.var("--text-3"));
                 }
-                let left = line.left() + PAD + 26.;
+                let left = line.left() + PAD + 24.;
                 let label = crate::theme::line(
                     &painter,
                     entry.label,
-                    FontId::proportional(14.),
+                    FontId::proportional(13.),
                     ui.visuals().text_color(),
                     right - left,
                 );

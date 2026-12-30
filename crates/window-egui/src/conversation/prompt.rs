@@ -295,7 +295,7 @@ impl Editor {
             });
             self.menu
                 .refresh(&self.text, hosts.work(env), &place, agent, state.revision);
-            self.menu.show(ui, &mut self.text, field);
+            self.menu.show(ui, &mut self.text, field, draw.theme);
         }
         let response = ui.add_enabled(
             !busy,
@@ -773,9 +773,9 @@ impl Card {
             for (at, q) in read.questions.iter().enumerate() {
                 if !q.header.is_empty() {
                     ui.label(
-                        RichText::new(q.header.as_str())
-                            .font(theme::bold(12.))
-                            .color(theme.var("--text-2")),
+                        RichText::new(q.header.to_uppercase())
+                            .size(11.)
+                            .color(theme.var("--text-3")),
                     );
                 }
                 if !q.text.is_empty() {
@@ -811,35 +811,70 @@ impl Card {
                             .choices
                             .get(at)
                             .is_some_and(|c| c.picked.contains(&n));
-                        let label = if opt.about.is_empty() {
-                            format!("{n}. {}", opt.label)
-                        } else {
-                            format!("{n}. {}  —  {}", opt.label, opt.about)
-                        };
-                        let bg = if picked {
-                            theme.var("--wait-tint")
-                        } else {
-                            theme.var("--raised")
-                        };
-                        let stroke = if picked {
-                            (1., theme.var("--wait"))
-                        } else {
-                            (1., theme.var("--line"))
-                        };
-                        let btn = egui::Button::new(RichText::new(&label).size(12.5))
-                            .fill(bg)
-                            .stroke(stroke)
-                            .corner_radius(6.)
-                            .min_size(vec2(ui.available_width(), 26.));
-                        let r = ui.add_enabled(!busy, btn);
-                        if r.hovered() || r.has_focus() {
-                            ui.painter().rect_stroke(
-                                r.rect,
-                                6.,
-                                (1., theme.var("--wait")),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
+                        let r = ui
+                            .add_enabled_ui(!busy, |ui| {
+                                let width = ui.available_width();
+                                let ink = theme.var("--text");
+                                let muted = theme.var("--text-2");
+                                let label = ui.painter().layout(
+                                    opt.label.clone(),
+                                    egui::FontId::proportional(13.),
+                                    ink,
+                                    (width - 62.).max(1.),
+                                );
+                                let note = (!opt.about.is_empty()).then(|| {
+                                    ui.painter().layout(
+                                        opt.about.clone(),
+                                        egui::FontId::proportional(12.),
+                                        muted,
+                                        (width - 62.).max(1.),
+                                    )
+                                });
+                                let height =
+                                    label.size().y + note.as_ref().map_or(0., |g| g.size().y) + 12.;
+                                let (rect, r) = ui
+                                    .allocate_exact_size(vec2(width, height), egui::Sense::click());
+                                let painter = ui.painter();
+                                if picked || r.hovered() || r.has_focus() {
+                                    painter.rect_filled(
+                                        rect,
+                                        6,
+                                        theme.var(if picked { "--wait-tint" } else { "--select" }),
+                                    );
+                                }
+                                let mark = egui::Rect::from_min_size(
+                                    rect.min + vec2(8., 10.),
+                                    vec2(12., 12.),
+                                );
+                                let radius = if q.multiple { 2 } else { 6 };
+                                painter.rect_stroke(
+                                    mark,
+                                    radius,
+                                    (1., theme.var("--wait")),
+                                    egui::StrokeKind::Inside,
+                                );
+                                if picked {
+                                    painter.rect_filled(
+                                        mark.shrink(3.),
+                                        radius,
+                                        theme.var("--wait"),
+                                    );
+                                }
+                                painter.text(
+                                    rect.min + vec2(28., 6.),
+                                    egui::Align2::LEFT_TOP,
+                                    n,
+                                    egui::FontId::monospace(12.),
+                                    theme.var("--text-3"),
+                                );
+                                let at = rect.min + vec2(54., 6.);
+                                if let Some(note) = note {
+                                    painter.galley(at + vec2(0., label.size().y), note, muted);
+                                }
+                                painter.galley(at, label, ink);
+                                r
+                            })
+                            .inner;
                         crate::a11y::toggle(&r, picked, &opt.label);
                         if r.clicked() {
                             self.draft.pick(read, at, n);
@@ -915,13 +950,7 @@ impl Card {
                         });
                     }
                 }
-                let leave = ui.add_enabled(
-                    !busy,
-                    egui::Button::new(RichText::new("Leave it").size(12.5))
-                        .fill(theme.var("--raised"))
-                        .corner_radius(6.)
-                        .min_size(vec2(0., 28.)),
-                );
+                let leave = parts::compact(ui, theme, "Leave it", !busy);
                 crate::a11y::button(&leave, leave_hint);
                 if leave.on_hover_text(leave_hint).clicked() {
                     for i in 0..self.secrets.len() {

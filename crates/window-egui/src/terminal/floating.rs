@@ -1,6 +1,6 @@
 use super::*;
 use crate::sidebar::Draw;
-use tsumugi_core::{actions::Action, floating};
+use tsumugi_core::{actions::Action, floating, icons::Icon};
 use tsumugi_protocol::{Answer, Ask, TerminalStart};
 
 pub(crate) fn started(
@@ -64,6 +64,28 @@ pub fn start_floating(
         started(environment, true, ans)
     });
 }
+
+pub(super) fn panel_size(room: egui::Vec2) -> egui::Vec2 {
+    vec2((room.x * 0.8).min(900.), (room.y * 0.62).min(520.))
+}
+
+fn action(ui: &mut egui::Ui, draw: &mut Draw<'_>, icon: Icon, label: &str, hint: &str) -> bool {
+    let (slot, r) = ui.allocate_exact_size(vec2(28., 28.), egui::Sense::click());
+    crate::a11y::button(&r, label);
+    let hot = r.hovered() || r.has_focus();
+    if hot {
+        ui.painter()
+            .rect_filled(slot, 6, draw.theme.var("--select"));
+    }
+    draw.pictures.icon(
+        ui,
+        icon,
+        slot.shrink(6.),
+        draw.theme.var(if hot { "--text" } else { "--text-2" }),
+    );
+    r.on_hover_text(hint).clicked()
+}
+
 pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     if !view.floating.open {
@@ -71,49 +93,100 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
     }
     let env = floating::environment(view);
     let tab = floating::shown(view);
-    let size = ctx.content_rect().size() * 0.8;
+    let size = panel_size(ctx.content_rect().size()) - vec2(2., 2.);
+    let theme = draw.theme;
+    let edge = if view.floating.focused {
+        "--focus-frame"
+    } else {
+        "--line-strong"
+    };
     let response = egui::Area::new(egui::Id::unique("floating terminal"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-28., -44.))
         .show(ctx, |ui| {
-            egui::Frame::popup(&ctx.global_style()).show(ui, |ui| {
-                ui.set_min_size(size);
-                ui.set_max_size(size);
-                ui.horizontal(|ui| {
-                    for shell in floating::shells(view, &env) {
-                        if ui
-                            .selectable_label(
-                                tab.as_ref() == Some(&Tab::Terminal(env.clone(), shell.id)),
-                                &shell.name,
-                            )
-                            .clicked()
-                        {
-                            draw.out.push(Msg::FloatingSelect {
-                                environment: env.clone(),
-                                id: shell.id,
-                            });
-                        }
-                    }
-                    if ui.button("＋").clicked() {
-                        draw.out.push(Msg::Window(Action::FloatingNew));
-                    }
-                    if ui.button("End shell").clicked() {
-                        draw.out.push(Msg::Window(Action::FloatingCloseTab));
-                    }
-                    if ui.button("Hide").clicked() {
-                        draw.out.push(Msg::FloatingClose);
+            egui::Frame::NONE
+                .fill(theme.var("--panel"))
+                .stroke((1., theme.var(edge)))
+                .corner_radius(10)
+                .show(ui, |ui| {
+                    ui.set_min_size(size);
+                    ui.set_max_size(size);
+                    ui.spacing_mut().item_spacing = vec2(4., 0.);
+                    ui.allocate_ui_with_layout(
+                        vec2(size.x, 32.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add_space(6.);
+                            for (index, shell) in
+                                floating::shells(view, &env).into_iter().enumerate()
+                            {
+                                let on =
+                                    tab.as_ref() == Some(&Tab::Terminal(env.clone(), shell.id));
+                                let (slot, r) = ui.allocate_exact_size(
+                                    vec2(if index < 9 { 24. } else { 30. }, 24.),
+                                    egui::Sense::click(),
+                                );
+                                crate::a11y::tab(&r, on, &shell.name);
+                                let hot = on || r.hovered() || r.has_focus();
+                                if hot {
+                                    ui.painter().rect_filled(slot, 6, theme.var("--select"));
+                                }
+                                ui.painter().text(
+                                    slot.center(),
+                                    egui::Align2::CENTER_CENTER,
+                                    index + 1,
+                                    egui::FontId::monospace(11.),
+                                    theme.var(if hot { "--text" } else { "--text-2" }),
+                                );
+                                if r.on_hover_text(&shell.name).clicked() {
+                                    draw.out.push(Msg::FloatingSelect {
+                                        environment: env.clone(),
+                                        id: shell.id,
+                                    });
+                                }
+                            }
+                            if action(ui, draw, Icon::Plus, "＋", "New shell") {
+                                draw.out.push(Msg::Window(Action::FloatingNew));
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_space(6.);
+                                    if action(
+                                        ui,
+                                        draw,
+                                        Icon::X,
+                                        "Hide",
+                                        "Close, leaving the shells running",
+                                    ) {
+                                        draw.out.push(Msg::FloatingClose);
+                                    }
+                                    if action(
+                                        ui,
+                                        draw,
+                                        Icon::Terminal,
+                                        "End shell",
+                                        "End this shell",
+                                    ) {
+                                        draw.out.push(Msg::Window(Action::FloatingCloseTab));
+                                    }
+                                },
+                            );
+                        },
+                    );
+                    let top = ui.available_rect_before_wrap().left_top();
+                    ui.painter()
+                        .line_segment([top, top + vec2(size.x, 0.)], (1., theme.var("--line")));
+                    if let Some(t @ Tab::Terminal(_, id)) = &tab
+                        && draw.state.reaches(&env)
+                    {
+                        let area = ui.available_rect_before_wrap();
+                        let hub = draw.state.terminals.clone();
+                        hub.0.borrow_mut().show(ui, area, None, t, *id, draw);
+                    } else {
+                        ui.label("Starting a shell…");
                     }
                 });
-                if let Some(t @ Tab::Terminal(_, id)) = &tab
-                    && draw.state.reaches(&env)
-                {
-                    let area = ui.available_rect_before_wrap();
-                    let hub = draw.state.terminals.clone();
-                    hub.0.borrow_mut().show(ui, area, None, t, *id, draw);
-                } else {
-                    ui.spinner();
-                }
-            });
         });
     if view.floating.focused && response.response.clicked_elsewhere() {
         draw.out.push(Msg::FloatingBlur);

@@ -7,7 +7,7 @@ use tsumugi_model::conversation::{
 };
 
 pub fn column(width: f32) -> f32 {
-    (width.min(960.) - 48.).max(1.)
+    (width.min(820.) - 48.).max(1.)
 }
 pub fn bubble(width: f32, text: f32) -> f32 {
     (text + 30.).min(width * 0.8)

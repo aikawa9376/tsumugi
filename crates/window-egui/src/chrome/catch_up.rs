@@ -36,7 +36,7 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
     let quiet = draw.theme.quiet;
     let groups = list.groups(state.view.hosts.work(&list.environment));
     ui.horizontal(|ui| {
-        ui.strong("Catch Up");
+        super::picker::title(ui, "Catch Up");
         ui.colored_label(quiet, state.name(&list.environment));
         if let Some(at) = list.last_fetch_ms {
             ui.colored_label(quiet, format!("· fetched {}", when(at)));
@@ -71,7 +71,7 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
         }
     }
     ui.add_space(4.);
-    let height = (ui.ctx().content_rect().height() * 0.56).max(160.);
+    let height = (ui.ctx().content_rect().height() - 48.).min(680.).max(240.) - 176.;
     egui::ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)
@@ -83,7 +83,7 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
                 let project = group.project.as_ref();
                 let project = project.map_or("Other work", |p| p.name.as_str()).to_owned();
                 ui.add_space(8.);
-                ui.colored_label(draw.theme.var("--hue-project"), project);
+                ui.label(egui::RichText::new(project).font(crate::theme::bold(12.)));
                 for row in rows(group, list, draw) {
                     let on = row.target.is_some() && at == list.list.cursor;
                     let clicked = paint(ui, &row, at, on, draw.theme);
@@ -98,15 +98,17 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
     ui.separator();
     ui.horizontal(|ui| {
         let again = if failed { "Retry refresh" } else { "Refresh" };
-        if ui
-            .add_enabled(list.can_refresh(), egui::Button::new(again))
-            .clicked()
-        {
+        if crate::forms::parts::compact(ui, draw.theme, again, list.can_refresh()).clicked() {
             draw.out.push(Msg::CatchUpRefresh);
         }
         let shown = list.confirmation();
-        let button = egui::Button::new("Acknowledge all projects");
-        let pressed = ui.add_enabled(shown.is_some(), button).clicked();
+        let pressed = crate::forms::parts::button(
+            ui,
+            draw.theme,
+            crate::forms::parts::Weight::Primary,
+            "Acknowledge all projects",
+            shown.is_some(),
+        );
         if let Some(shown) = shown.filter(|_| pressed) {
             draw.out.push(Msg::CatchUpAcknowledge(shown));
         }
@@ -309,8 +311,8 @@ fn paint(ui: &mut egui::Ui, row: &Row, at: usize, on: bool, theme: &Theme) -> bo
         let format = egui::text::TextFormat::simple(FontId::proportional(size), ink);
         job.append(text, 0., format);
     };
-    say(&emoji::plain(&row.name), 14., ink);
-    say("\n", 14., ink);
+    say(&emoji::plain(&row.name), 13., ink);
+    say("\n", 13., ink);
     for (text, ink) in &row.about {
         say(text, 12., *ink);
     }
@@ -319,7 +321,7 @@ fn paint(ui: &mut egui::Ui, row: &Row, at: usize, on: bool, theme: &Theme) -> bo
         say(&emoji::plain(said), 12., ink);
     }
     let galley = ui.painter().layout_job(job);
-    let size = vec2(ui.available_width(), galley.size().y + 10.);
+    let size = vec2(ui.available_width(), galley.size().y + 12.);
     let sense = if leads {
         Sense::click()
     } else {
@@ -336,6 +338,6 @@ fn paint(ui: &mut egui::Ui, row: &Row, at: usize, on: bool, theme: &Theme) -> bo
         ui.data_mut(|d| d.insert_temp(id, at));
         ui.scroll_to_rect(rect, None);
     }
-    ui.painter().galley(rect.min + vec2(PAD, 5.), galley, ink);
+    ui.painter().galley(rect.min + vec2(PAD, 6.), galley, ink);
     response.clicked()
 }

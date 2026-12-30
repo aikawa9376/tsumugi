@@ -167,3 +167,10 @@ fn mac_clipboard_shortcuts_leave_control_letters_to_vim() {
         }
     }
 }
+
+#[test]
+fn floating_shell_fits_the_window_up_to_its_panel_limits() {
+    use eframe::egui::vec2;
+    assert_eq!(floating::panel_size(vec2(1920., 1080.)), vec2(900., 520.));
+    assert_eq!(floating::panel_size(vec2(800., 500.)), vec2(640., 310.));
+}

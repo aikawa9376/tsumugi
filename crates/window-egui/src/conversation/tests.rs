@@ -148,7 +148,7 @@ fn confirming_preedit_never_submits_even_if_enter_leads_the_batch() {
 
 #[test]
 fn the_reading_column_and_user_bubble_are_bounded() {
-    assert_eq!(super::rows::column(1320.), 912.);
+    assert_eq!(super::rows::column(1320.), 772.);
     assert_eq!(super::rows::column(500.), 452.);
     assert_eq!(super::rows::bubble(500., 600.), 400.);
     assert_eq!(super::rows::bubble(500., 70.), 100.);
@@ -357,10 +357,10 @@ fn writing_waits_for_the_new_tabs_first_frame() {
 }
 
 #[test]
-fn only_the_first_loaded_message_reserves_space_for_earlier() {
-    assert_eq!(super::view::prefix(0, 0), 0.);
+fn thread_padding_precedes_the_optional_earlier_control() {
+    assert_eq!(super::view::prefix(0, 0), 24.);
     assert_eq!(super::view::prefix(100, 1), 0.);
-    assert!(super::view::prefix(100, 0) > 0.);
+    assert_eq!(super::view::prefix(100, 0), 66.);
 }
 
 #[test]

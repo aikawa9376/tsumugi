@@ -37,7 +37,13 @@ pub fn show(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, project: &str
         } else {
             ui.heading(bot);
         }
-        if ui.button("Start Home Chat").clicked() {
+        if crate::forms::parts::button(
+            ui,
+            draw.theme,
+            crate::forms::parts::Weight::Primary,
+            "Start Home Chat",
+            true,
+        ) {
             draw.out.push(Msg::OpenRow {
                 item: Item::Bot(env.clone(), project.to_owned(), bot.to_owned()),
                 how: None,

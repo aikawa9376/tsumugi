@@ -137,7 +137,15 @@ impl Demo {
             } else {
                 "Pause"
             };
-            if ui.button(label).clicked() {
+            if ui
+                .add(
+                    egui::Button::new(egui::RichText::new(label).size(13.))
+                        .frame(false)
+                        .corner_radius(6)
+                        .min_size(egui::vec2(0., 28.)),
+                )
+                .clicked()
+            {
                 self.clock.toggle(now);
                 ui.close();
             }

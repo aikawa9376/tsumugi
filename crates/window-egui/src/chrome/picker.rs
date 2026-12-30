@@ -21,8 +21,8 @@ use tsumugi_core::{
 };
 use tsumugi_window_shared::bot_picture;
 
-const LINE: f32 = 32.;
-pub(super) const PAD: f32 = 10.;
+const LINE: f32 = 28.;
+pub(super) const PAD: f32 = 8.;
 
 /// The picker this window draws, when it is the one open.
 pub fn open(view: &ViewState) -> Option<&Picking> {
@@ -95,7 +95,7 @@ fn list_room_reserves_the_field_and_hints() {
     assert_eq!(list_room(480.), 264.);
 }
 
-fn list_room(height: f32) -> f32 {
+pub(super) fn list_room(height: f32) -> f32 {
     (height - 48. - 168.).clamp(64., 352.)
 }
 
@@ -106,9 +106,20 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     };
     let room = ctx.content_rect().size();
     let response = egui::Modal::new(egui::Id::unique("picker"))
-        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(14.))
+        .frame(super::sheets::frame(draw.theme).inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: 16,
+            bottom: 8,
+        }))
         .show(ctx, |ui| {
-            ui.set_width((room.x - 80.).clamp(160., 612.));
+            let limit = if matches!(picking, Picking::CatchUp(_)) {
+                740.
+            } else {
+                640.
+            };
+            ui.set_width((room.x - 48.).clamp(178., limit) - 18.);
+            ui.spacing_mut().item_spacing.y = 8.;
             match picking {
                 Picking::Go(picker) => go(ui, picker, draw),
                 Picking::Resume(list) => super::lists::resume(ui, list, draw),
@@ -117,10 +128,15 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 Picking::Commands(list) => super::lists::commands(ui, list, draw),
                 Picking::CatchUp(list) => super::catch_up::show(ui, list, draw),
             }
+            ui.separator();
             ui.horizontal_wrapped(|ui| {
                 for hint in tsumugi_core::overlay::hints::picker(&view.chrome.keymap, picking) {
                     crate::theme::keycap(ui, &hint.keys, draw.theme);
-                    ui.colored_label(draw.theme.var("--text-3"), hint.does);
+                    ui.label(
+                        egui::RichText::new(hint.does)
+                            .size(12.)
+                            .color(draw.theme.var("--text-3")),
+                    );
                 }
             });
         });
@@ -138,6 +154,10 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     }
 }
 
+pub(super) fn title(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).font(theme::bold(16.)));
+}
+
 fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     let title = match picker.purpose {
         Purpose::Go => "Search sessions, directories and more",
@@ -146,7 +166,7 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
         Purpose::Neovim => "Open Neovim in a directory",
         Purpose::Attach(_) => "Attach a file of the worktree or a resource",
     };
-    ui.label(egui::RichText::new(title).font(crate::theme::bold(17.)));
+    self::title(ui, title);
     if picker.mode == Mode::List {
         field(ui, &picker.list, draw);
         scopes(ui, picker, draw);
@@ -168,8 +188,14 @@ pub(super) fn field(ui: &mut egui::Ui, list: &ListState, draw: &mut Draw<'_>) {
     let field = ui.add(
         egui::TextEdit::singleline(&mut query)
             .id(egui::Id::unique("picker-query"))
-            .font(FontId::proportional(16.))
-            .margin(8.)
+            .font(FontId::proportional(13.))
+            .margin(egui::Margin::symmetric(8, 6))
+            .frame(
+                egui::Frame::NONE
+                    .fill(draw.theme.var("--ground"))
+                    .stroke((1., draw.theme.var("--line-strong")))
+                    .corner_radius(6),
+            )
             .desired_width(f32::INFINITY),
     );
     if !field.has_focus() {
@@ -187,7 +213,32 @@ fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     let shown = picker.aim().scope;
     ui.horizontal_wrapped(|ui| {
         for (i, scope) in picker.scopes.iter().enumerate() {
-            let button = ui.selectable_label(i == shown, &scope.name);
+            let on = i == shown;
+            let theme = draw.theme;
+            let name = ui.painter().layout_no_wrap(
+                scope.name.to_string(),
+                FontId::proportional(11.),
+                theme.var("--text-3"),
+            );
+            let (slot, button) =
+                ui.allocate_exact_size(vec2(name.size().x + 18., 22.), Sense::click());
+            crate::a11y::toggle(&button, on, &scope.name);
+            if on {
+                ui.painter()
+                    .rect_filled(slot, 10, theme.var("--accent-tint"));
+            }
+            let ink = if on {
+                theme.accent
+            } else if button.hovered() || button.has_focus() {
+                theme.var("--text")
+            } else {
+                theme.var("--text-3")
+            };
+            ui.painter().galley_with_override_text_color(
+                slot.center() - name.size() * 0.5,
+                name,
+                ink,
+            );
             if button.on_hover_text(&scope.prefix).clicked() {
                 draw.out.push(Msg::PickerScope(i));
             }
@@ -234,7 +285,11 @@ fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     for (i, row) in rows.iter().enumerate() {
         if let Some(heading) = row.heading {
             ui.add_space(8.);
-            ui.colored_label(draw.theme.quiet, heading);
+            ui.label(
+                egui::RichText::new(heading)
+                    .size(11.)
+                    .color(draw.theme.var("--text-3")),
+            );
         }
         let (rect, clicked) = line(ui, i, i == picker.list.cursor, &row.name, draw.theme);
         if clicked {
@@ -278,8 +333,8 @@ fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Dr
     };
     let ink = ui.visuals().text_color();
     let font = match row.mark {
-        Mark::Directory | Mark::Clone | Mark::File => FontId::monospace(14.),
-        _ => FontId::proportional(14.),
+        Mark::Directory | Mark::Clone | Mark::File => FontId::monospace(13.),
+        _ => FontId::proportional(13.),
     };
     say(&crate::emoji::plain(&row.name), ink, font);
     if let Some(place) = &row.place {

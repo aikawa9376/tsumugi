@@ -1,6 +1,6 @@
 //! What an ended session was, did and said.
 use crate::{emoji::plain, sidebar::Draw, theme};
-use eframe::egui::{self, Button, Color32, Label, RichText, Ui};
+use eframe::egui::{self, Color32, Label, RichText, Ui};
 use tsumugi_core::{
     ended::{AiSummary, EndedSheet, Read, issue},
     msg::Msg,
@@ -23,10 +23,10 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     };
     let room = ctx.content_rect().size();
     let modal = egui::Modal::new(egui::Id::unique("ended"))
-        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(18.))
+        .frame(super::sheets::frame(draw.theme))
         .show(ctx, |ui| {
             ui.set_width((room.x - 80.).min(820.));
-            ui.label(RichText::new(&title).font(theme::bold(20.)));
+            ui.label(RichText::new(&title).font(theme::bold(16.)));
             ui.separator();
             state
                 .moved
@@ -40,7 +40,9 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         }
                         Read::Failed(why) => {
                             ui.colored_label(ui.visuals().error_fg_color, why);
-                            if ui.button("Try again").clicked() {
+                            if crate::forms::parts::compact(ui, draw.theme, "Try again", true)
+                                .clicked()
+                            {
                                 draw.out.push(Msg::EndedRetry);
                             }
                         }
@@ -66,7 +68,9 @@ fn actions(ui: &mut Ui, sheet: &EndedSheet, session: &EndedSession, draw: &mut D
         ui.colored_label(draw.theme.quiet, format!("Cannot be resumed. {why}"));
     }
     ui.horizontal(|ui| {
-        if sheet.can_resume() && ui.button("Resume").clicked() {
+        if sheet.can_resume()
+            && crate::forms::parts::compact(ui, draw.theme, "Resume", true).clicked()
+        {
             draw.out.push(Msg::EndedResume);
         }
         if sheet.can_summarize() && !matches!(sheet.ai, AiSummary::Written(_)) {
@@ -76,17 +80,22 @@ fn actions(ui: &mut Ui, sheet: &EndedSheet, session: &EndedSession, draw: &mut D
             } else {
                 "Summarize with AI"
             };
-            if ui.add_enabled(!writing, Button::new(does)).clicked() {
+            if crate::forms::parts::compact(ui, draw.theme, does, !writing).clicked() {
                 draw.out.push(Msg::EndedSummarize);
             }
         }
         if let Some(issue) = issue(sheet, &draw.state.view.hosts) {
-            let open = ui.button(format!("Open issue #{}", issue.number));
+            let open = crate::forms::parts::compact(
+                ui,
+                draw.theme,
+                &format!("Open issue #{}", issue.number),
+                true,
+            );
             if open.on_hover_text(&issue.title).clicked() {
                 draw.out.push(Msg::EndedIssue);
             }
         }
-        if ui.button("Close").clicked() {
+        if crate::forms::parts::compact(ui, draw.theme, "Close", true).clicked() {
             draw.out.push(Msg::EndedClose);
         }
     });

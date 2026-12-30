@@ -79,7 +79,7 @@ impl Menu {
         }
         self.words.clear();
     }
-    pub fn show(&mut self, ui: &Ui, text: &mut String, id: egui::Id) {
+    pub fn show(&mut self, ui: &Ui, text: &mut String, id: egui::Id, theme: &crate::theme::Theme) {
         let n = self.words.len();
         if n == 0 {
             return;
@@ -95,11 +95,13 @@ impl Menu {
         });
         egui::Area::new(id.with("suggestions"))
             .order(egui::Order::Foreground)
-            .fixed_pos(ui.min_rect().left_top() - egui::vec2(0., n as f32 * 24. + 14.))
+            .pivot(egui::Align2::LEFT_BOTTOM)
+            .fixed_pos(ui.min_rect().left_top())
             .show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                popup(theme).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
                     for (i, word) in self.words.iter().enumerate() {
-                        if ui.selectable_label(i == self.at, word.as_str()).clicked() {
+                        if suggestion(ui, theme, word, "", i == self.at) {
                             self.at = i;
                             pick = true;
                         }
@@ -111,4 +113,72 @@ impl Menu {
             ui.ctx().memory_mut(|m| m.request_focus(id));
         }
     }
+}
+
+pub(super) fn popup(theme: &crate::theme::Theme) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(theme.var("--raised"))
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(10)
+}
+
+pub(super) fn option(ui: &mut Ui, theme: &crate::theme::Theme, name: &str, on: bool) -> bool {
+    let (rect, r) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.), egui::Sense::click());
+    crate::a11y::toggle(&r, on, name);
+    if on || r.hovered() || r.has_focus() {
+        ui.painter().rect_filled(rect, 6, theme.var("--select"));
+    }
+    let ink = theme.var("--text");
+    let label = crate::theme::line(
+        ui.painter(),
+        name,
+        egui::FontId::proportional(13.),
+        ink,
+        (rect.width() - 16.).max(1.),
+    );
+    ui.painter().galley(
+        rect.left_center() + egui::vec2(8., -label.size().y / 2.),
+        label,
+        ink,
+    );
+    r.clicked()
+}
+
+pub(super) fn suggestion(
+    ui: &mut Ui,
+    theme: &crate::theme::Theme,
+    word: &str,
+    detail: &str,
+    on: bool,
+) -> bool {
+    let ink = theme.var("--text");
+    let quiet = theme.var("--text-3");
+    let name = ui
+        .painter()
+        .layout_no_wrap(word.to_owned(), egui::FontId::monospace(13.), ink);
+    let note =
+        ui.painter()
+            .layout_no_wrap(detail.to_owned(), egui::FontId::proportional(12.), quiet);
+    let width = (name.size().x + note.size().x + 34.).max(ui.min_rect().width());
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 30.), egui::Sense::click());
+    crate::a11y::toggle(&r, on, word);
+    if on || r.hovered() {
+        ui.painter().rect_filled(rect, 0, theme.var("--select"));
+    }
+    if on {
+        ui.painter()
+            .rect_filled(rect.with_max_x(rect.left() + 2.), 0, theme.accent);
+    }
+    ui.painter().galley(
+        rect.left_center() + egui::vec2(12., -name.size().y / 2.),
+        name,
+        ink,
+    );
+    ui.painter().galley(
+        rect.right_center() - egui::vec2(12. + note.size().x, note.size().y / 2.),
+        note,
+        quiet,
+    );
+    r.clicked()
 }
