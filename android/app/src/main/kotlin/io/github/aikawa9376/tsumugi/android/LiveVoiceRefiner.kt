@@ -31,7 +31,7 @@ internal class LiveVoiceRefiner(
         settled = words
         if (running?.isActive == true) return
         running = scope.launch {
-            do {
+            while (!sealed) {
                 val batch = settled
                 val raw = batch.drop(refinedCount).joinToString("\n")
                 val outcome = correct(raw, joinSpoken(before, refinedText))
@@ -41,7 +41,8 @@ internal class LiveVoiceRefiner(
                     refinedCount = batch.size
                 }
                 // Even a failed batch may retry once if new words arrived during the request.
-            } while (!sealed && settled.size > batch.size)
+                if (settled.size == batch.size) break
+            }
         }
     }
 
@@ -83,6 +84,8 @@ internal class LiveVoiceRefiner(
 internal class VoiceChat(private val read: suspend () -> String?) {
     private var tried = false
     private var id: String? = null
+
+    val available get() = id != null
 
     suspend fun session(finalRequest: Boolean): String? {
         if (!tried || (finalRequest && id == null)) {
