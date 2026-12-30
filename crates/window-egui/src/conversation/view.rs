@@ -103,6 +103,22 @@ pub(super) fn prefix(before: usize, index: usize) -> f32 {
 }
 
 /// The size of what is written, as the other window has it.
+use crate::tokens::{height, radius, space};
+const PAD: f32 = space::BASE + space::XS;
+const COPY_HEIGHT: f32 = 26.;
+fn markdown_spacing(style: Style, list: bool) -> (f32, f32) {
+    if style == Style::Code {
+        return (COPY_HEIGHT + PAD, PAD + space::LG);
+    }
+    (
+        if style == Style::Heading {
+            space::LG + space::XS
+        } else {
+            0.
+        },
+        if list { space::MD } else { 9. },
+    )
+}
 const BODY: f32 = 16.;
 
 pub fn whole(before: usize, n: usize) -> Option<usize> {
@@ -375,14 +391,14 @@ impl View {
                         failed: g.failed,
                         expanded: run_expanded,
                     });
-                    y = 26.;
+                    y = height::LINE;
                 }
                 if run_expanded {
                     let show_detail = if g.single {
                         true
                     } else {
                         if first == i {
-                            y += 4.;
+                            y += space::MD;
                         }
                         let top = y;
                         let ih = if let Some(tool) = &m.tool {
@@ -418,12 +434,12 @@ impl View {
                             }
                         };
                         item = Some(ih);
-                        y += 26.;
+                        y += height::LINE;
                         item_expanded
                     };
                     if show_detail {
                         inset_x = if g.single { 24. } else { 46. };
-                        y += 4.;
+                        y += space::MD;
                         if let Some(tool) = &m.tool {
                             doc = document::tool_detail(tool, live);
                         } else {
@@ -632,7 +648,7 @@ impl View {
                         (inset_x + 8., width - 8.)
                     }
                     Some((AskedRow::Option(..), _)) => {
-                        y += 6.;
+                        y += PAD;
                         (inset_x + 38., width - 68.)
                     }
                     Some((AskedRow::About(_), _)) => (inset_x + 38., width - 68.),
@@ -687,18 +703,19 @@ impl View {
                                 error_label: false,
                                 indented: inset_x,
                             });
-                            y += (fitted.y + 16.).max(28.) + if list.is_some() { 3. } else { 9. };
+                            y += (fitted.y + 16.).max(28.)
+                                + markdown_spacing(style, list.is_some()).1;
                             continue;
                         }
                         DiagramState::Pending | DiagramState::Failed(_) => {
-                            y += 29.;
+                            y += COPY_HEIGHT + PAD;
                             let laid = self.inline.layout_with_math(
                                 ui,
                                 line,
                                 range.start,
                                 &doc.spans,
                                 FontId::monospace(14.),
-                                (column - 10.).max(1.),
+                                (column - 2. * PAD).max(1.),
                                 None,
                             );
                             let graphic = match state {
@@ -716,7 +733,7 @@ impl View {
                                 graphic,
                                 formulas: Vec::new(),
                                 failures: Vec::new(),
-                                pos: pos2(inset_x + hang, y),
+                                pos: pos2(inset_x + hang + PAD, y),
                                 galley: laid.galley,
                                 bytes: laid.bytes,
                                 pictures: laid.pictures,
@@ -726,14 +743,14 @@ impl View {
                                 error_label: false,
                                 indented: inset_x,
                             });
-                            y += height + if list.is_some() { 3. } else { 9. };
+                            y += height + PAD + space::LG;
                             continue;
                         }
                     }
                 }
-                if matches!(style, Style::Code) {
-                    y += 29.;
-                }
+                let (before, after) = markdown_spacing(style, list.is_some());
+                y += before;
+                let pad = if style == Style::Code { PAD } else { 0. };
                 let diff = match style {
                     Style::DiffAdded => DiffBand::Added,
                     Style::DiffRemoved => DiffBand::Removed,
@@ -791,7 +808,7 @@ impl View {
                         start,
                         &doc.spans,
                         font,
-                        (column - 10.).max(1.),
+                        (column - PAD - pad).max(1.),
                         math_palette,
                     );
                     has_diagrams |= laid.has_math;
@@ -808,8 +825,8 @@ impl View {
                         Some(_) if marked && col == 0 => {
                             pos2(inset_x + hang - 6. - laid.galley.size().x, y)
                         }
-                        Some(_) => pos2(inset_x + hang, y),
-                        None => pos2(inset_x + col as f32 * column, y),
+                        Some(_) => pos2(inset_x + hang + pad, y),
+                        None => pos2(inset_x + col as f32 * column + pad, y),
                     };
                     let error_label = matches!(style, Style::Label) && cell == "Error";
                     let passed = |picked: bool, open: bool| !picked && !open;
@@ -841,8 +858,8 @@ impl View {
                 }
                 let gap = if let Some((row, _)) = asked {
                     match row {
-                        AskedRow::Option(_, _, true) => 0.,
-                        AskedRow::Option(..) | AskedRow::About(_) => 10.,
+                        AskedRow::Option(_, _, true) => space::SM,
+                        AskedRow::Option(..) | AskedRow::About(_) => PAD + space::BASE,
                         AskedRow::Header => 6.,
                         AskedRow::Text | AskedRow::Own => 8.,
                     }
@@ -852,10 +869,8 @@ impl View {
                     2.
                 } else if matches!(style, Style::Label) {
                     4.
-                } else if list.is_some() {
-                    3.
                 } else {
-                    9.
+                    after
                 };
                 y += height + gap;
             }
@@ -934,7 +949,7 @@ impl View {
                 if ends {
                     16.
                 } else if !item_expanded {
-                    4.
+                    space::MD
                 } else {
                     12.
                 }
@@ -1694,8 +1709,8 @@ impl View {
                                     .filter(|_| more)
                                     .map_or(bottom, |r| y + r.pos.y + r.galley.size().y);
                                 let option = Rect::from_min_max(
-                                    pos2(box_rect.left() + 14., top - 6.),
-                                    pos2(box_rect.right() - 14., end + 6.),
+                                    pos2(box_rect.left() + 14., top - PAD),
+                                    pos2(box_rect.right() - 14., end + PAD),
                                 );
                                 let (fill, edge) = if picked {
                                     (draw.theme.var("--done-tint"), draw.theme.var("--done"))
@@ -1704,7 +1719,7 @@ impl View {
                                 };
                                 painter.rect(option, 8, fill, (1., edge), StrokeKind::Inside);
                                 let number = Rect::from_min_size(
-                                    option.min + vec2(8., 6.),
+                                    option.min + vec2(8., PAD),
                                     Vec2::splat(20.),
                                 );
                                 painter.rect_filled(number, 6, draw.theme.var("--raised"));
@@ -1793,7 +1808,7 @@ impl View {
 
             // Work run header
             if let Some(h) = &l.header {
-                let rect = Rect::from_min_size(row.min, vec2(width, 26.));
+                let rect = Rect::from_min_size(row.min, vec2(width, height::LINE));
                 let response =
                     ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
                 crate::a11y::button(&response, &h.title);
@@ -1810,7 +1825,10 @@ impl View {
                 draw.pictures.icon(
                     ui,
                     h.icon,
-                    Rect::from_min_size(rect.min + vec2(0., 5.), vec2(16., 16.)),
+                    Rect::from_min_size(
+                        rect.min + vec2(0., (height::LINE - space::XL) * 0.5),
+                        vec2(16., 16.),
+                    ),
                     icon_ink,
                 );
                 let mut x = 24.
@@ -1885,7 +1903,7 @@ impl View {
                 }
                 let rect = Rect::from_min_size(
                     pos2(row.left() + indent, y + ih.top),
-                    vec2(width - indent, 26.),
+                    vec2(width - indent, height::LINE),
                 );
                 let resp = ui.interact(
                     rect,
@@ -1915,7 +1933,10 @@ impl View {
                 draw.pictures.icon(
                     ui,
                     ih.icon,
-                    Rect::from_min_size(rect.min + vec2(0., 5.), vec2(16., 16.)),
+                    Rect::from_min_size(
+                        rect.min + vec2(0., (height::LINE - space::XL) * 0.5),
+                        vec2(16., 16.),
+                    ),
                     icon_ink,
                 );
                 let mut x = 24.;
@@ -2065,7 +2086,7 @@ impl View {
                     let start_pt = (index, r.bytes[0]);
                     let end_pt = (index, *r.bytes.last().unwrap_or(&r.bytes[0]));
                     if sel_lo != sel_hi && sel_lo < end_pt && sel_hi > start_pt {
-                        painter.rect_filled(block, 6, ui.visuals().selection.bg_fill);
+                        painter.rect_filled(block, radius::MD, ui.visuals().selection.bg_fill);
                     }
                     let img_min =
                         pos2(origin.x + ((block_w - size.x) * 0.5).max(0.), origin.y + 8.);
@@ -2130,13 +2151,13 @@ impl View {
                         DiffBand::Gap | DiffBand::None => {}
                     }
                 } else if let Some(code) = &r.code {
-                    let mut block = rect.expand(4.);
-                    block.min.y -= 26.;
+                    let mut block = rect.expand(PAD);
+                    block.min.y -= COPY_HEIGHT;
                     block.max.x = right_edge;
                     if matches!(r.graphic, Some(BlockGraphic::Failed { .. })) {
                         block.max.y += 20.;
                     }
-                    painter.rect_filled(block, 6, draw.theme.var("--raised"));
+                    painter.rect_filled(block, radius::MD, draw.theme.var("--raised"));
                     let button =
                         Rect::from_min_size(block.right_top() - vec2(58., 0.), vec2(56., 24.));
                     if ui
@@ -2450,6 +2471,12 @@ impl View {
 
 #[cfg(test)]
 mod chip_tests {
+    #[test]
+    fn markdown_spacing_reserves_code_padding_and_copy_control() {
+        assert_eq!(markdown_spacing(Style::Code, false), (36., 22.));
+        assert_eq!(markdown_spacing(Style::Heading, false), (14., 9.));
+        assert_eq!(markdown_spacing(Style::Code, true), (36., 22.));
+    }
     use super::*;
     use eframe::egui::{Color32, Context, FontId, RawInput};
 

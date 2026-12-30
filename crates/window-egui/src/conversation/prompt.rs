@@ -1,3 +1,4 @@
+use crate::tokens::{height, radius, space};
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
 use eframe::egui::{self, CornerRadius, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
@@ -521,10 +522,17 @@ impl Editor {
                 .id_salt("queued")
                 .max_height(90.)
                 .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = space::SM;
                     for (at, line) in queue.queued.iter().enumerate() {
                         let item = queue.side_chats.get(at).copied().flatten();
-                        let row =
-                            vec2(ui.available_width(), if item.is_some() { 28. } else { 18. });
+                        let row = vec2(
+                            ui.available_width(),
+                            if item.is_some() {
+                                height::FACT + space::SM
+                            } else {
+                                height::FACT
+                            },
+                        );
                         ui.allocate_ui_with_layout(row, end, |ui| {
                             if let Some(item) = item
                                 && parts::compact(ui, theme, "Side chat", ready).clicked()
@@ -872,6 +880,8 @@ impl Card {
                 .id_salt("question-list")
                 .max_height((most - 92.).max(40.));
             list.show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = space::BASE;
+                const PAD: f32 = space::BASE + space::XS;
                 for (at, q) in read.questions.iter().enumerate() {
                     if !q.header.is_empty() {
                         ui.label(
@@ -936,8 +946,8 @@ impl Card {
                                         )
                                     });
                                     let height = label.size().y
-                                        + note.as_ref().map_or(0., |g| g.size().y)
-                                        + 12.;
+                                        + note.as_ref().map_or(0., |g| g.size().y + space::SM)
+                                        + 2. * PAD;
                                     let (rect, r) = ui.allocate_exact_size(
                                         vec2(width, height),
                                         egui::Sense::click(),
@@ -946,7 +956,7 @@ impl Card {
                                     if picked || r.hovered() || r.has_focus() {
                                         painter.rect_filled(
                                             rect,
-                                            6,
+                                            radius::MD,
                                             theme.var(if picked {
                                                 "--wait-tint"
                                             } else {
@@ -955,7 +965,7 @@ impl Card {
                                         );
                                     }
                                     let mark = egui::Rect::from_min_size(
-                                        rect.min + vec2(8., 10.),
+                                        rect.min + vec2(8., PAD + space::SM),
                                         vec2(12., 12.),
                                     );
                                     let radius = if q.multiple { 2 } else { 6 };
@@ -973,15 +983,19 @@ impl Card {
                                         );
                                     }
                                     painter.text(
-                                        rect.min + vec2(28., 6.),
+                                        rect.min + vec2(28., PAD),
                                         egui::Align2::LEFT_TOP,
                                         n,
                                         egui::FontId::monospace(12.),
                                         theme.var("--text-3"),
                                     );
-                                    let at = rect.min + vec2(54., 6.);
+                                    let at = rect.min + vec2(54., PAD);
                                     if let Some(note) = note {
-                                        painter.galley(at + vec2(0., label.size().y), note, muted);
+                                        painter.galley(
+                                            at + vec2(0., label.size().y + space::SM),
+                                            note,
+                                            muted,
+                                        );
                                     }
                                     painter.galley(at, label, ink);
                                     r
@@ -1016,7 +1030,6 @@ impl Card {
                             }
                         }
                     }
-                    ui.add_space(4.);
                 }
             });
 
