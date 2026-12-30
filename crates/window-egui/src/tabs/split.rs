@@ -5,6 +5,12 @@ use tsumugi_core::{
     msg::Msg,
 };
 
+use crate::tokens::{height, space};
+fn split_rect(rect: Rect) -> (Rect, Rect) {
+    let y = (rect.top() + height::WIN_BAR).min(rect.bottom());
+    (rect.with_max_y(y), rect.with_min_y(y))
+}
+
 fn bounds(area: Rect, r: content::Rect) -> Rect {
     Rect::from_min_size(
         area.min + vec2(area.width() * r.left as f32, area.height() * r.top as f32),
@@ -29,8 +35,10 @@ pub(super) fn show(
     };
     let area = ui.available_rect_before_wrap();
     let pointer = ui.input(|i| i.pointer.interact_pos());
-    for (id, r) in tab.rects() {
-        let rect = bounds(area, r).shrink(3.);
+    let panes = tab.rects();
+    let split = panes.len() > 1;
+    for (id, r) in panes {
+        let rect = bounds(area, r).shrink(space::MD * 0.5);
         if !rect.is_positive() {
             continue;
         }
@@ -47,17 +55,86 @@ pub(super) fn show(
         if pane.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
             draw.out.push(Msg::WindowFocus(id));
         }
-        if tab.rects().len() > 1 && id == tab.focused().id {
-            ui.painter()
-                .line_segment([rect.left_top(), rect.right_top()], (1., draw.theme.accent));
+        let body = if split {
+            let (bar, body) = split_rect(rect);
+            let paint = ui.painter_at(bar);
+            let theme = draw.theme;
+            paint.rect_filled(bar, 0., theme.var("--panel"));
+            let title = crate::pane_router::title(view, thing);
+            let close = Rect::from_center_size(
+                bar.right_center() - vec2(space::XL, 0.),
+                vec2(space::XXL, space::XXL),
+            )
+            .intersect(bar);
+            let button = ui.interact(
+                close,
+                ui.make_persistent_id(("close split", id)),
+                Sense::click(),
+            );
+            crate::a11y::button_for(&button, "Close split", &title);
+            if button.hovered() {
+                paint.rect_filled(close, crate::tokens::radius::SM, theme.var("--raised"));
+            }
+            paint.text(
+                close.center(),
+                egui::Align2::CENTER_CENTER,
+                "×",
+                egui::FontId::proportional(space::XL),
+                theme.var("--text-2"),
+            );
+            if button.clicked() {
+                draw.out.push(Msg::WindowFocus(id));
+                draw.out
+                    .push(Msg::Window(tsumugi_core::actions::Action::WindowQuit));
+            }
+            let mut start = bar.left_center() + vec2(space::BASE, 0.);
+            if let Some(status) = crate::pane_router::status(view, thing)
+                && let Some(icon) = status.icon
+                && bar.width() > 64.
+            {
+                let center = start + vec2(space::BASE, 0.);
+                let ink = theme.tone(status.tone);
+                if status.tone == tsumugi_core::standing::Tone::Working {
+                    crate::sidebar::working_dot(ui, center, ink);
+                } else {
+                    draw.pictures.icon(
+                        ui,
+                        icon,
+                        Rect::from_center_size(center, vec2(space::XL, space::XL)),
+                        ink,
+                    );
+                }
+                start.x += space::XL + space::MD;
+            }
+            paint.with_clip_rect(bar.with_max_x(close.left())).text(
+                start,
+                egui::Align2::LEFT_CENTER,
+                crate::emoji::gapped(&title).0.as_ref(),
+                crate::theme::bold(13.),
+                theme.var("--text"),
+            );
+            body
+        } else {
+            rect
+        };
+        if !body.shrink(space::SM).is_positive() {
+            continue;
         }
         let mut child = ui.new_child(
             UiBuilder::new()
                 .id_salt(("pane", id))
-                .max_rect(rect.shrink(4.)),
+                .max_rect(body.shrink(space::SM)),
         );
-        child.shrink_clip_rect(rect);
+        child.shrink_clip_rect(body);
         router.draw(&mut child, id, thing, draw);
+        if split && id == tab.focused().id {
+            ui.painter().rect_stroke(
+                rect,
+                0.,
+                (1., draw.theme.var("--focus-frame")),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
     for (index, border) in tab.borders().into_iter().enumerate() {
         let r = bounds(area, border.within);
@@ -65,14 +142,14 @@ pub(super) fn show(
         let (center, size, cursor, px) = if row {
             (
                 pos2(r.left() + r.width() * border.at as f32, r.center().y),
-                vec2(6., r.height()),
+                vec2(space::MD, r.height()),
                 CursorIcon::ResizeHorizontal,
                 r.width(),
             )
         } else {
             (
                 pos2(r.center().x, r.top() + r.height() * border.at as f32),
-                vec2(r.width(), 6.),
+                vec2(r.width(), space::MD),
                 CursorIcon::ResizeVertical,
                 r.height(),
             )
@@ -85,13 +162,18 @@ pub(super) fn show(
                 Sense::drag(),
             )
             .on_hover_and_drag_cursor(cursor);
-        ui.painter().rect_filled(
-            rect,
-            0.,
-            if response.hovered() {
-                draw.theme.accent
+        let active = response.hovered() || response.dragged();
+        let segment = if row {
+            [rect.center_top(), rect.center_bottom()]
+        } else {
+            [rect.left_center(), rect.right_center()]
+        };
+        ui.painter().line_segment(
+            segment,
+            if active {
+                (space::XS, draw.theme.accent)
             } else {
-                draw.theme.quiet.gamma_multiply(0.15)
+                (1., draw.theme.var("--divider"))
             },
         );
         if response.drag_started()
@@ -117,4 +199,13 @@ pub(super) fn show(
             draw.out.push(Msg::WindowDragEnd);
         }
     }
+}
+
+#[test]
+fn split_title_reserves_room_even_in_a_short_pane() {
+    let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(80., 50.));
+    let (bar, body) = split_rect(rect);
+    assert_eq!(bar.height(), 32.);
+    assert_eq!(bar.bottom(), body.top());
+    assert_eq!(split_rect(bar).1.height(), 0.);
 }
