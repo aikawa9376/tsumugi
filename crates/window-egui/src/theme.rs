@@ -278,19 +278,35 @@ fn text_in_row(field: Color32, accent: Color32) -> Color32 {
     field.lerp_to_gamma(accent, 0.45)
 }
 
+/// How tall the cap of a key is.
+const CAP: f32 = 20.;
+
+/// Keys as the bindings write them, a cap for each of a sequence.
 pub fn keycap(ui: &mut egui::Ui, keys: &str, theme: &Theme) {
-    egui::Frame::NONE
-        .stroke((1., theme.var("--line-strong")))
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(4, 1))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(keys)
-                    .monospace()
-                    .size(11.)
-                    .color(theme.var("--text-2")),
-            );
-        });
+    let chords = keys.split(' ').filter(|k| !k.is_empty()).map(|chord| {
+        let font = FontId::monospace(10.);
+        let ink = theme.var("--kbd-text");
+        ui.painter().layout_no_wrap(chord.to_owned(), font, ink)
+    });
+    let chords: Vec<_> = chords.collect();
+    let gaps = 4. * chords.len().saturating_sub(1) as f32;
+    let wide = chords.iter().map(|c| c.size().x + 10.).sum::<f32>() + gaps;
+    // A size of its own: a frame would grow to the height of its row.
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(wide, CAP), egui::Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, keys));
+    let (painter, edge) = (ui.painter(), theme.var("--line-strong"));
+    let mut x = rect.left();
+    for chord in chords {
+        let size = egui::vec2(chord.size().x + 10., CAP);
+        let cap = egui::Rect::from_min_size(egui::pos2(x, rect.top()), size);
+        painter.rect_filled(cap, 4., edge);
+        let mut top = cap.shrink(1.);
+        top.max.y -= 1.;
+        painter.rect_filled(top, 3., theme.var("--raised"));
+        let ink = theme.var("--kbd-text");
+        painter.galley(top.center() - chord.size() / 2., chord, ink);
+        x = cap.right() + 4.;
+    }
 }
 
 #[cfg(test)]

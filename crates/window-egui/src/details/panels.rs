@@ -3,7 +3,7 @@
 //! and lists, readiness checks with actions, host process usage, and opened
 //! process/subagent/message/prompt/task views.
 use crate::{a11y, client::State, pictures::Portrait, sidebar::Draw, theme};
-use eframe::egui::{self, Color32, FontId, RichText, Sense, StrokeKind, Ui, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, StrokeKind, Ui, pos2, vec2};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -689,13 +689,15 @@ pub(super) fn host_processes(ui: &mut Ui, draw: &mut Draw<'_>, usage: Option<&Ho
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 let (ir, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
-                draw.pictures.icon(ui, Icon::Activity, ir, theme.quiet);
-                ui.label(RichText::new("Host processes").font(theme::bold(12.5)));
+                draw.pictures
+                    .icon(ui, Icon::Activity, ir, theme.var("--done"));
+                let title = RichText::new("Host processes").size(12.);
+                ui.label(title.color(theme.var("--text-2")));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(&state_word)
-                            .size(11.5)
-                            .color(theme.var("--text-2")),
+                            .size(12.)
+                            .color(theme.var("--text")),
                     );
                 });
             });
@@ -721,25 +723,26 @@ pub(super) fn host_processes(ui: &mut Ui, draw: &mut Draw<'_>, usage: Option<&Ho
                             .color(theme.var("--text-3")),
                     );
                 } else {
-                    egui::Grid::new("host-process-counts")
-                        .num_columns(3)
-                        .spacing([12., 2.])
-                        .show(ui, |ui| {
-                            for h in ["Launches", "Last 60s", "Since start"] {
-                                ui.label(RichText::new(h).size(11.).color(theme.var("--text-3")));
-                            }
-                            ui.end_row();
-                            for row in &u.counts {
-                                ui.label(RichText::new(&row.kind).size(12.));
-                                ui.label(
-                                    RichText::new(row.recent.to_string()).monospace().size(11.5),
-                                );
-                                ui.label(
-                                    RichText::new(row.total.to_string()).monospace().size(11.5),
-                                );
-                                ui.end_row();
-                            }
-                        });
+                    let mut row = |cells: [&str; 3], size: f32, inks: [&str; 2]| {
+                        let room = vec2(ui.available_width(), size + 8.);
+                        let (rect, _) = ui.allocate_exact_size(room, Sense::hover());
+                        let (y, painter) = (rect.center().y, ui.painter());
+                        let font = FontId::proportional(size);
+                        let ink = inks.map(|ink| theme.var(ink));
+                        for (x, align, text, ink) in [
+                            (rect.left(), Align2::LEFT_CENTER, cells[0], ink[0]),
+                            (rect.right() - 64., Align2::RIGHT_CENTER, cells[1], ink[1]),
+                            (rect.right(), Align2::RIGHT_CENTER, cells[2], ink[1]),
+                        ] {
+                            painter.text(pos2(x, y), align, text, font.clone(), ink);
+                        }
+                    };
+                    let heads = ["Launches", "Last 60s", "Since start"];
+                    row(heads, 10., ["--text-3", "--text-3"]);
+                    for r in &u.counts {
+                        let (recent, total) = (r.recent.to_string(), r.total.to_string());
+                        row([&r.kind, &recent, &total], 12., ["--text-2", "--text"]);
+                    }
                 }
                 if let Some(us) = u.cpu_us {
                     ui.label(

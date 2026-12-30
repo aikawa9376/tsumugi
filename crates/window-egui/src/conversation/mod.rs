@@ -330,18 +330,9 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
         });
     let cell = editor.field.as_ref().map_or(17., |f| f.cell);
     let rows = prompt::rows(lines, settings.prompt_min_rows, settings.prompt_max_rows);
-    let queue = if tsumugi_core::prompt::queue::card(
-        &state.hosts,
-        &draw.state.readings,
-        &state.prompt,
-        tab,
-    )
-    .is_some()
-    {
-        124.
-    } else {
-        0.
-    };
+    let queue =
+        tsumugi_core::prompt::queue::card(&state.hosts, &draw.state.readings, &state.prompt, tab);
+    let band = queue.as_ref().map_or(0., |_| editor.band_height());
     let card_height = if !pending {
         0.
     } else if editor.card_folded() {
@@ -349,8 +340,9 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     } else {
         196.
     };
-    let extra = queue + card_height + editor.extra();
-    let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65);
+    let extra = card_height + editor.extra();
+    // What is written keeps its room, however much waits before it.
+    let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65) + band;
     let mut foot = rect.shrink(14.);
     foot.min.y = foot.max.y - h;
     if !foot.is_positive() {
@@ -370,7 +362,20 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
             egui::StrokeKind::Inside,
         );
     }
-    let inside = foot.shrink2(egui::vec2(14., 8.));
+    // Pressed anywhere, the card takes what is typed from then on.
+    let card = bottom.interact(foot, bottom.scope_id().with("card"), egui::Sense::click());
+    if card.clicked() {
+        draw.out.push(Msg::WindowFocus(id));
+        draw.out.push(Msg::Focus(content::Area::Prompt));
+    }
+    let (above, below) = foot.split_top_bottom_at_y(foot.top() + band);
+    if let Some(queue) = queue {
+        let room = above.shrink2(egui::vec2(12., 0.));
+        let mut ui = bottom.new_child(egui::UiBuilder::new().id_salt("queue").max_rect(room));
+        ui.shrink_clip_rect(above);
+        editor.queue(&mut ui, draw, tab, queue);
+    }
+    let inside = below.shrink2(egui::vec2(14., 8.));
     let mut fields = bottom.new_child(egui::UiBuilder::new().max_rect(inside));
     fields.shrink_clip_rect(inside);
     egui::ScrollArea::vertical()

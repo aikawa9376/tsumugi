@@ -2,10 +2,13 @@ use crate::{client::State, forms::parts, sidebar::Draw, theme};
 use eframe::egui::{self, CornerRadius, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
 use tsumugi_core::{
+    actions::Action as Act,
     content::{Area, Tab, WindowId},
     icons::Icon,
+    keymap::Context,
     msg::Msg,
-    prompt, question,
+    prompt::{self, queue::QueueCard},
+    question,
 };
 use tsumugi_protocol::{Answer, Ask, QuestionRead};
 use tsumugi_window_shared::link::failure;
@@ -58,7 +61,14 @@ pub struct Editor {
     pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
+    /// Whether what waits for the session is listed, or only counted.
+    queue_open: bool,
+    /// How tall the band of the queue was drawn.
+    band: f32,
 }
+
+/// The band of a queue that is only counted: a row, its room and its edge.
+const BAND: f32 = 37.;
 
 struct Card {
     session: String,
@@ -374,6 +384,159 @@ impl Editor {
         }
         send
     }
+    /// The line under the field: what attaches, where it goes and what sends
+    /// it; whether it was pressed. `side` is whether a side chat can start,
+    /// where one is offered.
+    fn foot(
+        &self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        tab: &Tab,
+        target: &str,
+        side: Option<bool>,
+        can: bool,
+    ) -> bool {
+        let theme = draw.theme;
+        let mut send = false;
+        let row = vec2(ui.available_width(), 24.);
+        let across = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(row, across, |ui| {
+            ui.spacing_mut().item_spacing.x = 10.;
+            self.plus(ui, draw);
+            ui.spacing_mut().item_spacing.x = 4.;
+            let (mark, _) = ui.allocate_exact_size(vec2(12., 12.), egui::Sense::hover());
+            let ink = theme.var("--text-2");
+            draw.pictures.icon(ui, Icon::ArrowRight, mark, ink);
+            let small = |text: &str, ink| RichText::new(text).size(12.).color(ink);
+            let name = egui::Label::new(small(target, ink)).selectable(false);
+            ui.add(name.truncate());
+            ui.spacing_mut().item_spacing.x = 10.;
+            if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
+                let line = egui::Label::new(small(line, theme.var("--text-3")));
+                ui.add(line.selectable(false).truncate());
+            }
+            let end = egui::Layout::right_to_left(egui::Align::Center);
+            ui.with_layout(end, |ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                let keymap = &draw.state.view.chrome.keymap;
+                let keys = keymap.keys_for(Context::Prompt, &Act::PromptSend);
+                let hint = ui.scope(|ui| {
+                    ui.set_opacity(if can { 1. } else { 0.5 });
+                    ui.add(
+                        egui::Label::new(small("send", theme.var("--text-3"))).selectable(false),
+                    );
+                    if let Some(keys) = keys {
+                        theme::keycap(ui, &keys, theme);
+                    }
+                });
+                let id = ui.scope_id().with("send");
+                let r = ui.interact(hint.response.rect, id, egui::Sense::click());
+                crate::a11y::button(&r, "Send");
+                send = can && r.clicked();
+                if let Some(ready) = side {
+                    ui.add_space(6.);
+                    if parts::compact(ui, theme, "Side chat", ready).clicked() {
+                        draw.out.push(Msg::SideChat(tab.clone(), None));
+                    }
+                }
+            });
+        });
+        send
+    }
+    /// How tall the band of the queue is; as folded until it was drawn.
+    pub fn band_height(&self) -> f32 {
+        if self.band > 0. { self.band } else { BAND }
+    }
+    /// What waits for the session, on the card's top edge.
+    pub fn queue(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, tab: &Tab, queue: QueueCard) {
+        let theme = draw.theme;
+        let ready = self.waiting.is_none()
+            && self.submitted.is_none()
+            && draw.state.connected_in(tab.environment())
+            && !draw.state.view.prompt.is_sending()
+            && !queue.sending;
+        let (top, wide) = (ui.cursor().top(), ui.max_rect().x_range());
+        let said = |text: &str, ink: &str| {
+            let text = RichText::new(text).size(12.).color(theme.var(ink));
+            egui::Label::new(text).selectable(false)
+        };
+        ui.spacing_mut().item_spacing = vec2(10., 0.);
+        ui.add_space(4.);
+        let end = egui::Layout::right_to_left(egui::Align::Center);
+        let row = vec2(ui.available_width(), 28.);
+        ui.allocate_ui_with_layout(row, end, |ui| {
+            let send = if queue.sending {
+                "Sending…"
+            } else {
+                "Send now"
+            };
+            if queue.send_now && parts::compact(ui, theme, send, ready).clicked() {
+                draw.out.push(Msg::SendQueuedNow(tab.clone()));
+            }
+            let (rect, r) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click());
+            let title = format!("Queued · {}", queue.queued.len());
+            let open = self.queue_open;
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, &title));
+            let fold = if open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            };
+            let mark = egui::Rect::from_center_size(
+                egui::pos2(rect.left() + 6., rect.center().y),
+                vec2(12., 12.),
+            );
+            draw.pictures.icon(ui, fold, mark, theme.var("--text-3"));
+            let ink = theme.var("--text-2");
+            let at = egui::pos2(rect.left() + 18., rect.center().y);
+            let font = egui::FontId::proportional(12.);
+            let left = egui::Align2::LEFT_CENTER;
+            ui.painter().text(at, left, title, font, ink);
+            if r.clicked() {
+                self.queue_open = !open;
+            }
+        });
+        if self.queue_open {
+            egui::ScrollArea::vertical()
+                .id_salt("queued")
+                .max_height(90.)
+                .show(ui, |ui| {
+                    for (at, line) in queue.queued.iter().enumerate() {
+                        let item = queue.side_chats.get(at).copied().flatten();
+                        let row =
+                            vec2(ui.available_width(), if item.is_some() { 28. } else { 18. });
+                        ui.allocate_ui_with_layout(row, end, |ui| {
+                            if let Some(item) = item
+                                && parts::compact(ui, theme, "Side chat", ready).clicked()
+                            {
+                                draw.out.push(Msg::SideChat(tab.clone(), Some(item)));
+                            }
+                            let start = egui::Layout::left_to_right(egui::Align::Center);
+                            ui.with_layout(start, |ui| {
+                                let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                                ui.add(said(&line, "--text").truncate());
+                            });
+                        });
+                    }
+                });
+            ui.add_space(4.);
+            ui.add(said(&queue.note, "--text-3").wrap());
+            ui.add_space(4.);
+        }
+        if let Some(why) = &queue.failed {
+            ui.add(said(why, "--fail").wrap());
+            ui.add_space(4.);
+        }
+        ui.add_space(4.);
+        let bottom = ui.cursor().top();
+        let edge = (1., theme.var("--divider"));
+        ui.painter().hline(wide.expand(12.), bottom, edge);
+        let tall = bottom + 1. - top;
+        if (tall - self.band_height()).abs() > 0.5 {
+            ui.ctx().request_repaint();
+        }
+        self.band = tall;
+    }
     /// What a session is to start with. The core names it and starts it.
     fn draft(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
         let state = draw.state;
@@ -382,24 +545,8 @@ impl Editor {
         self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         let can = state.connected_in(tab.environment()) && !busy && !self.empty();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.;
-            self.plus(ui, draw.out, draw.theme.var("--text-2"));
-            let text = if busy {
-                "Starting…"
-            } else {
-                "→ new session"
-            };
-            ui.colored_label(draw.theme.var("--text-2"), text);
-            if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
-                ui.add(egui::Label::new(line).truncate());
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                send |= ui
-                    .add_enabled(can, egui::Button::new("Start").frame(false))
-                    .clicked();
-            });
-        });
+        let target = if busy { "Starting…" } else { "new session" };
+        send |= self.foot(ui, draw, tab, target, None, can);
         if can && send {
             draw.out
                 .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
@@ -492,34 +639,6 @@ impl Editor {
                 }
             }
         }
-        if let Some(queue) =
-            prompt::queue::card(&state.hosts, &state.readings, &state.view.prompt, tab)
-        {
-            egui::ScrollArea::vertical().max_height(90.).show(ui, |ui| {
-                for (i, line) in queue.queued.into_iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        if let Some(Some(item)) = queue.side_chats.get(i)
-                            && ui
-                                .add_enabled(ready, egui::Button::new("Side chat"))
-                                .clicked()
-                        {
-                            draw.out.push(Msg::SideChat(tab.clone(), Some(*item)));
-                        }
-                        ui.add(egui::Label::new(line).truncate());
-                    });
-                }
-            });
-            ui.horizontal(|ui| {
-                if queue.send_now
-                    && ui
-                        .add_enabled(ready && !queue.sending, egui::Button::new("Send now"))
-                        .clicked()
-                {
-                    draw.out.push(Msg::SendQueuedNow(tab.clone()));
-                }
-                ui.label(queue.failed.unwrap_or(queue.note));
-            });
-        }
         let busy = self.waiting.is_some();
         self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
@@ -539,29 +658,9 @@ impl Editor {
             && self.waiting.is_none()
             && !prompt::send::waits(hosts, Some(tab))
             && (!self.text.trim().is_empty() || !self.images.is_empty());
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.;
-            self.plus(ui, draw.out, draw.theme.var("--text-2"));
-            if prompt::queue::offers_side_chat(hosts, tab)
-                && ui
-                    .add_enabled(
-                        can && !prompt::queue::side_chat_busy(&state.view.prompt, tab),
-                        egui::Button::new("Side chat"),
-                    )
-                    .clicked()
-            {
-                draw.out.push(Msg::SideChat(tab.clone(), None));
-            }
-            ui.colored_label(draw.theme.var("--text-2"), format!("→ {}", s.name));
-            if let Some(line) = self.field.as_ref().and_then(super::nvim::Field::line) {
-                ui.add(egui::Label::new(line).truncate());
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                send |= ui
-                    .add_enabled(can, egui::Button::new("Send").frame(false))
-                    .clicked();
-            });
-        });
+        let side = prompt::queue::offers_side_chat(hosts, tab)
+            .then(|| can && !prompt::queue::side_chat_busy(&state.view.prompt, tab));
+        send |= self.foot(ui, draw, tab, &s.name, side, can);
         if can && send {
             self.ask(
                 ui,

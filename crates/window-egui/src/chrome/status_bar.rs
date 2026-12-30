@@ -88,29 +88,33 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
         )
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                egui::Frame::NONE
-                    .fill(theme.var(bg))
-                    .corner_radius(5)
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| {
-                        ui.label(
-                            egui::RichText::new(word)
-                                .monospace()
-                                .size(12.)
-                                .color(theme.var(fg)),
-                        );
-                    });
+                let font = egui::FontId::monospace(11.);
+                let ink = theme.var(fg);
+                let text = ui.painter().layout_no_wrap(word.clone(), font, ink);
+                let size = egui::vec2(text.size().x + 16., 24.);
+                let (chip, r) = ui.allocate_exact_size(size, egui::Sense::hover());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &word));
+                ui.painter().rect_filled(chip, 6., theme.var(bg));
+                let at = chip.center() - text.size() / 2.;
+                ui.painter().galley(at, text, ink);
+                ui.add_space(8.);
                 if let Some(msg) = state.problem.as_ref().or(v.chrome.status.line.as_ref()) {
-                    ui.add(egui::Label::new(msg).truncate());
+                    let line = egui::RichText::new(msg).size(12.);
+                    ui.add(egui::Label::new(line.color(theme.var("--text-2"))).truncate());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    for hint in hints.iter().rev() {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    for (at, hint) in hints.iter().rev().enumerate() {
                         let width = hint.label.chars().count() * 7
-                            + hint.keys.as_ref().map_or(0, |k| k.len() * 8 + 20);
+                            + hint.keys.as_ref().map_or(0, |k| k.len() * 7 + 20);
                         if ui.available_width() < width as f32 + 12. {
                             break;
                         }
-                        ui.colored_label(theme.var("--text-3"), &hint.label);
+                        if at > 0 {
+                            ui.add_space(10.);
+                        }
+                        let does = egui::RichText::new(&hint.label).size(12.);
+                        ui.label(does.color(theme.var("--text-3")));
                         if let Some(keys) = &hint.keys {
                             crate::theme::keycap(ui, keys, theme);
                         }

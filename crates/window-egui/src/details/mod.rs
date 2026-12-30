@@ -18,6 +18,7 @@ use tsumugi_model::{github::Listing as GhListing, time::now_ms, usage::Severity}
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
 mod extras;
+mod machine;
 mod panels;
 pub(crate) mod rows;
 #[cfg(test)]
@@ -163,18 +164,21 @@ impl Stage {
         let tab = details.drill.tab();
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
+            ui.add_space(6.);
             let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
             let strip = ScrollArea::horizontal().scroll_bar_visibility(hidden);
             strip.show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
+                    ui.set_height(40.);
+                    ui.add_space(2.);
                     for (i, t) in tabs.iter().enumerate() {
                         let on = i == tab;
-                        let ink = draw.theme.var(if on { "--text" } else { "--text-3" });
-                        let name = RichText::new(&*t.title).size(12.).color(ink);
-                        let r = ui
-                            .add(egui::Button::selectable(on, name))
-                            .on_hover_text(format!("{} ({})", t.title, i + 1));
+                        let r = sheet(ui, draw, t, on).on_hover_text(format!(
+                            "{} ({})",
+                            t.title,
+                            i + 1
+                        ));
                         a11y::tab(&r, on, &t.title);
                         if r.clicked() {
                             draw.out
@@ -186,7 +190,7 @@ impl Stage {
                     }
                 });
             });
-            ui.separator();
+            ui.add_space(4.);
         }
         let list = d::list(details, work);
         let selected = list.as_ref().and_then(|l| details.drill.selected(l));
@@ -198,44 +202,46 @@ impl Stage {
             egui::Panel::bottom("details-foot")
                 .resizable(false)
                 .show(ui, |ui| {
+                    // The heading over the meters; one further down stands
+                    // over what follows it.
+                    let mut foot = parts.iter().filter(|p| p.foot).peekable();
+                    if let Some(p) = foot.next_if(|p| p.placed.component == Component::Section) {
+                        section(ui, draw, &p.placed);
+                    }
                     if let (Some(m), Some(system)) = (
                         d::meters(details),
                         work.and_then(|w| w.details.system.as_ref()),
                     ) {
                         let gauges = d::system_gauges(system, &m);
+                        ui.add_space(4.);
                         for pair in gauges.chunks(2) {
+                            ui.spacing_mut().item_spacing = egui::vec2(16., 6.);
                             ui.columns(2, |ui| {
                                 for (ui, g) in ui.iter_mut().zip(pair) {
-                                    let tone = match g.class.rsplit(' ').next() {
-                                        Some("warning") => "--wait",
-                                        Some("critical") => "--fail",
-                                        _ => "--run",
+                                    let has = |word| g.class.split(' ').any(|c| c == word);
+                                    let (tone, high) = match () {
+                                        _ if has("warning") => ("--wait", true),
+                                        _ if has("critical") => ("--fail", true),
+                                        _ if has("gpu") => ("--usage-gpu", false),
+                                        _ if has("memory") => ("--usage-memory", false),
+                                        _ if has("storage") => ("--usage-storage", false),
+                                        _ => ("--usage-cpu", false),
                                     };
-                                    let ink = draw.theme.var(tone);
-                                    let said = (g.label, g.value.as_str());
-                                    rows::gauge(ui, draw, Some(g.icon), said, g.used, ink)
-                                        .on_hover_text(&g.note);
+                                    let ink = (draw.theme.var(tone), high);
+                                    let said = (g.label, g.value.as_str(), g.note.as_str());
+                                    rows::gauge(ui, draw, Some(g.icon), said, g.used, ink);
                                 }
                             });
                         }
                     }
                     let usage_left = state.view.config.settings.usage_left;
                     for g in d::usage(details, work, now) {
-                        let ink = draw.theme.var(if g.context() {
-                            "--usage-context"
-                        } else {
-                            match g.severity {
-                                Severity::Normal => "--run",
-                                Severity::Warning => "--wait",
-                                Severity::Critical => "--fail",
-                            }
-                        });
-                        let value = g.shown(usage_left);
-                        rows::gauge(ui, draw, None, (&g.label, &value), g.used as f32, ink)
-                            .on_hover_text(g.note);
+                        limit(ui, draw, &g, usage_left);
                     }
-                    for part in parts.iter().filter(|p| p.foot) {
-                        if part.placed.component == Component::HostProcesses {
+                    for part in foot {
+                        if part.placed.component == Component::Section {
+                            section(ui, draw, &part.placed);
+                        } else if part.placed.component == Component::HostProcesses {
                             let host_proc = work
                                 .and_then(|w| w.details.system.as_ref())
                                 .and_then(|s| s.host_processes.as_ref());
@@ -354,15 +360,29 @@ impl Stage {
                             Component::Bot => panels::bot_head(ui, draw, details, work, now, &mut self.previous),
                             Component::Project => panels::project_head(ui, draw, details, work),
                             Component::Environment => {
-                                head(ui, draw, &state.name(&shown.environment));
-                                let word = state.standing(&shown.environment).words();
-                                let (word, tone) = if state.connected_in(&shown.environment) {
-                                    (word, "done")
-                                } else {
-                                    (word, "fail")
-                                };
-                                rows::fact_badge(ui, draw, "Status", word, tone, None, false);
-                                self.agents.show(ui,draw,now);
+                                machine::card(ui, draw, &shown.environment, now);
+                            }
+                            Component::EnvironmentRetry
+                            | Component::EnvironmentPair
+                            | Component::EnvironmentSettings => {
+                                // Drawn together, where the first of them stands.
+                                let of = |c| parts.iter().find(|p| p.placed.component == c);
+                                let all = machine::BUTTONS.map(of);
+                                let first = all.iter().flatten().map(|p| p.at).min();
+                                let own = machine::BUTTONS.iter().position(|c| *c == p.placed.component);
+                                let lead = all.iter().position(|q| q.is_some_and(|q| Some(q.at) == first));
+                                if own == lead {
+                                    machine::buttons(ui, draw, &shown.environment, all.map(|q| q.map(|q| &q.placed)));
+                                }
+                                skip_rows = true;
+                            }
+                            Component::Profiles => {
+                                rows::part(ui, draw, p, selected, follow, now);
+                                let folded = matches!(p.rows.first(), None | Some(Entry::Heading { folded: true, .. }));
+                                if !folded {
+                                    self.agents.show(ui, draw, now);
+                                }
+                                skip_rows = true;
                             }
                             Component::Session => {
                                 panels::session_head(ui, draw, details, work, now, &mut self.previous);
@@ -400,17 +420,7 @@ impl Stage {
                                 skip_rows = true;
                             }
                             Component::Section => {
-                                if let Some(title) = &p.placed.title {
-                                    ui.add_space(4.);
-                                    ui.horizontal(|ui| {
-                                        ui.add_space(8.);
-                                        ui.label(
-                                            RichText::new(title)
-                                                .font(crate::theme::bold(11.5))
-                                                .color(draw.theme.var("--text-3")),
-                                        );
-                                    });
-                                }
+                                section(ui, draw, &p.placed);
                                 skip_rows = true;
                             }
                             Component::Timeline => {
@@ -634,6 +644,82 @@ fn stage_label(width: f32) -> &'static str {
 pub(crate) fn markdown(ui: &mut Ui, text: &str, draw: &mut Draw<'_>) {
     crate::markdown::show(ui, text, 13., draw)
 }
+/// A heading the user placed over what follows it.
+fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
+    let Some(title) = &placed.title else {
+        return;
+    };
+    ui.add_space(6.);
+    ui.horizontal(|ui| {
+        ui.add_space(8.);
+        let title = RichText::new(title).font(crate::theme::bold(12.));
+        ui.label(title.color(draw.theme.var("--text-2")));
+    });
+}
+
+/// How much of a limit or of the context is used.
+fn limit(ui: &mut Ui, draw: &mut Draw<'_>, g: &d::Gauge, left: bool) {
+    let tone = match g.severity {
+        _ if g.context() => "--usage-context",
+        Severity::Normal => "--run",
+        Severity::Warning => "--wait",
+        Severity::Critical => "--fail",
+    };
+    let ink = (draw.theme.var(tone), false);
+    let value = g.shown(left);
+    let said = (&*g.label, &*value, &*g.note);
+    rows::gauge(ui, draw, None, said, g.used as f32, ink);
+}
+
+/// A sheet of the panel: its icon, and its name while it is the one shown.
+/// One without an icon is told by its name.
+fn sheet(ui: &mut Ui, draw: &mut Draw<'_>, tab: &d::DetailsTab, on: bool) -> egui::Response {
+    const MARK: f32 = 13.;
+    let theme = draw.theme;
+    let icon = tab.icon();
+    let ink = theme.var(if on { "--text" } else { "--text-2" });
+    let name = (on || icon.is_none()).then(|| {
+        let font = match on {
+            true => crate::theme::bold(12.),
+            false => egui::FontId::proportional(12.),
+        };
+        crate::theme::line(ui.painter(), &tab.title, font, ink, 160.)
+    });
+    let pad = if on || icon.is_none() { 10. } else { 7. };
+    let mark = icon.map_or(0., |_| MARK);
+    let gap = if icon.is_some() && name.is_some() {
+        6.
+    } else {
+        0.
+    };
+    let text = name.as_ref().map_or(0., |n| n.size().x);
+    let size = egui::vec2(2. * pad + mark + gap + text, 32.);
+    let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+    if on || r.hovered() {
+        let ground = theme.var(if on { "--select" } else { "--raised" });
+        ui.painter().rect_filled(rect, 6., ground);
+    }
+    if on {
+        let line = egui::Rect::from_min_size(
+            egui::pos2(rect.left(), rect.bottom() + 6.),
+            egui::vec2(rect.width(), 2.),
+        );
+        ui.painter().rect_filled(line, 0., theme.accent);
+    }
+    let y = rect.center().y;
+    if let Some(icon) = icon {
+        let at = egui::pos2(rect.left() + pad + MARK / 2., y);
+        let at = egui::Rect::from_center_size(at, egui::Vec2::splat(MARK));
+        let ink = theme.var(if on { "--text-2" } else { "--text-3" });
+        draw.pictures.icon(ui, icon, at, ink);
+    }
+    if let Some(name) = name {
+        let at = egui::pos2(rect.left() + pad + mark + gap, y - name.size().y / 2.);
+        ui.painter().galley(at, name, ink);
+    }
+    r
+}
+
 /// What the panel is about.
 fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
     let (rect, r) =

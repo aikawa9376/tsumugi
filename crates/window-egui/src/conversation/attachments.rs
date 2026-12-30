@@ -57,12 +57,26 @@ impl Editor {
             ..Default::default()
         }
     }
-    pub fn plus(&self, ui: &mut egui::Ui, out: &mut Vec<Msg>, ink: egui::Color32) {
-        let button = ui.button(egui::RichText::new("＋").color(ink));
+    pub fn plus(&self, ui: &mut egui::Ui, draw: &mut crate::sidebar::Draw<'_>) {
+        let size = egui::vec2(22., 22.);
+        let (rect, button) = ui.allocate_exact_size(size, egui::Sense::click());
+        let lit = button.hovered() || button.has_focus();
+        if lit {
+            let ground = draw.theme.var("--select");
+            ui.painter().circle_filled(rect.center(), 11., ground);
+        }
+        let ink = if lit {
+            draw.theme.accent
+        } else {
+            draw.theme.var("--text-2")
+        };
+        let mark = egui::Rect::from_center_size(rect.center(), egui::vec2(14., 14.));
+        draw.pictures
+            .icon(ui, tsumugi_core::icons::Icon::Plus, mark, ink);
         crate::a11y::button(&button, "Attach file or image");
         if button.clicked() {
             ui.data_mut(|d| d.insert_temp(anchor(), button.rect.left_top()));
-            out.push(Msg::Perform {
+            draw.out.push(Msg::Perform {
                 action: tsumugi_core::actions::Action::AttachMenu,
                 key: None,
                 probe: Box::default(),

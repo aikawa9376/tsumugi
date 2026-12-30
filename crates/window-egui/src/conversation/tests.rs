@@ -598,3 +598,78 @@ fn taking_an_absent_prompt_releases_the_send() {
     );
     assert!(matches!(out.as_slice(), [Msg::PromptEmpty]));
 }
+
+/// Presses at `at` in a window that draws `show`, and gives what it asks for.
+fn press_in(
+    at: eframe::egui::Pos2,
+    mut show: impl FnMut(&mut eframe::egui::Ui, &mut crate::sidebar::Draw<'_>),
+) -> Vec<tsumugi_core::msg::Msg> {
+    use eframe::egui::{Context, Event, Modifiers, PointerButton, RawInput, Rect, pos2};
+    let (state, ctx) = (crate::client::State::default(), Context::default());
+    let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
+    crate::theme::fonts(&ctx);
+    let mut pictures = crate::pictures::Pictures::default();
+    let mut out = Vec::new();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for events in [
+        vec![],
+        vec![Event::PointerMoved(at)],
+        vec![button(true)],
+        vec![button(false)],
+        vec![],
+    ] {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(pos2(0., 0.), pos2(800., 600.))),
+            events,
+            ..RawInput::default()
+        };
+        let mut drawn = ctx.run_ui(input, |ui| {
+            let mut draw = crate::sidebar::Draw {
+                state: &state,
+                gpu: None,
+                theme: &theme,
+                pictures: &mut pictures,
+                out: &mut out,
+            };
+            show(ui, &mut draw);
+        });
+        drawn.textures_delta.clear();
+    }
+    out
+}
+
+#[test]
+fn a_press_beside_the_field_has_the_prompt_take_what_is_typed() {
+    use tsumugi_core::{content::Area, msg::Msg};
+    let tab = tsumugi_core::content::Tab::draft(tsumugi_model::EnvironmentId::default(), "/work");
+    // Just inside the card's lower edge, under all that is drawn in it.
+    let out = press_in(eframe::egui::pos2(400., 583.), |ui, draw| {
+        super::prompt(ui, 1, &tab, draw);
+    });
+    assert!(out.iter().any(|m| matches!(m, Msg::Focus(Area::Prompt))));
+}
+
+#[test]
+fn a_queue_is_counted_until_it_is_opened() {
+    let queue = tsumugi_core::prompt::queue::QueueCard {
+        queued: (0..30).map(|n| format!("message {n}\nand more")).collect(),
+        side_chats: vec![],
+        send_now: true,
+        note: "Taken in later.".into(),
+        sending: false,
+        failed: None,
+    };
+    let tab = tsumugi_core::content::Tab::Session(Default::default(), "s".into());
+    let mut editor = super::prompt::Editor::default();
+    let folded = editor.band_height();
+    press_in(eframe::egui::pos2(60., 20.), |ui, draw| {
+        editor.queue(ui, draw, &tab, queue.clone());
+    });
+    let open = editor.band_height();
+    assert!(open > folded + 90. && open < folded + 140., "{open}");
+}
