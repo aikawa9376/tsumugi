@@ -143,6 +143,19 @@ impl Part for Stage {
     }
 }
 
+fn github_part(component: Component) -> bool {
+    matches!(
+        component,
+        Component::Github
+            | Component::GithubShow
+            | Component::GithubOpen
+            | Component::GithubStart
+            | Component::GithubConversation
+            | Component::GithubFiles
+            | Component::GithubChecks
+    )
+}
+
 impl Stage {
     fn panel(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
         let state = draw.state;
@@ -191,7 +204,35 @@ impl Stage {
         let follow = self.cursor != Some(next);
         self.cursor = Some(next);
         let parts = d::parts(details, work);
+        let github = |ui: &mut Ui,
+                      draw: &mut Draw<'_>,
+                      placed: &d::Placed,
+                      cache: &mut panels::GithubCache| {
+            let target = match &shown.selected {
+                Some(Item::GitHubItem(env, root, listing, number)) => {
+                    Some((env.clone(), root.clone(), *listing, *number))
+                }
+                _ => d::branch_pull(details, work.as_deref()).map(|(root, number)| {
+                    (shown.environment.clone(), root, GhListing::Pulls, number)
+                }),
+            };
+            if let Some((env, root, listing, number)) = target {
+                panels::github_component(
+                    ui,
+                    draw,
+                    placed.component,
+                    placed,
+                    &env,
+                    &root,
+                    listing,
+                    number,
+                    cache,
+                    now,
+                );
+            }
+        };
         if parts.iter().any(|p| p.foot) {
+            let max_height = ui.available_height() * 0.35;
             let foot_panel = egui::Panel::bottom("details-foot")
                 .resizable(false)
                 .show_separator_line(false)
@@ -241,6 +282,13 @@ impl Stage {
                     for part in foot {
                         if part.placed.component == Component::Section {
                             section(ui, draw, &part.placed);
+                        } else if github_part(part.placed.component) {
+                            ScrollArea::vertical()
+                                .id_salt(("github-foot", part.placed.component))
+                                .max_height(max_height)
+                                .show(ui, |ui| {
+                                    github(ui, draw, &part.placed, &mut self.github);
+                                });
                         } else if part.placed.component == Component::HostProcesses {
                             let host_proc = work
                                 .and_then(|w| w.details.system.as_ref())
@@ -517,42 +565,8 @@ impl Stage {
                                     }
                                 }
                             }
-                            c @ (Component::Github
-                            | Component::GithubShow
-                            | Component::GithubOpen
-                            | Component::GithubStart
-                            | Component::GithubConversation
-                            | Component::GithubFiles
-                            | Component::GithubChecks) => {
-                                let target = match &shown.selected {
-                                    Some(Item::GitHubItem(env, root, listing, number)) => {
-                                        Some((env.clone(), root.clone(), *listing, *number))
-                                    }
-                                    _ => d::branch_pull(details, work.as_deref()).map(
-                                        |(root, number)| {
-                                            (
-                                                shown.environment.clone(),
-                                                root,
-                                                GhListing::Pulls,
-                                                number,
-                                            )
-                                        },
-                                    ),
-                                };
-                                if let Some((env, root, listing, number)) = target {
-                                    panels::github_component(
-                                        ui,
-                                        draw,
-                                        c,
-                                        &p.placed,
-                                        &env,
-                                        &root,
-                                        listing,
-                                        number,
-                                        &mut self.github,
-                                        now,
-                                    );
-                                }
+                            c if github_part(c) => {
+                                github(ui, draw, &p.placed, &mut self.github);
                                 skip_rows = true;
                             }
                             _ => (),

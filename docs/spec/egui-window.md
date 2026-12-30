@@ -35,6 +35,9 @@ picked element lies over the live page, which takes no pointer meanwhile.
 What a session, an agent or a timer asks goes on while the window is out of
 sight, though nothing is drawn then: `App::logic` and `Part::work` carry it.
 
+Local CSV files open as tables and Jupyter notebooks show their cells and
+outputs. Both offer a source view.
+
 Markdown uses the window palette throughout. Code blocks offer a copy button
 and highlight recognised languages. Only Markdown files show leading YAML
 properties as a card.
