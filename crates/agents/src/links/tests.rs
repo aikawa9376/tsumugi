@@ -1202,3 +1202,29 @@ fn an_edit_cut_short_is_still_a_diff_of_its_start() {
     assert!(matches!(changes.first(), Some(tools::Change::Same(l)) if l == "x line 0"));
     assert_eq!(changes.last(), Some(&tools::Change::Gap(CUT.into())));
 }
+
+#[test]
+fn compact_boundary_and_marked_summary_make_one_folded_card_with_the_full_text() {
+    use tsumugi_model::conversation::runs::{self, Part};
+    let mut c = Collector::new("/w", "/home/me");
+    let body = "Summary of work so far.\n".repeat(300);
+    c.take(&json!({"type":"system","subtype":"compact_boundary","content":"Conversation compacted",
+        "compactMetadata":{"trigger":"auto","preTokens":381876,"postTokens":47963}}), &|_| false);
+    c.take(&json!({"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,
+        "timestamp":"2026-12-01T00:00:00.000Z","uuid":"s1",
+        "message":{"role":"user","content":body}}), &|_| false);
+    c.feed(&user(json!(body)), &|_| false);
+    let messages = c.messages();
+    let parts = runs::parts(&messages);
+    let [Part::Incoming(0, card), Part::Said(1, ordinary)] = parts.as_slice() else {
+        panic!("only the marked summary should fold");
+    };
+    assert!(card.source.compaction);
+    assert!(!card.source.kind.open());
+    assert_eq!(card.source.sender, "Conversation compacted");
+    assert_eq!(card.summary, "382k → 48k tokens");
+    assert!(card.at_ms.is_some());
+    assert!(card.preview.is_none());
+    assert_eq!(card.body, body);
+    assert_eq!(ordinary.text, body);
+}
