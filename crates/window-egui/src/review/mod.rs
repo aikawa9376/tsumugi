@@ -43,6 +43,8 @@ struct Page {
     pane: review::Pane,
     prepared: Prepared,
     comments: Vec<Judged>,
+    written: Vec<notes::Written>,
+    hide_notes: bool,
     threads: Vec<tsumugi_model::github::LineThread>,
     viewed_marks: Vec<notes::Viewed>,
     local_folded: BTreeSet<String>,
@@ -96,6 +98,8 @@ struct Prepared {
     github: Vec<Judged>,
     all_comments: Vec<Judged>,
     standing: Vec<bool>,
+    by: Vec<Option<String>>,
+    kept: Vec<notes::Written>,
     ending_at: Vec<(usize, usize)>,
     outdated: Vec<usize>,
 }
@@ -388,12 +392,22 @@ impl pane_router::Pane for Pane {
         self.0
             .retain(|(id, tab), _| windows.shows(*id) == Some(tab));
         let page = self.0.entry((id, tab.clone())).or_default();
+        let mut written_changed = false;
         let mut comments_changed = false;
         let mut threads_changed = false;
         let mut viewed_changed = false;
         let reload = !page.started || actions.contains(&V::Reload);
         if reload {
             page.started = true;
+            if review::shows_written(rev) {
+                page.pending.push(ask(
+                    state,
+                    environment,
+                    Ask::Written {
+                        worktree: worktree.clone(),
+                    },
+                ));
+            }
             page.pending.push(ask(
                 state,
                 environment,
@@ -426,6 +440,11 @@ impl pane_router::Pane for Pane {
         }
         let mut changes = vec![];
         page.pending.retain(|rx| match rx.try_recv() {
+            Ok(Answer::Written { files }) => {
+                page.written = files;
+                written_changed = true;
+                false
+            }
             Ok(Answer::Review { comments }) => {
                 page.comments = comments;
                 comments_changed = true;
@@ -718,6 +737,14 @@ impl pane_router::Pane for Pane {
             &cache.all_comments,
             cache.numbers.as_slice().into(),
         );
+        if layout_changed || written_changed {
+            cache.by = reading
+                .written_by(&page.written)
+                .into_iter()
+                .map(|by| by.map(str::to_owned))
+                .collect();
+            cache.kept = reading.written(&page.written);
+        }
         let initial_cursor = pane.cursor(&reading);
         let current_path = if let Some(f) = structural {
             Some(f.path.as_str())
@@ -1098,7 +1125,19 @@ impl pane_router::Pane for Pane {
             }
         }
 
-        toolbar::foot(ui, id, pane.notice.as_deref(), &cache.all_comments, draw);
+        if toolbar::foot(
+            ui,
+            id,
+            pane.notice.as_deref(),
+            &cache.all_comments,
+            !cache.kept.is_empty(),
+            &mut page.hide_notes,
+            draw,
+        ) {
+            ui.ctx()
+                .copy_text(notes::exported(&worktree.to_string_lossy(), &cache.kept));
+            pane.notice = Some("Copied the lines agents wrote".into());
+        }
         let mut cancel = false;
         match &mut pane.mode {
             Mode::Writing { .. } => (),
@@ -1241,6 +1280,7 @@ impl pane_router::Pane for Pane {
         let across = page.across;
         let stream = ui.available_rect_before_wrap();
         let laid = |i: usize| render::Laid {
+            by: cache.by.get(i).and_then(Option::as_deref),
             marks: cache.word_marks.get(i).map_or(&[][..], Vec::as_slice),
             breaks: cache.breaks.get(i).map_or(&[][..], Vec::as_slice),
             across,
@@ -1257,7 +1297,9 @@ impl pane_router::Pane for Pane {
                 + usize::from(matches!(pane.mode, Mode::Writing { .. })),
         );
         for &(row, k) in &cache.ending_at {
-            if let Some(note) = cache.all_comments.get(k) {
+            if let Some(note) = cache.all_comments.get(k)
+                && !(page.hide_notes && note.comment.is_note())
+            {
                 cards.push(cards::Card::of(ui, note, row, false, width, draw.theme));
             }
         }

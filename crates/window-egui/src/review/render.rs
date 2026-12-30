@@ -327,6 +327,7 @@ pub(super) struct Laid<'a> {
     pub marks: &'a [(usize, usize)],
     pub breaks: &'a [usize],
     pub across: f32,
+    pub by: Option<&'a str>,
 }
 
 /// One line of the diff (unified or one side of two-column view): its line
@@ -375,27 +376,44 @@ pub(super) fn diff_line(
     let y = rect.top() + (rect.height() - LINE_H * laid.breaks.len() as f32) / 2.;
     let mono = super::long::font();
     let quiet = theme.var("--text-3");
+    let mut right = rect.right();
     let mut x = rect.left() + 8.;
     if !matches!(of.kind, DiffKind::File) {
-        match single_number {
-            Some(n) => {
-                x += 34.;
-                if let Some(n) = n {
-                    painter.text(pos2(x, y), Align2::RIGHT_CENTER, n, mono.clone(), quiet);
-                }
+        let agent = Color32::from_rgb(138, 99, 210);
+        if single_number.is_none() {
+            x += 34.;
+            if let Some(n) = number.old {
+                painter.text(pos2(x, y), Align2::RIGHT_CENTER, n, mono.clone(), quiet);
             }
-            None => {
-                for n in [number.old, number.new] {
-                    x += 34.;
-                    if let Some(n) = n {
-                        painter.text(pos2(x, y), Align2::RIGHT_CENTER, n, mono.clone(), quiet);
-                    }
+        }
+        x += 34.;
+        if let Some(n) = single_number.unwrap_or(number.new) {
+            let color = if laid.by.is_some() { agent } else { quiet };
+            painter.text(pos2(x, y), Align2::RIGHT_CENTER, n, mono.clone(), color);
+        }
+        if let Some(by) = laid.by {
+            painter.vline(x + 5., rect.y_range(), (2., agent));
+            if r.hover_pos()
+                .is_some_and(|p| (x - 34.0..=x + 6.).contains(&p.x))
+            {
+                r.clone().on_hover_text(format!("Written by {by}"));
+            }
+            if look.lead {
+                let label = painter.layout_no_wrap(
+                    format!("written by {by}"),
+                    egui::FontId::proportional(12.),
+                    agent,
+                );
+                let left = rect.right() - label.size().x - 8.;
+                if left > x + 20. {
+                    right = left - 8.;
+                    painter.galley(pos2(left, y - label.size().y / 2.), label, agent);
                 }
             }
         }
         x += 10.;
     }
-    let painter = painter.with_clip_rect(painter.clip_rect().with_min_x(x));
+    let painter = painter.with_clip_rect(painter.clip_rect().with_min_x(x).with_max_x(right));
     let x = x - laid.across;
 
     let font = if of.kind == DiffKind::File {

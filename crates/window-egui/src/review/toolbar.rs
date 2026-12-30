@@ -223,8 +223,11 @@ pub(super) fn foot(
     id: WindowId,
     notice: Option<&str>,
     comments: &[Judged],
+    can_copy: bool,
+    hide_notes: &mut bool,
     draw: &Draw<'_>,
-) {
+) -> bool {
+    let mut copy = false;
     let theme = draw.theme;
     let (github, own): (Vec<_>, Vec<_>) = comments.iter().partition(|c| c.comment.is_github());
     let resolved = own.iter().filter(|c| c.comment.resolved).count();
@@ -241,6 +244,30 @@ pub(super) fn foot(
         .frame(frame)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                if can_copy {
+                    copy = tool(
+                        ui,
+                        theme,
+                        false,
+                        "Copy who wrote",
+                        "Copy, as JSON, which lines of these files agents wrote and who wrote each",
+                    );
+                }
+                if comments.iter().any(|j| j.comment.is_note())
+                    && tool(
+                        ui,
+                        theme,
+                        !*hide_notes,
+                        if *hide_notes {
+                            "Notes hidden"
+                        } else {
+                            "Notes shown"
+                        },
+                        "Show or hide the notes agents left",
+                    )
+                {
+                    *hide_notes = !*hide_notes;
+                }
                 let words = match notice {
                     Some(notice) => quiet(notice).color(theme.accent),
                     None => quiet(KEYS),
@@ -258,6 +285,7 @@ pub(super) fn foot(
                 ui.label(quiet(&count));
             });
         });
+    copy
 }
 
 /// A button of the toolbar, edged in the accent while it is on.

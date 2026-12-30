@@ -300,7 +300,7 @@ impl Review_ {
         let mut written = self.written;
         spawn(async move {
             // Only the worktree's files as they read now carry the marks.
-            let now = if matches!(this.rev, Rev::WorkingCopy | Rev::Base(_)) {
+            let now = if tsumugi_core::review::shows_written(&this.rev) {
                 let ask = Ask::Written {
                     worktree: this.worktree.clone(),
                 };

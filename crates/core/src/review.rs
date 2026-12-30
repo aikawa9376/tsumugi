@@ -22,6 +22,10 @@ use tsumugi_model::github::LineThread;
 use tsumugi_model::repository::{DiffKind, DiffLine, Rev};
 use tsumugi_model::review::{self, Anchor, Change, Comment, Freshness, Judged, NewComment, Side};
 
+pub fn shows_written(rev: &Rev) -> bool {
+    matches!(rev, Rev::WorkingCopy | Rev::Base(_))
+}
+
 /// What a pane is reading: the diff of a file, or of every file of a change
 /// one after another under their headings, and the comments of the worktree.
 #[derive(Clone)]
@@ -73,7 +77,7 @@ impl<'a> Reading<'a> {
     /// worktree's files as they read now: lines of the new side only, and
     /// none where the new side is not the worktree.
     pub fn written_by<'w>(&self, written: &'w [review::Written]) -> Vec<Option<&'w str>> {
-        if !matches!(self.rev, Rev::WorkingCopy | Rev::Base(_)) || written.is_empty() {
+        if !shows_written(self.rev) || written.is_empty() {
             return vec![None; self.lines.len()];
         }
         (0..self.lines.len())
@@ -90,7 +94,7 @@ impl<'a> Reading<'a> {
     /// What agents are known to have written of the files this diff shows,
     /// as they read now; none where the new side is not the worktree.
     pub fn written(&self, written: &[review::Written]) -> Vec<review::Written> {
-        if !matches!(self.rev, Rev::WorkingCopy | Rev::Base(_)) {
+        if !shows_written(self.rev) {
             return Vec::new();
         }
         written
