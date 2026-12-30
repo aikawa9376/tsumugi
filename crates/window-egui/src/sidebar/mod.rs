@@ -45,6 +45,7 @@ pub(crate) fn working_dot(ui: &egui::Ui, center: egui::Pos2, color: egui::Color3
     ui.painter().circle_filled(center, 3.5, ink);
 }
 
+use crate::tokens::space;
 #[derive(Default)]
 struct List {
     rows: Vec<(f32, Row)>,
@@ -60,8 +61,10 @@ impl List {
         let mut selected = None;
         let mut reveal = None;
         for row in rows {
-            if row.heading && matches!(row.target, Target::Tree(_)) && self.height > 0. {
-                self.height += 6.;
+            if self.height > 0. && row.agent_heading() {
+                self.height += space::BASE;
+            } else if row.heading && matches!(row.target, Target::Tree(_)) && self.height > 0. {
+                self.height += space::MD;
             }
             let top = self.height;
             self.height += row.height();
@@ -456,7 +459,7 @@ impl Sidebar {
                 let height = ui.available_height();
                 let waiting = panel == Panel::Tree && !self.waiting.rows.is_empty();
                 let reserved = if waiting {
-                    (self.waiting.height + 38.).min(height * 0.4)
+                    (self.waiting.height + 22. + space::BASE + space::MD).min(height * 0.4)
                 } else {
                     0.
                 };
@@ -478,13 +481,18 @@ impl Sidebar {
                     self.sync_bulk(&draw.state.view);
                 }
                 if waiting {
+                    let area = ui.available_rect_before_wrap();
+                    ui.painter().line_segment(
+                        [area.left_top(), area.right_top()],
+                        (1., draw.theme.var("--divider")),
+                    );
                     let title = egui::RichText::new("Waiting on you").size(12.);
                     egui::Frame::NONE
                         .inner_margin(egui::Margin {
                             left: 8,
                             right: 8,
-                            top: 12,
-                            bottom: 4,
+                            top: space::BASE as i8,
+                            bottom: space::MD as i8,
                         })
                         .show(ui, |ui| {
                             ui.label(title.color(draw.theme.var("--text-2")));

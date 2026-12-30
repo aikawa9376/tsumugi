@@ -84,10 +84,12 @@ pub struct TreeBulk<'a> {
     pub press: &'a mut IssuePress,
 }
 
-pub const LINE: f32 = 28.;
-pub const CARD: f32 = 50.;
+use crate::tokens::{
+    height::{CARD, ENV_HEADING, LINE},
+    radius, space,
+};
 const PROJECT: f32 = 36.;
-const ENV_HEADING: f32 = 24.;
+
 const PAD: f32 = 8.;
 const SLOT: f32 = 16.;
 const INDENT: f32 = 14.;
@@ -244,15 +246,16 @@ impl Row {
             Target::Environment(_) | Target::Naming => None,
         }
     }
+    pub fn agent_heading(&self) -> bool {
+        self.env_standing.is_some() || self.heading && matches!(self.target, Target::Agent(_))
+    }
     pub fn height(&self) -> f32 {
-        if self.env_standing.is_some() {
+        if self.agent_heading() {
             ENV_HEADING
         } else if self.meta.is_some() {
             CARD
         } else if self.group {
-            30.
-        } else if self.heading && matches!(self.target, Target::Agent(_)) {
-            32.
+            LINE
         } else if self.heading {
             PROJECT
         } else {
@@ -393,8 +396,15 @@ impl Row {
             Color32::TRANSPARENT
         };
         painter.rect_filled(
-            rect.shrink2(vec2(0., if self.meta.is_some() { 2. } else { 0. })),
-            6.,
+            rect.shrink2(vec2(
+                0.,
+                if self.meta.is_some() {
+                    space::MD
+                } else {
+                    space::XS
+                } * 0.5,
+            )),
+            radius::MD,
             fill,
         );
         for depth in 0..self.depth {
@@ -405,7 +415,7 @@ impl Row {
             );
         }
         let name_y = if self.meta.is_some() {
-            rect.top() + 16.
+            rect.top() + space::XL + space::XS
         } else {
             rect.center().y
         };
@@ -710,7 +720,7 @@ impl Row {
             let left = match self.agent {
                 Some(agent) => {
                     let mark = Rect::from_center_size(
-                        pos2(left + 6., rect.bottom() - 16.),
+                        pos2(left + 6., rect.bottom() - space::XL),
                         vec2(12., 12.),
                     );
                     draw.pictures.agent(ui, agent, mark, ink);
@@ -720,7 +730,7 @@ impl Row {
             };
             let meta = theme::line(&painter, meta, small, ink, rect.right() - PAD - left);
             painter.galley(
-                pos2(left, rect.bottom() - 16. - meta.size().y * 0.5),
+                pos2(left, rect.bottom() - space::XL - meta.size().y * 0.5),
                 meta,
                 ink,
             );
@@ -853,5 +863,13 @@ mod tests {
         );
         assert!(press.consume(&item));
         assert!(!press.consume(&item));
+    }
+
+    #[test]
+    fn sidebar_line_and_card_heights() {
+        let mut row = Row::new(Target::Naming, String::new(), 0);
+        assert_eq!(row.height(), 30.);
+        row.meta = Some("作業中".into());
+        assert_eq!(row.height(), 58.);
     }
 }
