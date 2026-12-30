@@ -170,11 +170,14 @@ struct Worker {
     task: tokio::task::JoinHandle<()>,
 }
 #[derive(Default)]
-pub(crate) struct Workers(Mutex<HashMap<String, Worker>>);
+pub(crate) struct Workers {
+    running: Mutex<HashMap<String, Worker>>,
+    pub(super) recent: super::external::RecentChats,
+}
 
 impl Workers {
     pub(crate) async fn stop(&self, id: &str) {
-        let mut map = self.0.lock().await;
+        let mut map = self.running.lock().await;
         stop(&mut map, id).await;
     }
 }
@@ -210,7 +213,7 @@ pub(crate) async fn apply(
     } else {
         None
     };
-    let mut map = w.slack.0.lock().await;
+    let mut map = w.slack.running.lock().await;
     let restart = matches!(
         action,
         Action::Enabled(_) | Action::Set(_) | Action::Connect(_) | Action::Remove
@@ -268,7 +271,7 @@ pub(crate) async fn apply(
 }
 
 pub(crate) async fn start(w: &Watched) -> Result<()> {
-    let mut map = w.slack.0.lock().await;
+    let mut map = w.slack.running.lock().await;
     let list = with_store(&root(), |s| {
         Ok(s.slack()
             .prepare("SELECT project,bot FROM bots JOIN slack_apps ON bots.id=bot WHERE enabled")?

@@ -228,6 +228,49 @@ pub(crate) async fn draft(
     .map(Draft::text)
 }
 
+// A switch can remove the terminal between Slack polls, even before the
+// first poll has opened a reader. Keep the address of the saved transcript.
+#[derive(Default)]
+pub(super) struct RecentChats(Mutex<VecDeque<(Instant, Session)>>);
+
+impl RecentChats {
+    const GRACE: Duration = Duration::from_secs(60);
+
+    pub(super) fn remember(&self, chat: &Session, now: Instant) {
+        if chat.session_id.is_empty() {
+            return;
+        }
+        let mut recent = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        recent.retain(|(at, _)| now.duration_since(*at) < Self::GRACE);
+        recent.push_front((now, chat.clone()));
+    }
+
+    fn find(
+        &self,
+        shown: &[Session],
+        home: &std::path::Path,
+        session: &str,
+        automatic: bool,
+        now: Instant,
+    ) -> Option<Session> {
+        let matches =
+            |s: &Session| s.id == session && s.started_in.as_ref().unwrap_or(&s.cwd) == home;
+        if let Some(chat) = shown.iter().find(|s| matches(s)) {
+            return Some(chat.clone());
+        }
+        if !automatic {
+            return None;
+        }
+        let mut recent = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        recent.retain(|(at, _)| now.duration_since(*at) < Self::GRACE);
+        let mut chat = recent.iter().find(|(_, s)| matches(s))?.1.clone();
+        // Keep polling an incomplete export for the full grace period.
+        // A rested chat would settle an incomplete draft immediately.
+        chat.state = State::Done;
+        Some(chat)
+    }
+}
+
 async fn read_draft(
     watched: &Watched,
     project: String,
@@ -243,14 +286,13 @@ async fn read_draft(
     .await
     .map_err(|error| error.message)?;
     let home = tsumugi_model::bot::home(&crate::projects::projects_root(), &bot.project, &bot.id);
-    let chat = watched
-        .host()
-        .work()
-        .tree()
-        .sessions()
-        .iter()
-        .find(|s| s.id == session && s.started_in.as_ref().unwrap_or(&s.cwd) == &home)
-        .cloned();
+    let chat = watched.slack.recent.find(
+        watched.host().work().tree().sessions(),
+        &home,
+        session,
+        automatic,
+        Instant::now(),
+    );
     let Some(chat) = chat else {
         if !automatic {
             return Err("The addressed Home Chat session is no longer listed".into());
@@ -480,6 +522,38 @@ mod tests {
             .transcript(&context, home, &chat)
             .unwrap();
         draft_from_reader(reader.as_mut(), Agent::Claude, "example", slack).text()
+    }
+
+    #[test]
+    fn a_slack_retry_can_read_the_previous_home_chat_after_a_switch() {
+        let home = std::path::Path::new("/bots/b");
+        let old = tsumugi_model::testing::session("old")
+            .cwd(home)
+            .session_id("saved")
+            .state(State::Done)
+            .build();
+        let new = tsumugi_model::testing::session("new")
+            .cwd(home)
+            .session_id("next")
+            .build();
+        let chats = RecentChats::default();
+        let now = Instant::now();
+        chats.remember(&old, now);
+        let shown = [new];
+        let lookup = |automatic, at| chats.find(&shown, home, "old", automatic, at);
+        assert!(lookup(false, now).is_none());
+        assert!(
+            chats
+                .find(&shown, &home.join("other"), "old", true, now)
+                .is_none()
+        );
+        for seconds in [1, 59] {
+            let chat = lookup(true, now + Duration::from_secs(seconds)).unwrap();
+            assert_eq!(chat.session_id, "saved");
+            assert!(chat.rest.is_none());
+            assert!(readable(&chat, true));
+        }
+        assert!(lookup(true, now + Duration::from_secs(60)).is_none());
     }
 
     #[test]

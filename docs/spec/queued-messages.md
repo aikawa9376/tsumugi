@@ -29,6 +29,8 @@ to the agent at once, and the rest follow when its turn ends.
 
 The queue outlasts a restart of the work host and is dropped when its session
 ends. A prompt whose typing could not be confirmed is not typed again.
+If the host cannot save a queue change before sending, the messages stay
+queued. **Send now** reports the error.
 
 ## Sending now
 
