@@ -118,7 +118,7 @@ impl Open {
                 title.request_focus();
             }
             let count = format!("{typed}/{TASK_TITLE_CHARS}");
-            ui.label(RichText::new(count).size(11.).color(ink));
+            ui.label(RichText::new(count).size(12.).color(ink));
             let request = parts::field(ui, theme, editing, "Request", &mut self.request, 8);
             changed = title.changed() || request.changed();
             parts::attachments(ui, draw, Input::NewTask);

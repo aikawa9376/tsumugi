@@ -3,7 +3,7 @@
 //! and lists, readiness checks with actions, host process usage, and opened
 //! process/subagent/message/prompt/task views.
 use crate::{a11y, client::State, pictures::Portrait, sidebar::Draw, theme};
-use eframe::egui::{self, Align2, Color32, FontId, RichText, Sense, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, FontId, RichText, Sense, Ui, pos2, vec2};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -137,25 +137,21 @@ impl SnapshotPanel {
                 ui.spacing_mut().item_spacing.y = 4.;
                 ui.label(
                     RichText::new("Compare from")
-                        .size(11.5)
+                        .size(12.)
                         .color(theme.var("--text-3")),
                 );
                 let mut chosen_from = source_num;
-                egui::ComboBox::from_id_salt(("turn-snap-from", &session.id))
-                    .width(ui.available_width())
-                    .selected_text(display(source))
-                    .show_ui(ui, |ui| {
-                        for point in read.snapshots.iter().rev() {
-                            ui.selectable_value(&mut chosen_from, point.number, display(point));
-                        }
-                    });
+                crate::forms::parts::select(
+                    ui, theme, &mut false, ("turn-snap-from", &session.id), &mut chosen_from,
+                    read.snapshots.iter().rev().map(|point| (point.number, display(point))),
+                );
                 if chosen_from != source_num {
                     self.from = Some(chosen_from);
                 }
 
                 ui.label(
                     RichText::new("Compare to or rewind to")
-                        .size(11.5)
+                        .size(12.)
                         .color(theme.var("--text-3")),
                 );
                 let target_id = ui.scope_id().with(("turn-snap-target", &session.id));
@@ -167,7 +163,7 @@ impl SnapshotPanel {
                     .show(ui, |ui| {
                         for point in read.snapshots.iter().rev() {
                             let is_on = point.number == target_num;
-                            let r = ui.selectable_label(is_on, display(point));
+                            let r = rows::Line { name: display(point), ..Default::default() }.show(ui, draw, is_on);
                             a11y::toggle(&r, is_on, &display(point));
                             if is_on && first_target_r.is_none() {
                                 first_target_r = Some(r.clone());
@@ -198,15 +194,12 @@ impl SnapshotPanel {
                         .color(theme.var("--wait")),
                     );
                     ui.horizontal(|ui| {
-                        let cancel_r = ui.button("Cancel");
+                        let cancel_r = crate::forms::parts::compact(ui, draw.theme, "Cancel", true);
                         a11y::button(&cancel_r, "Cancel rewind");
                         if cancel_r.clicked() {
                             self.confirm = None;
                         }
-                        let confirm_btn = egui::Button::new(
-                            RichText::new("Confirm rewind").color(theme.var("--fail")),
-                        );
-                        let confirm_r = ui.add_enabled(!disabled, confirm_btn);
+                        let confirm_r = crate::forms::parts::compact(ui, theme, "Confirm rewind", !disabled);
                         a11y::button(&confirm_r, "Confirm rewind");
                         if confirm_r.clicked() && draw.state.reaches(environment) {
                             let (tx, rx) = mpsc::channel();
@@ -229,7 +222,7 @@ impl SnapshotPanel {
                     });
                 } else {
                     ui.horizontal(|ui| {
-                        let cmp_r = ui.add_enabled(compare.is_some(), egui::Button::new("Compare"));
+                        let cmp_r = crate::forms::parts::compact(ui, theme, "Compare", compare.is_some());
                         a11y::button(&cmp_r, "Compare turn snapshots");
                         if cmp_r.clicked()
                             && let Some(spot) = compare
@@ -247,8 +240,7 @@ impl SnapshotPanel {
                         } else {
                             "Rewind to the selected snapshot"
                         };
-                        let rw_r = ui
-                            .add_enabled(!disabled, egui::Button::new("Rewind"))
+                        let rw_r = crate::forms::parts::compact(ui, theme, "Rewind", !disabled)
                             .on_hover_text(rewind_tip);
                         a11y::button(&rw_r, "Rewind to selected snapshot");
                         if rw_r.clicked() {
@@ -429,7 +421,7 @@ pub(super) fn session_head(
                 draw.theme,
                 rect,
             );
-            ui.label(RichText::new(&bot.name).size(12.5).strong());
+            ui.label(RichText::new(&bot.name).size(13.).strong());
         });
         bot_actions(ui, draw, &shown.environment, bot, true);
         if s.started_as.is_none()
@@ -504,7 +496,7 @@ fn bot_actions(
     ui.horizontal_wrapped(|ui| {
         ui.add_space(8.);
         if !running {
-            let r = ui.button("Start Home Chat");
+            let r = crate::forms::parts::compact(ui, draw.theme, "Start Home Chat", true);
             a11y::button(&r, "Start Home Chat");
             if r.clicked() {
                 draw.out.push(Msg::OpenRow {
@@ -514,7 +506,7 @@ fn bot_actions(
                 });
             }
         }
-        let edit_r = ui.button("Edit Bot");
+        let edit_r = crate::forms::parts::compact(ui, draw.theme, "Edit Bot", true);
         a11y::button(&edit_r, "Edit Bot");
         if edit_r.clicked() {
             draw.out.push(Msg::EditBot(
@@ -525,7 +517,7 @@ fn bot_actions(
         }
         if running {
             for (label, path) in [("SOUL.md", bot.soul()), ("MEMORY.md", bot.memory())] {
-                let r = ui.button(label);
+                let r = crate::forms::parts::compact(ui, draw.theme, label, true);
                 a11y::button_for(&r, "Open", label);
                 if r.clicked() {
                     draw.out.push(Msg::OpenFile(environment.clone(), path));
@@ -568,7 +560,7 @@ pub(super) fn project_head(
     ui.add_space(4.);
     ui.horizontal(|ui| {
         ui.add_space(8.);
-        let r = ui.button("Edit Project");
+        let r = crate::forms::parts::compact(ui, draw.theme, "Edit Project", true);
         a11y::button(&r, "Edit Project");
         if r.clicked() {
             draw.out.push(Msg::EditProject(
@@ -591,7 +583,7 @@ pub(super) fn change_line(
         return;
     };
     let line = rows::Line {
-        icon: Some((Icon::GitCommit, draw.theme.var("--run"))),
+        icon: Some((Icon::GitCommit, draw.theme.var("--text-2"))),
         name: change.subject.clone(),
         badge: Some(change.short),
         tag: change.files,
@@ -624,14 +616,14 @@ pub(super) fn revision_description(
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Description")
-                        .size(11.5)
+                        .size(12.)
                         .color(theme.var("--text-3")),
                 );
                 ui.label(
                     RichText::new(&revision.short)
                         .monospace()
-                        .size(11.)
-                        .color(theme.var("--text-2")),
+                        .size(12.)
+                        .color(theme.var("--run")),
                 )
                 .on_hover_text(&revision.id);
             });
@@ -652,7 +644,7 @@ pub(super) fn revision_description(
                         };
                         let (ir, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
                         draw.pictures.icon(ui, icon, ir, theme.quiet);
-                        ui.label(RichText::new(first).size(12.5).color(theme.var("--text")))
+                        ui.label(RichText::new(first).size(13.).color(theme.var("--text")))
                     });
                     let r = toggle_r.response.interact(Sense::click());
                     a11y::toggle(&r, *unfolded, "Toggle full description");
@@ -663,12 +655,12 @@ pub(super) fn revision_description(
                         ui.label(
                             RichText::new(rest)
                                 .monospace()
-                                .size(11.5)
+                                .size(12.)
                                 .color(theme.var("--text-2")),
                         );
                     }
                 } else {
-                    ui.label(RichText::new(first).size(12.5).color(theme.var("--text")));
+                    ui.label(RichText::new(first).size(13.).color(theme.var("--text")));
                 }
             }
         });
@@ -719,7 +711,7 @@ pub(super) fn host_processes(ui: &mut Ui, draw: &mut Draw<'_>, usage: Option<&Ho
                 if u.counts.is_empty() {
                     ui.label(
                         RichText::new("No launches since startup")
-                            .size(11.5)
+                            .size(12.)
                             .color(theme.var("--text-3")),
                     );
                 } else {
@@ -750,12 +742,21 @@ pub(super) fn host_processes(ui: &mut Ui, draw: &mut Draw<'_>, usage: Option<&Ho
                             "Child CPU since start · {:.1} ms",
                             us as f64 / 1000.
                         ))
-                        .size(11.5)
+                        .size(12.)
                         .color(theme.var("--text-3")),
                     );
                 }
             }
         });
+}
+
+pub(super) fn check_mark(tone: CheckTone) -> (Icon, &'static str) {
+    match tone {
+        CheckTone::Blocker => (Icon::X, "--fail"),
+        CheckTone::Warning => (Icon::AlertTriangle, "--wait"),
+        CheckTone::Pending => (Icon::Loader, "--run"),
+        CheckTone::Okay => (Icon::Check, "--done"),
+    }
 }
 
 /// Renders `Component::Readiness` rows with tone icons and clickable actions.
@@ -773,48 +774,108 @@ pub(super) fn readiness_rows(
     };
     let open_threads = thread.and_then(|t| t.open_review_threads);
     let report = d::readiness(details, work, read, open_threads);
-    let Some((_, title)) = report.summary_with_warnings(read.task_overlaps.len()) else {
+    let Some((severity, title)) = report.summary_with_warnings(read.task_overlaps.len()) else {
         return;
     };
     let pull = d::branch_pull(details, work.as_deref());
     let theme = draw.theme;
-    ui.collapsing(title, |ui| {
-        for row in report.rows {
-            let (icon, tone_var) = match row.tone {
-                CheckTone::Blocker => (Icon::X, "--fail"),
-                CheckTone::Warning => (Icon::AlertTriangle, "--wait"),
-                CheckTone::Pending => (Icon::Loader, "--run"),
-                CheckTone::Okay => (Icon::Check, "--done"),
-            };
-            let msg = match row.action {
-                Some(ReadinessAction::Changes) => {
-                    Some(Msg::DetailsShowComponent(Component::Changes))
-                }
-                Some(ReadinessAction::Gate(resource)) => work.as_deref().and_then(|w| {
-                    tsumugi_core::tree::terminals(Some(w))
-                        .iter()
-                        .find(|t| t.resource_id == resource)
-                        .map(|t| Msg::Show {
-                            thing: Tab::Terminal(environment.clone(), t.id),
-                            place: None,
-                            how: None,
-                        })
-                }),
-                Some(ReadinessAction::GithubChecks(names)) => {
-                    let check_tab = thread.and_then(|t| {
-                        let (root, number) = pull.as_ref()?;
-                        t.checks
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(8, 0))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.;
+            ui.add_space(12.);
+            let (icon, tone) = check_mark(severity);
+            let summary = ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.;
+                let (mark, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
+                draw.pictures.icon(ui, icon, mark, theme.var(tone));
+                ui.label(
+                    RichText::new(&title)
+                        .font(theme::bold(13.))
+                        .line_height(Some(21.)),
+                );
+            });
+            let id = ui.make_persistent_id(("readiness", environment, worktree));
+            let mut folded = ui
+                .ctx()
+                .data(|data| data.get_temp::<bool>(id))
+                .unwrap_or(false);
+            let response = summary.response.interact(Sense::click());
+            a11y::toggle(&response, !folded, &title);
+            if response.clicked() {
+                folded = !folded;
+                ui.ctx().data_mut(|data| data.insert_temp(id, folded));
+            }
+            if folded {
+                return;
+            }
+            ui.add_space(4.);
+            for row in report.rows {
+                let msg = match row.action {
+                    Some(ReadinessAction::Changes) => {
+                        Some(Msg::DetailsShowComponent(Component::Changes))
+                    }
+                    Some(ReadinessAction::Gate(resource)) => work.as_deref().and_then(|w| {
+                        tsumugi_core::tree::terminals(Some(w))
                             .iter()
-                            .find(|c| names.iter().any(|n| n == &c.name))
-                            .and_then(|c| {
-                                Tab::check_log(environment.clone(), root.clone(), *number, c)
+                            .find(|t| t.resource_id == resource)
+                            .map(|t| Msg::Show {
+                                thing: Tab::Terminal(environment.clone(), t.id),
+                                place: None,
+                                how: None,
                             })
-                    });
-                    check_tab
-                        .map(|thing| Msg::Show {
-                            thing,
-                            place: None,
-                            how: None,
+                    }),
+                    Some(ReadinessAction::GithubChecks(names)) => {
+                        let check_tab = thread.and_then(|t| {
+                            let (root, number) = pull.as_ref()?;
+                            t.checks
+                                .iter()
+                                .find(|c| names.iter().any(|n| n == &c.name))
+                                .and_then(|c| {
+                                    Tab::check_log(environment.clone(), root.clone(), *number, c)
+                                })
+                        });
+                        check_tab
+                            .map(|thing| Msg::Show {
+                                thing,
+                                place: None,
+                                how: None,
+                            })
+                            .or_else(|| {
+                                pull.as_ref().map(|(root, number)| Msg::OpenRow {
+                                    item: NavItem::GitHubItem(
+                                        environment.clone(),
+                                        root.clone(),
+                                        GhListing::Pulls,
+                                        *number,
+                                    ),
+                                    how: None,
+                                    take_keys: true,
+                                })
+                            })
+                    }
+                    Some(ReadinessAction::LocalReview) => {
+                        let rev = read
+                            .local_review
+                            .as_ref()
+                            .and_then(|r| r.first.clone())
+                            .unwrap_or(Rev::WorkingCopy);
+                        Some(Msg::OpenDiff {
+                            environment: environment.clone(),
+                            worktree: worktree.clone(),
+                            spot: Spot::Files(rev),
+                            neovim: false,
+                            line: None,
+                        })
+                    }
+                    Some(ReadinessAction::GithubReview) => d::branch(details, work)
+                        .and_then(|b| b.comparison.merge_base)
+                        .map(|base| Msg::OpenDiff {
+                            environment: environment.clone(),
+                            worktree: worktree.clone(),
+                            spot: Spot::Files(Rev::Base(base)),
+                            neovim: false,
+                            line: None,
                         })
                         .or_else(|| {
                             pull.as_ref().map(|(root, number)| Msg::OpenRow {
@@ -827,63 +888,62 @@ pub(super) fn readiness_rows(
                                 how: None,
                                 take_keys: true,
                             })
-                        })
-                }
-                Some(ReadinessAction::LocalReview) => {
-                    let rev = read
-                        .local_review
-                        .as_ref()
-                        .and_then(|r| r.first.clone())
-                        .unwrap_or(Rev::WorkingCopy);
-                    Some(Msg::OpenDiff {
+                        }),
+                    Some(ReadinessAction::Cleanup(path)) => Some(Msg::OpenWorktreeCleanup {
                         environment: environment.clone(),
-                        worktree: worktree.clone(),
-                        spot: Spot::Files(rev),
-                        neovim: false,
-                        line: None,
-                    })
-                }
-                Some(ReadinessAction::GithubReview) => d::branch(details, work)
-                    .and_then(|b| b.comparison.merge_base)
-                    .map(|base| Msg::OpenDiff {
-                        environment: environment.clone(),
-                        worktree: worktree.clone(),
-                        spot: Spot::Files(Rev::Base(base)),
-                        neovim: false,
-                        line: None,
-                    })
-                    .or_else(|| {
-                        pull.as_ref().map(|(root, number)| Msg::OpenRow {
-                            item: NavItem::GitHubItem(
-                                environment.clone(),
-                                root.clone(),
-                                GhListing::Pulls,
-                                *number,
-                            ),
-                            how: None,
-                            take_keys: true,
-                        })
+                        path,
                     }),
-                Some(ReadinessAction::Cleanup(path)) => Some(Msg::OpenWorktreeCleanup {
-                    environment: environment.clone(),
-                    path,
-                }),
-                None => None,
-            };
-            let line = rows::Line {
-                icon: Some((icon, theme.var(tone_var))),
-                name: row.label.to_owned(),
-                tag: row.text,
-                ..rows::Line::default()
-            };
-            let r = line.show(ui, draw, false);
-            if r.clicked()
-                && let Some(msg) = msg
-            {
-                draw.out.push(msg);
+                    None => None,
+                };
+                let (icon, tone) = check_mark(row.tone);
+                let width = ui.available_width();
+                let ink = theme.var("--text");
+                let muted = theme.var("--text-2");
+                let font = FontId::proportional(13.);
+                let label = theme::line(ui.painter(), row.label, font.clone(), muted, width * 0.45);
+                let value = ui.painter().layout(
+                    row.text.clone(),
+                    font,
+                    ink,
+                    (width - label.size().x - 28.).max(1.),
+                );
+                let sense = if msg.is_some() {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                };
+                let (rect, r) =
+                    ui.allocate_exact_size(vec2(width, 21_f32.max(value.size().y)), sense);
+                if msg.is_some() {
+                    a11y::button_for(&r, row.label, &row.text);
+                    if r.hovered() || r.has_focus() {
+                        ui.painter().rect_filled(rect, 0., theme.var("--raised"));
+                    }
+                }
+                let y = rect.center().y;
+                draw.pictures.icon(
+                    ui,
+                    icon,
+                    egui::Rect::from_center_size(pos2(rect.left() + 7., y), vec2(14., 14.)),
+                    theme.var(tone),
+                );
+                ui.painter().galley(
+                    pos2(rect.left() + 21., y - label.size().y / 2.),
+                    label,
+                    muted,
+                );
+                ui.painter().galley(
+                    pos2(rect.right() - value.size().x, y - value.size().y / 2.),
+                    value,
+                    ink,
+                );
+                if r.clicked()
+                    && let Some(msg) = msg
+                {
+                    draw.out.push(msg);
+                }
             }
-        }
-    });
+        });
 }
 
 /// Renders the opened row detail views (Process, Subagent, Note, Prompt, Task).
@@ -927,8 +987,7 @@ pub(super) fn opened_process(
             .color(draw.theme.var("--text-3")),
         );
     } else if let Some(s) = session {
-        let btn = egui::Button::new(RichText::new("Kill…").color(draw.theme.var("--fail")));
-        let r = ui.add(btn);
+        let r = crate::forms::parts::compact(ui, draw.theme, "Kill…", true);
         a11y::button_for(&r, "Kill process", &process.name);
         if r.clicked()
             && let Some(ask) = confirm::Ask::kill_process(
@@ -984,7 +1043,7 @@ pub(super) fn opened_subagent(ui: &mut Ui, draw: &mut Draw<'_>, agent: &SubAgent
                         ui.label(
                             RichText::new(name)
                                 .monospace()
-                                .size(11.5)
+                                .size(12.)
                                 .color(theme.var("--coord")),
                         );
                         ui.label(RichText::new(about).size(12.).color(theme.var("--text-2")));
@@ -1080,7 +1139,7 @@ pub(super) fn github_component(
     match component {
         Component::GithubShow => {
             let label = placed.title.as_deref().unwrap_or("Show thread");
-            let r = ui.button(label);
+            let r = crate::forms::parts::compact(ui, draw.theme, label, true);
             a11y::button(&r, label);
             if r.clicked() {
                 draw.out.push(Msg::OpenRow {
@@ -1093,7 +1152,7 @@ pub(super) fn github_component(
         Component::GithubOpen => {
             let label = placed.title.as_deref().unwrap_or("Open on GitHub");
             let url = item.map(|i| i.url.clone());
-            let r = ui.add_enabled(url.is_some(), egui::Button::new(label));
+            let r = crate::forms::parts::compact(ui, draw.theme, label, url.is_some());
             a11y::button(&r, label);
             if r.clicked()
                 && let Some(url) = url
@@ -1107,7 +1166,7 @@ pub(super) fn github_component(
         }
         Component::GithubStart => {
             let label = placed.title.as_deref().unwrap_or("Start session");
-            let r = ui.button(label);
+            let r = crate::forms::parts::compact(ui, draw.theme, label, true);
             a11y::button(&r, label);
             if r.clicked() {
                 draw.out.extend([
@@ -1142,7 +1201,7 @@ pub(super) fn github_component(
                             );
                             ui.label(
                                 RichText::new(post.did.words())
-                                    .size(11.5)
+                                    .size(12.)
                                     .color(draw.theme.var("--text-3")),
                             );
                             if let Some(at) = parse_utc(&post.at) {
@@ -1281,8 +1340,8 @@ fn github_card(
     };
     let nav_item = NavItem::GitHubItem(environment.clone(), root.to_path_buf(), listing, number);
     let title_r = ui.add(
-        egui::Button::new(RichText::new(&item.title).font(theme::bold(14.)))
-            .frame(false)
+        egui::Label::new(RichText::new(&item.title).font(theme::bold(14.)))
+            .sense(Sense::click())
             .wrap(),
     );
     a11y::button_for(&title_r, "Show", &item.title);
@@ -1298,7 +1357,7 @@ fn github_card(
         ui.label(
             RichText::new(format!("{slug}#{number}"))
                 .monospace()
-                .size(11.5)
+                .size(12.)
                 .color(theme.var("--text-3")),
         );
     });
@@ -1369,12 +1428,12 @@ fn github_card(
                         ui.add_space(100.);
                         let r = ui
                             .add(
-                                egui::Button::new(
+                                egui::Label::new(
                                     RichText::new(format!("✗ {name}"))
                                         .size(12.)
                                         .color(theme.var("--fail")),
                                 )
-                                .frame(false),
+                                .sense(Sense::click()),
                             )
                             .on_hover_text("Read the check's log");
                         a11y::button_for(&r, "Read check log", name);
@@ -1469,7 +1528,7 @@ fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
         ui.add_space(8.);
         ui.label(
             RichText::new(title)
-                .font(theme::bold(11.5))
+                .font(theme::bold(12.))
                 .color(theme.var("--text-3")),
         );
     });
@@ -1501,14 +1560,20 @@ pub(super) fn state_badge(ui: &mut Ui, theme: &theme::Theme, text: &str, tone: &
     };
     let ink = theme.var(ink_var);
     let fill = theme.var(tint_var);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), ink);
-    let size = galley.size() + vec2(12., 4.);
+    let galley = theme::line(
+        ui.painter(),
+        text,
+        FontId::proportional(12.),
+        ink,
+        ui.available_width() - 20.,
+    );
+    let size = vec2(galley.size().x + 20., 24.);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, 4., fill);
     ui.painter()
-        .rect_stroke(rect, 4., (1., ink.gamma_multiply(0.35)), StrokeKind::Inside);
-    ui.painter()
-        .galley(rect.min + vec2(6., 2.), galley, Color32::WHITE);
+        .rect_filled(rect.shrink2(vec2(2., 0.)), 10., fill);
+    ui.painter().galley(
+        pos2(rect.left() + 10., rect.center().y - galley.size().y / 2.),
+        galley,
+        ink,
+    );
 }

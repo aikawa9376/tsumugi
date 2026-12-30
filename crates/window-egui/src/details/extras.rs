@@ -117,7 +117,11 @@ impl Previous {
             label.push_str(action);
         }
         let r = ui
-            .add(egui::Button::new(RichText::new(label).size(12.)).wrap())
+            .add(
+                egui::Label::new(RichText::new(label).size(12.).line_height(Some(19.2)))
+                    .wrap()
+                    .sense(egui::Sense::click()),
+            )
             .on_hover_text(action);
         a11y::button(&r, action);
         if r.clicked() {

@@ -1,7 +1,7 @@
 //! What an issue is started as: once, or tried several ways.
 use super::{Change, Then};
 use crate::{forms::parts, sidebar::Draw};
-use eframe::egui::{self, Ui};
+use eframe::egui::Ui;
 use tsumugi_model::{EnvironmentId, LocalIssue, LocalIssueState, TryAs, profile::ProfileId};
 use tsumugi_protocol::Ask;
 use tsumugi_window_shared::launch::with_profile;
@@ -60,9 +60,9 @@ impl Picks {
             };
             change.send(draw.state, env, ask, Then::Nothing);
         }
-        egui::CollapsingHeader::new("Try several ways")
-            .id_salt("tries")
-            .show(ui, |ui| self.tries(ui, draw, env, issue, change, editing));
+        if super::expanded(ui, draw, issue, "Try several ways") {
+            self.tries(ui, draw, env, issue, change, editing);
+        }
     }
 
     fn tries(

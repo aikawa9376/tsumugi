@@ -76,9 +76,17 @@ impl Editor {
             if schedules.is_empty() {
                 parts::note(ui, theme, "No schedules yet.");
             }
+            ui.spacing_mut().item_spacing.y = 8.;
             for (schedule, place) in schedules {
                 ui.push_id(&schedule.id, |ui| {
-                    self.row(ui, draw, env, schedule, place);
+                    egui::Frame::NONE
+                        .stroke((1., theme.var("--line-strong")))
+                        .corner_radius(6.)
+                        .inner_margin(12)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.;
+                            self.row(ui, draw, env, schedule, place);
+                        });
                 });
             }
             if self.open {
@@ -134,6 +142,7 @@ impl Editor {
         let now = time::now_ms();
         let busy = self.rows.changing;
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.;
             if let ScheduleTarget::Bot { bot, .. } = &schedule.target {
                 let work = draw.state.view.hosts.work(env);
                 let bot = listed_projects(work)
@@ -152,7 +161,7 @@ impl Editor {
                     .font(crate::theme::bold(13.)),
             );
             let (word, ink) = tone::schedule(schedule.enabled);
-            ui.colored_label(theme.tone(ink), word);
+            ui.label(egui::RichText::new(word).size(11.).color(theme.tone(ink)));
         });
         let when = schedule.cadence.describe();
         parts::note(
@@ -162,12 +171,20 @@ impl Editor {
         );
         if let Some(next) = schedule.next_ms {
             let next = time::until(next.saturating_sub(now));
-            parts::note(ui, theme, &format!("Next {next}"));
+            ui.label(
+                egui::RichText::new(format!("Next {next}"))
+                    .size(11.)
+                    .color(theme.var("--text-3")),
+            );
         }
         if let Some(run) = &schedule.last {
             ui.horizontal_wrapped(|ui| {
                 let ago = time::ago(now.saturating_sub(run.due_ms));
-                parts::note(ui, theme, &format!("Last {ago} ·"));
+                ui.label(
+                    egui::RichText::new(format!("Last {ago} ·"))
+                        .size(11.)
+                        .color(theme.var("--text-3")),
+                );
                 let ink = theme.tone(tone::run_outcome(run.outcome));
                 ui.colored_label(ink, run.outcome.word().replace('_', " "));
                 if let Some(note) = &run.note {
@@ -225,7 +242,6 @@ impl Editor {
                 }
             });
         }
-        ui.add_space(8.);
     }
 
     fn form(
