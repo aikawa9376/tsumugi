@@ -675,3 +675,85 @@ fn console_drop_reaches_above_the_prompt_but_stays_in_the_pane() {
     );
     output.textures_delta.clear();
 }
+
+#[test]
+fn the_empty_page_keeps_its_prompt_and_attachments_across_tab_changes() {
+    use tsumugi_core::{content::Tab, effect::Effect};
+    let mut state = crate::client::State::default();
+    state.editors.editor(None).text = "unfinished".into();
+    state.editors.attach(None, vec!["photo.png".into()]);
+    let tab = Tab::Session(Default::default(), "other".into());
+    state.view.content.windows.open_tab(tab.clone());
+    state.editors.add(&tab, "separate");
+    state.view.content.windows.close_tab();
+    state
+        .editors
+        .effect(&state.view, &Effect::PromptRoot(Some("/scratch".into())));
+    let editor = state.editors.editor(state.view.content.active());
+    assert_eq!(editor.text, "unfinished");
+    assert_eq!(editor.images, [std::path::PathBuf::from("photo.png")]);
+    assert_eq!(editor.completion.len(), 1);
+}
+
+#[test]
+fn a_scratch_send_moves_the_prompt_once_with_the_chosen_options() {
+    use tsumugi_core::{
+        content::{DraftOptions, Tab, options_of},
+        msg::Msg,
+    };
+    let mut state = crate::client::State::default();
+    state.view.config.scratch = "/scratch".into();
+    let env = state.view.hosts.environment.clone();
+    let options = DraftOptions {
+        model: Some("chosen".into()),
+        effort: Some("high".into()),
+        permissions: tsumugi_model::AgentPermissions::ReadOnly,
+        ..Default::default()
+    };
+    state
+        .view
+        .content
+        .drafts
+        .next
+        .insert(env.clone(), options.clone());
+    state.editors.editor(None).text = "go".into();
+    state.editors.attach(None, vec!["notes.txt".into()]);
+    tsumugi_core::update::step(&mut state.view, Msg::PromptSend);
+    let mut taken = state.editors.editor(None).taken();
+    assert!(state.prepare_scratch(&mut taken, true));
+    assert!(
+        matches!(&taken.tab, Some(Tab::Draft { worktree, .. }) if worktree == &state.view.config.scratch)
+    );
+    assert_eq!(
+        options_of(&state.view.content, &env, taken.tab.as_ref()),
+        options
+    );
+    assert!(state.editors.editor(None).empty());
+    let held = state.editors.editor(taken.tab.as_ref()).taken();
+    assert_eq!(held.text, "go");
+    assert_eq!(held.images, taken.images);
+    assert!(!state.prepare_scratch(&mut taken, true));
+}
+
+#[test]
+fn a_disconnected_scratch_send_keeps_the_prompt_on_the_empty_page() {
+    use tsumugi_core::msg::Msg;
+    let mut state = crate::client::State::default();
+    state.editors.editor(None).text = "retry".into();
+    tsumugi_core::update::step(&mut state.view, Msg::PromptSend);
+    let taken = state.editors.editor(None).taken();
+    state.dispatch(Msg::PromptTaken(Box::new(taken)));
+    assert!(state.view.content.active().is_none());
+    assert!(!state.view.prompt.is_sending());
+    assert_eq!(state.editors.editor(None).text, "retry");
+}
+
+#[test]
+fn pressing_the_empty_page_dock_focuses_the_prompt() {
+    use tsumugi_core::{content::Area, msg::Msg};
+    let out = press_in(eframe::egui::pos2(400., 597.), |ui, draw| {
+        super::scratch_prompt(ui, draw);
+    });
+    assert!(out.iter().any(|m| matches!(m, Msg::Focus(Area::Prompt))));
+    assert!(!out.iter().any(|m| matches!(m, Msg::WindowFocus(_))));
+}
