@@ -117,4 +117,48 @@ class VoiceDraftsTest {
         assertEquals("heard", text)
         assertNull(drafts.note(key))
     }
+
+    @Test
+    fun done_reuses_finished_corrections_and_restores_the_whole_original() {
+        type("draft")
+        val live = drafts.start(key)
+        val words = listOf("one", "two")
+        live.settle(words)
+        asked.single().second.complete(refined("both"))
+        assertEquals("draft", text)
+        drafts.take(key, words, true, live)
+        assertEquals("draft both", text)
+        assertEquals(1, asked.size)
+        drafts.swap(key)
+        assertEquals("draft one two", text)
+    }
+
+    @Test
+    fun done_waits_for_the_running_batch_and_preserves_its_result_when_the_tail_fails() {
+        val live = drafts.start(key)
+        live.settle(listOf("one"))
+        drafts.take(key, listOf("one", "two"), true, live)
+        assertEquals("one two", text)
+        asked.single().second.complete(refined("ONE"))
+        assertEquals(listOf("a", "two", "ONE"), asked.last().first)
+        asked.last().second.complete(VoiceInputOutcome.Kept("too long"))
+        assertEquals("ONE two", text)
+        assertEquals("too long", (drafts.note(key) as VoiceNote.Corrected).why)
+        drafts.swap(key)
+        assertEquals("one two", text)
+    }
+
+    @Test
+    fun switching_sessions_leaves_only_the_words_heard_in_the_first() {
+        val live = drafts.start(key)
+        live.settle(listOf("first"))
+        drafts.take(key, listOf("first"), false, live)
+        val other = SessionKey("machine", "b")
+        drafts.take(other, listOf("second"), true)
+        asked.first().second.complete(refined("late"))
+        asked.last().second.complete(refined("SECOND"))
+        assertEquals("first", text)
+        assertNull(drafts.note(key))
+        assertEquals("SECOND", fields[other].text.toString())
+    }
 }
