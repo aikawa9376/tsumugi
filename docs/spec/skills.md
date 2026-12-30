@@ -117,8 +117,21 @@ folder, and refuses a repository path that leaves it, a link, and a skill too
 large to be one.
 
 A skill installed this way keeps a small file in its folder saying where it
-came from, which is how it is listed as external. An external skill is not
-updated by tsumugi; delete it and install it again.
+came from, which is how it is listed as external.
+
+### Updating a GitHub skill
+
+Choose **Check for updates** on a skill installed by Tsumugi. Only then
+does Tsumugi check the recorded folder for a newer revision. It shows the
+commits and which files would be added, changed or removed, or tells you
+the skill is current or the source is unavailable.
+
+Checking writes nothing. Replacing local edits requires explicit confirmation,
+including when Tsumugi cannot tell whether an older installation was edited.
+After confirmation Tsumugi reads again and proceeds only if both copies
+still match the proposal. A failed update leaves the original in place.
+A successful update reports where the previous copy was saved alongside
+the backups made by deletion.
 
 A place that is itself a link, as a dotfiles checkout makes it, is written
 through and said to be; nothing below it ever is.
