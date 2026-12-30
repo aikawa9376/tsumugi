@@ -83,29 +83,23 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
                             .size(12.)
                             .color(theme.var("--text-3")),
                     );
-                    crate::forms::parts::choice(
-                        ui,
-                        theme,
-                        ui.make_persistent_id(("draft-profile", tab)),
-                        &label,
-                        field_width,
-                        |ui| {
-                            for profile in &offered {
-                                if super::complete::option(
-                                    ui,
-                                    theme,
-                                    &profiles::offered_as(profile),
-                                    profile.id == current,
-                                ) {
-                                    ui.close();
-                                    draw.out.push(Msg::DraftProfile {
-                                        tab: Some(tab.clone()),
-                                        profile: profile.id.clone(),
-                                    });
-                                }
+                    let choice_id = ui.make_persistent_id(("draft-profile", tab));
+                    crate::forms::parts::choice(ui, theme, choice_id, &label, field_width, |ui| {
+                        for profile in &offered {
+                            if super::complete::option(
+                                ui,
+                                theme,
+                                &profiles::offered_as(profile),
+                                profile.id == current,
+                            ) {
+                                ui.close();
+                                draw.out.push(Msg::DraftProfile {
+                                    tab: Some(tab.clone()),
+                                    profile: profile.id.clone(),
+                                });
                             }
-                        },
-                    );
+                        }
+                    });
                     ui.end_row();
                     options(ui, draw, tab, &current, field_width);
                 });
@@ -165,21 +159,15 @@ fn options(
                 .color(draw.theme.var("--text-3")),
         );
         let mut picked = None;
-        crate::forms::parts::choice(
-            ui,
-            draw.theme,
-            ui.make_persistent_id((title, tab)),
-            &said,
-            field_width,
-            |ui| {
-                for (value, name) in list {
-                    if super::complete::option(ui, draw.theme, name, *name == said) {
-                        picked = Some(value.clone());
-                        ui.close();
-                    }
+        let choice_id = ui.make_persistent_id((title, tab));
+        crate::forms::parts::choice(ui, draw.theme, choice_id, &said, field_width, |ui| {
+            for (value, name) in list {
+                if super::complete::option(ui, draw.theme, name, *name == said) {
+                    picked = Some(value.clone());
+                    ui.close();
                 }
-            },
-        );
+            }
+        });
         ui.end_row();
         picked
     };
