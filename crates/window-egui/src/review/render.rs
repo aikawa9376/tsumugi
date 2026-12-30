@@ -469,6 +469,10 @@ pub(super) fn empty_cell(ui: &mut Ui, size: egui::Vec2, theme: &theme::Theme) {
         .rect_filled(rect, 0., theme.var("--surface-faint"));
 }
 
+pub(super) fn file_fill(row: Rect) -> Rect {
+    row.shrink2(vec2(0., space::XS / 2.))
+}
+
 /// The Files sidebar list, styled like the old window's `.diff-files`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn file_list(
@@ -506,6 +510,7 @@ pub(super) fn file_list(
     });
     ui.add_space(4.);
 
+    ui.spacing_mut().item_spacing.y = 0.;
     let mut draw_row = |ui: &mut Ui,
                         path: &str,
                         shown: &str,
@@ -515,18 +520,11 @@ pub(super) fn file_list(
         let is_viewed = viewed.contains(path);
         let counts = stats.get(path).copied().unwrap_or((0, 0));
         let width = ui.available_width();
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 24.), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, height::FILE_ROW), Sense::click());
         a11y::tree_row(&r, is_selected, shown, is_viewed.then_some("viewed"));
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if is_selected || r.hovered() {
-            painter.rect_filled(rect, 0., theme.var("--select"));
-        }
-        if is_selected {
-            painter.rect_filled(
-                rect.with_max_x(rect.left() + 2.),
-                0.,
-                theme.var("--focus-border"),
-            );
+            painter.rect_filled(file_fill(rect), radius::MD, theme.var("--select"));
         }
         let y = rect.center().y;
         let mut left_x = rect.left() + 8.;

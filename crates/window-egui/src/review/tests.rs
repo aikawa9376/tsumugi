@@ -212,3 +212,13 @@ fn guide_lines_leave_room_for_a_japanese_title() {
     assert_eq!((title, meta), (7., 28.));
     assert_eq!(crate::tokens::height::GUIDE_ROW - meta, 20.);
 }
+
+#[test]
+fn file_selection_leaves_a_gap_inside_the_hit_target() {
+    let row = egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(160., crate::tokens::height::FILE_ROW),
+    );
+    let fill = render::file_fill(row);
+    assert_eq!((fill.top(), fill.bottom(), fill.width()), (1., 27., 160.));
+}
