@@ -17,24 +17,11 @@ use tsumugi_core::prompt::tab::{PromptTab, TabGoes};
 use tsumugi_model::{Agent, Key};
 use tsumugi_nvim::notation;
 use tsumugi_protocol::{Answer, Ask, Typing};
-use tsumugi_term::{Pane, Screen};
+use tsumugi_term::Pane;
 
 use super::{ATTACH_WAIT_STEPS, pane_for};
 use crate::prompts::Op;
 use crate::shell::Ui;
-
-/// How long a session is given to repaint after Tab before its input is
-/// asked for anyway.
-const TAB_APPLIED_WAIT: Duration = Duration::from_millis(500);
-
-/// Wait until `pane` shows something other than `before`, or
-/// [`TAB_APPLIED_WAIT`] passes.
-async fn repainted(pane: &Pane, before: &Screen) {
-    let until = tokio::time::Instant::now() + TAB_APPLIED_WAIT;
-    while tokio::time::Instant::now() < until && pane.screen() == *before {
-        tokio::time::sleep(Duration::from_millis(16)).await;
-    }
-}
 
 async fn type_step(pane: &Pane, step: &Typing) {
     match step {
@@ -580,7 +567,7 @@ impl Ui {
                 // has none. Keys reach it in order, but whether Ctrl-g sees
                 // the text Tab put in rests on how it batches its updates;
                 // the repaint does not.
-                repainted(&p, &before).await;
+                p.repainted(&before).await;
                 app.dispatch(Msg::AskInput);
             }
         });

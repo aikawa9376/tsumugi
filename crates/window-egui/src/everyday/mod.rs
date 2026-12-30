@@ -210,10 +210,22 @@ impl Part for Stage {
                     empty: no_images && state.editors.empty(tab),
                     hands_back,
                 };
-                if route.goes() == TabGoes::Neovim || !state.terminals.prompt_key(tab, key) {
+                let goes = route.goes();
+                let pane = state.terminals.live(tab);
+                let before = pane.as_ref().map(|pane| pane.screen());
+                if goes == TabGoes::Neovim || !state.terminals.prompt_key(tab, key) {
                     return Some(effect);
                 }
                 out.push(Msg::InputMayHold(tab.clone()));
+                // What the agent suggested is in its input once it repaints.
+                if goes == TabGoes::SessionThenBack
+                    && let (Some(pane), Some(before)) = (pane, before)
+                {
+                    state.background(async move {
+                        pane.repainted(&before).await;
+                        vec![Msg::AskInput]
+                    });
+                }
             }
             Effect::NotifyWaiting(told) | Effect::NotifyNotices(told) => {
                 self.alerts.pending.extend(told)

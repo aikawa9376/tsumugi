@@ -227,6 +227,9 @@ pub(crate) fn dark(palette: &Palette) -> bool {
     lum(palette.background) < lum(palette.foreground)
 }
 
+/// How long [`Pane::repainted`] waits.
+const REPAINT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl Pane {
     /// Attach to session `id` at `size`, drawn in `palette`. `waker` runs
     /// on another task whenever the screen changes or the session ends.
@@ -611,6 +614,15 @@ impl Pane {
                 let cursor = grid.cursor();
                 (cursor.row.into(), cursor.col.into())
             }),
+        }
+    }
+
+    /// Waits until the screen shows something other than `before`, for as
+    /// long as a program is given to repaint after a key.
+    pub async fn repainted(&self, before: &Screen) {
+        let until = tokio::time::Instant::now() + REPAINT_WAIT;
+        while tokio::time::Instant::now() < until && self.screen() == *before {
+            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
         }
     }
 
