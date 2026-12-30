@@ -113,7 +113,8 @@ Stacked elements must never collide (`0px` / `0dp` gaps between distinct rows, b
 
 - **Spacing:** `xs = 4.dp`, `sm = 6.dp`, `md = 8.dp`, `lg = 12.dp`, `xl = 16.dp`, `xxl = 20.dp`.
 - **Touch targets vs visual density:**
-  - Standalone controls (drawer, details, `+`, `✕`, `PageToggle`, `Ports`, send/pause) must provide **≥ `48.dp`** hit targets (via `minimumInteractiveComponentSize` or transparent padding when the visual glyph is `32–40.dp`).
+  - Standalone controls (drawer, details, `+`, `✕`, `Ports`, send/pause) must provide **≥ `48.dp`** hit targets (via `minimumInteractiveComponentSize` or transparent padding when the visual glyph is `32–40.dp`).
+  - Compact toolbars with `42–48.dp` tall tap boxes omit outer vertical padding. Each `PageToggle` tab is `48.dp` wide by `42.dp` high, with only a `2.dp` gap below the bar.
   - Dense scannable rows (such as `ReviewDiff` code lines) keep compact visual height (`25–26.dp` via `vertical = 4.dp`) to preserve screen density while keeping taps accurate.
 - **Vertical rhythm baselines:**
   - `SessionCard`: `padding(14.dp)`, title column `spacedBy(6.dp)`, list `spacedBy(10.dp)`.
