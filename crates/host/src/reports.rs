@@ -433,6 +433,8 @@ mod tests {
         assert_eq!(before.as_deref(), Some("the report"));
         messages.push(summary);
         assert_eq!(answer(&messages), before);
+        messages.push(said("the rest of the report", 30));
+        assert_eq!(answer(&messages).as_deref(), Some("the rest of the report"));
     }
 
     #[test]
