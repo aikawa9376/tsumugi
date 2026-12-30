@@ -499,6 +499,7 @@ pub enum Msg {
     PickerScope(usize),
     /// A directory was chosen in the directory tree.
     PickerDir(PathBuf),
+    PickerFolder { row: crate::picker::filer::Row, toggle: bool },
     /// List every directory's conversations, or the directory's again.
     PickerEvery,
     /// Open the list of the commands the project keeps.

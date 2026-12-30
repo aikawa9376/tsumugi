@@ -177,6 +177,14 @@ impl Filer {
         rows.iter().position(|r| r.is(&cur.root, &cur.path))
     }
 
+    pub(super) fn select(&mut self, row: Row, toggle: bool) {
+        if toggle {
+            let key=(row.root.clone(),row.path.clone());
+            if !self.expanded.remove(&key) {self.expanded.insert(key);}
+        }
+        self.cursor=Some(row);
+    }
+
     /// Open the directory under the cursor and move onto its first child,
     /// when it has one.
     pub fn open(&mut self, read: impl Fn(&Path) -> Vec<PathBuf>) {

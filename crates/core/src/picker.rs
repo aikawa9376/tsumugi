@@ -761,6 +761,17 @@ fn rows_len(
     }
 }
 
+pub(crate) fn folder(state: &mut ViewState, row: Row, toggle: bool) -> Vec<Effect> {
+    if let Some(Picking::Go(p))=&mut state.picker.open
+        && p.mode==Mode::Tree
+        && tree_rows(p,state.hosts.work(&p.environment)).contains(&row)
+    {
+        p.entering=None;
+        p.filer.select(row,toggle);
+    }
+    Vec::new()
+}
+
 /// The filer's action in the directory tree; the directory chosen, when
 /// one is.
 fn tree_key(
