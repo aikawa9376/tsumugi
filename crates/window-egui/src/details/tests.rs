@@ -103,3 +103,16 @@ fn readiness_summary_uses_the_same_marks_as_the_checks() {
         (Icon::Loader, "--run")
     ));
 }
+
+#[test]
+fn log_marks_precede_the_subject_in_repository_order() {
+    let commit = tsumugi_model::repository::Commit {
+        current: true,
+        conflict: true,
+        empty: true,
+        bookmarks: vec!["main".into()],
+        ..Default::default()
+    };
+    let labels: Vec<_> = log::marks(&commit).map(|(label, _)| label).collect();
+    assert_eq!(labels, ["@", "conflict", "empty", "main"]);
+}
