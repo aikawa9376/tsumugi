@@ -96,9 +96,9 @@ internal sealed interface ResumeStrip {
 }
 
 internal fun goneReason(reason: ReviewGoneReason): String = when (reason) {
-    ReviewGoneReason.GUIDE_REPLACED -> "ガイドが作り直されました"
-    ReviewGoneReason.GUIDE_DELETED -> "ガイドが削除されました"
-    ReviewGoneReason.FILE_REMOVED -> "開いていたファイルが差分からなくなりました"
+    ReviewGoneReason.GUIDE_REPLACED -> "The guide was regenerated"
+    ReviewGoneReason.GUIDE_DELETED -> "The guide was deleted"
+    ReviewGoneReason.FILE_REMOVED -> "The open file is no longer in the diff"
 }
 
 /**
@@ -161,7 +161,7 @@ internal data class ResumeUi(
         is ReviewConfirmOutcome.Refused -> copy(
             since = outcome.since,
             sinceFailure = null,
-            notice = "確認している間に変更がありました。最新の一覧を確かめてから、もう一度確定してください。",
+            notice = "Changes arrived during review. Check the latest list and confirm again.",
         )
         ReviewConfirmOutcome.Unsupported -> unsupported()
         is ReviewConfirmOutcome.Failed -> copy(notice = outcome.why)
@@ -202,9 +202,9 @@ internal data class ResumeUi(
 // ------------------------------------------------------------------ changes since
 
 internal enum class SinceGroup(val change: ReviewSinceChange, val label: String) {
-    ADDED(ReviewSinceChange.ADDED, "追加"),
-    CHANGED(ReviewSinceChange.CHANGED, "変更"),
-    REMOVED(ReviewSinceChange.REMOVED, "削除"),
+    ADDED(ReviewSinceChange.ADDED, "Added"),
+    CHANGED(ReviewSinceChange.CHANGED, "Changed"),
+    REMOVED(ReviewSinceChange.REMOVED, "Removed"),
 }
 
 internal data class SinceList(val group: SinceGroup, val files: List<ReviewSinceFile>)
@@ -217,23 +217,23 @@ internal fun sinceLists(view: ReviewSinceView): List<SinceList> =
 
 /** What a listed file is marked with, besides its kind of change. */
 internal fun sinceBadges(file: ReviewSinceFile): List<String> = buildList {
-    if (file.mention == ReviewGuideMention.LEFT_OUT) add("ガイドにない")
-    if (file.historyExpired) add("履歴切れ")
+    if (file.mention == ReviewGuideMention.LEFT_OUT) add("Outside the guide")
+    if (file.historyExpired) add("History expired")
 }
 
 internal fun sinceHeadline(view: ReviewSinceView): String = when {
-    view.confirmedAtMs == null -> "まだレビュー済みの地点がありません"
-    view.files.isEmpty() -> "前回のレビュー以降、変更はありません"
+    view.confirmedAtMs == null -> "No review checkpoint yet"
+    view.files.isEmpty() -> "No changes since the last review"
     else -> buildList {
-        if (view.added > 0u) add("追加 ${view.added}")
-        if (view.changed > 0u) add("変更 ${view.changed}")
-        if (view.removed > 0u) add("削除 ${view.removed}")
-        if (view.leftOut > 0u) add("ガイドにない ${view.leftOut}")
+        if (view.added > 0u) add("Added ${view.added}")
+        if (view.changed > 0u) add("Changed ${view.changed}")
+        if (view.removed > 0u) add("Removed ${view.removed}")
+        if (view.leftOut > 0u) add("Outside the guide ${view.leftOut}")
     }.joinToString(" · ")
 }
 
 internal fun sinceUnchanged(view: ReviewSinceView): String? =
-    if (view.unchanged > 0u) "${view.unchanged} ファイルは確定時から変わっていません" else null
+    if (view.unchanged > 0u) "${view.unchanged} files unchanged since confirmation" else null
 
 // ------------------------------------------------------------------ comment history
 
@@ -242,23 +242,23 @@ internal fun shownHistory(comments: List<ReviewCommentHistory>, all: Boolean): L
     if (all) comments else comments.filter { it.notable }
 
 internal fun historyPlace(comment: ReviewCommentHistory): String {
-    val side = if (comment.side == ReviewSide.OLD) "変更前" else "変更後"
+    val side = if (comment.side == ReviewSide.OLD) "old" else "new"
     val lines = if (comment.start == comment.end) "${comment.start}" else "${comment.start}-${comment.end}"
     return "${comment.path}:$lines ($side)"
 }
 
 internal fun historyBadges(comment: ReviewCommentHistory): List<String> = buildList {
-    if (comment.outdated) add("差分が変更済み")
-    if (comment.edited) add("編集済み")
-    if (comment.resolved) add("解決済み")
+    if (comment.outdated) add("Outdated")
+    if (comment.edited) add("Edited")
+    if (comment.resolved) add("Resolved")
 }
 
 /** What the lines of a comment's spot read like now, in words, with the lines to draw. */
 internal data class SpotNote(val words: String, val lines: ReviewPatch?)
 
 internal fun spotNote(spot: ReviewSpot): SpotNote = when (spot) {
-    is ReviewSpot.Same -> SpotNote("今も同じ行です", spot.lines)
-    is ReviewSpot.Edited -> SpotNote("同じ行番号の内容が変わっています", spot.lines)
-    is ReviewSpot.Moved -> SpotNote("引用した行は別の場所にあります。コメントはここに残り、変更済みのままです", spot.lines)
-    ReviewSpot.Gone -> SpotNote("該当する行はなくなりました", null)
+    is ReviewSpot.Same -> SpotNote("The lines are unchanged.", spot.lines)
+    is ReviewSpot.Edited -> SpotNote("The content at these line numbers has changed.", spot.lines)
+    is ReviewSpot.Moved -> SpotNote("The quoted lines moved. The comment stays here and remains outdated.", spot.lines)
+    ReviewSpot.Gone -> SpotNote("These lines were removed.", null)
 }

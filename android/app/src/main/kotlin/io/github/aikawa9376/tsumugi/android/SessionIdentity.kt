@@ -184,8 +184,8 @@ internal fun SessionContext(
 internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, liveEffort: String?, consumption: Consumption?) {
     var open by rememberSaveable(session.session) { mutableStateOf(false) }
     var console by remember(session.session) { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) {
-        WorkspaceIcon(R.drawable.ic_menu_2, description = "Session details")
+    IconButton(onClick = { open = true }, modifier = Modifier.size(TsumugiSpacing.touchTarget)) {
+        WorkspaceIcon(R.drawable.ic_info_circle, description = "Session details")
     }
     val editBot = LocalEditBot.current
     val address = session.homeChat

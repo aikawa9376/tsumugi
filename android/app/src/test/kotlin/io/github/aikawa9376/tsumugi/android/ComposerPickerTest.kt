@@ -13,6 +13,16 @@ import org.junit.Test
 
 class ComposerPickerTest {
     @Test
+    fun a_swipe_signals_the_threshold_only_once_even_after_reversing() {
+        val swipe = ReplySwipeFeedback()
+        assertEquals(false, swipe.crossed(55f, 56f))
+        assertEquals(true, swipe.crossed(56f, 56f))
+        assertEquals(false, swipe.crossed(10f, 56f))
+        assertEquals(false, swipe.crossed(60f, 56f))
+        assertEquals(true, ReplySwipeFeedback().crossed(60f, 56f))
+    }
+
+    @Test
     fun composer_and_left_swipe_only_dismiss_a_reply() {
         val called = mutableListOf<String>()
         val actions = ReplyDismissals(setOf("reply")) { called.add(it) }

@@ -22,7 +22,7 @@ internal fun reviewRangeBar(
 ): ReviewRangeBar = ReviewRangeBar(
     label = when (comparison) {
         ReviewComparison.Unknown -> null
-        ReviewComparison.Uncommitted -> "未コミット"
+        ReviewComparison.Uncommitted -> "Uncommitted"
         is ReviewComparison.Base -> "vs ${comparison.name}"
     },
     toggle = rangeChoosable,

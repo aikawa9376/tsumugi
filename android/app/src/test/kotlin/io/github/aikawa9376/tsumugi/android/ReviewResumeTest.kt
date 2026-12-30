@@ -166,7 +166,7 @@ class ReviewResumeTest {
         )
         val strip = ResumeUi().read(ResumeOutcomes.read(state)).strip(sections, here = null) as ResumeStrip.Gone
 
-        assertEquals("開いていたファイルが差分からなくなりました", strip.why)
+        assertEquals("The open file is no longer in the diff", strip.why)
         assertEquals("Core · b.rs", strip.previous)
         assertEquals(
             listOf(
@@ -225,8 +225,8 @@ class ReviewResumeTest {
         val lists = sinceLists(view)
         assertEquals(listOf(SinceGroup.ADDED, SinceGroup.CHANGED, SinceGroup.REMOVED), lists.map { it.group })
         assertEquals(listOf("c.rs", "x.rs"), lists[1].files.map { it.path })
-        assertEquals(listOf("ガイドにない"), sinceBadges(view.files[1]))
-        assertEquals(listOf("履歴切れ"), sinceBadges(view.files[2]))
+        assertEquals(listOf("Outside the guide"), sinceBadges(view.files[1]))
+        assertEquals(listOf("History expired"), sinceBadges(view.files[2]))
         // Not being in a guide that does not exist is no badge; the core says which files the guide leaves out.
         assertEquals(emptyList<String>(), sinceBadges(view.files[3]))
         assertEquals(emptyList<String>(), sinceBadges(view.files[0]))
@@ -243,15 +243,15 @@ class ReviewResumeTest {
 
     @Test
     fun theHeadlineSaysWhenNobodyConfirmedAndWhenNothingChanged() {
-        assertEquals("まだレビュー済みの地点がありません", sinceHeadline(since(confirmed = null)))
-        assertEquals("前回のレビュー以降、変更はありません", sinceHeadline(since()))
+        assertEquals("No review checkpoint yet", sinceHeadline(since(confirmed = null)))
+        assertEquals("No changes since the last review", sinceHeadline(since()))
         assertEquals(
-            "追加 1 · 変更 2 · ガイドにない 1",
+            "Added 1 · Changed 2 · Outside the guide 1",
             sinceHeadline(
                 since(file("a", ReviewSinceChange.ADDED)).copy(added = 1u, changed = 2u, removed = 0u, leftOut = 1u),
             ),
         )
-        assertEquals("3 ファイルは確定時から変わっていません", sinceUnchanged(since().copy(unchanged = 3u)))
+        assertEquals("3 files unchanged since confirmation", sinceUnchanged(since().copy(unchanged = 3u)))
         assertNull(sinceUnchanged(since()))
     }
 
@@ -303,9 +303,9 @@ class ReviewResumeTest {
     fun aCommentTellsItsPlaceAndWhatBecameOfIt() {
         val c = comment(1uL, notable = true).copy(start = 4u, end = 6u, outdated = true, edited = true, resolved = true)
 
-        assertEquals("a.rs:4-6 (変更後)", historyPlace(c))
-        assertEquals("a.rs:4 (変更前)", historyPlace(c.copy(side = ReviewSide.OLD, end = 4u)))
-        assertEquals(listOf("差分が変更済み", "編集済み", "解決済み"), historyBadges(c))
+        assertEquals("a.rs:4-6 (new)", historyPlace(c))
+        assertEquals("a.rs:4 (old)", historyPlace(c.copy(side = ReviewSide.OLD, end = 4u)))
+        assertEquals(listOf("Outdated", "Edited", "Resolved"), historyBadges(c))
         assertEquals(emptyList<String>(), historyBadges(comment(2uL, notable = false)))
     }
 
@@ -317,7 +317,7 @@ class ReviewResumeTest {
         assertEquals(lines, spotNote(ReviewSpot.Edited(lines)).lines)
         val moved = spotNote(ReviewSpot.Moved(lines))
         assertEquals(lines, moved.lines)
-        assertTrue(moved.words.contains("変更済みのまま"))
+        assertTrue(moved.words.contains("remains outdated"))
         assertNull(spotNote(ReviewSpot.Gone).lines)
         assertEquals(4, listOf(ReviewSpot.Same(lines), ReviewSpot.Edited(lines), ReviewSpot.Moved(lines), ReviewSpot.Gone).map { spotNote(it).words }.toSet().size)
     }
