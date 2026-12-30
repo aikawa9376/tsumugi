@@ -141,6 +141,11 @@ pub struct Row {
     pub portrait: Option<Portrait>,
     pub unread: bool,
     pub since: Option<u64>,
+    pub group: bool,
+    pub empty: bool,
+    pub shown: bool,
+    pub drafted: bool,
+    pub chips: String,
     pub heading: bool,
     pub dim: bool,
     pub fold: bool,
@@ -172,6 +177,11 @@ impl Row {
             portrait: None,
             unread: false,
             since: None,
+            group: false,
+            empty: false,
+            shown: false,
+            drafted: false,
+            chips: String::new(),
             heading: false,
             dim: false,
             fold: false,
@@ -236,6 +246,10 @@ impl Row {
             ENV_HEADING
         } else if self.meta.is_some() {
             CARD
+        } else if self.group {
+            30.
+        } else if self.heading && matches!(self.target, Target::Agent(_)) {
+            32.
         } else if self.heading {
             PROJECT
         } else {
@@ -294,7 +308,7 @@ impl Row {
             if let Some(note) = standing.note {
                 machine_ui::paint_pill(ui, &painter, &mut right, y, draw, note);
             }
-            let font = theme::bold(11.5);
+            let font = FontId::proportional(11.);
             let ink = draw.theme.var("--text-3");
             let label = theme::line(&painter, &self.name, font, ink, (right - x).max(1.));
             painter.galley(pos2(x, y - label.size().y * 0.5), label, ink);
@@ -347,13 +361,13 @@ impl Row {
         }
         let painter = ui.painter_at(rect);
         let theme = draw.theme;
-        let colour = self
-            .status
-            .as_ref()
-            .map_or(theme.quiet, |s| theme.tone(s.tone));
+        let quiet = theme.var(if self.empty { "--text-4" } else { "--text-3" });
+        let colour = self.status.as_ref().map_or(quiet, |s| theme.tone(s.tone));
         let keys = view.content.focus == tsumugi_core::content::Area::Sidebar;
         let fill = if selected {
             theme.var(if keys { "--select" } else { "--raised" })
+        } else if self.shown {
+            theme.var("--accent-tint-soft")
         } else if response.hovered() {
             theme.var("--track")
         } else if self
@@ -367,7 +381,11 @@ impl Row {
         } else {
             Color32::TRANSPARENT
         };
-        painter.rect_filled(rect.shrink2(vec2(0., 2.)), 5., fill);
+        painter.rect_filled(
+            rect.shrink2(vec2(0., if self.meta.is_some() { 2. } else { 0. })),
+            6.,
+            fill,
+        );
         for depth in 0..self.depth {
             let x = rect.left() + GUIDE + depth as f32 * INDENT;
             painter.line_segment(
@@ -454,9 +472,9 @@ impl Row {
                 mark => draw.pictures.icon(ui, mark, icon, ink),
             }
         } else if !self.fold && running {
-            let ink = crate::working_mark::ink(ui, icon, theme.tone(Tone::Working), true);
-            draw.pictures.icon(ui, Icon::Loader, icon, ink);
-        } else if !self.fold && self.portrait.is_some() && mark.is_none() {
+            super::working_dot(ui, center, theme.tone(Tone::Working));
+        } else if !self.fold && (self.portrait.is_some() || self.status.is_some()) && mark.is_none()
+        {
             painter.circle_filled(center, 3., theme.var("--text-3"));
         } else {
             let ink = if self.dim {
@@ -529,7 +547,9 @@ impl Row {
             painter.galley(pos2(right, y - tail.size().y * 0.5), tail, ink);
             right -= 6.;
         }
+        let wide = rect.width() > 200.;
         if let Some(status) = &self.status
+            && wide
             && self.meta.is_some()
         {
             right = painter
@@ -537,13 +557,13 @@ impl Row {
                     pos2(right, y),
                     Align2::RIGHT_CENTER,
                     status.word,
-                    small.clone(),
+                    theme::bold(11.),
                     colour,
                 )
                 .left()
                 - 5.;
         }
-        if let Some(since) = self.since {
+        if wide && let Some(since) = self.since {
             let now = tsumugi_model::time::now_ms();
             let elapsed = tsumugi_model::work_elapsed(since, now);
             ui.ctx()
@@ -561,14 +581,35 @@ impl Row {
                 .left()
                 - 5.;
         }
+        if !self.chips.is_empty() {
+            right = painter
+                .text(
+                    pos2(right, y),
+                    Align2::RIGHT_CENTER,
+                    &self.chips,
+                    FontId::proportional(10.),
+                    if self.shown { theme.accent } else { quiet },
+                )
+                .left()
+                - 8.;
+        }
+        if self.drafted {
+            draw.pictures.icon(
+                ui,
+                Icon::Pencil,
+                Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.)),
+                theme.accent,
+            );
+            right -= 20.;
+        }
         if let Some(total) = self.total {
             right = painter
                 .text(
                     pos2(right, y),
                     Align2::RIGHT_CENTER,
                     total.to_string(),
-                    small.clone(),
-                    theme.quiet,
+                    FontId::proportional(12.),
+                    quiet,
                 )
                 .left()
                 - 5.;
@@ -583,14 +624,17 @@ impl Row {
                     pos2(right, y),
                     Align2::RIGHT_CENTER,
                     n.to_string(),
-                    small.clone(),
+                    FontId::proportional(10.),
                     color,
                 )
                 .left()
                 - 3.;
             let mark = Rect::from_center_size(pos2(right - 6., y), vec2(12., 12.));
-            let ink = crate::working_mark::ink(ui, mark, color, tone == Tone::Working && n > 0);
-            draw.pictures.icon(ui, icon, mark, ink);
+            if tone == Tone::Working && n > 0 {
+                super::working_dot(ui, mark.center(), color);
+            } else {
+                draw.pictures.icon(ui, icon, mark, color);
+            }
             right -= 14.;
         }
         let name_rect = Rect::from_min_max(pos2(x, rect.top()), pos2(right.max(x), rect.bottom()));
@@ -604,15 +648,25 @@ impl Row {
             filter::rename(ui, field, edit, draw.out);
             return;
         }
-        let font = if self.unread || self.meta.is_some() {
-            theme::bold(14.)
+        let font = if self.group {
+            FontId::proportional(12.)
+        } else if self.unread
+            || self.shown
+            || self.meta.is_some()
+            || (self.heading && matches!(self.target, Target::Agent(_)))
+        {
+            theme::bold(13.)
+        } else if matches!(&self.target, Target::Tree(i) if matches!(i.own(),Item::Worktree(..))) {
+            FontId::monospace(12.)
         } else {
-            FontId::proportional(14.)
+            FontId::proportional(13.)
         };
-        let ink = if (self.heading || self.dim) && !selected {
-            theme.var("--text-3")
+        let ink = if self.group {
+            quiet
+        } else if self.dim || self.heading {
+            theme.var("--text-2")
         } else {
-            ui.visuals().text_color()
+            theme.var("--text")
         };
         if let Some(tag) = &self.tag {
             let at = pos2(x, y);

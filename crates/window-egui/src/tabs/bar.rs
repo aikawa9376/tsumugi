@@ -18,7 +18,33 @@ use tsumugi_core::{
 use tsumugi_window_shared::browser::retention;
 
 const HEIGHT: f32 = 26.;
-const WIDTH: f32 = 208.;
+fn reveal_offset(offset: f32, width: f32, left: f32, right: f32) -> f32 {
+    offset.max(right - width).min(left).max(0.)
+}
+
+fn arrow(
+    ui: &mut egui::Ui,
+    draw: &mut Draw<'_>,
+    rect: Rect,
+    icon: Icon,
+    title: &str,
+    enabled: bool,
+) -> bool {
+    let response = ui.interact(rect, ui.make_persistent_id(title), Sense::click());
+    crate::a11y::button(&response, title);
+    if enabled && response.hovered() {
+        ui.painter()
+            .rect_filled(rect, 4., draw.theme.var("--line-strong"));
+    }
+    draw.pictures.icon(
+        ui,
+        icon,
+        rect.shrink(4.),
+        draw.theme
+            .var(if enabled { "--text-2" } else { "--text-4" }),
+    );
+    enabled && response.on_hover_text(title).clicked()
+}
 
 struct Entry {
     id: WindowId,
@@ -26,7 +52,7 @@ struct Entry {
     code: Option<String>,
     icon: Icon,
     portrait: Option<Portrait>,
-    tone: Option<Tone>,
+    mark: Option<(Tone, Icon)>,
     freed: bool,
 }
 
@@ -53,7 +79,7 @@ fn entry(view: &ViewState, id: WindowId, tab: &Tab, freed: &HashSet<BrowserId>) 
         name: pane_router::title(view, tab),
         icon,
         portrait,
-        tone: pane_router::status(view, tab).map(|s| s.tone),
+        mark: pane_router::status(view, tab).and_then(|s| s.icon.map(|icon| (s.tone, icon))),
         freed: is_freed,
     }
 }
@@ -64,6 +90,9 @@ pub(super) struct Bar {
     revision: Option<u64>,
     freed: HashSet<BrowserId>,
     shown: Option<WindowId>,
+    offset: f32,
+    viewport: f32,
+    pending: Option<f32>,
 }
 
 impl Bar {
@@ -76,6 +105,7 @@ impl Bar {
     ) {
         let view = &draw.state.view;
         let windows = &view.content.windows;
+        let added = windows.tabs().len() > self.entries.len();
         let freed = retention::freed();
         if self.revision != Some(draw.state.revision) || self.freed != freed {
             self.revision = Some(draw.state.revision);
@@ -89,278 +119,393 @@ impl Bar {
             );
         }
         let shown = windows.focused_window();
-        let reveal = self.shown != shown;
+        let reveal = added || self.shown != shown;
         self.shown = shown;
         egui::Panel::top("tabs")
-            .exact_size(HEIGHT + 6.)
+            .show_separator_line(false)
+            .exact_size(HEIGHT + 4.)
+            .frame(
+                egui::Frame::NONE
+                    .fill(draw.theme.var("--panel"))
+                    .inner_margin(egui::Margin::symmetric(8, 2)),
+            )
             .show(ui, |ui| {
-                egui::ScrollArea::horizontal()
+                let area = ui.available_rect_before_wrap();
+                let widths: Vec<_> = self
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| {
+                        let session = matches!(windows.tabs()[i].focused().shows, Tab::Session(..));
+                        let name = ui.painter().layout_no_wrap(
+                            emoji::gapped(&e.name).0.into_owned(),
+                            theme::bold(13.),
+                            draw.theme.quiet,
+                        );
+                        let tab = &windows.tabs()[i].focused().shows;
+                        let draft =
+                            view.prompt.drafted.contains(tab) || draw.state.editors.has_draft(tab);
+                        let extras = if draft { 16. } else { 0. }
+                            + if session { 29. } else { 0. }
+                            + if e.code.is_some() { 32. } else { 0. }
+                            + if e.mark.is_some() { 18. } else { 0. }
+                            + if e.freed { 40. } else { 0. };
+                        (name.size().x.ceil() + 82. + extras).min((area.width() - 44.).max(80.))
+                    })
+                    .collect();
+                let total =
+                    widths.iter().sum::<f32>() + self.entries.len().saturating_sub(1) as f32 * 2.;
+                let overflow = total > area.width();
+                let strip = if overflow {
+                    area.shrink2(vec2(22., 0.))
+                } else {
+                    area
+                };
+                let mut scroll = egui::ScrollArea::horizontal()
                     .id_salt("tab-strip")
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.;
-                        ui.horizontal(|ui| {
-                            let mut indicator = None;
-                            for (i, entry) in self.entries.iter().enumerate() {
-                                let (rect, _) =
-                                    ui.allocate_exact_size(vec2(WIDTH, HEIGHT), Sense::hover());
-                                let selected = shown == Some(entry.id);
-                                if selected {
-                                    indicator = Some((i, rect));
-                                }
-                                if selected && reveal {
-                                    ui.scroll_to_rect(rect, None);
-                                }
-                                if !rect.intersects(ui.clip_rect()) {
-                                    continue;
-                                }
-                                let close = Rect::from_min_max(
-                                    pos2(rect.right() - 24., rect.top()),
-                                    rect.max,
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .auto_shrink([false, false]);
+                if (reveal || self.viewport != strip.width())
+                    && let Some(i) = self.entries.iter().position(|e| Some(e.id) == shown)
+                {
+                    let left = widths[..i].iter().sum::<f32>() + 2. * i as f32;
+                    self.pending = Some(reveal_offset(
+                        self.offset,
+                        strip.width(),
+                        left,
+                        left + widths[i],
+                    ));
+                }
+                self.viewport = strip.width();
+                if let Some(offset) = self.pending.take() {
+                    scroll = scroll.horizontal_scroll_offset(offset);
+                }
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
+                child.set_clip_rect(strip.expand2(vec2(0., 2.)).intersect(ui.clip_rect()));
+                let output = scroll.show(&mut child, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    ui.horizontal(|ui| {
+                        let mut indicator = None;
+                        for (i, entry) in self.entries.iter().enumerate() {
+                            let (rect, _) =
+                                ui.allocate_exact_size(vec2(widths[i], HEIGHT), Sense::hover());
+                            let selected = shown == Some(entry.id);
+                            if selected {
+                                indicator = Some(rect);
+                            }
+
+                            if !rect.intersects(ui.clip_rect()) {
+                                continue;
+                            }
+                            let close = Rect::from_center_size(
+                                rect.right_center() - vec2(16., 0.),
+                                vec2(22., 22.),
+                            );
+                            let tab = &windows.tabs()[i].focused().shows;
+                            let turn = matches!(tab, Tab::Session(..))
+                                .then(|| close.translate(vec2(-29., 0.)));
+                            let end = turn.unwrap_or(close).left();
+                            let body = Rect::from_min_max(rect.min, pos2(end, rect.bottom()));
+                            let r = ui.interact(
+                                body,
+                                ui.make_persistent_id(("tab", entry.id)),
+                                Sense::click_and_drag(),
+                            );
+                            let a11y_name = if entry.freed {
+                                format!("{} (Freed)", entry.name)
+                            } else {
+                                entry.name.clone()
+                            };
+                            crate::a11y::tab(&r, selected, &a11y_name);
+                            if r.secondary_clicked()
+                                && let Some(at) = r.interact_pointer_pos()
+                            {
+                                let target = MenuTarget::Tab(tab.clone());
+                                crate::chrome::menu::open(at, target, draw.out);
+                            }
+                            if r.double_clicked()
+                                && let Tab::Session(env, id) = tab
+                            {
+                                draw.out.push(Msg::RenameStart {
+                                    environment: env.clone(),
+                                    id: id.clone(),
+                                    place: Place::Tab,
+                                });
+                            } else if r.clicked() {
+                                draw.out.push(Msg::TabShow(i));
+                            }
+                            if r.drag_started()
+                                && let Some(start) = ui.input(|i| i.pointer.press_origin())
+                            {
+                                *moving = true;
+                                draw.out.push(Msg::WindowMoveStart {
+                                    window: entry.id,
+                                    tab: Some(i),
+                                    x: start.x.into(),
+                                    y: start.y.into(),
+                                });
+                            }
+                            let target = ui
+                                .input(|i| i.pointer.interact_pos())
+                                .is_some_and(|p| rect.contains(p) && ui.clip_rect().contains(p));
+                            if target {
+                                *over = Some(DropAt::Tab(i));
+                            }
+                            if selected || r.hovered() || (*moving && target) {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    6.,
+                                    if selected {
+                                        draw.theme.var("--select")
+                                    } else {
+                                        draw.theme.var("--raised")
+                                    },
                                 );
-                                let tab = &windows.tabs()[i].focused().shows;
-                                let turn = matches!(tab, Tab::Session(..))
-                                    .then(|| close.translate(vec2(-24., 0.)));
-                                let end = turn.unwrap_or(close).left();
-                                let body = Rect::from_min_max(rect.min, pos2(end, rect.bottom()));
-                                let r = ui.interact(
-                                    body,
-                                    ui.make_persistent_id(("tab", entry.id)),
-                                    Sense::click_and_drag(),
-                                );
-                                let a11y_name = if entry.freed {
-                                    format!("{} (Freed)", entry.name)
+                            }
+                            let y = rect.center().y;
+                            let x = rect.left();
+                            ui.painter().text(
+                                pos2(x + 14., y),
+                                Align2::CENTER_CENTER,
+                                (i + 1).to_string(),
+                                FontId::monospace(10.),
+                                draw.theme.var("--text-3").gamma_multiply(0.7),
+                            );
+                            let slot = Rect::from_center_size(
+                                pos2(x + 32., y),
+                                egui::Vec2::splat(tsumugi_window_shared::bot_picture::TAB as f32),
+                            );
+                            if let Some(portrait) = &entry.portrait {
+                                draw.pictures
+                                    .portrait(ui, draw.state, portrait, draw.theme, slot);
+                            } else {
+                                let ink = if entry.freed {
+                                    draw.theme.var("--text-3")
                                 } else {
-                                    entry.name.clone()
+                                    theme::kind(entry.icon)
+                                        .map_or(draw.theme.quiet, |hue| draw.theme.var(hue))
                                 };
-                                crate::a11y::tab(&r, selected, &a11y_name);
-                                if r.secondary_clicked()
-                                    && let Some(at) = r.interact_pointer_pos()
-                                {
-                                    let target = MenuTarget::Tab(tab.clone());
-                                    crate::chrome::menu::open(at, target, draw.out);
-                                }
-                                if r.double_clicked()
-                                    && let Tab::Session(env, id) = tab
-                                {
-                                    draw.out.push(Msg::RenameStart {
-                                        environment: env.clone(),
-                                        id: id.clone(),
-                                        place: Place::Tab,
-                                    });
-                                } else if r.clicked() {
-                                    draw.out.push(Msg::TabShow(i));
-                                }
-                                if r.drag_started()
-                                    && let Some(start) = ui.input(|i| i.pointer.press_origin())
-                                {
-                                    *moving = true;
-                                    draw.out.push(Msg::WindowMoveStart {
-                                        window: entry.id,
-                                        tab: Some(i),
-                                        x: start.x.into(),
-                                        y: start.y.into(),
-                                    });
-                                }
-                                let target =
-                                    ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| {
-                                        rect.contains(p) && ui.clip_rect().contains(p)
-                                    });
-                                if target {
-                                    *over = Some(DropAt::Tab(i));
-                                }
-                                if selected || r.hovered() || (*moving && target) {
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        5.,
-                                        if selected {
-                                            draw.theme.var("--select")
-                                        } else {
-                                            draw.theme.var("--raised")
-                                        },
-                                    );
-                                }
-                                let y = rect.center().y;
-                                let x = rect.left();
-                                ui.painter().text(
-                                    pos2(x + 11., y),
-                                    Align2::CENTER_CENTER,
-                                    (i + 1).to_string(),
-                                    FontId::proportional(11.),
-                                    draw.theme.var("--text-3"),
-                                );
-                                let slot = Rect::from_center_size(
-                                    pos2(x + 32., y),
-                                    egui::Vec2::splat(
-                                        tsumugi_window_shared::bot_picture::TAB as f32,
-                                    ),
-                                );
-                                if let Some(portrait) = &entry.portrait {
-                                    draw.pictures
-                                        .portrait(ui, draw.state, portrait, draw.theme, slot);
+                                draw.pictures.icon(ui, entry.icon, slot, ink);
+                            }
+                            if let Some((tone, icon)) = entry.mark {
+                                let center = pos2(x + 54., y);
+                                if tone == Tone::Working {
+                                    crate::sidebar::working_dot(ui, center, draw.theme.tone(tone));
                                 } else {
-                                    let ink = if entry.freed {
-                                        draw.theme.var("--text-3")
-                                    } else {
-                                        theme::kind(entry.icon)
-                                            .map_or(draw.theme.quiet, |hue| draw.theme.var(hue))
-                                    };
-                                    draw.pictures.icon(ui, entry.icon, slot, ink);
-                                }
-                                if let Some(tone) = entry.tone {
-                                    let center = pos2(x + 49., y);
-                                    let ink = crate::working_mark::ink(
-                                        ui,
-                                        Rect::from_center_size(center, vec2(6., 6.)),
-                                        draw.theme.tone(tone),
-                                        tone == Tone::Working,
-                                    );
-                                    ui.painter().circle_filled(center, 3., ink);
-                                }
-                                let mut label =
-                                    Rect::from_min_max(pos2(x + 57., rect.top()), body.max);
-                                if let Some(code) = &entry.code {
-                                    let right = ui
-                                        .painter()
-                                        .text(
-                                            label.left_center(),
-                                            Align2::LEFT_CENTER,
-                                            code,
-                                            FontId::monospace(11.),
-                                            draw.theme.var("--text-3"),
-                                        )
-                                        .right();
-                                    label.min.x = right + 7.;
-                                }
-                                if view.prompt.drafted.contains(tab)
-                                    || draw.state.editors.has_draft(tab)
-                                {
-                                    label.max.x -= 16.;
-                                    draw.pictures.icon(
-                                        ui,
-                                        Icon::Pencil,
-                                        Rect::from_center_size(
-                                            body.right_center() - vec2(7., 0.),
-                                            vec2(12., 12.),
-                                        ),
-                                        draw.theme.accent,
-                                    );
-                                }
-                                if entry.freed {
-                                    let ink = draw.theme.var("--text-3");
-                                    let tag = ui.painter().layout_no_wrap(
-                                        "Freed".into(),
-                                        FontId::proportional(11.),
-                                        ink,
-                                    );
-                                    let left = (label.max.x - tag.size().x - 4.).max(label.min.x);
-                                    if left > label.min.x + 16. {
-                                        ui.painter().galley(
-                                            pos2(left, y - tag.size().y * 0.5),
-                                            tag,
-                                            ink,
-                                        );
-                                        label.max.x = left - 6.;
-                                    }
-                                }
-                                if let Some(edit) = &view.overlays.rename
-                                    && let Tab::Session(env, id) =
-                                        &windows.tabs()[i].focused().shows
-                                    && edit.is_for(env, id, Place::Tab)
-                                {
-                                    filter::rename(ui, label, edit, draw.out);
-                                } else {
-                                    let (font, ink) = if selected && !entry.freed {
-                                        (theme::bold(13.), ui.visuals().text_color())
-                                    } else {
-                                        (FontId::proportional(13.), draw.theme.var("--text-3"))
-                                    };
-                                    draw.pictures.emoji.line(
-                                        ui.painter(),
-                                        label.left_center(),
-                                        &entry.name,
-                                        font,
-                                        ink,
-                                        label.width(),
-                                    );
-                                }
-                                if let Some(turn) = turn {
-                                    let shown = view.content.conversation(tab);
-                                    let (icon, title) = if shown {
-                                        (Icon::Terminal2, "Show console")
-                                    } else {
-                                        (Icon::Message, "Read conversation")
-                                    };
-                                    let button = ui.interact(
-                                        turn,
-                                        ui.make_persistent_id(("conversation", entry.id)),
-                                        Sense::click(),
-                                    );
-                                    crate::a11y::button(&button, title);
                                     draw.pictures.icon(
                                         ui,
                                         icon,
-                                        Rect::from_center_size(turn.center(), vec2(14., 14.)),
-                                        if button.hovered() {
-                                            draw.theme.accent
-                                        } else {
-                                            draw.theme.quiet
-                                        },
+                                        Rect::from_center_size(center, vec2(13., 13.)),
+                                        draw.theme.tone(tone),
                                     );
-                                    if button.clicked() {
-                                        draw.out.push(Msg::TabShow(i));
-                                        draw.out.push(Msg::SessionConversation {
-                                            tab: tab.clone(),
-                                            shown: !shown,
-                                        });
-                                    }
-                                    button.on_hover_text(title);
                                 }
-                                let button = ui.interact(
-                                    close,
-                                    ui.make_persistent_id(("close", entry.id)),
-                                    Sense::click(),
-                                );
-                                crate::a11y::button_for(&button, "Close", &entry.name);
+                            }
+                            let start = x + if entry.mark.is_some() { 67. } else { 48. };
+                            let mut label = Rect::from_min_max(
+                                pos2(start, rect.top()),
+                                body.max - vec2(7., 0.),
+                            );
+                            if view.prompt.drafted.contains(tab)
+                                || draw.state.editors.has_draft(tab)
+                            {
+                                label.max.x -= 16.;
                                 draw.pictures.icon(
                                     ui,
-                                    Icon::X,
-                                    Rect::from_center_size(close.center(), vec2(14., 14.)),
+                                    Icon::Pencil,
+                                    Rect::from_center_size(
+                                        body.right_center() - vec2(14., 0.),
+                                        vec2(12., 12.),
+                                    ),
+                                    draw.theme.accent,
+                                );
+                            }
+                            if entry.freed {
+                                let ink = draw.theme.var("--text-3");
+                                let tag = ui.painter().layout_no_wrap(
+                                    "Freed".into(),
+                                    FontId::proportional(11.),
+                                    ink,
+                                );
+                                let left = (label.max.x - tag.size().x - 4.).max(label.min.x);
+                                if left > label.min.x + 16. {
+                                    ui.painter().galley(
+                                        pos2(left, y - tag.size().y * 0.5),
+                                        tag,
+                                        ink,
+                                    );
+                                    label.max.x = left - 6.;
+                                }
+                            }
+                            if let Some(code) = &entry.code
+                                && label.width() > 40.
+                            {
+                                label.max.x = ui
+                                    .painter()
+                                    .text(
+                                        label.right_center(),
+                                        Align2::RIGHT_CENTER,
+                                        code,
+                                        FontId::monospace(10.),
+                                        draw.theme.var("--text-3"),
+                                    )
+                                    .left()
+                                    - 7.;
+                            }
+                            label.max.x = label.max.x.max(label.min.x);
+                            if let Some(edit) = &view.overlays.rename
+                                && let Tab::Session(env, id) = &windows.tabs()[i].focused().shows
+                                && edit.is_for(env, id, Place::Tab)
+                            {
+                                filter::rename(ui, label, edit, draw.out);
+                            } else {
+                                let (font, ink) = if selected && !entry.freed {
+                                    (theme::bold(13.), ui.visuals().text_color())
+                                } else {
+                                    (
+                                        if entry.icon == Icon::Terminal2 {
+                                            FontId::monospace(12.)
+                                        } else {
+                                            FontId::proportional(13.)
+                                        },
+                                        draw.theme.var(if r.hovered() {
+                                            "--text-2"
+                                        } else {
+                                            "--text-3"
+                                        }),
+                                    )
+                                };
+                                draw.pictures.emoji.line(
+                                    ui.painter(),
+                                    label.left_center(),
+                                    &entry.name,
+                                    font,
+                                    ink,
+                                    label.width().max(0.),
+                                );
+                            }
+                            if let Some(turn) = turn {
+                                let shown = view.content.conversation(tab);
+                                let (icon, title) = if shown {
+                                    (Icon::Terminal2, "Show console")
+                                } else {
+                                    (Icon::Message, "Read conversation")
+                                };
+                                let button = ui.interact(
+                                    turn,
+                                    ui.make_persistent_id(("conversation", entry.id)),
+                                    Sense::click(),
+                                );
+                                crate::a11y::button(&button, title);
+                                if button.hovered() {
+                                    ui.painter().rect_filled(
+                                        turn,
+                                        4.,
+                                        draw.theme.var("--line-strong"),
+                                    );
+                                }
+                                draw.pictures.icon(
+                                    ui,
+                                    icon,
+                                    Rect::from_center_size(turn.center(), vec2(14., 14.)),
                                     if button.hovered() {
-                                        draw.theme.accent
+                                        draw.theme.var("--text")
                                     } else {
                                         draw.theme.quiet
                                     },
                                 );
-                                if button.clicked() || r.middle_clicked() {
+                                if button.clicked() {
                                     draw.out.push(Msg::TabShow(i));
-                                    draw.out.push(Msg::Window(Action::TabClose));
+                                    draw.out.push(Msg::SessionConversation {
+                                        tab: tab.clone(),
+                                        shown: !shown,
+                                    });
                                 }
-                                button.on_hover_text("Close tab");
-                                let tip = if entry.freed {
-                                    format!(
-                                        "{} · Freed (loads again when shown)",
-                                        emoji::plain(&entry.name)
-                                    )
+                                button.on_hover_text(title);
+                            }
+                            let button = ui.interact(
+                                close,
+                                ui.make_persistent_id(("close", entry.id)),
+                                Sense::click(),
+                            );
+                            crate::a11y::button_for(&button, "Close", &entry.name);
+                            if button.hovered() {
+                                ui.painter().rect_filled(
+                                    close,
+                                    4.,
+                                    draw.theme.var("--line-strong"),
+                                );
+                            }
+                            draw.pictures.icon(
+                                ui,
+                                Icon::X,
+                                Rect::from_center_size(close.center(), vec2(14., 14.)),
+                                if button.hovered() {
+                                    draw.theme.var("--text")
                                 } else {
+                                    draw.theme.quiet
+                                },
+                            );
+                            if button.clicked() || r.middle_clicked() {
+                                draw.out.push(Msg::TabShow(i));
+                                draw.out.push(Msg::Window(Action::TabClose));
+                            }
+                            button.on_hover_text("Close tab");
+                            let tip = if entry.freed {
+                                format!(
+                                    "{} · Freed (loads again when shown)",
                                     emoji::plain(&entry.name)
-                                };
-                                r.on_hover_text(tip);
-                            }
-                            if let Some((i, rect)) = indicator {
-                                let slot = ui.ctx().animate_value_with_time(
-                                    ui.make_persistent_id("tab-line"),
-                                    i as f32,
-                                    0.16,
-                                );
-                                let line =
-                                    rect.translate(vec2((slot - i as f32) * (WIDTH + 2.), 0.));
-                                ui.painter().line_segment(
-                                    [line.left_bottom(), line.right_bottom()],
-                                    (2., draw.theme.accent),
-                                );
-                            }
-                        });
+                                )
+                            } else {
+                                emoji::plain(&entry.name)
+                            };
+                            r.on_hover_text(tip);
+                        }
+                        if let Some(rect) = indicator {
+                            let left = ui.ctx().animate_value_with_time(
+                                ui.make_persistent_id("tab-line"),
+                                rect.left() - ui.min_rect().left(),
+                                0.16,
+                            );
+                            let line =
+                                rect.translate(vec2(left + ui.min_rect().left() - rect.left(), 1.));
+                            ui.painter().line_segment(
+                                [line.left_bottom(), line.right_bottom()],
+                                (2., draw.theme.accent),
+                            );
+                        }
                     });
+                });
+                self.offset = output.state.clamped_offset().x;
+                if overflow {
+                    let left =
+                        Rect::from_center_size(area.left_center() + vec2(11., 0.), vec2(22., 22.));
+                    let right =
+                        Rect::from_center_size(area.right_center() - vec2(11., 0.), vec2(22., 22.));
+                    let max = (total - strip.width()).max(0.);
+                    if arrow(
+                        ui,
+                        draw,
+                        left,
+                        Icon::ChevronLeft,
+                        "Scroll tabs left",
+                        self.offset > 0.,
+                    ) {
+                        self.pending = Some((self.offset - strip.width()).max(0.));
+                    }
+                    if arrow(
+                        ui,
+                        draw,
+                        right,
+                        Icon::ChevronRight,
+                        "Scroll tabs right",
+                        self.offset < max,
+                    ) {
+                        self.pending = Some((self.offset + strip.width()).min(max));
+                    }
+                    if self.pending.is_some() {
+                        ui.ctx().request_repaint();
+                    }
+                }
             });
     }
 }
@@ -370,6 +515,13 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn reveal_keeps_both_edges_inside_the_strip() {
+        assert_eq!(reveal_offset(0., 400., 300., 500.), 100.);
+        assert_eq!(reveal_offset(100., 400., 50., 200.), 50.);
+        assert_eq!(reveal_offset(100., 400., 150., 350.), 100.);
+    }
 
     #[test]
     fn browser_tab_entry_tracks_freed_pages() {

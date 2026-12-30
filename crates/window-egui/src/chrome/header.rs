@@ -4,6 +4,12 @@ use tsumugi_core::{actions::Action, icons::Icon, msg::Msg, overlay::context_menu
 use tsumugi_model::EnvironmentId;
 
 #[test]
+fn branch_crumb_uses_the_small_monospace_face() {
+    assert_eq!(crumb_font(Icon::GitBranch), egui::FontId::monospace(12.));
+    assert_eq!(crumb_font(Icon::Folder), egui::FontId::proportional(13.));
+}
+
+#[test]
 fn switches_use_core_actions() {
     assert!(matches!(
         perform(Action::TreeToggle),
@@ -23,15 +29,112 @@ fn perform(action: Action) -> Msg {
     }
 }
 
-fn button(ui: &mut egui::Ui, d: &mut Draw<'_>, icon: Icon, title: &str) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(30., 30.), egui::Sense::click());
-    crate::a11y::button(&r, title);
-    if r.hovered() {
-        ui.painter().rect_filled(rect, 5., d.theme.var("--select"));
+fn crumb_font(icon: Icon) -> egui::FontId {
+    if matches!(icon, Icon::GitBranch | Icon::MessagePlus) {
+        egui::FontId::monospace(12.)
+    } else {
+        egui::FontId::proportional(13.)
     }
-    d.pictures
-        .icon(ui, icon, rect.shrink(7.), d.theme.var("--text-2"));
+}
+
+fn divider(ui: &mut egui::Ui, d: &Draw<'_>) {
+    let (rect, _) = ui.allocate_exact_size(vec2(5., 16.), egui::Sense::hover());
+    ui.painter().line_segment(
+        [rect.center_top(), rect.center_bottom()],
+        (1., d.theme.var("--line")),
+    );
+}
+
+fn button(ui: &mut egui::Ui, d: &mut Draw<'_>, icon: Icon, title: &str) -> bool {
+    let window = matches!(icon, Icon::X | Icon::Square);
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(30., if window { 28. } else { 30. }),
+        egui::Sense::click(),
+    );
+    crate::a11y::button(&r, title);
+    let layout = &d.state.view.chrome.panels.layout;
+    let on = match icon {
+        Icon::LayoutSidebar => layout.show_sidebar,
+        Icon::LayoutSidebarRight => layout.show_details,
+        _ => false,
+    };
+    let color = if r.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            6.,
+            d.theme.var(if icon == Icon::X {
+                "--fail-tint"
+            } else {
+                "--select"
+            }),
+        );
+        d.theme
+            .var(if icon == Icon::X { "--fail" } else { "--text" })
+    } else {
+        d.theme.var(if on { "--text-2" } else { "--text-3" })
+    };
+    d.pictures.icon(
+        ui,
+        icon,
+        egui::Rect::from_center_size(
+            rect.center(),
+            egui::Vec2::splat(if window { 14. } else { 16. }),
+        ),
+        color,
+    );
     r.on_hover_text(title).clicked()
+}
+
+fn chip(ui: &mut egui::Ui, d: &mut Draw<'_>, label: String, waiting: bool) -> bool {
+    let color = d.theme.var(if waiting { "--wait" } else { "--text-2" });
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.clone(), egui::FontId::proportional(12.), color);
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(text.size().x + 38., 28.),
+        if waiting {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
+    );
+    ui.painter().rect_filled(
+        rect,
+        10.,
+        d.theme.var(if waiting {
+            "--wait-tint-soft"
+        } else {
+            "--panel"
+        }),
+    );
+    let mark = egui::Rect::from_center_size(rect.left_center() + vec2(16., 0.), vec2(12., 12.));
+    if waiting {
+        d.pictures.icon(ui, Icon::Bell, mark, color);
+    } else {
+        // Follow existing repaints without starting another animation clock.
+        let phase = if ui.style().animation_time > 0. {
+            ui.input(|i| (i.time.rem_euclid(2.) * 20.).floor() as f32 / 40.)
+        } else {
+            0.
+        };
+        let points = (0..=16)
+            .map(|i| {
+                let angle = std::f32::consts::TAU * (phase + i as f32 / 20.);
+                mark.center() + vec2(angle.cos(), angle.sin()) * 4.5
+            })
+            .collect();
+        ui.painter()
+            .add(egui::Shape::line(points, (1., d.theme.var("--run"))));
+    }
+    ui.painter().galley(
+        rect.left_center() + vec2(28., -text.size().y / 2.),
+        text,
+        color,
+    );
+    if waiting {
+        crate::a11y::button(&r, &label);
+    }
+    r.clicked()
 }
 
 pub(crate) fn logo(px: u32) -> Option<resvg::tiny_skia::Pixmap> {
@@ -91,14 +194,17 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
         )
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.;
+                ui.spacing_mut().item_spacing.x = 8.;
                 brand(ui, d);
+                ui.spacing_mut().item_spacing.x = 10.;
+                divider(ui, d);
                 if button(ui, d, Icon::LayoutSidebar, "Toggle sidebar") {
                     d.out.push(perform(Action::TreeToggle));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // Elsewhere the system's own title bar has these.
                     if cfg!(target_os = "linux") {
+                        ui.spacing_mut().item_spacing.x = 3.;
                         if button(ui, d, Icon::X, "Close window") {
                             ui.ctx().send_viewport_cmd(Command::Close);
                         }
@@ -106,7 +212,21 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                             let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
                             ui.ctx().send_viewport_cmd(Command::Maximized(!max));
                         }
-                        let min = ui.button("−");
+                        ui.spacing_mut().item_spacing.x = 10.;
+                        let (rect, min) =
+                            ui.allocate_exact_size(vec2(30., 28.), egui::Sense::click());
+                        if min.hovered() {
+                            ui.painter().rect_filled(rect, 6., d.theme.var("--select"));
+                        }
+                        ui.painter().line_segment(
+                            [rect.center() - vec2(5., 0.), rect.center() + vec2(5., 0.)],
+                            (
+                                1.,
+                                d.theme
+                                    .var(if min.hovered() { "--text" } else { "--text-3" }),
+                            ),
+                        );
+                        divider(ui, d);
                         crate::a11y::button(&min, "Minimize");
                         if min.on_hover_text("Minimize").clicked() {
                             ui.ctx().send_viewport_cmd(Command::Minimized(true));
@@ -132,16 +252,9 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                     });
                     let waiting = state.view.tree.waiting().len();
                     if working > 0 && ui.available_width() > 170. {
-                        ui.colored_label(d.theme.var("--run"), format!("{working} working"));
+                        chip(ui, d, format!("{working} working"), false);
                     }
-                    if waiting > 0
-                        && ui
-                            .button(
-                                egui::RichText::new(format!("{waiting} waiting"))
-                                    .color(d.theme.var("--wait")),
-                            )
-                            .clicked()
-                    {
+                    if waiting > 0 && chip(ui, d, format!("{waiting} waiting"), true) {
                         d.out.push(perform(Action::WaitingNext));
                     }
                     let rect = ui.available_rect_before_wrap();
@@ -160,6 +273,7 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+                        ui.spacing_mut().item_spacing.x = 6.;
                         environment(ui, d, env);
                         if let Some(c) = tree::crumbs(
                             &showing,
@@ -172,13 +286,26 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                                         vec2(size, size),
                                         egui::Sense::hover(),
                                     );
-                                    d.pictures.icon(ui, mark, slot, d.theme.var("--text-3"));
+                                    d.pictures.icon(
+                                        ui,
+                                        mark,
+                                        slot,
+                                        d.theme.var(if mark == Icon::ChevronRight {
+                                            "--text-4"
+                                        } else {
+                                            "--text-3"
+                                        }),
+                                    );
                                 }
                                 if ui
                                     .add(
-                                        egui::Button::new(crate::emoji::plain(&name))
-                                            .frame(false)
-                                            .truncate(),
+                                        egui::Label::new(
+                                            egui::RichText::new(crate::emoji::plain(&name))
+                                                .font(crumb_font(icon))
+                                                .color(d.theme.var("--text-2")),
+                                        )
+                                        .sense(egui::Sense::click())
+                                        .truncate(),
                                     )
                                     .clicked()
                                 {
@@ -195,12 +322,12 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                                     Icon::GitBranch
                                 },
                                 c.named.unwrap_or_else(|| {
-                                    tsumugi_core::content::file_name(&c.worktree)
+                                    tsumugi_core::picker::short(
+                                        &c.worktree,
+                                        &state.view.picker.home,
+                                    )
                                 }),
                             );
-                            if !c.target.is_empty() {
-                                ui.add(egui::Label::new(c.target).truncate());
-                            }
                         }
                     });
                 });
@@ -231,7 +358,10 @@ fn environment(ui: &mut egui::Ui, d: &mut Draw<'_>, env: &EnvironmentId) {
         let mut switched = None;
         let mut retry = None;
         let mut add = false;
-        ui.menu_button(egui::RichText::new(&label), |ui| {
+        egui::containers::menu::MenuButton::from_button(
+            egui::Button::new(egui::RichText::new(&label).size(13.)).frame(false),
+        )
+        .ui(ui, |ui| {
             ui.set_min_width(220.);
             for (id, name, st, retryable) in &listed {
                 ui.horizontal(|ui| {
@@ -240,21 +370,33 @@ fn environment(ui: &mut egui::Ui, d: &mut Draw<'_>, env: &EnvironmentId) {
                     d.pictures
                         .icon(ui, st.kind.icon(), slot, d.theme.var("--text-2"));
                     let selected = id == env;
-                    if ui.selectable_label(selected, name).clicked() {
+                    let label = if selected {
+                        egui::RichText::new(name).font(crate::theme::bold(13.))
+                    } else {
+                        egui::RichText::new(name).size(13.)
+                    };
+                    if ui
+                        .add(egui::Label::new(label).sense(egui::Sense::click()))
+                        .clicked()
+                    {
                         switched = Some(id.clone());
                         ui.close();
                     }
                     if let Some(note) = st.note {
                         machine_ui::pill(ui, d, note);
                     }
-                    if *retryable && ui.small_button("Retry").clicked() {
+                    if *retryable
+                        && crate::forms::parts::compact(ui, d.theme, "Retry", true).clicked()
+                    {
                         retry = Some(id.clone());
                         ui.close();
                     }
                 });
             }
             ui.separator();
-            if ui.button("Pair with a work machine…").clicked() {
+            if crate::forms::parts::compact(ui, d.theme, "Pair with a work machine…", true)
+                .clicked()
+            {
                 add = true;
                 ui.close();
             }
