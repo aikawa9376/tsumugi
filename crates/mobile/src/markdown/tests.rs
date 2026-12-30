@@ -30,6 +30,7 @@ fn markdown_is_read_into_headings_paragraphs_lists_quotes_tables_rules_and_code_
             BlockKind::Paragraph { .. } => "paragraph",
             BlockKind::Code { .. } => "code",
             BlockKind::Table { .. } => "table",
+            BlockKind::Math { .. } => "math",
             BlockKind::Rule => "rule",
         })
         .collect();
@@ -246,4 +247,43 @@ fn words_links_addresses_paths_and_code_blocks_are_no_session() {
     }
     let spans = vec![Span::default()];
     assert_eq!(session_links(spans.clone(), SessionCodes::default()), spans);
+}
+
+#[test]
+fn alerts_cover_the_whole_quote_and_stop_at_its_end() {
+    for (name, kind) in [
+        ("NOTE", AlertKind::Note),
+        ("TIP", AlertKind::Tip),
+        ("IMPORTANT", AlertKind::Important),
+        ("WARNING", AlertKind::Warning),
+        ("CAUTION", AlertKind::Caution),
+    ] {
+        let read = blocks(&format!("> [!{name}]\n> first\n>\n> second\n\noutside"));
+        assert_eq!(read[0].alert, Some(MarkdownAlert { kind, blocks: 2 }));
+        assert_eq!(spans(&read[0]), &[plain("first")]);
+        assert!(read[1..].iter().all(|block| block.alert.is_none()));
+    }
+    assert!(blocks("> [!OTHER]\n> text")[0].alert.is_none());
+}
+
+#[test]
+fn checked_tasks_strike_their_prose_without_crossing_into_nested_items() {
+    let read = blocks("- [x] **done**\n  - [ ] pending\n- ordinary");
+    assert_eq!(read[0].checked, Some(true));
+    assert!(spans(&read[0])[0].strike);
+    assert_eq!(read[1].checked, Some(false));
+    assert!(!spans(&read[1])[0].strike);
+    assert_eq!(read[2].checked, None);
+}
+
+#[test]
+fn formulas_stay_whole_and_display_math_splits_prose() {
+    let read = blocks(r"see \(x #12\) then $$y$$ here");
+    let formula = &spans(&read[0])[1];
+    assert!(formula.math);
+    assert_eq!(formula.text, "x #12");
+    assert_eq!(formula.issue_number, None);
+    assert!(matches!(&read[1].kind, BlockKind::Math { tex } if tex == "y"));
+    assert_eq!(spans(&read[2])[0].text, " here");
+    assert!(matches!(&blocks("```math\nz\n```")[0].kind, BlockKind::Math { tex } if tex == "z"));
 }
