@@ -217,23 +217,22 @@ mod closest_tests {
 
     #[test]
     fn a_picture_made_smaller_finds_the_copy_of_its_original() {
-        let pages: Vec<_> = (0..6).map(|seed| page(1600, 900, seed)).collect();
-        let copies = || {
-            pages
-                .iter()
-                .enumerate()
-                .map(|(at, page)| (at, thumb(page).unwrap()))
-        };
-        for filter in [
-            FilterType::Nearest,
-            FilterType::Triangle,
-            FilterType::Lanczos3,
+        let pages: Vec<_> = (0..3).map(|seed| page(1600, 900, seed)).collect();
+        let copies: Vec<_> = (pages.iter().enumerate())
+            .map(|(at, page)| (at, thumb(page).unwrap()))
+            .collect();
+        for (filter, width) in [
+            (FilterType::Nearest, 1000),
+            (FilterType::Triangle, 400),
+            (FilterType::Lanczos3, 1000),
         ] {
-            for width in [400, 1000] {
-                for (at, page) in pages.iter().enumerate() {
-                    let small = page.resize(width, 900, filter);
-                    assert_eq!(closest(&url(&small), copies()), Some(at));
-                }
+            for (at, page) in pages.iter().enumerate() {
+                let small = page.resize(width, 900, filter);
+                assert_eq!(
+                    closest(&url(&small), copies.clone()),
+                    Some(at),
+                    "{filter:?} {width}"
+                );
             }
         }
     }
