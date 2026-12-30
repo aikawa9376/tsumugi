@@ -128,10 +128,14 @@ pub fn digit(key: Key, m: Modifiers) -> Option<u8> {
         .filter(|n| (1..=9).contains(n))
 }
 impl Editor {
-    pub(super) fn drop_busy(&self, state: &tsumugi_core::state::ViewState, tab: &Tab) -> bool {
+    pub(super) fn drop_busy(
+        &self,
+        state: &tsumugi_core::state::ViewState,
+        tab: Option<&Tab>,
+    ) -> bool {
         match tab {
-            Tab::Session(..) => self.waiting.is_some(),
-            Tab::Draft { .. } => state.prompt.is_sending() && !self.sending,
+            Some(Tab::Session(..)) => self.waiting.is_some(),
+            None | Some(Tab::Draft { .. }) => state.prompt.is_sending() && !self.sending,
             _ => true,
         }
     }
@@ -269,36 +273,60 @@ impl Editor {
             ctx.request_repaint();
         });
     }
+    pub(super) fn receive_field(
+        &mut self,
+        active: bool,
+        state: &State,
+        out: &mut Vec<Msg>,
+    ) -> bool {
+        if let Some(field) = &mut self.field
+            && let Some(why) = field.receive(active, state.view.prompt.mode, &mut self.text, out)
+        {
+            self.field = None;
+            if !why.is_empty() {
+                self.plain = true;
+                self.error = Some(why);
+            }
+            return true;
+        }
+        false
+    }
     /// The field used where no Neovim can run; whether a key sent it.
     fn plain(
         &mut self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        id: WindowId,
-        tab: &Tab,
+        pane: Option<(WindowId, &Tab)>,
         rows: usize,
         busy: bool,
     ) -> bool {
         let mut send = false;
         let state = draw.state;
         let hosts = &state.view.hosts;
-        let env = tab.environment();
+        let tab = pane.map(|(_, tab)| tab);
+        let env = hosts.environment_of(tab);
         let place = match tab {
-            Tab::Session(env, session) => hosts.session(env, session).map(|(place, _)| place),
-            Tab::Draft { worktree, .. }
-            | Tab::GitHub {
-                repository: worktree,
-                ..
-            } => Some(tsumugi_core::tree::Place::at(env, worktree.clone())),
+            Some(Tab::Session(env, session)) => hosts.session(env, session).map(|(place, _)| place),
+            Some(
+                Tab::Draft { worktree, .. }
+                | Tab::GitHub {
+                    repository: worktree,
+                    ..
+                },
+            ) => Some(tsumugi_core::tree::Place::at(env, worktree.clone())),
+            None => Some(tsumugi_core::tree::Place::at(
+                env,
+                state.view.config.scratch.clone(),
+            )),
             _ => None,
         };
         let Some(place) = place else {
             return false;
         };
-        let agent = tsumugi_core::content::agent_of(&state.view, Some(tab));
-        let field = egui::Id::unique(("prompt", id, tab));
+        let agent = tsumugi_core::content::agent_of(&state.view, tab);
+        let field = egui::Id::unique(("prompt", pane));
         if state.view.content.focus == Area::Prompt
-            && state.view.content.windows.focused_window() == Some(id)
+            && state.view.content.windows.focused_window() == pane.map(|(id, _)| id)
             && !busy
             && !ui.ctx().egui_wants_keyboard_input()
         {
@@ -339,8 +367,7 @@ impl Editor {
             draw.out.push(Msg::CommandsWanted);
         }
         if response.gained_focus() {
-            draw.out.push(Msg::WindowFocus(id));
-            draw.out.push(Msg::Focus(Area::Prompt));
+            super::focus_prompt(draw, pane);
         }
         send
     }
@@ -349,14 +376,14 @@ impl Editor {
         &mut self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        id: WindowId,
-        tab: &Tab,
+        pane: Option<(WindowId, &Tab)>,
         rows: usize,
         busy: bool,
     ) -> bool {
         let state = draw.state;
+        let tab = pane.map(|(_, tab)| tab);
         let active = state.view.content.focus == Area::Prompt
-            && state.view.content.windows.focused_window() == Some(id);
+            && state.view.content.windows.focused_window() == pane.map(|(id, _)| id);
         let palette = {
             let raised = draw.theme.var("--raised");
             tsumugi_term::Palette {
@@ -368,7 +395,7 @@ impl Editor {
             self.field = super::nvim::Field::start(
                 ui.ctx(),
                 state,
-                tab.environment(),
+                state.view.hosts.environment_of(tab),
                 self.text.clone(),
                 palette.clone(),
             );
@@ -388,19 +415,11 @@ impl Editor {
         if send {
             draw.out.push(Msg::PromptEmpty);
         }
-        if let Some(field) = &mut self.field
-            && let Some(why) =
-                field.receive(active, state.view.prompt.mode, &mut self.text, draw.out)
-        {
-            self.field = None;
-            if !why.is_empty() {
-                self.plain = true;
-                self.error = Some(why);
-            }
+        if self.receive_field(active, state, draw.out) {
             ui.ctx().request_repaint();
         }
         let room = ui.available_rect_before_wrap();
-        let ink = if active && super::answering(&state.view, tab) {
+        let ink = if active && tab.is_some_and(|tab| super::answering(&state.view, tab)) {
             draw.theme.var("--wait")
         } else if active {
             draw.theme.var("--accent")
@@ -419,11 +438,10 @@ impl Editor {
             if let Some(field) = &mut self.field {
                 field.used = std::time::Instant::now();
                 if field.show(ui, draw, rows, active, &palette).clicked() {
-                    draw.out.push(Msg::WindowFocus(id));
-                    draw.out.push(Msg::Focus(Area::Prompt));
+                    super::focus_prompt(draw, pane);
                 }
             } else {
-                send |= self.plain(ui, draw, id, tab, rows, busy);
+                send |= self.plain(ui, draw, pane, rows, busy);
             }
         });
         send
@@ -435,7 +453,7 @@ impl Editor {
         &self,
         ui: &mut Ui,
         draw: &mut Draw<'_>,
-        tab: &Tab,
+        tab: Option<&Tab>,
         target: &str,
         side: Option<bool>,
         can: bool,
@@ -462,7 +480,7 @@ impl Editor {
             let end = egui::Layout::right_to_left(egui::Align::Center);
             ui.with_layout(end, |ui| {
                 ui.spacing_mut().item_spacing.x = 4.;
-                if super::answering(&draw.state.view, tab) {
+                if tab.is_some_and(|tab| super::answering(&draw.state.view, tab)) {
                     let note = small("keys answer above", theme.var("--wait"));
                     ui.add(egui::Label::new(note).selectable(false));
                     return;
@@ -482,7 +500,7 @@ impl Editor {
                 let r = ui.interact(hint.response.rect, id, egui::Sense::click());
                 crate::a11y::button(&r, "Send");
                 send = can && r.clicked();
-                if let Some(ready) = side {
+                if let (Some(tab), Some(ready)) = (tab, side) {
                     ui.add_space(6.);
                     if parts::compact(ui, theme, "Side chat", ready).clicked() {
                         draw.out.push(Msg::SideChat(tab.clone(), None));
@@ -594,26 +612,33 @@ impl Editor {
         self.band = tall;
     }
     /// What a session is to start with. The core names it and starts it.
-    fn draft(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
+    fn draft(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        pane: Option<(WindowId, &Tab)>,
+        rows: usize,
+    ) {
         let state = draw.state;
-        // The key that sends has the core wait for what is written here.
+        let tab = pane.map(|(_, tab)| tab);
         let busy = self.drop_busy(&state.view, tab);
         self.attachments(ui, draw, tab, busy);
-        let mut send = self.write(ui, draw, id, tab, rows, busy);
-        let can = state.connected_in(tab.environment()) && !busy && !self.empty();
+        let mut send = self.write(ui, draw, pane, rows, busy);
+        let can =
+            !busy && !self.empty() && tab.is_none_or(|tab| state.connected_in(tab.environment()));
         let target = if busy { "Starting…" } else { "new session" };
         send |= self.foot(ui, draw, tab, target, None, can);
         if can && send {
-            draw.out
-                .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
-                    tab: Some(tab.clone()),
-                    text: self.text.clone(),
-                    images: self.images.clone(),
-                    agent: tsumugi_core::content::agent_of(&state.view, Some(tab)),
-                    shell: false,
-                    image_missing: false,
-                    typing: vec![],
-                })));
+            if let Some(tab) = tab {
+                draw.out
+                    .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
+                        tab: Some(tab.clone()),
+                        agent: tsumugi_core::content::agent_of(&state.view, Some(tab)),
+                        ..self.taken()
+                    })));
+            } else {
+                draw.out.push(Msg::PromptSend);
+            }
         }
     }
     /// What the session of `tab` waits to be answered, over the bottom of
@@ -715,12 +740,21 @@ impl Editor {
             0.
         }
     }
-    pub fn show(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        pane: Option<(WindowId, &Tab)>,
+        rows: usize,
+    ) {
+        let Some((_, tab)) = pane else {
+            return self.draft(ui, draw, pane, rows);
+        };
         if let Tab::GitHub { number, .. } = tab {
             let busy = draw.state.view.prompt.is_sending() && !self.sending;
-            let mut send = self.write(ui, draw, id, tab, rows, busy);
+            let mut send = self.write(ui, draw, pane, rows, busy);
             let can = !busy && !self.empty() && draw.state.connected_in(tab.environment());
-            send |= self.foot(ui, draw, tab, &format!("GitHub #{number}"), None, can);
+            send |= self.foot(ui, draw, Some(tab), &format!("GitHub #{number}"), None, can);
             if can && send {
                 draw.out
                     .push(Msg::PromptTaken(Box::new(prompt::send::Taken {
@@ -736,7 +770,7 @@ impl Editor {
             return;
         }
         if matches!(tab, Tab::Draft { .. }) {
-            return self.draft(ui, draw, id, tab, rows);
+            return self.draft(ui, draw, pane, rows);
         }
         let Tab::Session(env, session) = tab else {
             return;
@@ -764,9 +798,9 @@ impl Editor {
             parts::failed(ui, draw.theme, error);
         }
         let ready = self.waiting.is_none() && self.submitted.is_none() && state.connected_in(env);
-        let busy = self.drop_busy(&state.view, tab);
-        self.attachments(ui, draw, tab, busy);
-        let mut send = self.write(ui, draw, id, tab, rows, busy);
+        let busy = self.drop_busy(&state.view, Some(tab));
+        self.attachments(ui, draw, Some(tab), busy);
+        let mut send = self.write(ui, draw, pane, rows, busy);
         if send
             && ready
             && self.images.is_empty()
@@ -785,7 +819,7 @@ impl Editor {
             && (!self.text.trim().is_empty() || !self.images.is_empty());
         let side = prompt::queue::offers_side_chat(hosts, tab)
             .then(|| can && !prompt::queue::side_chat_busy(&state.view.prompt, tab));
-        send |= self.foot(ui, draw, tab, &s.name, side, can);
+        send |= self.foot(ui, draw, Some(tab), &s.name, side, can);
         if can && send {
             self.ask(
                 ui,

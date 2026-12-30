@@ -7,22 +7,15 @@ use tsumugi_protocol::{Answer, Ask};
 
 impl Editors {
     pub fn attach(&self, tab: Option<Tab>, paths: Vec<PathBuf>) {
-        if let Some(tab) = tab {
-            self.0.borrow_mut().entry(tab).or_default().attach(paths);
-        }
+        self.editor(tab.as_ref()).attach(paths);
     }
-    pub fn remove(&self, tab: &Tab, path: &PathBuf) {
-        if let Some(editor) = self.0.borrow_mut().get_mut(tab) {
+    pub fn remove(&self, tab: Option<&Tab>, path: &PathBuf) {
+        if let Some(mut editor) = self.existing(tab) {
             editor.images.retain(|p| p != path);
         }
     }
     pub fn images(&self, tab: Option<&Tab>) -> Vec<PathBuf> {
-        let Some(tab) = tab else {
-            return Vec::new();
-        };
-        self.0
-            .borrow()
-            .get(tab)
+        self.existing(tab)
             .map(|e| e.images.clone())
             .unwrap_or_default()
     }
@@ -32,11 +25,7 @@ impl Editors {
         slot: &tsumugi_core::annotation::Slot,
         replacement: PathBuf,
     ) -> bool {
-        let Some(tab) = tab else {
-            return false;
-        };
-        let mut editors = self.0.borrow_mut();
-        let Some(editor) = editors.get_mut(tab) else {
+        let Some(mut editor) = self.existing(tab) else {
             return false;
         };
         slot.replace(&mut editor.images, replacement)
@@ -87,11 +76,11 @@ impl Editor {
         &mut self,
         ui: &mut egui::Ui,
         draw: &mut crate::sidebar::Draw<'_>,
-        tab: &Tab,
+        tab: Option<&Tab>,
         busy: bool,
     ) {
         let state = draw.state;
-        if state.view.content.active() == Some(tab) && self.images != state.view.prompt.images {
+        if state.view.content.active() == tab && self.images != state.view.prompt.images {
             draw.out.push(Msg::PromptImages(self.images.clone()));
         }
         if self.images.is_empty() {
@@ -114,18 +103,16 @@ pub fn anchor() -> egui::Id {
     egui::Id::unique("attachment menu")
 }
 pub fn keep(state: &State, asks: impl IntoIterator<Item = Ask>) {
-    let Some(tab) = state.view.content.active().cloned() else {
-        return;
-    };
-    if !state.reaches(tab.environment()) {
+    let tab = state.view.content.active();
+    let env = state.view.hosts.environment_of(tab);
+    if !state.reaches(env) {
         return;
     }
     for ask in asks {
-        let tab = tab.clone();
-        let env = tab.environment().clone();
-        state.ask_in(&env, ask, move |answer| match answer {
+        let tab = tab.cloned();
+        state.ask_in(env, ask, move |answer| match answer {
             Answer::Kept { path } => vec![Msg::PromptAttach {
-                tab: Some(tab),
+                tab,
                 paths: vec![path],
             }],
             other => tsumugi_window_shared::link::failure(other)
@@ -145,12 +132,13 @@ mod clipboard {
     #[cfg(target_os = "linux")]
     use tsumugi_sys::desktop::{Clip, read_clipboard};
     #[derive(Clone)]
-    struct Paste(Tab, Option<Result<String, (String, String)>>);
+    struct Paste(Option<Tab>, Option<Result<String, (String, String)>>);
     fn id() -> egui::Id {
         egui::Id::unique("desktop paste")
     }
     pub fn paste(ctx: &egui::Context, state: &State) -> bool {
-        let (Some(rt), Some(tab)) = (&state.runtime, state.view.content.active().cloned()) else {
+        let tab = state.view.content.active().cloned();
+        let Some(rt) = &state.runtime else {
             return false;
         };
         let ctx = ctx.clone();
@@ -174,7 +162,7 @@ mod clipboard {
         }) else {
             return;
         };
-        if Some(&tab) != draw.state.view.content.active() || !super::super::types(draw.state) {
+        if tab.as_ref() != draw.state.view.content.active() || !super::super::types(draw.state) {
             return;
         }
         match result {
@@ -207,7 +195,7 @@ impl Editors {
             out.push(Msg::SideChatAnswered(Err("Host unavailable".into())));
             return;
         }
-        let mut editors = self.0.borrow_mut();
+        let mut editors = self.tabs.borrow_mut();
         let editor = editors.entry(tab).or_default();
         let (tx, rx) = std::sync::mpsc::channel();
         let taken = editor.taken();

@@ -182,11 +182,7 @@ impl Part for Stage {
                 out,
             ),
             Effect::PromptAttach { tab, paths } => state.editors.attach(tab, paths),
-            Effect::RemoveImage(path) => {
-                if let Some(tab) = state.view.content.active() {
-                    state.editors.remove(tab, &path)
-                }
-            }
+            Effect::RemoveImage(path) => state.editors.remove(state.view.content.active(), &path),
             Effect::KeepImage { mime, data } => {
                 attachments::keep(state, [Ask::KeepImage { mime, data }])
             }

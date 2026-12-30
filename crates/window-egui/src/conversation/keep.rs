@@ -38,6 +38,10 @@ enum Kept {
 }
 
 impl Keeper {
+    pub(super) fn ready(&self) -> bool {
+        matches!(self.kept, Kept::Read { .. })
+    }
+
     pub fn work(&mut self, ctx: &egui::Context, state: &State) {
         let Some(own) = state.links.as_ref().map(|links| links.own_environment()) else {
             return;
@@ -132,7 +136,7 @@ impl Editors {
     /// Puts what was `kept` in the prompts it was written for, before what
     /// has been written there since the window opened.
     pub(super) fn restore(&self, kept: &Drafts, own: &EnvironmentId) {
-        let mut editors = self.0.borrow_mut();
+        let mut editors = self.tabs.borrow_mut();
         for (name, text) in &kept.text {
             let Some(tab) = from_kept(name, own) else {
                 continue;
@@ -165,7 +169,7 @@ impl Editors {
         };
         now.text.retain(|name, _| whole(name));
         now.images.retain(|name, _| whole(name));
-        for (tab, editor) in self.0.borrow().iter() {
+        for (tab, editor) in self.tabs.borrow().iter() {
             let Some(name) = kept_name(tab) else {
                 continue;
             };
@@ -213,7 +217,7 @@ mod tests {
         kept.images
             .insert("here@session:a".into(), vec!["/one.png".into()]);
         editors.restore(&kept, &own);
-        assert_eq!(editors.0.borrow()[&a].text, "before\ntyped since");
+        assert_eq!(editors.tabs.borrow()[&a].text, "before\ntyped since");
         assert_eq!(
             editors.images(Some(&a)),
             [std::path::PathBuf::from("/one.png")]
@@ -222,7 +226,7 @@ mod tests {
         assert_eq!(changes.text.keys().collect::<Vec<_>>(), ["here@session:a"]);
         assert!(changes.images.is_empty());
         // Sent: the prompt is empty, and so is what is kept for it.
-        *editors.0.borrow_mut().get_mut(&a).unwrap() = Default::default();
+        *editors.tabs.borrow_mut().get_mut(&a).unwrap() = Default::default();
         let now = editors.written(&kept, &own);
         assert_eq!(
             now,

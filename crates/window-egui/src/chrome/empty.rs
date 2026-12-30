@@ -24,23 +24,35 @@ fn page(ui: &mut egui::Ui, draw: &mut Draw<'_>, width: f32) {
     ui.label(RichText::new("Nothing open").font(crate::theme::bold(16.)));
     ui.add_space(10.);
     let keys = &draw.state.view.chrome.keymap;
-    if let Some(key) = keys.keys_in(&[Context::Global, Context::Tree], &Action::SessionPick) {
-        crate::theme::keycap(ui, &key, draw.theme);
-    }
-    if crate::forms::parts::button(
-        ui,
-        draw.theme,
-        crate::forms::parts::Weight::Primary,
-        "Start a session",
-        true,
-    ) {
-        draw.out.push(Msg::PickerOpen);
-    }
+    let key = keys.keys_in(&[Context::Global, Context::Tree], &Action::SessionPick);
+    let row = 132.
+        + key
+            .as_ref()
+            .map_or(0., |key| crate::theme::keycap_width(ui, key, draw.theme));
+    ui.allocate_ui_with_layout(
+        vec2(row.min(width), 32.),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            if crate::forms::parts::button(
+                ui,
+                draw.theme,
+                crate::forms::parts::Weight::Primary,
+                "Start a session",
+                true,
+            ) {
+                draw.out.push(Msg::PickerOpen);
+            }
+            if let Some(key) = key {
+                crate::theme::keycap(ui, &key, draw.theme);
+            }
+        },
+    );
     ui.colored_label(quiet, "Pick the directory it works in: a workspace, a Claude Code project, a ghq repository, or any folder.");
-    ui.add_space(14.);
+    ui.add_space(24.);
     ui.label("Starts in");
     ui.colored_label(quiet, "A scratch session");
     crate::conversation::draft::setup(ui, draw, None, width.min(400.));
+    ui.add_space(24.);
     ui.label("In the tree");
     let rows = [
         (

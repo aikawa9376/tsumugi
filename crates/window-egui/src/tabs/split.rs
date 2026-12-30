@@ -30,7 +30,12 @@ pub(super) fn show(
     let view = &draw.state.view;
     let windows = &view.content.windows;
     let Some(tab) = windows.current() else {
-        crate::chrome::empty::show(ui, draw);
+        let body = crate::conversation::scratch_prompt(ui, draw);
+        if body.is_positive() {
+            let mut page = ui.new_child(UiBuilder::new().id_salt("empty-page").max_rect(body));
+            page.shrink_clip_rect(body);
+            crate::chrome::empty::show(&mut page, draw);
+        }
         return;
     };
     let area = ui.available_rect_before_wrap();

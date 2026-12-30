@@ -391,6 +391,28 @@ impl State {
     }
 
     pub fn dispatch(&mut self, mut msg: Msg) {
+        if let Msg::PromptTaken(taken) = &mut msg
+            && taken.tab.is_none()
+        {
+            if !self.view.prompt.still_taking(None) {
+                return;
+            }
+            if self.view.content.active().is_some() {
+                self.dispatch(Msg::PromptRetained);
+                return;
+            }
+            // The core assigns the draft its identity and the pending launch options.
+            self.dispatch(Msg::Draft {
+                worktree: self.view.config.scratch.clone(),
+                write: false,
+            });
+            let Some(tab @ content::Tab::Draft { .. }) = self.view.content.active() else {
+                self.dispatch(Msg::PromptRetained);
+                return;
+            };
+            taken.agent = content::agent_of(&self.view, Some(tab));
+            taken.tab = Some(tab.clone());
+        }
         let timing = crate::DESKTOP
             .get()
             .and_then(|_| tsumugi_window_shared::metrics::Start::new(&msg, &self.view));

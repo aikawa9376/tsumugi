@@ -264,7 +264,7 @@ impl Part for Work {
                 vec![Msg::PullLapsed(pull)]
             }),
             // The editor of each session keeps its own text and history.
-            Effect::PromptShow(_) | Effect::PromptClose(_) | Effect::PromptSent => {}
+            Effect::PromptClose(_) | Effect::PromptSent => {}
             // The consoles take the theme's colours each frame.
             Effect::Palette(_) => {}
             other => return Some(other),

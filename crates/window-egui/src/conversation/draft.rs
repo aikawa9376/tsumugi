@@ -368,7 +368,7 @@ fn written(text: &str, pictures: usize) -> bool {
 
 impl super::Editors {
     pub(crate) fn has_draft(&self, tab: &Tab) -> bool {
-        self.0
+        self.tabs
             .borrow()
             .get(tab)
             .is_some_and(|e| written(&e.text, e.images.len()))

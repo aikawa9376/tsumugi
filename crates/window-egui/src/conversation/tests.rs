@@ -335,8 +335,8 @@ fn a_side_chat_cannot_consume_later_edits() {
 fn writing_waits_for_the_new_tabs_first_frame() {
     let editors = super::Editors::default();
     let tab = tsumugi_core::content::Tab::Session(Default::default(), "new".into());
-    editors.start(&tab);
-    assert!(editors.0.borrow()[&tab].start_writing);
+    editors.start(Some(&tab));
+    assert!(editors.tabs.borrow()[&tab].start_writing);
 }
 
 #[test]
@@ -524,13 +524,13 @@ fn showing_a_prompt_preserves_the_draft_and_resets_recall() {
     let tab = Tab::Session(Default::default(), "a".into());
     editors.add(&tab, "draft");
     editors
-        .0
+        .tabs
         .borrow_mut()
         .get_mut(&tab)
         .unwrap()
         .recall(true, vec!["first".into(), "second".into()]);
     assert!(editors.effect(&view, &Effect::PromptShow(Some(tab.clone()))));
-    let mut all = editors.0.borrow_mut();
+    let mut all = editors.tabs.borrow_mut();
     let e = all.get_mut(&tab).unwrap();
     assert_eq!(e.text, "second");
     e.recall(true, vec![]);
@@ -547,7 +547,7 @@ fn completion_can_arrive_before_the_prompt_has_a_field() {
     for path in ["a", "b"] {
         assert!(editors.effect(&view, &Effect::PromptRoot(Some(path.into()))));
     }
-    assert_eq!(editors.0.borrow()[&tab].completion.len(), 1);
+    assert_eq!(editors.tabs.borrow()[&tab].completion.len(), 1);
 }
 
 #[test]
@@ -705,10 +705,10 @@ fn a_scratch_send_moves_the_prompt_once_with_the_chosen_options() {
     state.view.config.scratch = "/scratch".into();
     let env = state.view.hosts.environment.clone();
     let options = DraftOptions {
+        profile: Some("codex".parse().unwrap()),
         model: Some("chosen".into()),
         effort: Some("high".into()),
         permissions: tsumugi_model::AgentPermissions::ReadOnly,
-        ..Default::default()
     };
     state
         .view
@@ -719,30 +719,31 @@ fn a_scratch_send_moves_the_prompt_once_with_the_chosen_options() {
     state.editors.editor(None).text = "go".into();
     state.editors.attach(None, vec!["notes.txt".into()]);
     tsumugi_core::update::step(&mut state.view, Msg::PromptSend);
-    let mut taken = state.editors.editor(None).taken();
-    assert!(state.prepare_scratch(&mut taken, true));
+    let taken = state.editors.editor(None).taken();
+    state.dispatch(Msg::PromptTaken(Box::new(taken.clone())));
+    let tab = state.view.content.active().cloned();
     assert!(
-        matches!(&taken.tab, Some(Tab::Draft { worktree, .. }) if worktree == &state.view.config.scratch)
+        matches!(&tab, Some(Tab::Draft { worktree, .. }) if worktree == &state.view.config.scratch)
     );
-    assert_eq!(
-        options_of(&state.view.content, &env, taken.tab.as_ref()),
-        options
-    );
+    assert_eq!(options_of(&state.view.content, &env, tab.as_ref()), options);
     assert!(state.editors.editor(None).empty());
-    let held = state.editors.editor(taken.tab.as_ref()).taken();
-    assert_eq!(held.text, "go");
-    assert_eq!(held.images, taken.images);
-    assert!(!state.prepare_scratch(&mut taken, true));
+    assert_eq!(state.editors.editor(tab.as_ref()).taken(), taken);
+    state.dispatch(Msg::PromptTaken(Box::new(taken.clone())));
+    assert_eq!(state.view.content.active(), tab.as_ref());
+    assert!(state.view.prompt.is_sending());
+    state.dispatch(Msg::ComposeLapsed(1));
+    assert!(!state.view.prompt.is_sending());
+    assert_eq!(state.editors.editor(tab.as_ref()).taken(), taken);
 }
 
 #[test]
 fn a_disconnected_scratch_send_keeps_the_prompt_on_the_empty_page() {
     use tsumugi_core::msg::Msg;
     let mut state = crate::client::State::default();
+    state.view.config.scratch = "/scratch".into();
+    state.parts.get_mut().push(super::part());
     state.editors.editor(None).text = "retry".into();
-    tsumugi_core::update::step(&mut state.view, Msg::PromptSend);
-    let taken = state.editors.editor(None).taken();
-    state.dispatch(Msg::PromptTaken(Box::new(taken)));
+    state.dispatch(Msg::PromptSend);
     assert!(state.view.content.active().is_none());
     assert!(!state.view.prompt.is_sending());
     assert_eq!(state.editors.editor(None).text, "retry");

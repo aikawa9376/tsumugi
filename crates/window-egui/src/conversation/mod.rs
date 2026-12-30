@@ -37,10 +37,10 @@ pub fn types(state: &State) -> bool {
         && !view.tree.filtering
         && !view.sidebar.filtering
         && view.overlays.rename.is_none()
-        && view.content.active().is_some_and(|tab| {
-            let editors = state.editors.0.borrow();
-            editors.get(tab).is_some_and(|e| e.field.is_some())
-        })
+        && state
+            .editors
+            .existing(view.content.active())
+            .is_some_and(|e| e.field.is_some())
 }
 /// The user's input while the prompt's Neovim has the keys.
 pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut bool) -> bool {
@@ -63,13 +63,8 @@ pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut
         return true;
     }
     let compose = |text: &str| {
-        if let Some(tab) = state.view.content.active()
-            && let Some(field) = state
-                .editors
-                .0
-                .borrow_mut()
-                .get_mut(tab)
-                .and_then(|e| e.field.as_mut())
+        if let Some(mut editor) = state.editors.existing(state.view.content.active())
+            && let Some(field) = &mut editor.field
         {
             text.clone_into(&mut field.preedit);
         }
@@ -236,10 +231,31 @@ impl crate::pane_router::Pane for Pane {
     }
 }
 #[derive(Default)]
-pub struct Editors(std::cell::RefCell<HashMap<Tab, prompt::Editor>>);
+pub struct Editors {
+    tabs: std::cell::RefCell<HashMap<Tab, prompt::Editor>>,
+    next: std::cell::RefCell<prompt::Editor>,
+}
 impl Editors {
+    fn editor(&self, tab: Option<&Tab>) -> std::cell::RefMut<'_, prompt::Editor> {
+        match tab {
+            None => self.next.borrow_mut(),
+            Some(tab) => std::cell::RefMut::map(self.tabs.borrow_mut(), |all| {
+                all.entry(tab.clone()).or_default()
+            }),
+        }
+    }
+
+    fn existing(&self, tab: Option<&Tab>) -> Option<std::cell::RefMut<'_, prompt::Editor>> {
+        match tab {
+            None => Some(self.next.borrow_mut()),
+            Some(tab) => {
+                std::cell::RefMut::filter_map(self.tabs.borrow_mut(), |all| all.get_mut(tab)).ok()
+            }
+        }
+    }
+
     fn github_text(&self, tab: &Tab, text: &str) {
-        let mut editors = self.0.borrow_mut();
+        let mut editors = self.tabs.borrow_mut();
         let editor = editors.entry(tab.clone()).or_default();
         if editor.text != text {
             text.clone_into(&mut editor.text);
@@ -250,7 +266,7 @@ impl Editors {
     }
 
     fn github_sent(&self, tab: &Tab, sent: &str) {
-        if let Some(editor) = self.0.borrow_mut().get_mut(tab)
+        if let Some(editor) = self.tabs.borrow_mut().get_mut(tab)
             && editor.text == sent
         {
             editor.text.clear();
@@ -260,16 +276,12 @@ impl Editors {
         }
     }
 
-    fn start(&self, tab: &Tab) {
-        self.0
-            .borrow_mut()
-            .entry(tab.clone())
-            .or_default()
-            .start_writing = true;
+    fn start(&self, tab: Option<&Tab>) {
+        self.editor(tab).start_writing = true;
     }
     /// Puts `text` after what is written for `tab`.
     pub fn add(&self, tab: &Tab, text: &str) {
-        let mut editors = self.0.borrow_mut();
+        let mut editors = self.tabs.borrow_mut();
         let editor = editors.entry(tab.clone()).or_default();
         if !editor.text.is_empty() {
             editor.text.push('\n');
@@ -281,15 +293,23 @@ impl Editors {
         }
     }
     pub fn empty(&self, tab: &Tab) -> bool {
-        self.0.borrow().get(tab).is_some_and(prompt::Editor::empty)
+        self.tabs
+            .borrow()
+            .get(tab)
+            .is_some_and(prompt::Editor::empty)
     }
     /// Carries out what the core has for the prompt shown.
     pub fn effect(&self, view: &ViewState, effect: &tsumugi_core::effect::Effect) -> bool {
         if let Effect::PromptShow(tab) = effect {
-            // Each tab keeps its own buffer, cursor and attachments.
-            if let Some(tab) = tab
-                && let Some(editor) = self.0.borrow_mut().get_mut(tab)
+            if let Some(draft @ Tab::Draft { .. }) = tab
+                && view.prompt.still_taking(None)
             {
+                self.tabs
+                    .borrow_mut()
+                    .insert(draft.clone(), self.next.take());
+            }
+            // Each tab keeps its own buffer, cursor and attachments.
+            if let Some(mut editor) = self.existing(tab.as_ref()) {
                 editor.reset_recall();
             }
             return true;
@@ -298,9 +318,9 @@ impl Editors {
             effect,
             Effect::PromptRoot(_) | Effect::PromptCommands(_) | Effect::PromptOffer(_)
         ) {
-            if let Some(tab @ (Tab::Session(..) | Tab::Draft { .. })) = view.content.active() {
-                let mut all = self.0.borrow_mut();
-                let editor = all.entry(tab.clone()).or_default();
+            let tab = view.content.active();
+            if matches!(tab, None | Some(Tab::Session(..) | Tab::Draft { .. })) {
+                let mut editor = self.editor(tab);
                 editor
                     .completion
                     .retain(|old| std::mem::discriminant(old) != std::mem::discriminant(effect));
@@ -311,14 +331,11 @@ impl Editors {
             }
             return true;
         }
-        if matches!(effect, Effect::StartWriting)
-            && let Some(tab) = view.content.active()
-        {
-            self.start(tab);
+        if matches!(effect, Effect::StartWriting) {
+            self.start(view.content.active());
             return true;
         }
-        let mut editors = self.0.borrow_mut();
-        let Some(editor) = view.content.active().and_then(|tab| editors.get_mut(tab)) else {
+        let Some(mut editor) = self.existing(view.content.active()) else {
             return false;
         };
         if matches!(effect, tsumugi_core::effect::Effect::TakePrompt) {
@@ -329,13 +346,20 @@ impl Editors {
     }
     /// The draft of `tab` became a session: what was written went.
     pub fn started(&mut self, tab: &Tab) {
-        self.0.get_mut().remove(tab);
+        self.tabs.get_mut().remove(tab);
     }
     pub fn retain(&mut self, env: &EnvironmentId, sessions: &BTreeSet<String>) {
-        self.0
+        self.tabs
             .get_mut()
             .retain(|tab, _| !matches!(tab,Tab::Session(e,id) if e==env&&!sessions.contains(id)));
     }
+}
+
+fn focus_prompt(draw: &mut Draw<'_>, pane: Option<(WindowId, &Tab)>) {
+    if let Some((id, _)) = pane {
+        draw.out.push(Msg::WindowFocus(id));
+    }
+    draw.out.push(Msg::Focus(content::Area::Prompt));
 }
 
 fn drop_target(ui: &egui::Ui, pane: egui::Rect, busy: bool) -> bool {
@@ -343,21 +367,28 @@ fn drop_target(ui: &egui::Ui, pane: egui::Rect, busy: bool) -> bool {
 }
 
 pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> egui::Rect {
+    dock(ui, Some((id, tab)), draw)
+}
+
+pub(crate) fn scratch_prompt(ui: &mut egui::Ui, draw: &mut Draw<'_>) -> egui::Rect {
+    dock(ui, None, draw)
+}
+
+fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
-    let env = match tab {
-        Tab::Session(env, _) => env,
-        Tab::Draft { environment, .. } | Tab::GitHub { environment, .. } => environment,
-        _ => return rect,
-    };
+    let tab = pane.map(|(_, tab)| tab);
+    if !content::shows_prompt(tab) {
+        return rect;
+    }
     let client = draw.state;
     let state = &client.view;
-    let mut editors = client.editors.0.borrow_mut();
+    let env = state.hosts.environment_of(tab);
     for (target, back, sent) in client.recalls.take() {
-        if let Some(editor) = editors.get_mut(&target) {
+        if let Some(mut editor) = client.editors.existing(Some(&target)) {
             editor.recall(back, sent)
         }
     }
-    let editor = editors.entry(tab.clone()).or_default();
+    let mut editor = client.editors.editor(tab);
     let settings = state.hosts.settings(env, &state.config.settings);
     let inner = rect.shrink2(egui::vec2(space::LG, 0.));
     let width = (inner.width() - prompt::LEAD).max(1.);
@@ -376,8 +407,9 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
         });
     let cell = editor.field.as_ref().map_or(17., |f| f.cell);
     let rows = prompt::rows(lines, settings.prompt_min_rows, settings.prompt_max_rows);
-    let queue =
-        tsumugi_core::prompt::queue::card(&state.hosts, &draw.state.readings, &state.prompt, tab);
+    let queue = tab.and_then(|tab| {
+        tsumugi_core::prompt::queue::card(&state.hosts, &draw.state.readings, &state.prompt, tab)
+    });
     let band = queue.as_ref().map_or(0., |_| editor.band_height());
     let extra = editor.extra();
     // What is written keeps its room, however much waits before it.
@@ -390,7 +422,7 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     let mut bottom = ui.new_child(egui::UiBuilder::new().id_salt("compose").max_rect(foot));
     bottom.shrink_clip_rect(foot);
     if state.content.focus == content::Area::Console
-        && state.content.windows.focused_window() == Some(id)
+        && state.content.windows.focused_window() == pane.map(|(id, _)| id)
     {
         bottom.set_opacity(0.45);
     }
@@ -403,11 +435,10 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     );
     let card = bottom.interact(foot, bottom.scope_id().with("card"), egui::Sense::click());
     if card.clicked() {
-        draw.out.push(Msg::WindowFocus(id));
-        draw.out.push(Msg::Focus(content::Area::Prompt));
+        focus_prompt(draw, pane);
     }
     let (above, below) = foot.split_top_bottom_at_y(foot.top() + band);
-    if let Some(queue) = queue {
+    if let (Some(tab), Some(queue)) = (tab, queue) {
         let room = above.shrink2(egui::vec2(space::LG, 0.));
         let mut ui = bottom.new_child(egui::UiBuilder::new().id_salt("queue").max_rect(room));
         ui.shrink_clip_rect(above);
@@ -420,8 +451,8 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     fields.shrink_clip_rect(inside);
     egui::ScrollArea::vertical()
         .max_height(inside.height())
-        .show(&mut fields, |ui| editor.show(ui, draw, id, tab, rows));
-    if state.content.active() == Some(tab) && drop_target(ui, rect, editor.drop_busy(state, tab)) {
+        .show(&mut fields, |ui| editor.show(ui, draw, pane, rows));
+    if state.content.active() == tab && drop_target(ui, rect, editor.drop_busy(state, tab)) {
         let paths: Vec<_> = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -434,8 +465,11 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
         }
     }
     let above = rect.with_max_y(foot.min.y);
+    let Some((id, tab)) = pane else { return above };
     let read = state.content.conversation(tab);
     let asked = editor.asks(ui, draw, id, tab, above);
+    drop(editor);
+    let mut editors = client.editors.tabs.borrow_mut();
     // A Neovim for each of the few tabs written in last; the others' text is kept.
     if editors.values().filter(|e| e.field.is_some()).count() > 4
         && let Some(oldest) = editors
@@ -480,7 +514,7 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
         return false;
     };
     // Over the console the keys are the program's until the card is pressed.
-    let mut editors = state.editors.0.borrow_mut();
+    let mut editors = state.editors.tabs.borrow_mut();
     let Some(editor) = editors.get_mut(tab) else {
         return false;
     };
@@ -539,7 +573,7 @@ impl crate::part::Part for Delivery {
             }
             Effect::GitHubWrite { prompt: true, .. } => {
                 if let Some(tab @ Tab::GitHub { .. }) = state.view.content.active()
-                    && let Some(editor) = state.editors.0.borrow().get(tab)
+                    && let Some(editor) = state.editors.tabs.borrow().get(tab)
                 {
                     self.posting = Some((tab.clone(), editor.text.clone()));
                 }
@@ -552,12 +586,40 @@ impl crate::part::Part for Delivery {
             _ => {}
         }
         if matches!(effect, Effect::TakePrompt) {
-            if !state.editors.effect(&state.view, &effect) {
+            if state.view.content.active().is_none() {
+                let mut editor = state.editors.editor(None);
+                editor.receive_field(
+                    state.view.content.focus == content::Area::Prompt,
+                    state,
+                    out,
+                );
+                let env = &state.view.hosts.environment;
+                let message = if editor.empty() {
+                    Msg::PromptEmpty
+                } else if !state.connected_in(env)
+                    || state.view.config.scratch.as_os_str().is_empty()
+                    || state.is_remote(env) && !self.keeper.ready()
+                {
+                    out.push(Msg::Notice(
+                        "Wait until the work machine is connected to send the prompt".into(),
+                    ));
+                    Msg::PromptRetained
+                } else {
+                    Msg::PromptTaken(Box::new(editor.taken()))
+                };
+                out.push(message);
+            } else if !state.editors.effect(&state.view, &effect) {
                 out.push(Msg::PromptEmpty);
             }
             return None;
         }
-        if matches!(effect, Effect::PromptRecall { tab: None, .. }) {
+        if let Effect::PromptRecall {
+            tab: None,
+            back,
+            sent,
+        } = &effect
+        {
+            state.editors.editor(None).recall(*back, sent.clone());
             return None;
         }
         let Effect::SendPrompt(taken) = effect else {
@@ -582,7 +644,7 @@ impl crate::part::Part for Delivery {
         let tab = Tab::Session(env.clone(), session.clone());
         state
             .editors
-            .0
+            .tabs
             .borrow_mut()
             .entry(tab)
             .or_default()
@@ -615,5 +677,5 @@ fn github_template_and_acknowledgement_belong_to_their_tab() {
     assert!(editors.empty(&tab));
     editors.github_text(&tab, "next comment");
     editors.github_sent(&tab, "earlier comment");
-    assert_eq!(editors.0.borrow()[&tab].text, "next comment");
+    assert_eq!(editors.tabs.borrow()[&tab].text, "next comment");
 }
