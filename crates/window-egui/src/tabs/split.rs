@@ -38,13 +38,17 @@ pub(super) fn show(
     let panes = tab.rects();
     let split = panes.len() > 1;
     for (id, r) in panes {
-        let rect = bounds(area, r).shrink(space::MD * 0.5);
-        if !rect.is_positive() {
-            continue;
-        }
         let Some(thing) = windows.shows(id) else {
             continue;
         };
+        let docked = content::shows_prompt(Some(thing));
+        let mut rect = bounds(area, r);
+        if !docked {
+            rect = rect.shrink(space::MD * 0.5);
+        }
+        if !rect.is_positive() {
+            continue;
+        }
         if let Some(p) = pointer.filter(|p| rect.contains(*p)) {
             let x = (p.x - rect.left()) / rect.width();
             let y = (p.y - rect.top()) / rect.height();
@@ -118,14 +122,11 @@ pub(super) fn show(
         } else {
             rect
         };
-        if !body.shrink(space::SM).is_positive() {
+        let content = if docked { body } else { body.shrink(space::SM) };
+        if !content.is_positive() {
             continue;
         }
-        let mut child = ui.new_child(
-            UiBuilder::new()
-                .id_salt(("pane", id))
-                .max_rect(body.shrink(space::SM)),
-        );
+        let mut child = ui.new_child(UiBuilder::new().id_salt(("pane", id)).max_rect(content));
         child.shrink_clip_rect(body);
         router.draw(&mut child, id, thing, draw);
         if split && id == tab.focused().id {

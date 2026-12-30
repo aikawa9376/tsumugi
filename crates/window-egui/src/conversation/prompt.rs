@@ -14,6 +14,8 @@ use tsumugi_core::{
 use tsumugi_protocol::{Answer, Ask, QuestionRead};
 use tsumugi_window_shared::link::failure;
 
+pub(super) const LEAD: f32 = space::XL;
+
 #[derive(Default)]
 pub struct History {
     lines: Vec<String>,
@@ -389,15 +391,33 @@ impl Editor {
             }
             ui.ctx().request_repaint();
         }
-        if let Some(field) = &mut self.field {
-            field.used = std::time::Instant::now();
-            if field.show(ui, draw, rows, active, &palette).clicked() {
-                draw.out.push(Msg::WindowFocus(id));
-                draw.out.push(Msg::Focus(Area::Prompt));
-            }
+        let room = ui.available_rect_before_wrap();
+        let ink = if active && super::answering(&state.view, tab) {
+            draw.theme.var("--wait")
+        } else if active {
+            draw.theme.var("--accent")
         } else {
-            send |= self.plain(ui, draw, id, tab, rows, busy);
-        }
+            draw.theme.var("--text-3")
+        };
+        ui.painter().text(
+            room.min,
+            egui::Align2::LEFT_TOP,
+            "›",
+            egui::FontId::monospace(16.),
+            ink,
+        );
+        let field_rect = room.with_min_x(room.left() + LEAD);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(field_rect), |ui| {
+            if let Some(field) = &mut self.field {
+                field.used = std::time::Instant::now();
+                if field.show(ui, draw, rows, active, &palette).clicked() {
+                    draw.out.push(Msg::WindowFocus(id));
+                    draw.out.push(Msg::Focus(Area::Prompt));
+                }
+            } else {
+                send |= self.plain(ui, draw, id, tab, rows, busy);
+            }
+        });
         send
     }
     /// The line under the field: what attaches, where it goes and what sends

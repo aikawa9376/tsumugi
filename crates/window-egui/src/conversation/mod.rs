@@ -13,7 +13,7 @@ mod tests;
 mod thumb;
 pub mod tiles;
 mod view;
-use crate::{client::State, sidebar::Draw};
+use crate::{client::State, sidebar::Draw, tokens::space};
 use eframe::egui::{self, Key, Modifiers};
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -355,7 +355,8 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     }
     let editor = editors.entry(tab.clone()).or_default();
     let settings = state.hosts.settings(env, &state.config.settings);
-    let width = (rect.width() - 56.).max(1.);
+    let inner = rect.shrink2(egui::vec2(space::LG, 0.));
+    let width = (inner.width() - prompt::LEAD).max(1.);
     let lines = editor
         .field
         .as_ref()
@@ -377,36 +378,25 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     let extra = editor.extra();
     // What is written keeps its room, however much waits before it.
     let h = (rows as f32 * cell + 48. + extra).min(rect.height() * 0.65) + band;
-    let mut foot = rect.shrink(14.);
+    let mut foot = rect;
     foot.min.y = foot.max.y - h;
     if !foot.is_positive() {
         return rect;
     }
     let mut bottom = ui.new_child(egui::UiBuilder::new().id_salt("compose").max_rect(foot));
     bottom.shrink_clip_rect(foot);
-    let focused = state.content.focus == content::Area::Prompt
-        && state.content.windows.focused_window() == Some(id);
     if state.content.focus == content::Area::Console
         && state.content.windows.focused_window() == Some(id)
     {
         bottom.set_opacity(0.45);
     }
     let painter = bottom.painter();
-    painter.rect_filled(foot, 10, draw.theme.var("--raised"));
-    if focused {
-        let (width, edge) = if answering(state, tab) {
-            (1., "--wait")
-        } else {
-            (2., "--focus-border")
-        };
-        painter.rect_stroke(
-            foot,
-            10,
-            (width, draw.theme.var(edge)),
-            egui::StrokeKind::Inside,
-        );
-    }
-    // Pressed anywhere, the card takes what is typed from then on.
+    painter.rect_filled(foot, 0, draw.theme.var("--raised"));
+    painter.hline(
+        foot.x_range(),
+        foot.top() + 0.5,
+        (1., draw.theme.var("--divider")),
+    );
     let card = bottom.interact(foot, bottom.scope_id().with("card"), egui::Sense::click());
     if card.clicked() {
         draw.out.push(Msg::WindowFocus(id));
@@ -414,13 +404,13 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     }
     let (above, below) = foot.split_top_bottom_at_y(foot.top() + band);
     if let Some(queue) = queue {
-        let room = above.shrink2(egui::vec2(12., 0.));
+        let room = above.shrink2(egui::vec2(space::LG, 0.));
         let mut ui = bottom.new_child(egui::UiBuilder::new().id_salt("queue").max_rect(room));
         ui.shrink_clip_rect(above);
         editor.queue(&mut ui, draw, tab, queue);
     }
     let inside = below
-        .shrink2(egui::vec2(14., 8.))
+        .shrink2(egui::vec2(space::LG, space::BASE))
         .translate(egui::vec2(0., 2.));
     let mut fields = bottom.new_child(egui::UiBuilder::new().max_rect(inside));
     fields.shrink_clip_rect(inside);
@@ -439,8 +429,7 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     {
         oldest.field = None;
     }
-    let mut body = rect;
-    body.max.y = foot.min.y - 8.;
+    let mut body = above;
     // A conversation is read to its end above the card.
     if read {
         body.max.y = (body.max.y - asked).max(body.min.y);
