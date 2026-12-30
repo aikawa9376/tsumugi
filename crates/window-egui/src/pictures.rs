@@ -40,13 +40,18 @@ impl Portrait {
     }
 }
 
-type Loaded = (Key, Option<String>, Option<ColorImage>);
+type Connection = tokio::sync::watch::Receiver<(u64, Option<bool>)>;
+type Loaded = (
+    Key,
+    Result<(Option<String>, Option<ColorImage>), Connection>,
+);
 pub struct Pictures {
     icons: HashMap<(Icon, u32), TextureHandle>,
     agents: HashMap<(Agent, u32, Color32), Option<TextureHandle>>,
     bots: HashMap<Key, TextureHandle>,
     pub emoji: Emoji,
     cache: Cache,
+    failed: HashMap<Key, Connection>,
     tx: mpsc::Sender<Loaded>,
     rx: mpsc::Receiver<Loaded>,
 }
@@ -59,6 +64,7 @@ impl Default for Pictures {
             bots: HashMap::new(),
             emoji: Emoji::default(),
             cache: Cache::default(),
+            failed: HashMap::new(),
             tx,
             rx,
         }
@@ -79,8 +85,27 @@ pub(crate) fn decode(url: &str) -> Option<ColorImage> {
 }
 
 impl Pictures {
+    // A repaint alone must not send another request to a failing host.
+    fn retry(&mut self) {
+        self.failed.retain(|key, connection| {
+            if matches!(connection.has_changed(), Ok(false)) {
+                return true;
+            }
+            self.cache.give_up(key);
+            false
+        });
+    }
+
     pub fn receive(&mut self, ctx: &egui::Context, state: &State, changed: bool) {
-        while let Ok((key, url, image)) = self.rx.try_recv() {
+        while let Ok((key, result)) = self.rx.try_recv() {
+            let (url, image) = match result {
+                Ok(picture) => picture,
+                Err(connection) => {
+                    self.failed.insert(key, connection);
+                    continue;
+                }
+            };
+            self.failed.remove(&key);
             self.cache.finish(&key, url.map(Into::into));
             if let Some(image) = image
                 && self.cache.url(&key).is_some()
@@ -89,6 +114,7 @@ impl Pictures {
                     .insert(key, ctx.load_texture("bot", image, Default::default()));
             }
         }
+        self.retry();
         if changed {
             self.cache.prune(&state.hosts);
             self.bots.retain(|key, _| self.cache.url(key).is_some());
@@ -115,16 +141,19 @@ impl Pictures {
                 let key = key.clone();
                 let tx = self.tx.clone();
                 let ctx = ui.ctx().clone();
+                let connection = link.watch_connection();
                 let answer = link.ask(Ask::ReadBotPicture {
                     hash: key.1.clone(),
                 });
                 runtime.spawn(async move {
-                    let url = match answer.await {
-                        Answer::Picture { url } => url,
-                        _ => None,
+                    let result = match answer.await {
+                        Answer::Picture { url } => {
+                            let image = url.as_deref().and_then(decode);
+                            Ok((url, image))
+                        }
+                        _ => Err(connection),
                     };
-                    let image = url.as_deref().and_then(decode);
-                    let _ = tx.send((key, url, image));
+                    let _ = tx.send((key, result));
                     ctx.request_repaint();
                 });
             }
@@ -206,4 +235,22 @@ fn paint(ui: &egui::Ui, tex: &TextureHandle, rect: Rect, color: Color32) {
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
         color,
     );
+}
+
+#[test]
+fn a_failed_portrait_waits_for_reconnection_but_a_missing_one_stays_cached() {
+    let mut pictures = Pictures::default();
+    let key = (EnvironmentId::default(), "bot".to_owned());
+    let (tx, connection) = tokio::sync::watch::channel((1, Some(true)));
+    assert!(pictures.cache.begin(&key));
+    pictures.failed.insert(key.clone(), connection);
+    pictures.retry();
+    assert!(!pictures.cache.begin(&key));
+    tx.send_replace((2, Some(true)));
+    pictures.retry();
+    assert!(pictures.cache.begin(&key));
+    pictures.cache.finish(&key, None);
+    tx.send_replace((3, Some(true)));
+    pictures.retry();
+    assert!(!pictures.cache.begin(&key));
 }
