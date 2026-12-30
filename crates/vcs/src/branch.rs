@@ -502,6 +502,59 @@ mod tests {
         git_in(dir, &["commit", "-q", "-m", name]);
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn totals_only_read_stat_dirty_clean_files_once() {
+        use std::fs;
+        let dir = repo();
+        let root = dir.path();
+        git_in(root, &["config", "diff.autoRefreshIndex", "false"]);
+        git_in(
+            root,
+            &["config", "filter.count.clean", "echo read >> reads && cat"],
+        );
+        commit(root, ".gitattributes", "*.txt filter=count\n");
+        commit(root, "one.txt", "one\n");
+        commit(root, "two.txt", "two\n");
+        for name in ["one.txt", "two.txt"] {
+            fs::File::open(root.join(name))
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH)
+                .unwrap();
+        }
+        let real = root.join(".git/index");
+        let before = fs::read(&real).unwrap();
+        let mut index = TotalsIndex::default();
+        let mut standing = Standing {
+            merge_base: "HEAD".into(),
+            ..Standing::default()
+        };
+        let reads = root.join("reads");
+        fs::write(&reads, "").unwrap();
+        refresh_totals(root, &mut standing, &mut index)
+            .await
+            .unwrap();
+        assert!(fs::metadata(&reads).unwrap().len() > 0);
+        fs::write(&reads, "").unwrap();
+        refresh_totals(root, &mut standing, &mut index)
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&reads).unwrap().len(), 0);
+        assert_eq!((standing.added, standing.removed), (0, 0));
+        assert_eq!(fs::read(&real).unwrap(), before);
+
+        fs::write(root.join("one.txt"), "one\nmore\n").unwrap();
+        refresh_totals(root, &mut standing, &mut index)
+            .await
+            .unwrap();
+        assert_eq!(standing.added, 1);
+        git_in(root, &["rm", "--cached", "two.txt"]);
+        refresh_totals(root, &mut standing, &mut index)
+            .await
+            .unwrap();
+        assert_eq!((standing.added, standing.removed), (1, 1));
+    }
+
     /// `main` with a commit of its own after `feature` branched, and
     /// `feature` two commits on, checked out.
     fn diverged() -> tempfile::TempDir {

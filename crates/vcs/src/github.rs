@@ -630,6 +630,13 @@ fn reason(stderr: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_missing_cli_is_probed_again_sooner() {
+        let minute = Duration::from_secs(60);
+        assert!(probe_lifetime(false) < minute);
+        assert!(probe_lifetime(true) > minute);
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn a_linked_pull_is_read_by_number_after_leaving_the_open_listing() {
