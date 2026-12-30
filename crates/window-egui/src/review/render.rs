@@ -208,7 +208,7 @@ pub(super) fn file_header(
             pos2(viewed_rect.left() + 19., y),
             Align2::LEFT_CENTER,
             viewed_label,
-            FontId::proportional(11.5),
+            FontId::proportional(12.),
             theme.var("--done"),
         );
     } else {
@@ -225,7 +225,7 @@ pub(super) fn file_header(
             viewed_rect.center(),
             Align2::CENTER_CENTER,
             viewed_label,
-            FontId::proportional(11.5),
+            FontId::proportional(12.),
             if viewed_r.hovered() {
                 theme.var("--text")
             } else {
@@ -238,7 +238,7 @@ pub(super) fn file_header(
     }
     right_x = viewed_rect.left() - 10.;
 
-    let stat_font = FontId::monospace(11.5);
+    let stat_font = FontId::monospace(12.);
     let (added, removed) = counts;
     if removed > 0 && right_x > left_x + 50. {
         let g = painter.layout_no_wrap(
@@ -306,7 +306,7 @@ pub(super) fn fold_bar(
         pos2(rect.left() + 14., rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(11.5),
+        FontId::proportional(12.),
         if r.hovered() {
             theme.var("--text")
         } else {
@@ -466,7 +466,7 @@ pub(super) fn file_list(
         };
         ui.label(
             egui::RichText::new(text)
-                .size(11.5)
+                .size(12.)
                 .color(theme.var("--text-3")),
         );
     });
@@ -520,7 +520,7 @@ pub(super) fn file_list(
                 .icon(ui, Icon::Check, check, theme.var("--done"));
             right_x -= 16.;
         }
-        let stat_font = FontId::monospace(10.5);
+        let stat_font = FontId::monospace(11.);
         if counts.1 > 0 && right_x > left_x + 64. {
             let g = painter.layout_no_wrap(
                 format!("-{}", counts.1),
@@ -547,7 +547,7 @@ pub(super) fn file_list(
         } else {
             "--text-2"
         });
-        let galley = theme::line(&painter, shown, FontId::proportional(12.5), ink, name_w);
+        let galley = theme::line(&painter, shown, FontId::proportional(13.), ink, name_w);
         painter.galley(
             pos2(left_x, (y - galley.size().y * 0.5).round()),
             galley,
@@ -618,7 +618,7 @@ pub(super) fn guide_list(
         let title_g = theme::line(
             &painter,
             &section.title,
-            theme::bold(12.5),
+            theme::bold(13.),
             theme.var("--text"),
             inner_w,
         );

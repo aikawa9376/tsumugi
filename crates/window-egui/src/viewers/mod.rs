@@ -1,5 +1,6 @@
 //! Local documents, host pictures, SVG/PDF/CSV/Notebook/Video previews, and
 //! Actions logs, with in-file find, line numbers, go-to-line, and copy.
+use crate::forms::parts;
 use crate::{a11y, client::State, pane_router, part::Part, review::Actions, sidebar::Draw, theme};
 use eframe::egui::{
     self, Color32, FontId, RichText, ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
@@ -91,7 +92,7 @@ impl Part for Stage {
                         ("+", "Zoom in", Action::LightboxZoomIn),
                         ("Close", "Close lightbox", Action::LightboxClose),
                     ] {
-                        let btn = ui.button(label);
+                        let btn = parts::compact(ui, draw.theme, label, true);
                         a11y::button(&btn, name);
                         if btn.clicked() {
                             draw.out.push(Msg::LightboxAction(action))
@@ -669,7 +670,7 @@ impl pane_router::Pane for Pane {
                         .size(12.)
                         .color(draw.theme.var("--text-3")),
                 );
-                let r = ui.button("Re-run failed jobs");
+                let r = parts::compact(ui, draw.theme, "Re-run failed jobs", true);
                 a11y::button(&r, "Re-run failed jobs");
                 if r.clicked() {
                     actions.push(V::Rerun)
@@ -681,12 +682,12 @@ impl pane_router::Pane for Pane {
                     Format::Notebook => "Notebook",
                     _ => "Preview",
                 };
-                let pr = ui.selectable_label(!page.raw_mode, preview_label);
+                let pr = parts::option(ui, draw.theme, !page.raw_mode, preview_label);
                 a11y::toggle(&pr, !page.raw_mode, preview_label);
                 if pr.clicked() {
                     page.raw_mode = false;
                 }
-                let sr = ui.selectable_label(page.raw_mode, "Source");
+                let sr = parts::option(ui, draw.theme, page.raw_mode, "Source");
                 a11y::toggle(&sr, page.raw_mode, "Source");
                 if sr.clicked() {
                     page.raw_mode = true;
@@ -695,7 +696,7 @@ impl pane_router::Pane for Pane {
             if format == Format::Html
                 && let Tab::Viewer(env, path) = tab
             {
-                let br = ui.button("Open in Browser");
+                let br = parts::compact(ui, draw.theme, "Open in Browser", true);
                 a11y::button(&br, "Open HTML file in browser");
                 if br.clicked() {
                     draw.out.push(Msg::OpenLink {
@@ -706,7 +707,7 @@ impl pane_router::Pane for Pane {
                 }
             }
             if page.pages > 1 {
-                let prev_r = ui.add_enabled(page.page > 0, egui::Button::new("Previous"));
+                let prev_r = parts::compact(ui, draw.theme, "Previous", page.page > 0);
                 a11y::button(&prev_r, "Previous page");
                 if prev_r.clicked() {
                     actions.push(V::PagePrev)
@@ -726,7 +727,7 @@ impl pane_router::Pane for Pane {
                     }
                 }
                 ui.label(format!("/ {}", page.pages));
-                let next_r = ui.add_enabled(page.page + 1 < page.pages, egui::Button::new("Next"));
+                let next_r = parts::compact(ui, draw.theme, "Next", page.page + 1 < page.pages);
                 a11y::button(&next_r, "Next page");
                 if next_r.clicked() {
                     actions.push(V::PageNext)
@@ -740,7 +741,7 @@ impl pane_router::Pane for Pane {
                     ("Fit", "Reset zoom", V::ZoomFit),
                     ("+", "Zoom in", V::ZoomIn),
                 ] {
-                    let btn = ui.button(label);
+                    let btn = parts::compact(ui, draw.theme, label, true);
                     a11y::button(&btn, name);
                     if btn.clicked() {
                         actions.push(action)
@@ -749,26 +750,26 @@ impl pane_router::Pane for Pane {
                 ui.label(format!("{}%", page.zoom.percent()));
             }
             if page.text.is_some() {
-                let find_r = ui.selectable_label(page.search_open, "Find");
+                let find_r = parts::option(ui, draw.theme, page.search_open, "Find");
                 a11y::toggle(&find_r, page.search_open, "Find in file");
                 if find_r.clicked() {
                     page.search_open = !page.search_open;
                 }
             }
             if showing_text_lines {
-                let goto_r = ui.selectable_label(page.goto_open, "Go to line");
+                let goto_r = parts::option(ui, draw.theme, page.goto_open, "Go to line");
                 a11y::toggle(&goto_r, page.goto_open, "Go to line");
                 if goto_r.clicked() {
                     page.goto_open = !page.goto_open;
                 }
-                let lines_r = ui.selectable_label(page.show_lines, "Lines");
+                let lines_r = parts::option(ui, draw.theme, page.show_lines, "Lines");
                 a11y::toggle(&lines_r, page.show_lines, "Toggle line numbers");
                 if lines_r.clicked() {
                     page.show_lines = !page.show_lines;
                 }
             }
             if let Some(text) = &page.text {
-                let copy_r = ui.button("Copy");
+                let copy_r = parts::compact(ui, draw.theme, "Copy", true);
                 a11y::button(&copy_r, "Copy file contents");
                 if copy_r.clicked() {
                     ui.ctx().copy_text(text.clone());
@@ -777,7 +778,7 @@ impl pane_router::Pane for Pane {
                     && let Some(line_idx) = page.selected_line
                     && let Some(range) = page.lines.get(line_idx)
                 {
-                    let copy_line_r = ui.button("Copy line");
+                    let copy_line_r = parts::compact(ui, draw.theme, "Copy line", true);
                     a11y::button(&copy_line_r, "Copy selected line");
                     if copy_line_r.clicked() {
                         ui.ctx().copy_text(text[range.clone()].to_owned());
@@ -785,13 +786,13 @@ impl pane_router::Pane for Pane {
                 }
             }
             if let Tab::Viewer(_, path) = tab {
-                let path_r = ui.button("Copy path");
+                let path_r = parts::compact(ui, draw.theme, "Copy path", true);
                 a11y::button(&path_r, "Copy file path");
                 if path_r.clicked() {
                     ui.ctx().copy_text(path.display().to_string());
                 }
             }
-            let reload_r = ui.button("Reload");
+            let reload_r = parts::compact(ui, draw.theme, "Reload", true);
             a11y::button(&reload_r, "Reload file");
             if reload_r.clicked() {
                 actions.push(V::Reload)
@@ -887,12 +888,12 @@ impl pane_router::Pane for Pane {
                     page.step_search(way);
                     edit.request_focus();
                 }
-                let prev_r = ui.button("Prev");
+                let prev_r = parts::compact(ui, draw.theme, "Prev", true);
                 a11y::button(&prev_r, "Previous match");
                 if prev_r.clicked() {
                     page.step_search(Way::Prev);
                 }
-                let next_r = ui.button("Next");
+                let next_r = parts::compact(ui, draw.theme, "Next", true);
                 a11y::button(&next_r, "Next match");
                 if next_r.clicked() {
                     page.step_search(Way::Next);
@@ -907,11 +908,11 @@ impl pane_router::Pane for Pane {
                 if !count_label.is_empty() {
                     ui.label(
                         RichText::new(count_label)
-                            .size(11.5)
+                            .size(11.)
                             .color(draw.theme.var("--text-3")),
                     );
                 }
-                let close_r = ui.button("Close");
+                let close_r = parts::compact(ui, draw.theme, "Close", true);
                 a11y::button(&close_r, "Close find");
                 if close_r.clicked() {
                     page.search_open = false;
@@ -940,7 +941,7 @@ impl pane_router::Pane for Pane {
                 } else if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     jump = true;
                 }
-                let go_r = ui.button("Go");
+                let go_r = parts::compact(ui, draw.theme, "Go", true);
                 a11y::button(&go_r, "Jump to line");
                 if go_r.clicked() {
                     jump = true;
@@ -953,7 +954,7 @@ impl pane_router::Pane for Pane {
                     page.pending_scroll_line = Some(line_idx);
                     page.goto_open = false;
                 }
-                let close_r = ui.button("Close");
+                let close_r = parts::compact(ui, draw.theme, "Close", true);
                 a11y::button(&close_r, "Close go to line");
                 if close_r.clicked() {
                     page.goto_open = false;
@@ -979,7 +980,7 @@ impl pane_router::Pane for Pane {
         if page.log_cut {
             ui.label(
                 RichText::new("Only the end of the log is shown; earlier lines were left out.")
-                    .size(11.5)
+                    .size(11.)
                     .color(draw.theme.var("--text-3")),
             );
         }
@@ -1010,7 +1011,7 @@ impl pane_router::Pane for Pane {
             ui.vertical(|ui| {
                 ui.label(RichText::new(e).color(draw.theme.var("--fail")));
                 if let Tab::Viewer(env, path) = tab {
-                    let open_r = ui.button("Open externally");
+                    let open_r = parts::compact(ui, draw.theme, "Open externally", true);
                     a11y::button(&open_r, "Open file externally");
                     if open_r.clicked() {
                         draw.out.push(Msg::OpenLink {
@@ -1044,12 +1045,13 @@ impl pane_router::Pane for Pane {
                     if !meta.is_empty() {
                         ui.label(
                             RichText::new(meta.join(" · "))
-                                .size(12.5)
+                                .size(12.)
                                 .color(draw.theme.var("--text-2")),
                         );
                     }
                     if let Tab::Viewer(env, path) = tab {
-                        let open_r = ui.button("Open in external player");
+                        let open_r =
+                            parts::compact(ui, draw.theme, "Open in external player", true);
                         a11y::button(&open_r, "Open video in external player");
                         if open_r.clicked() {
                             draw.out.push(Msg::OpenLink {
@@ -1140,7 +1142,7 @@ impl pane_router::Pane for Pane {
                 let show_lines = page.show_lines;
                 let selected_line = page.selected_line;
                 let mut clicked_line = None;
-                let mono = FontId::monospace(12.5);
+                let mono = FontId::monospace(12.);
                 let ink = theme.var("--text");
                 let quiet = theme.var("--text-3");
                 let match_bg = theme.var("--wait-tint");
@@ -1168,7 +1170,7 @@ impl pane_router::Pane for Pane {
                                     egui::pos2(g_rect.right() - 8., g_rect.center().y),
                                     egui::Align2::RIGHT_CENTER,
                                     i + 1,
-                                    FontId::monospace(11.5),
+                                    FontId::monospace(11.),
                                     if is_selected { ink } else { quiet },
                                 );
                                 if g_r.clicked() {
@@ -1335,7 +1337,8 @@ fn show_notebook(
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
-                                                let cr = ui.button("Copy");
+                                                let cr =
+                                                    parts::compact(ui, draw.theme, "Copy", true);
                                                 a11y::button(&cr, "Copy cell source");
                                                 if cr.clicked() {
                                                     ctx.copy_text(cell.source.clone());
@@ -1347,7 +1350,7 @@ fn show_notebook(
                                         egui::Label::new(
                                             RichText::new(&cell.source)
                                                 .monospace()
-                                                .size(12.5)
+                                                .size(12.)
                                                 .color(draw.theme.var("--text")),
                                         )
                                         .wrap()
@@ -1385,7 +1388,7 @@ fn show_notebook(
                                                     egui::Label::new(
                                                         RichText::new(err)
                                                             .monospace()
-                                                            .size(11.5)
+                                                            .size(11.)
                                                             .color(draw.theme.var("--fail")),
                                                     )
                                                     .wrap()

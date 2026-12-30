@@ -1,5 +1,6 @@
 //! The comments of a diff, each under the line it ends at, and the box one is
 //! written in.
+use crate::forms::parts;
 use crate::theme::{self, Theme};
 use eframe::egui::{self, Align2, FontId, Galley, Rect, StrokeKind, Ui, pos2, vec2};
 use std::sync::Arc;
@@ -95,13 +96,27 @@ impl<'a> Card<'a> {
         let edge = if self.on {
             theme.accent
         } else {
-            theme.var("--line-strong")
+            theme.var("--line")
         };
         let painter = ui.painter().with_clip_rect(card.intersect(ui.clip_rect()));
-        painter.rect_filled(card, 8., theme.var("--raised"));
-        painter.rect_stroke(card, 8., (1., edge), StrokeKind::Inside);
+        painter.rect_filled(card, 5., theme.var("--raised"));
+        painter.rect_stroke(card, 5., (1., edge), StrokeKind::Inside);
         let inner = card.shrink2(vec2(12., 6.));
         if let (Some(note), Some(text)) = (self.note, &self.text) {
+            let tint = if self.on {
+                theme.accent
+            } else if note.freshness == Freshness::Outdated {
+                theme.var("--fail")
+            } else if note.comment.is_github() {
+                theme.var("--text-2")
+            } else {
+                theme.var("--wait")
+            };
+            painter.rect_filled(
+                Rect::from_min_size(card.min + vec2(0., 2.), vec2(3., card.height() - 4.)),
+                1.,
+                tint,
+            );
             let (by, states) = told(note);
             let y = card.top() + 15.;
             let by = theme::line(
@@ -111,10 +126,10 @@ impl<'a> Card<'a> {
                 theme.var("--text-2"),
                 inner.width() * 0.6,
             );
-            let mut x = inner.left() + by.size().x + 10.;
+            let mut x = inner.left() + by.size().x + 8.;
             painter.galley(pos2(inner.left(), y - by.size().y / 2.), by, theme.accent);
             for (word, ink) in states {
-                let font = FontId::proportional(11.);
+                let font = FontId::proportional(12.);
                 let ink = theme.var(ink);
                 x = painter
                     .text(pos2(x, y), Align2::LEFT_CENTER, word, font, ink)
@@ -140,7 +155,12 @@ impl<'a> Card<'a> {
                 ui.add(
                     egui::TextEdit::multiline(text)
                         .id(edit)
-                        .frame(egui::Frame::NONE)
+                        .frame(
+                            egui::Frame::NONE
+                                .stroke((1., theme.var("--line-strong")))
+                                .corner_radius(5.)
+                                .inner_margin(egui::Margin::symmetric(8, 5)),
+                        )
                         .hint_text("Comment on this line")
                         .desired_width(f32::INFINITY)
                         .desired_rows(3),
@@ -154,8 +174,8 @@ impl<'a> Card<'a> {
                     i.modifiers.command && i.key_pressed(egui::Key::Enter),
                 )
             });
-            said.save = ui.button("Save comment").clicked() || keys.1;
-            said.cancel = ui.button("Cancel").clicked() || keys.0;
+            said.save = parts::compact(ui, theme, "Save comment", true).clicked() || keys.1;
+            said.cancel = parts::compact(ui, theme, "Cancel", true).clicked() || keys.0;
             ui.weak("Ctrl+Enter saves");
         });
     }
