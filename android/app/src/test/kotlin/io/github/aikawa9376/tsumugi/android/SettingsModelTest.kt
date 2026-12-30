@@ -321,6 +321,7 @@ class SettingsModelTest {
         assertEquals(SettingsRoute.Skills, settingsBack(text))
         assertEquals(SettingsRoute.Skills, settingsBack(SettingsRoute.SkillAdd))
         assertEquals(SettingsRoute.SkillAdd, settingsBack(SettingsRoute.SkillConfirm))
+        assertEquals(text, settingsBack(SettingsRoute.SkillUpdate(text)))
 
         for (route in listOf(SettingsRoute.Skills, text, SettingsRoute.SkillAdd, SettingsRoute.SkillConfirm)) {
             assertTrue(isWorkMachineRoute(route))

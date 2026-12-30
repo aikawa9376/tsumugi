@@ -73,6 +73,7 @@ internal fun SkillsSettings(
         SettingsRoute.Skills -> SkillsListPage(state, source, unavailable, controller, onNavigate, modifier)
         is SettingsRoute.SkillText -> SkillTextPage(route, state, source, unavailable, controller, onNavigate, modifier)
         SettingsRoute.SkillAdd -> SkillAddPage(state, source, unavailable, controller, onNavigate, modifier)
+        is SettingsRoute.SkillUpdate -> SkillConfirmPage(state, source, unavailable, controller, onNavigate, modifier, route.from)
         SettingsRoute.SkillConfirm -> SkillConfirmPage(state, source, unavailable, controller, onNavigate, modifier)
         else -> Unit
     }
@@ -338,6 +339,7 @@ private fun SkillTextPage(
     onNavigate: (SettingsRoute) -> Unit,
     modifier: Modifier,
 ) {
+    val scope = rememberCoroutineScope()
     val entry = state.entry(route.place, route.name)
     val gone = state.gone(route.place, route.name)
     LaunchedEffect(source, state.load, route.place, route.name) { controller.preview(source, route.place, route.name) }
@@ -373,6 +375,21 @@ private fun SkillTextPage(
                     it.note?.let { note -> Text(note, style = MaterialTheme.typography.bodySmall) }
                 }
             }
+        }
+        if (entry?.updatable == true && entry.origin == SkillOriginKind.EXTERNAL) {
+            item(key = "check-update") {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            if (controller.checkUpdate(source, route.place, route.name) == Checked.Proposal) {
+                                onNavigate(SettingsRoute.SkillUpdate(route))
+                            }
+                        }
+                    },
+                    enabled = state.mayChange(source),
+                ) { Text(if (state.checking) "Checking…" else "Check for updates") }
+            }
+            state.checkError?.let { why -> item(key = "update-error") { InfoCard(why, isError = true) } }
         }
         when (val load = shown?.load) {
             null, PreviewLoad.Loading -> if (unavailable == null) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -613,6 +630,7 @@ private fun SkillConfirmPage(
     controller: SkillsController,
     onNavigate: (SettingsRoute) -> Unit,
     modifier: Modifier,
+    back: SettingsRoute = SettingsRoute.SkillAdd,
 ) {
     val scope = rememberCoroutineScope()
     val proposal = state.proposal
@@ -629,7 +647,7 @@ private fun SkillConfirmPage(
                         "This skill is no longer held, because the list was read again or the connection changed. " +
                             "Check it again to see what would be installed.",
                         actionLabel = "Back",
-                        onAction = { onNavigate(SettingsRoute.SkillAdd) },
+                        onAction = { onNavigate(back) },
                     )
                 }
                 return@LazyColumn
@@ -652,7 +670,8 @@ private fun SkillConfirmPage(
                     ),
                 )
             }
-            proposal.blocked?.let { why -> item(key = "blocked") { InfoCard(why, isError = true) } }
+            proposal.updateSummary?.let { summary -> item(key = "changes") { Text(summary) } }
+            proposal.blocked?.let { why -> item(key = "blocked") { InfoCard(why, isError = proposal.updateSummary == null) } }
             if (confirmation.conflicts.isNotEmpty()) {
                 item(key = "conflicts-heading") { SectionHeading("Conflicts") }
                 confirmation.conflicts.forEachIndexed { index, conflict ->
@@ -684,12 +703,12 @@ private fun SkillConfirmPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { onNavigate(SettingsRoute.SkillAdd) }) { Text("Back") }
+                TextButton(onClick = { onNavigate(back) }) { Text("Back") }
                 // The only call to install: it sends the proposal this screen shows, confirmed by this tap.
                 Button(
                     onClick = { scope.launch { if (controller.installProposal(source)) onNavigate(SettingsRoute.Skills) } },
                     enabled = state.mayInstallProposal(source),
-                ) { Text(if (state.change != null) "Installing…" else "Install") }
+                ) { Text(if (state.change != null) "Installing…" else proposal?.confirmLabel ?: "Install") }
             }
         }
     }

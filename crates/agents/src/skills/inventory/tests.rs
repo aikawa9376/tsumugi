@@ -269,6 +269,8 @@ fn a_skill_the_skills_cli_recorded_or_tsumugi_installed_is_external_with_its_rep
             commit: None
         }
     );
+    assert!(by("mine").updatable);
+    assert!(!by("from-cli").updatable);
     assert_eq!(by("plain").origin, Origin::Local);
     assert_eq!(
         by("mine").origin,

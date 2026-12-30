@@ -1220,6 +1220,8 @@ goes to, every file to be written with its size, and each conflict; the whole
 `SKILL.md` can be read from it. **Install** is offered only for a proposal the
 core holds that nothing blocks, and installs exactly that proposal; the page
 cannot edit it. A repository of several skills lists them to choose from.
+From an installed GitHub skill, **Check for updates** opens the same review
+with the file changes and any warning about replacing local edits.
 Deleting a skill is confirmed with the wording of what is done: a link alone is
 removed, a shipped copy is removed, anything else is moved to a backup. The
 list is read again after anything was changed, or may have been.

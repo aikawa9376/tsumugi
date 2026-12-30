@@ -310,6 +310,8 @@ pub struct InstallConfirmation {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SkillProposalView {
+    pub update_summary: Option<String>,
+    pub confirm_label: String,
     /// What `install_external_skill` is given; the core holds the rest.
     pub proposal_id: String,
     pub name: String,
@@ -763,6 +765,14 @@ impl SkillsState {
         let name = proposal.token.name.clone();
         let can_install = page::can_confirm(proposal);
         let blocked = (!can_install).then(|| {
+            if proposal
+                .token
+                .update
+                .as_ref()
+                .is_some_and(|u| u.previous == proposal.token.commit)
+            {
+                return "Up to date".into();
+            }
             proposal.conflicts.iter().find(|c| c.blocking).map_or_else(
                 || "Nothing can be installed here".into(),
                 |c| c.message.clone(),
@@ -770,12 +780,18 @@ impl SkillsState {
         });
         let files = proposal.files.iter().map(file_view).collect();
         SkillProposalView {
+            update_summary: page::update_summary(proposal),
+            confirm_label: page::confirm_label(proposal).into(),
             proposal_id: id.to_owned(),
             name: name.clone(),
             description: proposal.description.clone(),
             skill_md: proposal.skill_md.clone(),
             confirmation: InstallConfirmation {
-                title: format!("Install {name}?"),
+                title: if proposal.token.update.is_some() {
+                    format!("Update {name}?")
+                } else {
+                    format!("Install {name}?")
+                },
                 repository: proposal.token.source.clone(),
                 commit: proposal.token.commit.clone(),
                 reference: proposal.reference.clone(),
@@ -831,12 +847,19 @@ impl SkillsState {
                 self.proposals.retain(|(held, _)| held != id);
                 let folder = done.folder.display().to_string();
                 SkillInstallOutcome::Done {
-                    notice: format!(
-                        "Installed {} file{} ({}) into {folder}",
-                        done.files,
-                        if done.files == 1 { "" } else { "s" },
-                        page::size_label(done.bytes)
-                    ),
+                    notice: if let Some(path) = done.backup {
+                        format!(
+                            "Updated {folder}. Previous copy saved at {}",
+                            path.display()
+                        )
+                    } else {
+                        format!(
+                            "Installed {} file{} ({}) into {folder}",
+                            done.files,
+                            if done.files == 1 { "" } else { "s" },
+                            page::size_label(done.bytes)
+                        )
+                    },
                     folder,
                     files: done.files,
                     bytes: done.bytes,

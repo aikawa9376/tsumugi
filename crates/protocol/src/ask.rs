@@ -501,6 +501,10 @@ pub enum Ask {
     SearchSkills {
         query: String,
     },
+    CheckSkillUpdate {
+        place: String,
+        name: String,
+    },
     /// Read a GitHub repository for a skill to install into `target`, and
     /// answer with what installing it would do, or with the skills to choose
     /// from. Nothing is written. `source` is `owner/repo`, with a folder, or

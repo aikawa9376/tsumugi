@@ -232,10 +232,21 @@ pub struct ProposedFile {
     pub generated: bool,
 }
 
+/// The installed copy reviewed before a replacement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillUpdate {
+    pub previous: String,
+    pub local_digest: String,
+    pub edited: bool,
+    pub changes: Vec<String>,
+}
+
 /// What names a proposal: enough to read the same commit again and check it
 /// is the same.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposalToken {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<Box<SkillUpdate>>,
     /// `owner/repo`.
     pub source: String,
     /// The commit that was read, 40 hex digits.
@@ -288,6 +299,8 @@ pub enum ExternalSkill {
 /// What an install wrote.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInstalled {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<PathBuf>,
     pub folder: PathBuf,
     pub files: u32,
     pub bytes: u64,
@@ -318,6 +331,7 @@ mod tests {
 
     fn token() -> ProposalToken {
         ProposalToken {
+            update: None,
             source: "o/r".into(),
             commit: "a".repeat(40),
             path: "skills/x".into(),
@@ -437,6 +451,7 @@ mod tests {
             }],
         });
         round_trip(&SkillInstalled {
+            backup: None,
             folder: "/f".into(),
             files: 2,
             bytes: 3,

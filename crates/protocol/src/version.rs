@@ -260,6 +260,8 @@ pub const ONCE_SCHEDULE: Version = Version(96);
 pub const BOT_PICTURES: Version = Version(97);
 pub const BOT_DRAWING: Version = Version(99);
 pub const SESSION_CONSOLE_INPUT: Version = Version(100);
+/// Checking and replacing a GitHub skill.
+pub const SKILL_UPDATES: Version = Version(101);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -336,6 +338,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_PICTURES,
     BOT_DRAWING,
     SESSION_CONSOLE_INPUT,
+    SKILL_UPDATES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

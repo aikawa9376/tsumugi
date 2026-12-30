@@ -128,6 +128,13 @@ pub(super) fn handle(ask: Ask, context: &Context, fetch: &dyn Fetch) -> Result<A
         Ask::SearchSkills { query } => {
             external::search(fetch, &query).map(|results| Answer::SkillSearch { results })
         }
+        Ask::CheckSkillUpdate { place, name } => {
+            external::check_update(fetch, &places, &place, &name).map(|skill| {
+                Answer::ExternalSkill {
+                    skill: Box::new(skill),
+                }
+            })
+        }
         Ask::ResolveExternalSkill {
             source,
             skill,
@@ -148,6 +155,10 @@ pub(super) fn handle(ask: Ask, context: &Context, fetch: &dyn Fetch) -> Result<A
         .map(|skill| Answer::ExternalSkill {
             skill: Box::new(skill),
         }),
+        Ask::InstallExternalSkill { token, confirmed } if token.update.is_some() => {
+            external::update(fetch, &places, &token, confirmed, &context.backups)
+                .map(Answer::SkillInstalled)
+        }
         Ask::InstallExternalSkill { token, confirmed } => {
             external::install(fetch, &places, &token, confirmed).map(Answer::SkillInstalled)
         }

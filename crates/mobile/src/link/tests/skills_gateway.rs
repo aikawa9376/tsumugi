@@ -118,3 +118,13 @@ async fn a_host_that_refuses_a_stamped_change_is_a_failure_and_not_a_lost_answer
     };
     assert_eq!(answer, failed);
 }
+
+#[test]
+fn skill_updates_need_version_101_advertised_and_negotiated() {
+    let updates = tsumugi_protocol::SKILL_UPDATES;
+    let mut host = hello(vec![SKILLS]);
+    assert!(!skills::updates_supported(&host, updates));
+    host.speaks.push(updates);
+    assert!(!skills::updates_supported(&host, SKILLS));
+    assert!(skills::updates_supported(&host, updates));
+}

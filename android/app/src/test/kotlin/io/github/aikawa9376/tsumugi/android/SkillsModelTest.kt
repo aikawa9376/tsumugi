@@ -88,6 +88,8 @@ private fun page(
 
 private fun proposal(canInstall: Boolean = true, blocked: String? = null, id: String = "p1") = SkillProposalView(
     proposalId = id,
+    updateSummary = null,
+    confirmLabel = "Install",
     name = "pdf",
     description = "reads pdfs",
     skillMd = "# pdf",
@@ -436,6 +438,7 @@ private class SkillCalls {
         changeShipped = { _, change -> shipped += change; changeShipped() },
         replaceLeft = { _, copies -> replaced += copies; doneShipped(stale = true) },
         search = { _, query -> searches += query; SkillSearchOutcome.Found(emptyList()) },
+        checkUpdate = { _, _, _ -> resolve() },
         resolve = { _, form -> resolved += form; resolve() },
         install = { _, id, confirmed -> installs += id to confirmed; install() },
         delete = { _, place, name, confirmed -> deletes += Triple(place, name, confirmed); delete() },

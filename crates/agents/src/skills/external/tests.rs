@@ -775,3 +775,78 @@ fn a_skill_is_found_by_the_name_it_gives_itself_when_no_folder_is_called_that() 
             .contains("No skill")
     );
 }
+
+const NEXT: &str = "abcdef0123456789abcdef0123456789abcdef01";
+
+fn installed_alpha() -> (Home, Hub, PathBuf) {
+    let home = Home::new();
+    let hub = Hub::default();
+    two_skills(&hub);
+    let places = home.places();
+    let p = proposal(resolve(&hub, &places, &ask(&home, "acme/skills/alpha")).unwrap());
+    let folder = install(&hub, &places, &p.token, true).unwrap().folder;
+    (home, hub, folder)
+}
+
+#[test]
+fn checking_an_unchanged_skill_cannot_replace_it() {
+    let (home, hub, _) = installed_alpha();
+    let p = proposal(check_update(&hub, &home.places(), &home.common(), "alpha").unwrap());
+    assert!(!p.installable);
+    assert!(!p.token.update.unwrap().edited);
+}
+
+#[test]
+fn checking_a_missing_repository_or_moved_folder_leaves_the_skill_alone() {
+    let (home, hub, folder) = installed_alpha();
+    let check = || check_update(&hub, &home.places(), &home.common(), "alpha");
+    hub.pages.borrow_mut().clear();
+    assert!(check().is_err());
+    hub.repo(
+        "acme/skills",
+        NEXT,
+        &[("other/alpha/SKILL.md", "100644", b"other")],
+    );
+    assert!(check().is_err());
+    assert_eq!(std::fs::read(folder.join(FILE)).unwrap(), doc("alpha"));
+}
+
+#[test]
+fn an_update_checks_both_copies_and_backs_up_the_confirmed_edits() {
+    let (home, hub, folder) = installed_alpha();
+    let places = home.places();
+    let backups = home.path("backups");
+    let check = || proposal(check_update(&hub, &places, &home.common(), "alpha").unwrap());
+    let publish = |text: &[u8]| {
+        hub.repo(
+            "acme/skills",
+            NEXT,
+            &[("skills/alpha/SKILL.md", "100644", text)],
+        )
+    };
+    publish(b"new");
+    let clean = check();
+    assert!(clean.installable);
+    assert!(!clean.token.update.as_ref().unwrap().edited);
+    assert!(!backups.exists());
+    let apply = |p: &SkillProposal, confirmed| update(&hub, &places, &p.token, confirmed, &backups);
+    assert!(apply(&clean, false).is_err());
+    std::fs::write(folder.join(FILE), "mine").unwrap();
+    assert!(apply(&clean, true).is_err());
+    let changed = check();
+    assert!(changed.token.update.as_ref().unwrap().edited);
+    publish(b"bad");
+    assert!(apply(&changed, true).is_err());
+    publish(b"new");
+    std::fs::write(&backups, "blocked").unwrap();
+    assert!(apply(&changed, true).is_err());
+    assert_eq!(std::fs::read(folder.join(FILE)).unwrap(), b"mine");
+    std::fs::remove_file(&backups).unwrap();
+    let done = apply(&changed, true).unwrap();
+    assert_eq!(
+        std::fs::read(done.backup.unwrap().join(FILE)).unwrap(),
+        b"mine"
+    );
+    assert_eq!(std::fs::read(folder.join(FILE)).unwrap(), b"new");
+    assert!(!check().installable);
+}
