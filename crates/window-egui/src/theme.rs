@@ -153,6 +153,15 @@ impl Theme {
     }
 }
 
+/// The font of `id`, read from its file as it is needed rather than copied:
+/// those for Japanese and for emoji are tens of megabytes.
+fn mapped(db: &mut Database, id: fontdb::ID) -> Option<egui::FontData> {
+    // SAFETY: a package replaces a font's file rather than write into it, so
+    // what is mapped stays as it was read.
+    let (data, index) = unsafe { db.make_shared_face_data(id) }?;
+    Some(egui::FontData::from_blob(data, index))
+}
+
 pub fn fonts(ctx: &egui::Context) {
     let mut db = Database::new();
     db.load_system_fonts();
@@ -182,11 +191,7 @@ pub fn fonts(ctx: &egui::Context) {
             eprintln!("No system font found for {name}");
             return;
         };
-        if let Some(data) = db.with_face_data(id, |bytes, index| {
-            let mut data = egui::FontData::from_owned(bytes.to_vec());
-            data.index = index;
-            data
-        }) {
+        if let Some(data) = mapped(&mut db, id) {
             fonts.font_data.insert(name.into(), data.into());
             fonts
                 .families
@@ -238,18 +243,15 @@ pub fn fonts(ctx: &egui::Context) {
         ("Symbols 2", "Noto Sans Symbols 2"),
         ("Symbols 3", "Adwaita Sans"),
         ("Symbols 4", "DejaVu Sans"),
+        // Last, as it draws in colours what the others draw as text.
+        ("Emoji", "Noto Color Emoji"),
+        ("Emoji 2", "Apple Color Emoji"),
     ] {
         let query = Query {
             families: &[Family::Name(family)],
             ..Default::default()
         };
-        let Some(data) = db.query(&query).and_then(|id| {
-            db.with_face_data(id, |bytes, index| {
-                let mut data = egui::FontData::from_owned(bytes.to_vec());
-                data.index = index;
-                data
-            })
-        }) else {
+        let Some(data) = db.query(&query).and_then(|id| mapped(&mut db, id)) else {
             continue;
         };
         fonts.font_data.insert(name.into(), data.into());
