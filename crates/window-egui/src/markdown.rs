@@ -10,21 +10,313 @@ use crate::{
     emoji,
     sidebar::Draw,
     theme,
+    tokens::radius,
 };
 use eframe::egui::{
     self, Align2, Color32, FontId, Galley, Pos2, Rect, Sense, StrokeKind, Ui, cache::ComputerMut,
     cache::FrameCache, pos2, text::CCursor, text::LayoutJob, text::TextFormat,
     text_selection::LabelSelectionState, vec2,
 };
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Tag, TagEnd};
+use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Tag, TagEnd};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use tsumugi_core::{icons::Icon, msg::Msg};
+use tsumugi_model::highlight::{Token, TokenKind, highlight};
 
 /// How wide a line of prose gets.
 const MEASURE: f32 = 860.;
 const LIST: f32 = 22.;
-const QUOTE: f32 = 14.;
+pub(crate) const HEADER: f32 = 26.;
+pub(crate) const CODE_X: f32 = 12.;
+pub(crate) const CODE_Y: f32 = 10.;
+pub(crate) const QUOTE_X: f32 = 14.;
+pub(crate) const ALERT_TOP: f32 = 30.;
+pub(crate) const ALERT_BOTTOM: f32 = 10.;
+
+pub(crate) struct Heading {
+    pub scale: f32,
+    pub above: f32,
+    pub below: f32,
+    pub color: &'static str,
+}
+
+/// Metrics shared by cached transcript rows and flowing documents.
+pub(crate) fn heading(level: u8) -> Heading {
+    let (scale, above, below, color) = match level {
+        1 => (1.50, 1.4, 7., "--accent"),
+        2 => (1.28, 1.25, 6., "--hue-port"),
+        3 => (1.12, 1., 0., "--hue-repo"),
+        4 => (1., 1., 0., "--hue-project"),
+        _ => (1., 1., 0., "--text-2"),
+    };
+    Heading {
+        scale,
+        above,
+        below,
+        color,
+    }
+}
+
+/// Read the first word of the fence info string.
+pub(crate) fn language(info: &str) -> Option<String> {
+    info.split_whitespace().next().map(str::to_ascii_lowercase)
+}
+
+#[derive(Default)]
+pub(crate) struct Syntax {
+    language: Option<String>,
+    tokens: Vec<Token>,
+}
+
+impl Syntax {
+    /// Keep token boundaries independent of the palette and wrap width.
+    pub(crate) fn new(code: &str, language: Option<String>) -> Self {
+        let tokens = if language.is_some() && code.lines().take(2001).count() <= 2000 {
+            highlight(code.to_owned(), language.clone())
+        } else {
+            vec![]
+        };
+        Self { language, tokens }
+    }
+
+    /// Lay out code with the same character gaps used for emoji selection.
+    pub(crate) fn layout(
+        &self,
+        ui: &Ui,
+        code: &str,
+        size: f32,
+        width: f32,
+        colors: &[Color32; 8],
+    ) -> Arc<Galley> {
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = width.max(1.);
+        let mut append = |text: &str, kind: TokenKind| {
+            let mut format =
+                TextFormat::simple(FontId::monospace(size * 0.88), colors[kind as usize]);
+            format.italics = kind == TokenKind::Comment;
+            format.line_height = Some(size * 0.88 * 1.45);
+            job.append(&emoji::gapped(text).0, 0., format);
+        };
+        if self.tokens.is_empty() {
+            append(code, TokenKind::Plain);
+        }
+        for token in &self.tokens {
+            append(&token.text, token.kind);
+        }
+        ui.painter().layout_job(job)
+    }
+}
+
+/// Paint a persistent copy control separately from the selectable source.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn code_frame(
+    ui: &Ui,
+    id: egui::Id,
+    rect: Rect,
+    code: &str,
+    syntax: &Syntax,
+    galley: &Galley,
+    theme: &theme::Theme,
+) {
+    let p = ui.painter();
+    let line = theme.var("--divider");
+    let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER));
+    p.rect_filled(rect, radius::MD, theme.var("--ground"));
+    p.rect_filled(
+        head,
+        egui::CornerRadius {
+            sw: 0,
+            se: 0,
+            ..egui::CornerRadius::same(radius::MD as u8)
+        },
+        theme.var("--raised"),
+    );
+    p.hline(head.x_range(), head.bottom(), (1., line));
+    p.rect_stroke(rect, radius::MD, (1., line), StrokeKind::Inside);
+    let button = Rect::from_min_max(
+        pos2((head.right() - 58.).max(head.left()), head.top()),
+        head.max,
+    );
+    let quiet = theme.var("--text-3");
+    let response = ui.interact(button, id, Sense::click());
+    let now = ui.input(|i| i.time);
+    if response.clicked() {
+        ui.ctx().copy_text(code.to_owned());
+        ui.ctx().data_mut(|d| d.insert_temp(id, now + 1.5));
+        ui.ctx().request_repaint_after_secs(1.5);
+    }
+    let copied = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id))
+        .is_some_and(|until| now < until);
+    let (label, color) = if copied {
+        ("Copied", theme.var("--done"))
+    } else if response.hovered() {
+        ("Copy", theme.var("--text"))
+    } else {
+        ("Copy", quiet)
+    };
+    p.text(
+        button.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(11.),
+        color,
+    );
+    if let Some(lang) = syntax.language.as_deref()
+        && button.left() > head.left() + CODE_X
+    {
+        p.with_clip_rect(Rect::from_min_max(head.min, button.left_bottom()))
+            .text(
+                head.left_center() + vec2(CODE_X, 0.),
+                Align2::LEFT_CENTER,
+                lang,
+                FontId::monospace(11.),
+                quiet,
+            );
+    }
+    if matches!(syntax.language.as_deref(), Some("diff" | "patch")) {
+        let mut lines = syntax
+            .tokens
+            .iter()
+            .flat_map(|t| t.text.lines().map(move |_| t.kind));
+        let mut kind = lines.next();
+        for row in &galley.rows {
+            let fill = match kind {
+                Some(TokenKind::Added) => Some(theme.var("--done-tint")),
+                Some(TokenKind::Removed) => Some(theme.var("--fail-tint")),
+                _ => None,
+            };
+            if let Some(fill) = fill {
+                p.rect_filled(
+                    Rect::from_min_size(
+                        head.left_bottom() + vec2(1., CODE_Y + row.pos.y),
+                        vec2(rect.width() - 2., row.row.height()),
+                    ),
+                    0.,
+                    fill,
+                );
+            }
+            if row.row.ends_with_newline {
+                kind = lines.next();
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Alert(BlockQuoteKind);
+impl From<BlockQuoteKind> for Alert {
+    fn from(kind: BlockQuoteKind) -> Self {
+        Self(kind)
+    }
+}
+impl Alert {
+    /// Label of the GFM callout.
+    fn title(self) -> &'static str {
+        match self.0 {
+            BlockQuoteKind::Note => "Note",
+            BlockQuoteKind::Tip => "Tip",
+            BlockQuoteKind::Important => "Important",
+            BlockQuoteKind::Warning => "Warning",
+            BlockQuoteKind::Caution => "Caution",
+        }
+    }
+}
+
+/// Paint quote decoration behind its content.
+pub(crate) fn quote(
+    ui: &Ui,
+    rect: Rect,
+    alert: Option<Alert>,
+    first: bool,
+    ground: egui::layers::ShapeIdx,
+    draw: &mut Draw<'_>,
+) {
+    let theme = draw.theme;
+    let mut color = theme.var("--line-strong");
+    if let Some(alert) = alert {
+        let (axis, fill, icon) = match alert.0 {
+            BlockQuoteKind::Note => (
+                theme.var("--run"),
+                theme.var("--run-tint-soft"),
+                Icon::InfoCircle,
+            ),
+            BlockQuoteKind::Tip => (
+                theme.var("--done"),
+                theme.var("--done").gamma_multiply(0.08),
+                Icon::Check,
+            ),
+            BlockQuoteKind::Important => (
+                theme.var("--coord"),
+                theme.var("--coord").gamma_multiply(0.08),
+                Icon::MessageQuestion,
+            ),
+            BlockQuoteKind::Warning => (
+                theme.var("--wait"),
+                theme.var("--wait-tint-soft"),
+                Icon::AlertTriangle,
+            ),
+            BlockQuoteKind::Caution => (
+                theme.var("--fail"),
+                theme.var("--fail").gamma_multiply(0.08),
+                Icon::AlertTriangle,
+            ),
+        };
+        color = axis;
+        ui.painter()
+            .set(ground, egui::Shape::rect_filled(rect, radius::MD, fill));
+        if first {
+            let icon_rect = Rect::from_min_size(rect.min + vec2(QUOTE_X, 10.), vec2(14., 14.));
+            draw.pictures.icon(ui, icon, icon_rect, color);
+            ui.painter().text(
+                icon_rect.right_center() + vec2(5., 0.),
+                Align2::LEFT_CENTER,
+                alert.title(),
+                theme::bold(12.5),
+                color,
+            );
+        }
+    }
+    ui.painter().rect_filled(
+        Rect::from_min_size(rect.min, vec2(3., rect.height())),
+        1.,
+        color,
+    );
+}
+
+/// Task markers take the place of list bullets.
+pub(crate) fn checkbox(ui: &Ui, center: Pos2, on: bool, draw: &mut Draw<'_>) {
+    let square = Rect::from_center_size(center, vec2(14., 14.));
+    if on {
+        ui.painter()
+            .rect_filled(square, 3., draw.theme.var("--done"));
+        draw.pictures.icon(
+            ui,
+            Icon::Check,
+            square.shrink(1.),
+            draw.theme.var("--on-accent"),
+        );
+    } else {
+        ui.painter().rect_stroke(
+            square,
+            3.,
+            (1., draw.theme.var("--line-strong")),
+            StrokeKind::Inside,
+        );
+    }
+}
+
+/// The same outline surrounds wrapped fragments of an inline code span.
+pub(crate) fn chip(p: &egui::Painter, rect: Rect, theme: &theme::Theme) {
+    p.rect(
+        rect,
+        radius::SM,
+        theme.var("--raised"),
+        (1., theme.var("--line").gamma_multiply(0.65)),
+        StrokeKind::Inside,
+    );
+}
 
 #[derive(Default)]
 struct Line {
@@ -43,7 +335,8 @@ enum Kind {
     Picture(egui::TextureHandle, egui::Vec2, String),
     Prose(Line),
     Heading(u8, Line),
-    Code(String),
+    Code(String, Syntax),
+    Properties(Vec<(String, String)>),
     Mermaid(String),
     Math(String),
     /// Its rows, the first of which is its head.
@@ -54,6 +347,8 @@ enum Kind {
 struct Block {
     kind: Kind,
     /// How many quotes and lists it stands in, and the mark before it.
+    alert: Option<Alert>,
+    first: bool,
     quote: usize,
     list: usize,
     mark: Option<Mark>,
@@ -105,20 +400,201 @@ fn parse(source: &str) -> Vec<Block> {
 }
 
 type LocalImage = (egui::TextureHandle, egui::Vec2);
+/// Fill and divide a table row without covering its selectable text.
+pub(crate) fn table_row(
+    p: &egui::Painter,
+    ground: egui::layers::ShapeIdx,
+    rect: Rect,
+    row: usize,
+    last: bool,
+    theme: &theme::Theme,
+) {
+    let head = row == 0;
+    let corners = egui::CornerRadius {
+        nw: if head { radius::MD as u8 } else { 0 },
+        ne: if head { radius::MD as u8 } else { 0 },
+        sw: if last { radius::MD as u8 } else { 0 },
+        se: if last { radius::MD as u8 } else { 0 },
+    };
+    if row.is_multiple_of(2) {
+        let fill = if head {
+            theme.var("--raised")
+        } else {
+            theme.var("--surface-faint")
+        };
+        p.set(ground, egui::Shape::rect_filled(rect, corners, fill));
+    }
+    if !last {
+        let line = if head {
+            theme.var("--line-strong")
+        } else {
+            theme.var("--divider")
+        };
+        p.hline(rect.x_range(), rect.bottom(), (1., line));
+    }
+}
+
+type Properties = Vec<(String, String)>;
+
+/// Leave unfamiliar YAML in the document so no source is silently lost.
+fn frontmatter(source: &str) -> Option<(Properties, &str)> {
+    let mut lines = source.split_inclusive('\n');
+    let mut rest = source.strip_prefix(lines.next().filter(|s| s.trim_end() == "---")?)?;
+    let mut rows: Properties = vec![];
+    for line in lines {
+        rest = &rest[line.len()..];
+        let trimmed = line.trim();
+        if trimmed == "---" {
+            return Some((rows, rest));
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(value) = trimmed.strip_prefix("- ") {
+            let (_, items) = rows.last_mut()?;
+            if items.is_empty() {
+                *items = format!("[{value}]");
+            } else if items.starts_with('[') && items.ends_with(']') {
+                items.pop();
+                items.push_str(", ");
+                items.push_str(value);
+                items.push(']');
+            } else {
+                return None;
+            }
+        } else {
+            let (key, value) = line.split_once(':')?;
+            if key.is_empty() || key.starts_with(char::is_whitespace) {
+                return None;
+            }
+            rows.push((key.trim().into(), value.trim().into()));
+        }
+    }
+    None
+}
+
+/// A compact properties card with wrapped array chips and an optional expander.
+fn properties(
+    ui: &Ui,
+    id: egui::Id,
+    origin: Pos2,
+    room: f32,
+    rows: &Properties,
+    theme: &theme::Theme,
+) -> f32 {
+    let p = ui.painter();
+    let ground = p.add(egui::Shape::Noop);
+    let open = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let key_width = (room * 0.35).min(150.);
+    let left = origin.x + key_width + 12.;
+    let right = origin.x + room - 12.;
+    let mut y = origin.y + 10.;
+    let muted = theme.var("--text-3");
+    let ink = theme.var("--text-2");
+    for (key, value) in rows.iter().take(if open { rows.len() } else { 7 }) {
+        let key = theme::line(p, key, FontId::monospace(11.5), muted, key_width - 6.);
+        p.galley(pos2(origin.x + 12., y + 2.), key, muted);
+        if let Some(items) = value.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            let mut x = left;
+            for item in items.split(',') {
+                let label = theme::line(
+                    p,
+                    item.trim(),
+                    FontId::proportional(12.),
+                    ink,
+                    right - left - 8.,
+                );
+                let width = label.size().x + 8.;
+                if x > left && x + width > right {
+                    x = left;
+                    y += 22.;
+                }
+                p.rect_filled(
+                    Rect::from_min_size(pos2(x, y), vec2(width, 18.)),
+                    radius::SM,
+                    theme.var("--raised"),
+                );
+                p.galley(pos2(x + 4., y + 2.), label, ink);
+                x += width + 4.;
+            }
+            y += 22.;
+        } else {
+            let label = p.layout(
+                value.clone(),
+                FontId::proportional(12.),
+                ink,
+                (right - left).max(1.),
+            );
+            let height = label.size().y;
+            p.galley(pos2(left, y + 2.), label, ink);
+            y += (height + 6.).max(22.);
+        }
+    }
+    if rows.len() > 7 {
+        let toggle = Rect::from_min_size(pos2(origin.x, y), vec2(room, 22.));
+        p.text(
+            toggle.center(),
+            Align2::CENTER_CENTER,
+            if open {
+                "Show less"
+            } else {
+                "Show all properties"
+            },
+            FontId::proportional(12.),
+            theme.accent,
+        );
+        if ui.interact(toggle, id, Sense::click()).clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(id, !open));
+            ui.ctx().request_repaint();
+        }
+        y += 22.;
+    }
+    let rect = Rect::from_min_size(origin, vec2(room, y - origin.y + 6.));
+    p.set(
+        ground,
+        egui::Shape::rect_filled(rect, radius::MD, theme.var("--surface-faint")),
+    );
+    p.rect_stroke(
+        rect,
+        radius::MD,
+        (1., theme.var("--divider")),
+        StrokeKind::Inside,
+    );
+    rect.height()
+}
 
 pub(crate) fn file(source: &str, load: impl FnMut(&str) -> Option<LocalImage>) -> Doc {
+    let (properties, body) = frontmatter(source).unwrap_or_default();
+    let mut blocks = parse_with(if properties.is_empty() { source } else { body }, load);
+    if !properties.is_empty() {
+        blocks.insert(
+            0,
+            Block {
+                kind: Kind::Properties(properties),
+                quote: 0,
+                list: 0,
+                alert: None,
+                first: false,
+                mark: None,
+            },
+        );
+    }
     Doc {
-        blocks: parse_with(source, load),
+        blocks,
         ..Default::default()
     }
 }
 
 fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) -> Vec<Block> {
     let prepared = math::prepare(source);
-    let options = Options::ENABLE_TABLES
+    let options = Options::ENABLE_GFM
+        | Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_MATH;
+    let mut alert_start = None;
+    let mut lang = None;
+    let (mut italic, mut strike) = (0usize, 0usize);
     let mut blocks: Vec<Block> = Vec::new();
     let mut line = Line::default();
     let (mut quote, mut bold) = (0usize, 0usize);
@@ -133,18 +609,31 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
         let mut done = None;
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
-                heading = match level {
-                    HeadingLevel::H1 => 1,
-                    HeadingLevel::H2 => 2,
-                    HeadingLevel::H3 => 3,
-                    _ => 4,
+                heading = level as u8;
+            }
+            Event::Start(Tag::BlockQuote(kind)) => {
+                quote += 1;
+                if let Some(kind) = kind {
+                    alert_start = Some((blocks.len(), Alert::from(kind)));
                 }
             }
-            Event::Start(Tag::BlockQuote(_)) => quote += 1,
-            Event::End(TagEnd::BlockQuote(_)) => quote = quote.saturating_sub(1),
+            Event::End(TagEnd::BlockQuote(_)) => {
+                quote = quote.saturating_sub(1);
+                if quote == 0
+                    && let Some((start, alert)) = alert_start.take()
+                {
+                    for (i, block) in blocks[start..].iter_mut().enumerate() {
+                        block.alert = Some(alert);
+                        block.first = i == 0;
+                    }
+                }
+            }
             Event::Start(Tag::CodeBlock(kind)) => {
                 let diagram = match kind {
-                    CodeBlockKind::Fenced(info) => math::fenced_kind(&info),
+                    CodeBlockKind::Fenced(info) => {
+                        lang = language(&info);
+                        math::fenced_kind(&info)
+                    }
                     CodeBlockKind::Indented => None,
                 };
                 code = Some((diagram, String::new()))
@@ -152,10 +641,14 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
             Event::End(TagEnd::CodeBlock) => {
                 let (diagram, text) = code.take().unwrap_or_default();
                 let trimmed = text.trim_end_matches('\n').to_owned();
+                let language = lang.take();
                 done = Some(match diagram {
                     Some(DiagramKind::Mermaid) => Kind::Mermaid(trimmed),
                     Some(DiagramKind::DisplayMath) => Kind::Math(trimmed),
-                    _ => Kind::Code(trimmed),
+                    _ => {
+                        let syntax = Syntax::new(&trimmed, language);
+                        Kind::Code(trimmed, syntax)
+                    }
                 });
             }
             Event::Start(Tag::List(first)) => {
@@ -165,6 +658,8 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
                 }
                 if let Some(kind) = done.take() {
                     blocks.push(Block {
+                        alert: None,
+                        first: false,
                         kind,
                         quote,
                         list: lists.len(),
@@ -194,12 +689,18 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
                 }
             }
             Event::End(TagEnd::Table) => done = Some(Kind::Table(std::mem::take(&mut table))),
+            Event::Start(Tag::Emphasis) => italic += 1,
+            Event::End(TagEnd::Emphasis) => italic = italic.saturating_sub(1),
+            Event::Start(Tag::Strikethrough) => strike += 1,
+            Event::End(TagEnd::Strikethrough) => strike = strike.saturating_sub(1),
             Event::Start(Tag::Strong) => bold += 1,
             Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
             Event::Start(Tag::Image { dest_url, .. }) if table.is_empty() => {
                 if let Some((texture, size)) = load(&dest_url) {
                     if !line.text.trim().is_empty() {
                         blocks.push(Block {
+                            alert: None,
+                            first: false,
                             kind: Kind::Prose(std::mem::take(&mut line)),
                             quote,
                             list: lists.len(),
@@ -226,11 +727,31 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
             Event::Rule => done = Some(Kind::Rule),
             Event::SoftBreak => line.text.push(' '),
             Event::HardBreak => line.text.push('\n'),
-            Event::Code(t) => span(&mut line, &t, bold > 0, true, false, url.clone()),
-            Event::InlineMath(t) => span(&mut line, &t, false, false, true, None),
+            Event::Code(t) => span(
+                &mut line,
+                &t,
+                Span {
+                    bold: bold > 0,
+                    italic: italic > 0,
+                    strike: strike > 0 || mark == Some(Mark::Task(true)),
+                    code: true,
+                    url: url.clone(),
+                    ..Default::default()
+                },
+            ),
+            Event::InlineMath(t) => span(
+                &mut line,
+                &t,
+                Span {
+                    math: true,
+                    ..Default::default()
+                },
+            ),
             Event::DisplayMath(t) => {
                 if !line.text.trim().is_empty() {
                     blocks.push(Block {
+                        alert: None,
+                        first: false,
                         kind: Kind::Prose(std::mem::take(&mut line)),
                         quote,
                         list: lists.len(),
@@ -244,7 +765,17 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
             }
             Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => match &mut code {
                 Some((_, code)) => code.push_str(&t),
-                None => span(&mut line, &t, bold > 0, false, false, url.clone()),
+                None => span(
+                    &mut line,
+                    &t,
+                    Span {
+                        bold: bold > 0,
+                        italic: italic > 0,
+                        strike: strike > 0 || mark == Some(Mark::Task(true)),
+                        url: url.clone(),
+                        ..Default::default()
+                    },
+                ),
             },
             Event::End(TagEnd::Heading(_)) => {
                 done = Some(Kind::Heading(heading, std::mem::take(&mut line)))
@@ -258,6 +789,8 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
         }
         if let Some(kind) = done {
             blocks.push(Block {
+                alert: None,
+                first: false,
                 kind,
                 quote,
                 list: lists.len(),
@@ -268,17 +801,11 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
     blocks
 }
 
-fn span(line: &mut Line, text: &str, bold: bool, code: bool, math: bool, url: Option<String>) {
-    let start = line.text.len();
+fn span(line: &mut Line, text: &str, mut span: Span) {
+    span.bytes = line.text.len()..line.text.len() + text.len();
     line.text.push_str(text);
-    if bold || code || math || url.is_some() {
-        line.spans.push(Span {
-            bytes: start..line.text.len(),
-            bold,
-            code,
-            math,
-            url,
-        });
+    if span.bold || span.italic || span.strike || span.code || span.math || span.url.is_some() {
+        line.spans.push(span);
     }
 }
 
@@ -336,7 +863,7 @@ pub(crate) fn display(
         for (at, block) in doc.blocks.iter().enumerate() {
             let above = space(&doc.blocks, at, size);
             ui.add_space(above);
-            let left = block.quote as f32 * QUOTE + block.list as f32 * LIST;
+            let left = block.quote as f32 * QUOTE_X + block.list as f32 * LIST;
             let top = ui.cursor().min;
             if let Some(height) = heights[at] {
                 let rect = Rect::from_min_size(top, vec2(width, height));
@@ -345,10 +872,27 @@ pub(crate) fn display(
                     continue;
                 }
             }
-            let origin = pos2(top.x + left, top.y);
-            let room = (width - left).max(40.);
-            let height = paint(ui, id.with(at), block, origin, room, size, env, draw);
-            bars(ui, block, top, above, height, draw);
+            let head = if block.first { ALERT_TOP } else { 0. };
+            let (right, bottom) = if block.alert.is_some() {
+                (12., ALERT_BOTTOM)
+            } else {
+                (0., 0.)
+            };
+            let origin = pos2(top.x + left, top.y + head);
+            let room = (width - left - right).max(1.);
+            let ground = ui.painter().add(egui::Shape::Noop);
+            let height =
+                paint(ui, id.with(at), block, origin, room, size, env, draw) + head + bottom;
+            if block.quote > 0 {
+                quote(
+                    ui,
+                    Rect::from_min_size(top, vec2(width, height)),
+                    block.alert,
+                    block.first,
+                    ground,
+                    draw,
+                );
+            }
             heights[at] = Some(height);
             ui.allocate_space(vec2(width, height));
         }
@@ -361,24 +905,20 @@ pub(crate) fn display(
 /// The room above a block: little between the items of a list, more above a
 /// heading.
 fn space(blocks: &[Block], at: usize, size: f32) -> f32 {
+    if let Kind::Heading(level, _) = blocks[at].kind {
+        return size * heading(level).above;
+    }
+    if matches!(blocks[at].kind, Kind::Rule) {
+        return 0.;
+    }
     let Some(before) = at.checked_sub(1).map(|i| &blocks[i]) else {
         return 0.;
     };
     let block = &blocks[at];
     match block.kind {
-        Kind::Heading(..) => size * 1.2,
+        _ if matches!(before.kind, Kind::Rule) || block.alert.is_some() && !block.first => 0.,
         _ if block.list > 0 && before.list > 0 && block.mark.is_some() => size * 0.25,
         _ => size * 0.65,
-    }
-}
-
-fn bars(ui: &Ui, block: &Block, top: Pos2, above: f32, height: f32, draw: &Draw<'_>) {
-    for quote in 0..block.quote {
-        let x = top.x + quote as f32 * QUOTE;
-        let from = pos2(x, top.y - above * 0.5);
-        let bar = Rect::from_min_max(from, pos2(x + 3., top.y + height));
-        ui.painter()
-            .rect_filled(bar, 1., draw.theme.var("--line-strong"));
     }
 }
 
@@ -408,19 +948,7 @@ fn paint(
                 ui.painter()
                     .text(at, Align2::RIGHT_CENTER, format!("{n}."), font, ink);
             }
-            Mark::Task(on) => {
-                let center = pos2(origin.x - 12., y).round();
-                let square = Rect::from_center_size(center, vec2(13., 13.));
-                let edge = if on { theme.accent } else { ink };
-                if on {
-                    ui.painter().rect_filled(square, 3., theme.accent);
-                    let ink = theme.var("--on-accent");
-                    let check = square.shrink(1.);
-                    draw.pictures.icon(ui, Icon::Check, check, ink);
-                }
-                ui.painter()
-                    .rect_stroke(square, 3., (1., edge), StrokeKind::Inside);
-            }
+            Mark::Task(on) => checkbox(ui, pos2(origin.x - 12., y).round(), on, draw),
         }
     }
     match &block.kind {
@@ -439,7 +967,7 @@ fn paint(
             rect.height()
         }
         Kind::Prose(line) => {
-            let ink = theme.var(if block.quote > 0 {
+            let ink = theme.var(if block.quote > 0 && block.alert.is_none() {
                 "--text-2"
             } else {
                 "--text"
@@ -458,26 +986,40 @@ fn paint(
             .y
         }
         Kind::Heading(level, line) => {
-            let font = theme::bold(size * [1.5, 1.28, 1.12, 1.][usize::from(*level) - 1]);
-            let ink = theme.var("--text");
-            let height = text(ui, id, line, font, origin, room, ink, env, draw).y;
-            if *level > 2 {
-                return height;
+            let h = heading(*level);
+            let height = text(
+                ui,
+                id,
+                line,
+                theme::bold(size * h.scale),
+                origin,
+                room,
+                theme.var(h.color),
+                env,
+                draw,
+            )
+            .y + h.below;
+            if h.below > 0. {
+                ui.painter().hline(
+                    origin.x..=origin.x + room,
+                    origin.y + height - 1.,
+                    (1., theme.var("--divider")),
+                );
             }
-            let y = (origin.y + height + 5.).round();
-            let line = theme.var("--divider");
-            ui.painter()
-                .hline(origin.x..=origin.x + room, y, (1., line));
-            height + 6.
+            height
         }
         Kind::Rule => {
-            let y = (origin.y + 4.).round();
-            let line = theme.var("--line-strong");
-            ui.painter()
-                .hline(origin.x..=origin.x + room, y, (1., line));
-            8.
+            ui.painter().hline(
+                origin.x..=origin.x + room,
+                origin.y + 12.,
+                (1., theme.var("--divider")),
+            );
+            25.
         }
-        Kind::Code(code) => code_block(ui, id, code, None, origin, room, size, draw),
+        Kind::Properties(rows) => properties(ui, id, origin, room, rows, theme),
+        Kind::Code(code, syntax) => {
+            code_block(ui, id, code, syntax, None, origin, room, size, draw)
+        }
         Kind::Mermaid(code) => diagram_block(
             ui,
             id,
@@ -559,10 +1101,30 @@ fn diagram_block(
             }
             height
         }
-        DiagramState::Pending => code_block(ui, id, code, None, origin, room, size, draw),
+        DiagramState::Pending => code_block(
+            ui,
+            id,
+            code,
+            &Syntax::default(),
+            None,
+            origin,
+            room,
+            size,
+            draw,
+        ),
         DiagramState::Failed(note) => {
             let text = format!("{label} not rendered: {note}");
-            code_block(ui, id, code, Some(&text), origin, room, size, draw)
+            code_block(
+                ui,
+                id,
+                code,
+                &Syntax::default(),
+                Some(&text),
+                origin,
+                room,
+                size,
+                draw,
+            )
         }
     }
 }
@@ -572,6 +1134,7 @@ fn code_block(
     ui: &mut Ui,
     id: egui::Id,
     code: &str,
+    syntax: &Syntax,
     note: Option<&str>,
     origin: Pos2,
     room: f32,
@@ -580,16 +1143,17 @@ fn code_block(
 ) -> f32 {
     let theme = draw.theme;
     let ink = theme.var("--text");
-    let font = FontId::monospace((size * 0.88).round());
-    let galley = ui
-        .painter()
-        .layout(emoji::gapped(code).0.into_owned(), font, ink, room - 24.);
+    let galley = syntax.layout(ui, code, size, room - 2. * CODE_X, &Ink::new(theme).syntax);
     let extra = if note.is_some() { 18. } else { 0. };
-    let height = galley.size().y + 20. + extra;
+    let height = galley.size().y + 2. * CODE_Y + HEADER + extra;
     let ground = Rect::from_min_size(origin, vec2(room, height));
-    ui.painter().rect_filled(ground, 6., theme.var("--raised"));
-    let at = origin + vec2(12., 10.);
-    let r = ui.interact(ground, id, Sense::click_and_drag());
+    code_frame(ui, id.with("copy"), ground, code, syntax, &galley, theme);
+    let at = origin + vec2(CODE_X, HEADER + CODE_Y);
+    let r = ui.interact(
+        Rect::from_min_size(at, galley.size()),
+        id,
+        Sense::click_and_drag(),
+    );
     let pictures = emoji::gapped(code).1;
     glyphs(ui, &r, at, galley, pictures, ink, size, draw);
     if let Some(note) = note {
@@ -605,13 +1169,6 @@ fn code_block(
             note_galley,
             theme.quiet,
         );
-    }
-    if ui.rect_contains_pointer(ground) {
-        let button = Rect::from_min_size(ground.right_top() + vec2(-58., 4.), vec2(54., 24.));
-        let copy = egui::Button::new(egui::RichText::new("Copy").size(12.));
-        if ui.put(button, copy).clicked() {
-            ui.copy_text(code.to_owned())
-        }
     }
     height
 }
@@ -646,7 +1203,7 @@ fn table(
                 .layout_no_wrap(text, font(at == 0), Color32::WHITE);
             // Room for the edges of pieces of code.
             let code = cell.spans.iter().filter(|s| s.code).count() as f32 * 14.;
-            *wide = wide.max(galley.size().x + code + 22.);
+            *wide = wide.max(galley.size().x + code + 24.);
         }
     }
     let total: f32 = wide.iter().sum();
@@ -659,14 +1216,14 @@ fn table(
         }
     }
     let total: f32 = wide.iter().sum();
-    let line = theme.var("--line-strong");
+    let line = theme.var("--divider");
     let mut y = origin.y;
     for (at, row) in rows.iter().enumerate() {
         let ground = ui.painter().add(egui::Shape::Noop);
         let mut height = size * 1.5;
         let mut x = origin.x;
         for (col, (cell, wide)) in row.iter().zip(&wide).enumerate() {
-            let from = pos2(x + 10., y + 5.);
+            let from = pos2(x + 12., y + 7.);
             let ink = theme.var("--text");
             let id = id.with((at, col));
             let shown = text(
@@ -675,7 +1232,7 @@ fn table(
                 cell,
                 font(at == 0),
                 from,
-                wide - 16.,
+                (wide - 24.).max(1.),
                 ink,
                 env,
                 draw,
@@ -683,25 +1240,14 @@ fn table(
             height = height.max(shown.y);
             x += wide;
         }
-        height += 10.;
+        height = (height + 14.).max(28.);
         let rect = Rect::from_min_size(pos2(origin.x, y), vec2(total, height));
-        if at == 0 {
-            let fill = theme.var("--raised");
-            ui.painter()
-                .set(ground, egui::Shape::rect_filled(rect, 0., fill));
-        }
+        table_row(ui.painter(), ground, rect, at, at + 1 == rows.len(), theme);
         y += height;
-        ui.painter()
-            .hline(rect.x_range(), rect.bottom().round(), (1., line));
     }
     let whole = Rect::from_min_max(origin, pos2(origin.x + total, y));
     ui.painter()
-        .rect_stroke(whole, 0., (1., line), StrokeKind::Inside);
-    let mut x = origin.x;
-    for wide in &wide[..columns - 1] {
-        x += wide;
-        ui.painter().vline(x.round(), whole.y_range(), (1., line));
-    }
+        .rect_stroke(whole, radius::MD, (1., line), StrokeKind::Inside);
     y - origin.y
 }
 
@@ -720,9 +1266,8 @@ fn text(
 ) -> egui::Vec2 {
     let size = font.size;
     let scale = ui.ctx().pixels_per_point();
-    let link = Ink {
-        link: draw.theme.accent,
-    };
+    let mut link = Ink::new(draw.theme);
+    link.body = ink;
     let mut ready_formulas: Vec<(Range<usize>, DiagramPicture, egui::Vec2)> = Vec::new();
     let mut failed_formulas: Vec<(Range<usize>, String)> = Vec::new();
     let (galley, links, codes) = if line.spans.iter().any(|s| s.math) {
@@ -732,7 +1277,7 @@ fn text(
             font,
             room,
             ink,
-            link.link,
+            &link,
             draw,
             &mut ready_formulas,
             &mut failed_formulas,
@@ -746,14 +1291,7 @@ fn text(
         .iter()
         .flat_map(|code| crate::conversation::chips(&galley, &bytes, code))
     {
-        let edge = (1., draw.theme.var("--line"));
-        ui.painter().rect(
-            chip.translate(origin.to_vec2()),
-            5,
-            draw.theme.var("--raised"),
-            edge,
-            StrokeKind::Inside,
-        );
+        self::chip(ui.painter(), chip.translate(origin.to_vec2()), draw.theme);
     }
     let rect = Rect::from_min_size(origin, galley.size());
     let r = ui.interact(rect, id, Sense::click_and_drag());
@@ -865,7 +1403,7 @@ fn layout_line_with_math(
     font: FontId,
     room: f32,
     ink: Color32,
-    link_color: Color32,
+    colors: &Ink,
     draw: &Draw<'_>,
     ready: &mut Vec<(Range<usize>, DiagramPicture, egui::Vec2)>,
     failed: &mut Vec<(Range<usize>, String)>,
@@ -960,17 +1498,12 @@ fn layout_line_with_math(
             at = b;
             continue;
         }
-        let mut format = plain.clone();
-        if span.bold {
-            format.font_id = theme::bold(format.font_id.size);
-        }
+        let format = colors.styled(&plain, span);
         if span.code {
-            format.font_id = FontId::monospace(14.);
             codes.push(a..b);
             gap += 5.;
         }
         if let Some(url) = &span.url {
-            format.color = link_color;
             links.push((span.bytes.clone(), url.clone()));
         }
         job.append(&emoji::gapped(&line.text[a..b]).0, gap, format);
@@ -1062,7 +1595,7 @@ mod tests {
             panic!()
         };
         assert_eq!(rows[1][0].spans[0].url.as_deref(), Some("issue:7"));
-        assert!(matches!(&doc.blocks[3].kind,Kind::Code(text) if text == "#7"));
+        assert!(matches!(&doc.blocks[3].kind,Kind::Code(text,_) if text == "#7"));
         let ordinary = Read.compute((source, &[][..]));
         let Kind::Heading(_, heading) = &ordinary.blocks[0].kind else {
             panic!()
@@ -1077,7 +1610,8 @@ mod tests {
                 let words = match &block.kind {
                     Kind::Prose(line) => line.text.clone(),
                     Kind::Heading(level, line) => format!("h{level} {}", line.text),
-                    Kind::Code(code) => format!("code {code}"),
+                    Kind::Properties(_) => "properties".into(),
+                    Kind::Code(code, _) => format!("code {code}"),
                     Kind::Mermaid(code) => format!("mermaid {code}"),
                     Kind::Math(code) => format!("math {code}"),
                     Kind::Table(rows) => rows
@@ -1171,9 +1705,13 @@ mod markdown_rendering {
     fn inline_styles_and_fences_survive_both_readers() {
         let source = "*one* ~~two~~\n\n```DiFF extra\n+a\n-b\n```";
         let blocks = parse(source);
-        let Kind::Prose(line) = &blocks[0].kind else { panic!() };
+        let Kind::Prose(line) = &blocks[0].kind else {
+            panic!()
+        };
         assert!(line.spans[0].italic && line.spans[1].strike);
-        let Kind::Code(_, syntax) = &blocks[1].kind else { panic!() };
+        let Kind::Code(_, syntax) = &blocks[1].kind else {
+            panic!()
+        };
         assert_eq!(syntax.language.as_deref(), Some("diff"));
         assert_eq!(syntax.tokens[0].kind, TokenKind::Added);
         assert_eq!(syntax.tokens[1].kind, TokenKind::Removed);
@@ -1190,7 +1728,7 @@ mod markdown_rendering {
 
     #[test]
     fn alerts_are_recognised_in_both_readers() {
-        for name in ["NOTE","TIP","IMPORTANT","WARNING","CAUTION"] {
+        for name in ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"] {
             let source = format!("> [!{name}]\n> body");
             let alert = parse(&source)[0].alert.unwrap();
             assert_eq!(alert.title().to_uppercase(), name);
@@ -1201,7 +1739,10 @@ mod markdown_rendering {
     #[test]
     fn properties_belong_only_to_files() {
         let source = "---\ntags: [a, b]\n---\ntext";
-        assert!(matches!(file(source, |_| None).blocks[0].kind, Kind::Properties(_)));
+        assert!(matches!(
+            file(source, |_| None).blocks[0].kind,
+            Kind::Properties(_)
+        ));
         assert!(matches!(parse(source)[0].kind, Kind::Rule));
         assert!(document::parse(source).text.contains("tags"));
     }

@@ -1078,9 +1078,7 @@ impl View {
         let left = bounds.center().x - width / 2.;
         let scale = ui.ctx().pixels_per_point();
         let ink = ui.visuals().text_color();
-        let inline = super::inline::Ink {
-            link: draw.theme.var("--accent"),
-        };
+        let inline = super::inline::Ink::new(draw.theme);
         if self.inline != inline {
             self.inline = inline;
             self.drain_cache();
