@@ -76,6 +76,7 @@ impl State {
             own: tsumugi_window_shared::environments::active_name(),
             ..Self::default()
         };
+        state.view.extra_viewers = crate::viewers::EXTRA_VIEWERS;
         let route = Route::selected(&paths::instance_state().join("execution.toml"));
         let own_env = route.environment.clone();
         let (link, events) = match route.toward {

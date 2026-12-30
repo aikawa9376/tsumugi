@@ -517,7 +517,13 @@ fn open_project_file(
         {
             nav::Opens::Edit(worktree.clone(), path.clone())
         }
-        _ => nav::opens(&item, listed, tree::terminals(work), local),
+        _ => nav::opens_with(
+            &item,
+            listed,
+            tree::terminals(work),
+            local,
+            state.extra_viewers,
+        ),
     };
     let content = &mut state.content;
     match opens {
@@ -742,7 +748,13 @@ pub(crate) fn open_row(
         return Vec::new();
     }
     let local = state.hosts.is_local(item.environment());
-    let opens = nav::opens(&item, view.narrowed(item.environment()), terminals, local);
+    let opens = nav::opens_with(
+        &item,
+        view.narrowed(item.environment()),
+        terminals,
+        local,
+        state.extra_viewers,
+    );
     let toggles = unfolds || matches!(opens, nav::Opens::Fold);
     let content = &mut state.content;
     let show = |content: &mut super::ContentView, thing: Tab| match how {
