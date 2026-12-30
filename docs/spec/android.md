@@ -524,19 +524,24 @@ field's place, puts the words heard in the draft as they are. The app never
 listens in the background. The screen stays on while it listens, so that you can
 speak without touching it, and no longer.
 
-**Done** puts the words in the draft as they were heard, after what it already
-holds, and asks the work machine to correct them. The work machine runs a small
-model once ([which one](settings.md#voice-input)), with the names of the
-project, its bots, tasks, resources and files and the last few messages of the
-conversation, to fix misheard terms and drop filler words without answering or
-adding to what you said. The corrected words then take the place of those
-heard. Nothing is sent until you send it.
+As you speak, the app sends settled stretches to the work machine for
+correction and shows the corrections in the panel. A small
+[model](settings.md#voice-input) uses project names, bots, tasks, resources,
+files and recent messages to fix misheard terms and drop filler words
+without answering or adding to what you said. **Cancel** discards the
+dictation, including corrections already requested.
+
+**Done** appends the words to the draft immediately. If correction is still
+under way, you see the words as heard until it finishes. Only you send the
+message.
 
 **Show original** above the field puts back the words as heard, and
 **Show corrected** the corrected ones, until you edit or send the draft. A draft
 you edited or sent while the words were being corrected is left as it is.
 Offline, when the model fails or takes too long, and with a work machine too old
-to correct them, the draft keeps the words as heard and says why.
+to correct them, the draft keeps earlier corrections and says why the
+remaining words stayed as heard. **Show original** restores the entire
+dictation even when only part was corrected.
 
 ## Bots
 
@@ -1060,9 +1065,9 @@ asks again and ignores the old connection’s answer.
 
 **Talk** opens a sheet over the home screen and starts
 [dictation](#dictation) at once. Nothing is recorded without the sheet on
-screen, and leaving it stops listening. **Done** puts the words in a field, where
-the work machine corrects them as dictation is corrected while the bot has a
-running Home Chat; you can edit them and tap **Send**. Words you edit or send
+screen, and leaving it stops listening. With a running Home Chat,
+corrections appear as you speak. **Done** puts the words in a field where
+you can edit them and tap **Send**. Words you edit or send
 while they are being corrected are left as they are, and the late correction
 says nothing in place of what became of your message. Sending starts or resumes
 the Home Chat when it is not running. The sheet closes once the work machine
@@ -1631,6 +1636,13 @@ calls out requests for your reply without pulsing.
 - leaving hands over the words heard and stops the recognizer
 - a dictation that is over, or paused, leaves no timer waiting
 - a correction that arrives after the sheet's words were edited or sent changes neither them nor what sending said
+- settled stretches queue behind one request and share the corrected context
+- Done reuses finished corrections and waits only for outstanding words
+- a failed stretch waits for new words or Done before retrying
+- a failed tail keeps earlier corrections and the whole original
+- pause preserves progress and leaving cancels correction for that session
+- a spoken trigger reuses corrections unless it cuts into corrected speech
+- the sheet remembers the chat and retries a failed lookup only on Done
 - corrected words replace the ones heard only while the draft still holds them
 - the original and the corrected words can be swapped until the draft is edited or sent
 - a failed correction leaves the words heard and says why
