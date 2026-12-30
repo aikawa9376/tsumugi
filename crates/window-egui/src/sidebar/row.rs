@@ -286,7 +286,7 @@ impl Row {
         &self,
         ui: &mut egui::Ui,
         rect: Rect,
-        index: usize,
+        id: egui::Id,
         draw: &mut Draw<'_>,
         mut bulk: Option<&mut TreeBulk<'_>>,
     ) {
@@ -349,7 +349,7 @@ impl Row {
         }
         let view = &draw.state.view;
         let selected = self.target.selected(view);
-        let response = ui.interact(rect, ui.make_persistent_id(index), Sense::click());
+        let response = ui.interact(rect, id, Sense::click());
         crate::a11y::tree_row(
             &response,
             selected,

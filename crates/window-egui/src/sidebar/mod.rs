@@ -92,6 +92,9 @@ impl List {
             .auto_shrink([false, false])
             .max_height(height.max(1.))
             .show_viewport(ui, |ui, viewport| {
+                // A row is known by its place: two lists drawn at once would
+                // otherwise take each other's clicks.
+                let rows = ui.make_persistent_id(id);
                 ui.set_min_height(self.height);
                 let origin = ui.max_rect().min;
                 let width = ui.available_width();
@@ -111,7 +114,7 @@ impl List {
                     row.show(
                         ui,
                         Rect::from_min_size(origin + vec2(0., *top), vec2(width, row.height())),
-                        index,
+                        rows.with(index),
                         draw,
                         bulk.as_deref_mut(),
                     );
