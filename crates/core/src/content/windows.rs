@@ -548,7 +548,14 @@ fn open_project_file(
     }
 }
 
-fn follow_group(state: &mut ViewState, item: &Item) {
+pub(crate) fn project_at(state: &ViewState, place: &Place) -> Option<String> {
+    match state.content.layouts.group(place) {
+        super::worktrees::TabGroup::Project(_, id) => Some(id),
+        _ => None,
+    }
+}
+
+pub(crate) fn follow_group(state: &mut ViewState, item: &Item) {
     use super::worktrees::TabGroup;
     let work = state.hosts.work(item.environment());
     let layouts = &state.content.layouts;

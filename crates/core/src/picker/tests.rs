@@ -2124,6 +2124,10 @@ fn choosing_a_project_or_its_worktree_reveals_the_project_and_changes_tabs() {
         assert!(run.state().picker.open.is_none());
         assert!(run.state().overlays.new_task.is_none());
         assert_eq!(run.state().tree.selected.as_ref(), Some(&row));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+        if query == "Beta" {
+            assert_eq!(run.state().details.shown.project.as_deref(), Some("p2"));
+        }
         assert!(run.state().tree.folds.is_open(&project));
         assert!(
             !run.state()

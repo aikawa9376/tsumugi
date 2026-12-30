@@ -13,8 +13,13 @@ pub struct Aim<'a> {
     pub query: &'a str,
 }
 
-/// What a picker with no scopes searches: sessions and directories.
-const GO: &[PickerSource] = &[PickerSource::Sessions, PickerSource::Directories];
+/// What a picker with no scopes searches.
+const GO: &[PickerSource] = &[
+    PickerSource::Sessions,
+    PickerSource::Bots,
+    PickerSource::Projects,
+    PickerSource::Directories,
+];
 
 /// Directories alone, for what adds to the tree.
 pub fn directories_only(query: &str) -> Aim<'_> {
@@ -78,6 +83,7 @@ mod tests {
             name: prefix.into(),
             prefix: prefix.into(),
             sources: sources.to_vec(),
+            current_project: false,
         }
     }
 
