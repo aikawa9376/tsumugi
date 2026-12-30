@@ -297,6 +297,8 @@ internal object TsumugiSpacing {
     val smallControl = 32.dp
     val compactRow = 40.dp
     val workRow = 44.dp
+    val sessionBarHeight = 42.dp
+    val pageSelectionSize = 34.dp
     val touchTarget = 48.dp
 }
 

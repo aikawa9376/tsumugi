@@ -174,7 +174,7 @@ internal fun WorkersRow(
     onOpen: (String) -> Unit,
     ports: @Composable () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(TsumugiSpacing.sessionBarHeight), verticalAlignment = Alignment.CenterVertically) {
         ports()
         Row(
             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -205,7 +205,7 @@ internal fun WorkersRow(
             }
         }
         if (path.isNotEmpty() || workers.isNotEmpty()) {
-            VerticalDivider(Modifier.padding(horizontal = 8.dp).height(24.dp))
+            VerticalDivider(Modifier.padding(horizontal = 8.dp).height(20.dp))
         }
         PageToggle(page, reviewFiles, runningCount, onPage)
     }
@@ -232,7 +232,10 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, runningCount: Int, 
                 DetailPage.Timeline -> reviewBadge(runningCount.toUInt())
                 DetailPage.Conversation -> null
             }
-            Box(Modifier.size(TsumugiSpacing.touchTarget), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(width = TsumugiSpacing.touchTarget, height = TsumugiSpacing.sessionBarHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                 Box(
                     Modifier.matchParentSize()
                         .selectable(selected = selected, role = Role.Tab, onClick = { onPage(entry) })
@@ -245,7 +248,7 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, runningCount: Int, 
                         },
                 )
                 Box(
-                    Modifier.size(TsumugiSpacing.compactRow).clip(CircleShape)
+                    Modifier.size(TsumugiSpacing.pageSelectionSize).clip(CircleShape)
                         .background(if (selected) colors.primaryContainer else Color.Transparent),
                 )
                 BadgedBox(

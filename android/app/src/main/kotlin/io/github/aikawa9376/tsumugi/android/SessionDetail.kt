@@ -231,7 +231,11 @@ internal fun SessionPane(
         Column(Modifier.fillMaxSize()) {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = TsumugiSpacing.md),
+                    Modifier.fillMaxWidth().padding(
+                        start = 16.dp, end = 16.dp,
+                        top = if (showTitle) TsumugiSpacing.sm else 0.dp,
+                        bottom = TsumugiSpacing.tight,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showTitle) {
