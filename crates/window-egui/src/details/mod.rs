@@ -257,6 +257,7 @@ impl Stage {
             .id_salt(("details", tab, &shown.session, &shown.worktree, &shown.environment, shown.issue_id()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
                 let scroll = self.scroll.take();
                 match scroll {
                     Some(Scroll::Top) => ui.scroll_to_cursor(Some(egui::Align::Min)),
@@ -267,7 +268,7 @@ impl Stage {
                     _ => (),
                 }
                 if details.drill.shows_row() || details.drill.spot().is_some() {
-                    let back_r = ui.button("← Back");
+                    let back_r = crate::forms::parts::compact(ui, draw.theme, "← Back", true);
                     a11y::button(&back_r, "Back");
                     if back_r.clicked() {
                         draw.out.push(Msg::DetailsBack)
@@ -430,7 +431,7 @@ impl Stage {
                                             RichText::new(
                                                 "No timeline yet. A session's agent records the plan and progress of its work here as it goes.",
                                             )
-                                            .size(12.)
+                                            .size(13.).line_height(Some(20.8))
                                             .color(draw.theme.var("--text-3")),
                                         );
                                     });
@@ -445,7 +446,7 @@ impl Stage {
                                         ("Commit", Key::Commit),
                                         ("Diff", Key::OpenDiff),
                                     ] {
-                                        let name=if matches!(k,Key::Stage) {"Stage / unstage"} else {label}; let r = ui.button(RichText::new(label).size(12.)).on_hover_text(name);
+                                        let name=if matches!(k,Key::Stage) {"Stage / unstage"} else {label}; let r = crate::forms::parts::compact(ui, draw.theme, label, true).on_hover_text(name);
                                         a11y::button(&r, name);
                                         if r.clicked() {
                                             draw.out.push(Msg::DetailsKey(k))
@@ -484,13 +485,13 @@ impl Stage {
                                 } else if shown.worktree.is_none() {
                                     ui.label(
                                         RichText::new("Open a worktree to see it here")
-                                            .size(12.)
+                                            .size(13.).line_height(Some(20.8))
                                             .color(draw.theme.var("--text-3")),
                                     );
                                 } else if outside_git {
                                     ui.label(
                                         RichText::new("Not a Git repository")
-                                            .size(12.)
+                                            .size(13.).line_height(Some(20.8))
                                             .color(draw.theme.var("--text-3")),
                                     );
                                 }
@@ -558,7 +559,7 @@ impl Stage {
                         if !skip_rows {
                             rows::part(ui, draw, p, selected, follow, now);
                         }
-                        ui.add_space(6.);
+                        ui.add_space(10.);
                     }
                 }
                 if matches!(scroll, Some(Scroll::Bottom)) {
@@ -724,15 +725,15 @@ fn sheet(ui: &mut Ui, draw: &mut Draw<'_>, tab: &d::DetailsTab, on: bool) -> egu
 fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
     let (rect, r) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.), egui::Sense::hover());
-    let ink = draw.theme.var("--text");
-    let font = crate::theme::bold(15.);
+    let ink = draw.theme.var("--text-2");
+    let font = egui::FontId::proportional(12.);
     (draw.pictures.emoji).line(
         ui.painter(),
-        rect.left_center(),
+        rect.left_center() + egui::vec2(8., 0.),
         name,
         font,
         ink,
-        rect.width(),
+        (rect.width() - 16.).max(0.),
     );
     r.on_hover_text(name);
 }

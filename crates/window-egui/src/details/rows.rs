@@ -14,8 +14,8 @@ use tsumugi_model::{
     timeline::{Status, rollup::Standing},
 };
 
-const LINE: f32 = 26.;
-const KEY: f32 = 92.;
+const LINE: f32 = 28.;
+const KEY: f32 = 88.;
 
 /// One row, from the left: its place in what holds it, a mark, a name, a chip
 /// and what is told of it.
@@ -48,7 +48,7 @@ impl Line {
             egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &self.name)
         });
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        if selected || r.hovered() {
+        if selected || r.hovered() || r.has_focus() {
             let ground = if selected { "--select" } else { "--raised" };
             painter.rect_filled(rect, 6., theme.var(ground));
         }
@@ -56,14 +56,17 @@ impl Line {
         let quiet = theme.var("--text-3");
         let small = FontId::proportional(11.);
         let mut x = rect.left() + 8. + 16. * self.depth as f32;
-        let mark = Rect::from_center_size(pos2(x + 7., y).round(), vec2(14., 14.));
+        let heading =
+            matches!(self.icon, Some((Icon::ChevronRight | Icon::ChevronDown, _))) && self.quiet;
+        let side = if heading { 12. } else { 13. };
+        let mark = Rect::from_center_size(pos2(x + 6.5, y).round(), vec2(side, side));
         if let Some(portrait) = &self.portrait {
             draw.pictures
                 .portrait(ui, draw.state, portrait, theme, mark.expand(1.));
-            x += 22.;
+            x += 21.;
         } else if let Some((icon, ink)) = self.icon {
             draw.pictures.icon(ui, icon, mark, ink);
-            x += 22.;
+            x += 21.;
         }
         for (letter, ink) in &self.letters {
             let at = pos2(x, y);
@@ -81,7 +84,7 @@ impl Line {
         }
         let mut right = rect.right() - 8.;
         if !self.tag.is_empty() {
-            let room = (rect.width() * 0.45).max(24.);
+            let room = (rect.width() * 0.40).max(24.);
             let ink = self.tag_ink.unwrap_or(quiet);
             let tag = theme::line(&painter, &self.tag, small.clone(), ink, room);
             right -= tag.size().x;
@@ -91,23 +94,32 @@ impl Line {
         if let Some(badge) = &self.badge {
             let room = rect.width() * 0.28;
             let chip = theme::line(&painter, badge, small, theme.var("--text-2"), room);
-            right -= chip.size().x + 12.;
-            let at = Rect::from_min_size(
-                pos2(right, y - chip.size().y / 2. - 1.),
-                chip.size() + vec2(10., 2.),
-            );
-            let edge = theme.var("--line-strong");
+            let before = matches!(self.icon, Some((Icon::GitCommit, _)));
+            let left = if before {
+                x
+            } else {
+                right - chip.size().x - 12.
+            };
+            let at = Rect::from_min_size(pos2(left, y - 10.), vec2(chip.size().x + 12., 20.));
+            let edge = theme.var("--line");
             painter.rect_stroke(at, 4., (1., edge), egui::StrokeKind::Inside);
-            painter.galley(at.min + vec2(5., 1.), chip, quiet);
-            right -= 6.;
+            painter.galley(pos2(left + 6., y - tail(&chip)), chip, quiet);
+            if before {
+                x = at.right() + 8.;
+            } else {
+                right = left - 8.;
+            }
         }
-        let ink = match (self.quiet, selected) {
-            (true, false) => quiet,
+        let ink = match self.icon {
+            _ if heading => theme.var("--text-2"),
+            Some((Icon::Loader | Icon::AlertTriangle, ink)) if self.strong => ink,
+            _ if self.quiet && !selected => quiet,
             _ => theme.var("--text"),
         };
         let font = match (self.strong, self.mono) {
             (true, _) => theme::bold(13.),
             (_, true) => FontId::monospace(12.),
+            _ if heading => FontId::proportional(12.),
             _ => FontId::proportional(13.),
         };
         let left = pos2(x, y);
@@ -154,11 +166,13 @@ pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note
         let label = egui::RichText::new(key)
             .size(12.)
             .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, 18.), |ui| {
-            ui.set_min_width(KEY);
+        ui.allocate_ui(vec2(KEY, 21.), |ui| {
+            ui.set_width(KEY);
             ui.add(egui::Label::new(label).truncate());
         });
+        ui.add_space(8.);
         let value_text = egui::RichText::new(value)
+            .line_height(Some(20.8))
             .size(13.)
             .color(theme.var("--text"));
         let r = ui.add(egui::Label::new(value_text).wrap().selectable(true));
@@ -187,16 +201,16 @@ pub fn fact_badge(
         let label = egui::RichText::new(key)
             .size(12.)
             .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, 18.), |ui| {
-            ui.set_min_width(KEY);
+        ui.allocate_ui(vec2(KEY, 21.), |ui| {
+            ui.set_width(KEY);
             ui.add(egui::Label::new(label).truncate());
         });
+        ui.add_space(8.);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
             super::panels::state_badge(ui, theme, value, tone);
             if can_dismiss {
-                let r = ui
-                    .add(egui::Button::new(egui::RichText::new("Dismiss").size(11.5)))
+                let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
                     .on_hover_text("Dismiss reply wait");
                 crate::a11y::button(&r, "Dismiss reply wait");
                 if r.clicked() {
@@ -206,7 +220,7 @@ pub fn fact_badge(
             if let Some(note) = note {
                 ui.label(
                     egui::RichText::new(note)
-                        .size(11.5)
+                        .size(12.)
                         .color(theme.var("--text-3")),
                 );
             }
@@ -486,13 +500,13 @@ pub fn part(
                 at,
                 Line {
                     icon: Some((icon, draw.theme.var("--text-3"))),
-                    name,
                     quiet: true,
-                    tag: if *folded {
+                    tag: if *folded && name == group.title() {
                         count.to_string()
                     } else {
                         String::new()
                     },
+                    name,
                     ..Line::default()
                 },
             ));
@@ -543,7 +557,7 @@ pub fn part(
     lines.sort_by_key(|(at, _)| *at);
     let mut lines = lines.into_iter().peekable();
     let mut facts = facts.into_iter().peekable();
-    ui.spacing_mut().item_spacing.y = 1.;
+    ui.spacing_mut().item_spacing.y = 2.;
     loop {
         match (lines.peek(), facts.peek()) {
             (line, Some((at, _))) if line.is_none_or(|(l, _)| l > at) => {
@@ -581,14 +595,19 @@ pub fn part(
                             for (label, key) in
                                 [("Continue", d::Key::Resume), ("Abort", d::Key::Abort)]
                             {
-                                let br = ui.button(label);
+                                let br = crate::forms::parts::compact(ui, draw.theme, label, true);
                                 crate::a11y::button(&br, label);
                                 if br.clicked() {
                                     draw.out.push(Msg::DetailsKey(key));
                                 }
                             }
                             if op.conflicts > 0 {
-                                let br = ui.button("Resolve with agent");
+                                let br = crate::forms::parts::compact(
+                                    ui,
+                                    draw.theme,
+                                    "Resolve with agent",
+                                    true,
+                                );
                                 crate::a11y::button(&br, "Resolve conflicts with agent");
                                 if br.clicked() {
                                     draw.out.push(Msg::DetailsKey(d::Key::Resolve));
