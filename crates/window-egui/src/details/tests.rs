@@ -87,3 +87,19 @@ fn login_refreshes_after_one_minute() {
     assert!(!extras::stale(at, at + Duration::from_secs(59)));
     assert!(extras::stale(at, at + Duration::from_secs(60)));
 }
+
+#[test]
+fn readiness_summary_uses_the_same_marks_as_the_checks() {
+    use d::CheckTone::*;
+    use tsumugi_core::icons::Icon;
+    assert!(matches!(
+        panels::check_mark(Warning),
+        (Icon::AlertTriangle, "--wait")
+    ));
+    assert!(matches!(panels::check_mark(Blocker), (Icon::X, "--fail")));
+    assert!(matches!(panels::check_mark(Okay), (Icon::Check, "--done")));
+    assert!(matches!(
+        panels::check_mark(Pending),
+        (Icon::Loader, "--run")
+    ));
+}
