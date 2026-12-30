@@ -8,6 +8,16 @@ import org.junit.Test
 
 class QueuedMessagesTest {
     @Test
+    fun editing_preserves_the_live_draft_and_its_images() {
+        val key = SessionKey("machine", "a")
+        val one = DraftImage("image/png", byteArrayOf(1))
+        val two = DraftImage("image/png", byteArrayOf(2))
+        val drafts = Drafts().edit(key, "draft").attach(key, one).fromQueue(key, "next", listOf(two))
+        assertEquals("draft\n\nnext", drafts[key].text)
+        assertEquals(listOf(one, two), drafts[key].images)
+    }
+
+    @Test
     fun success_removes_the_entry_and_only_obsolete_failures_are_swept() {
         val key = SessionKey("machine", "a")
         val sending = QueueSends().sending(key)

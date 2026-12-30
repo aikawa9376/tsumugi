@@ -780,6 +780,38 @@ mod tests {
     }
 
     #[test]
+    fn taking_one_queued_prompt_survives_reload_and_excludes_delivery() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        let id = q.ids("a")[1];
+        q.waiting.get_mut("a").unwrap().prompts[1].images.push("a.png".into());
+        assert!(q.claim("a"));
+        assert!(q.withdraw("a", id).is_err());
+        q.release("a");
+        q.cut("a", id).unwrap();
+        assert!(q.withdraw("a", id).is_err());
+        q.finish("a", false);
+        let taken = q.withdraw("a", id).unwrap();
+        assert_eq!(taken.text, "two");
+        assert_eq!(taken.images, [PathBuf::from("a.png")]);
+        let mut loaded = Queues::open(dir.path());
+        assert!(loaded.withdraw("a", id).unwrap_err().contains("already sent"));
+        assert_eq!(texts(loaded.take_batch("a").unwrap()), ["one", "three"]);
+    }
+
+    #[test]
+    fn taking_a_queued_prompt_restores_its_position_on_save_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        let ids = q.ids("a");
+        q.path = dir.path().to_owned();
+        assert!(q.withdraw("a", ids[1]).is_err());
+        assert_eq!(q.ids("a"), ids);
+        assert_eq!(Queues::open(dir.path()).ids("a"), ids);
+        assert!(q.claim("a"));
+    }
+
+    #[test]
     fn side_chat_claim_excludes_delivery_and_restores_the_same_position_on_refusal() {
         let dir = tempfile::tempdir().unwrap();
         let mut q = queues(dir.path(), &["one", "two", "three"]);

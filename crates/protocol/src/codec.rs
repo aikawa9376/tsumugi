@@ -2612,6 +2612,14 @@ mod tests {
     }
 
     #[test]
+    fn taking_a_queued_message_round_trips() {
+        let ask = crate::Ask::TakeQueued { session: "a".into(), item: 42 };
+        assert!(ask.mutates());
+        round_trips(ask);
+        round_trips(crate::Answer::QueuedTaken { text: "draft".into(), images: vec!["a.png".into()] });
+    }
+
+    #[test]
     fn sending_the_queue_now_names_its_session_and_round_trips() {
         let ask = crate::Ask::SendQueuedNow {
             session: "a".into(),
