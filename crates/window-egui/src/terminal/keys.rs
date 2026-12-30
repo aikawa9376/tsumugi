@@ -205,9 +205,18 @@ pub(super) fn clipboard(k: egui::Key, m: egui::Modifiers, terminal: bool) -> Opt
     }
 }
 
+/// Whether something open over the window has the clipboard's keys in place
+/// of the prompt or the terminal that had the focus before it.
+fn covered(view: &tsumugi_core::state::ViewState) -> bool {
+    use tsumugi_core::overlay::{holding, takes_text_away};
+    takes_text_away(&holding(&view.overlays, &view.picker, &view.chrome))
+}
+
 pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, editing: bool) {
-    let terminal = state.view.floating.focused
-        || crate::conversation::types(state)
+    let picking = state.view.picker.open.is_some();
+    let prompt = crate::conversation::types(state) && !covered(&state.view);
+    let terminal = prompt
+        || state.view.floating.focused && !covered(&state.view)
         || !editing
             && state.view.content.focus == Area::Console
             && target(&state.view).is_some()
@@ -229,13 +238,13 @@ pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, ed
             return true;
         };
         match clipboard(*key, *modifiers, terminal) {
+            // Closes the picker, as the keymap has it.
+            Some(Clipboard::Copy) if picking && modifiers.ctrl && !modifiers.shift => {}
             Some(Clipboard::Copy) => *e = Event::Copy,
             Some(Clipboard::Cut) => *e = Event::Cut,
             Some(Clipboard::Paste) => {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
-                if crate::conversation::types(state)
-                    && crate::conversation::attachments::paste(ctx, state)
-                {
+                if prompt && crate::conversation::attachments::paste(ctx, state) {
                     return false;
                 }
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
@@ -245,4 +254,23 @@ pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, ed
         }
         true
     });
+}
+
+#[test]
+fn the_picker_takes_the_clipboard_s_keys_from_the_prompt_behind_it() {
+    let mut state = State::default();
+    assert!(!covered(&state.view));
+    state.view.picker.open = Some(tsumugi_core::picker::Picking::Go(Default::default()));
+    assert!(covered(&state.view));
+    let pressed = |key| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::CTRL,
+    };
+    let mut events = vec![pressed(egui::Key::V), pressed(egui::Key::C)];
+    shortcuts(&egui::Context::default(), &state, &mut events, false);
+    // The first pastes; the second still closes the picker.
+    assert_eq!(events, [pressed(egui::Key::C)]);
 }
