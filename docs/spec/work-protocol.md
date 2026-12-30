@@ -692,6 +692,11 @@ name.
   `skills` is every skill; an empty `places` is, for an `update`, every place,
   and else every profile whose agent's state folder exists.
 - `SearchSkills { query }` answers `Answer::SkillSearch { results }`.
+- `CheckSkillUpdate { place, name }`, from version 101, answers
+  `Answer::ExternalSkill { skill }` with a `Proposal` whose `token.update` tells
+  the installed commit, whether the copy was edited and which files change.
+  `InstallExternalSkill` with that token replaces the skill and answers where
+  the `backup` is.
 - `ResolveExternalSkill { source, skill, reference, name, target }` answers
   `Answer::ExternalSkill { skill }`, which is `Proposal` or `Choose`. It writes
   nothing.
