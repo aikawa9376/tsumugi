@@ -3,6 +3,18 @@
 
 use tsumugi_core::fonts::{equal_widths, monospace_families};
 
+/// The fonts a console takes what its own font lacks from, in turn, before any
+/// other. The renderer keeps some sixty of those installed, by the system's
+/// order, and where more are the emoji's own is dropped: emoji stay blank.
+/// Those before it draw as text what is no emoji unless asked for as one.
+pub const CONSOLE_FALLBACKS: &[&str] = &[
+    "Noto Sans Mono CJK JP",
+    "Adwaita Mono",
+    "Noto Sans Symbols",
+    "Noto Sans Symbols 2",
+    "Noto Color Emoji",
+];
+
 /// The monospace families installed on this machine, as the system names
 /// them. Reads every font the system has, so it is slow enough to keep off
 /// the window's thread.

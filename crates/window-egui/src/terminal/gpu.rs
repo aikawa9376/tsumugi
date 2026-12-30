@@ -73,6 +73,10 @@ impl Display {
             RendererConfig {
                 font_family: (!family.is_empty()).then(|| family.to_owned()),
                 font_size_physical_px: Some(font),
+                font_fallbacks: tsumugi_window_shared::installed_fonts::CONSOLE_FALLBACKS
+                    .iter()
+                    .map(|family| felis_render_wgpu::FaceSpec::named(*family))
+                    .collect(),
                 ..Default::default()
             },
         )
