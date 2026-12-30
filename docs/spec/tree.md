@@ -725,7 +725,9 @@ the tab shown.
 `Ctrl+Shift+F` turns the picker into a [file tree](#file-trees) for a directory the
 list does not offer. It shows the directories under the home directory of the work machine it
 browses, under each ghq root and under each folder the settings list, side by side, and
-choosing one with the filer's open key starts a session there. `Ctrl+Shift+F` goes back to the list, and
+choosing one with the filer's open key starts a session there. In the egui window,
+a click selects a folder, its icon toggles it, and a double-click chooses it.
+`Ctrl+Shift+F` goes back to the list, and
 the filer's keys come before those over the window.
 
 Instead of choosing a row, in the list or the file tree, `Ctrl+s` opens a
