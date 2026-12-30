@@ -5,10 +5,70 @@ use eframe::egui::{Event, ImeEvent, Key, Modifiers};
 #[derive(Default)]
 pub struct Input {
     composing: bool,
+    tabbed: bool,
     ended: Option<Instant>,
 }
 
 impl Input {
+    fn review_key(
+        &mut self,
+        map: &tsumugi_core::keymap::Keymap,
+        context: tsumugi_core::keymap::Context,
+        code: Key,
+        modifiers: Modifiers,
+        focused: bool,
+    ) -> bool {
+        use tsumugi_core::keymap::{Context, Step};
+        self.tabbed = match code {
+            Key::Tab if modifiers == Modifiers::NONE || modifiers == Modifiers::SHIFT => matches!(
+                map.resolve(&[context, Context::Global], &[], &key(code, modifiers)),
+                Step::Nothing
+            ),
+            Key::Enter | Key::Space if modifiers == Modifiers::NONE => self.tabbed && focused,
+            _ => false,
+        };
+        self.tabbed
+    }
+
+    pub fn review_control(
+        &mut self,
+        view: &tsumugi_core::state::ViewState,
+        event: &Event,
+        ctx: &eframe::egui::Context,
+    ) -> bool {
+        use tsumugi_core::{
+            content::{Area, Tab},
+            keymap::Context,
+        };
+        let Event::Key {
+            key,
+            modifiers,
+            pressed: true,
+            ..
+        } = event
+        else {
+            if matches!(event, Event::PointerButton { pressed: true, .. }) {
+                self.tabbed = false;
+            }
+            return false;
+        };
+        let context = match (view.content.focus, view.content.active()) {
+            (Area::Console, Some(Tab::Diff { .. })) => Context::Viewer,
+            (Area::Console, Some(Tab::GitHub { .. })) => Context::GitHub,
+            _ => {
+                self.tabbed = false;
+                return false;
+            }
+        };
+        self.review_key(
+            &view.chrome.keymap,
+            context,
+            *key,
+            *modifiers,
+            ctx.memory(|m| m.focused().is_some()),
+        )
+    }
+
     pub fn guard(&mut self, events: &mut Vec<Event>, now: Instant) {
         // Backends can deliver the confirming key before or just after the commit.
         let mut guarded = self.composing
@@ -103,5 +163,22 @@ pub fn message(code: Key, m: Modifiers) -> tsumugi_core::msg::Msg {
     Msg::Key {
         key: key(code, m),
         probe: Box::default(),
+    }
+}
+
+#[test]
+fn tab_reaches_review_buttons_without_taking_enter_from_diff_editing() {
+    use tsumugi_core::keymap::{Context, Keymap};
+    let map = Keymap::defaults();
+    for context in [Context::Viewer, Context::GitHub] {
+        let mut input = Input::default();
+        let mut pass =
+            |key, focused| input.review_key(&map, context, key, Modifiers::NONE, focused);
+        assert!(!pass(Key::Enter, true));
+        assert!(pass(Key::Tab, false));
+        assert!(pass(Key::Enter, true));
+        assert!(pass(Key::Space, true));
+        assert!(!pass(Key::J, true));
+        assert!(!pass(Key::Enter, true));
     }
 }
