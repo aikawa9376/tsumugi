@@ -43,6 +43,7 @@ impl Card {
         lent: Held<'_>,
         single: bool,
     ) {
+        ui.spacing_mut().item_spacing.y = if single { 12. } else { 8. };
         let Held {
             change,
             edit,
@@ -281,7 +282,7 @@ fn titled(ui: &mut Ui, draw: &Draw<'_>, issue: &LocalIssue, with: impl FnOnce(&m
         }
         with(ui);
     });
-    ui.label(RichText::new(plain(&issue.title)).font(theme::bold(17.)));
+    ui.label(RichText::new(plain(&issue.title)).font(theme::bold(14.)));
 }
 
 fn heading(ui: &mut Ui, draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
@@ -290,16 +291,25 @@ fn heading(ui: &mut Ui, draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue
     let stands = known(draw, env, issue).into_iter().next();
     titled(ui, draw, issue, |ui| {
         let ink = theme.tone(status.tone);
-        eframe::egui::Frame::new()
-            .fill(ink.gamma_multiply(0.14))
-            .corner_radius(4.)
-            .inner_margin(eframe::egui::Margin::symmetric(5, 2))
-            .show(ui, |ui| ui.colored_label(ink, status.display()));
+        let label = RichText::new(status.display()).size(11.).color(ink);
+        if status.tone.class() == "run" {
+            eframe::egui::Frame::NONE
+                .fill(theme.var("--run-tint"))
+                .corner_radius(10.)
+                .inner_margin(eframe::egui::Margin::symmetric(8, 1))
+                .show(ui, |ui| ui.label(label));
+        } else {
+            ui.label(label);
+        }
         if let Some(since) = stands.and_then(|fact| fact.note) {
             ui.colored_label(theme.quiet, since);
         }
         let ink = theme.tone(tone::priority(issue.priority));
-        ui.colored_label(ink, priority_label(issue.priority));
+        ui.label(
+            RichText::new(priority_label(issue.priority))
+                .size(11.)
+                .color(ink),
+        );
     });
 }
 
@@ -482,13 +492,13 @@ impl Overview {
             } else {
                 "Retry"
             };
-            ui.collapsing(label, |ui| {
+            if super::expanded(ui, draw, issue, label) {
                 let picks = self
                     .card
                     .picks
                     .get_or_insert_with(|| start::Picks::of(issue));
                 picks.show(ui, draw, env, issue, &mut self.change, &mut false);
-            });
+            }
         }
         self.change.pending.status(ui, theme);
         for dependency in &overview.after {

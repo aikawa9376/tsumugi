@@ -177,6 +177,7 @@ impl List {
             editing,
         } = held;
         let edited = listed.sheet.editing.as_deref();
+        ui.spacing_mut().item_spacing.y = 8.;
         for issue in rows {
             let current = Some(&issue.id) == self.cursor.as_ref();
             self.row(ui, draw, listed, issue, current);
@@ -196,7 +197,8 @@ impl List {
 
     fn filters(&mut self, ui: &mut Ui, draw: &Draw<'_>, editing: &mut bool) {
         let theme = draw.theme;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6., 6.);
             let find = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .hint_text("Find by words or #number")
@@ -222,7 +224,8 @@ impl List {
             return;
         };
         let count = self.selection.ordered(group, &list.rows).len();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6., 6.);
             parts::note(ui, theme, &format!("{count} selected"));
             if parts::button(ui, theme, parts::Weight::Plain, "Select all", true) {
                 self.selection.select_all(group, &list.rows);
@@ -249,7 +252,7 @@ impl List {
         current: bool,
     ) {
         let width = ui.available_width();
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 40.), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 66.), Sense::click());
         if current && std::mem::take(&mut self.reveal) {
             r.scroll_to_me(None);
         }
@@ -260,8 +263,7 @@ impl List {
             let label = format!("Issue {named} {}", issue.title);
             egui::WidgetInfo::selected(egui::Role::Button, true, current, label)
         });
-        let mark =
-            egui::Rect::from_center_size(pos2(rect.left() + 14., rect.center().y), vec2(14., 14.));
+        let (mark, rect) = issue_rects(rect);
         let checkbox = ui.interact(mark.expand(4.), r.id.with("select"), Sense::click());
         checkbox.widget_info(|| {
             let label = format!("Select issue {named}");
@@ -279,13 +281,28 @@ impl List {
         }
         let theme = draw.theme;
         let painter = ui.painter();
-        if current || r.hovered() {
-            painter.rect_filled(rect, 6., theme.var("--select"));
+        if r.hovered() {
+            painter.rect_filled(rect, 6., theme.var("--raised"));
         }
+        let edge = if r.has_focus() {
+            theme.accent
+        } else if current {
+            theme.var("--focus-border")
+        } else {
+            theme.var("--line-strong")
+        };
+        painter.rect_stroke(rect, 6., (1., edge), egui::StrokeKind::Inside);
         painter.rect_stroke(
             mark,
             3.,
-            (1., theme.var("--line-strong")),
+            (
+                1.,
+                if checkbox.has_focus() {
+                    theme.accent
+                } else {
+                    theme.var("--line-strong")
+                },
+            ),
             egui::StrokeKind::Inside,
         );
         if checked {
@@ -293,27 +310,42 @@ impl List {
         }
         let work = draw.state.view.hosts.work(listed.env);
         let status = tone::issue_status(issue, work);
-        let state = painter.layout_no_wrap(
-            status.display(),
-            FontId::proportional(12.),
-            theme.tone(status.tone),
-        );
-        let left = rect.left() + 30.;
-        let right = rect.right() - 8. - state.size().x;
-        let title = if named.is_empty() {
-            issue.title.clone()
-        } else {
-            format!("{named}  {}", issue.title)
-        };
+        let ink = theme.tone(status.tone);
+        let running = status.tone.class() == "run";
+        let state = painter.layout_no_wrap(status.display(), FontId::proportional(11.), ink);
+        let y = rect.top() + 22.;
+        let right = rect.right() - 12. - state.size().x - if running { 8. } else { 0. };
+        if running {
+            let pill = egui::Rect::from_min_size(
+                pos2(right - 21., y - 10.),
+                vec2(state.size().x + 29., 20.),
+            );
+            painter.rect_filled(pill, 10., theme.var("--run-tint"));
+            painter.circle_filled(pos2(right - 9.5, y), 3.5, ink);
+        }
+        painter.galley(pos2(right, y - state.size().y / 2.), state, ink);
+        let left = rect.left() + 12.;
+        let mut x = left;
+        if !named.is_empty() {
+            x = painter
+                .text(
+                    pos2(left, y),
+                    egui::Align2::LEFT_CENTER,
+                    named,
+                    FontId::proportional(13.),
+                    theme.var("--text-3"),
+                )
+                .right()
+                + 8.;
+        }
         let title = theme::line(
             painter,
-            &crate::emoji::plain(&title),
+            &crate::emoji::plain(&issue.title),
             theme::bold(13.),
             theme.var("--text"),
-            (right - left - 10.).max(1.),
+            right - x - if running { 29. } else { 8. },
         );
-        painter.galley(pos2(left, rect.top() + 4.), title, theme.var("--text"));
-        painter.galley(pos2(right, rect.top() + 5.), state, theme.tone(status.tone));
+        painter.galley(pos2(x, y - title.size().y / 2.), title, theme.var("--text"));
         let mut about = Vec::new();
         if !issue.priority.is_normal() {
             about.push(format!("{} priority", issue.priority.word()));
@@ -330,12 +362,18 @@ impl List {
         let about = theme::line(
             painter,
             &about.join(" · "),
-            FontId::proportional(11.),
+            FontId::monospace(11.),
             theme.var("--text-3"),
-            (rect.right() - left - 8.).max(1.),
+            (rect.right() - left - 12.).max(1.),
         );
-        painter.galley(pos2(left, rect.top() + 22.), about, theme.var("--text-3"));
+        painter.galley(pos2(left, rect.top() + 39.), about, theme.var("--text-3"));
     }
+}
+
+fn issue_rects(row: egui::Rect) -> (egui::Rect, egui::Rect) {
+    let mark = egui::Rect::from_min_size(row.min + vec2(0., 16.), vec2(14., 14.));
+    let card = egui::Rect::from_min_max(pos2(mark.right() + 8., row.top()), row.max);
+    (mark, card)
 }
 
 #[cfg(test)]

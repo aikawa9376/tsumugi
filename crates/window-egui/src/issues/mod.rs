@@ -368,3 +368,52 @@ impl Part for Stage {
         }
     }
 }
+
+fn disclosure(ui: &mut Ui, draw: &mut Draw<'_>, label: &str, open: bool) -> egui::Response {
+    use tsumugi_core::icons::Icon;
+    let theme = draw.theme;
+    let width = if label.is_empty() {
+        18.
+    } else {
+        ui.available_width()
+    };
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 28.), egui::Sense::click());
+    if r.hovered() || r.has_focus() {
+        ui.painter().rect_filled(rect, 6., theme.var("--raised"));
+    }
+    let icon = if open {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    let ink = theme.var("--text-2");
+    let mark = egui::Rect::from_center_size(
+        rect.left_center() + egui::vec2(9., 0.),
+        egui::vec2(12., 12.),
+    );
+    draw.pictures.icon(ui, icon, mark, ink);
+    if !label.is_empty() {
+        ui.painter().text(
+            rect.left_center() + egui::vec2(23., 0.),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(12.),
+            ink,
+        );
+        crate::a11y::toggle(&r, open, label);
+    }
+    r
+}
+
+fn expanded(ui: &mut Ui, draw: &mut Draw<'_>, issue: &LocalIssue, label: &str) -> bool {
+    let id = ui.make_persistent_id(("issue-fold", &issue.id, label));
+    let mut open = ui
+        .ctx()
+        .data(|data| data.get_temp::<bool>(id))
+        .unwrap_or(false);
+    if disclosure(ui, draw, label, open).clicked() {
+        open = !open;
+        ui.ctx().data_mut(|data| data.insert_temp(id, open));
+    }
+    open
+}

@@ -796,14 +796,19 @@ pub(super) fn readiness_rows(
                 );
             });
             let id = ui.make_persistent_id(("readiness", environment, worktree));
-            let mut folded = ui.ctx().data(|data|data.get_temp::<bool>(id)).unwrap_or(false);
+            let mut folded = ui
+                .ctx()
+                .data(|data| data.get_temp::<bool>(id))
+                .unwrap_or(false);
             let response = summary.response.interact(Sense::click());
-            a11y::toggle(&response,!folded,&title);
-            if response.clicked(){
+            a11y::toggle(&response, !folded, &title);
+            if response.clicked() {
                 folded = !folded;
-                ui.ctx().data_mut(|data|data.insert_temp(id,folded));
+                ui.ctx().data_mut(|data| data.insert_temp(id, folded));
             }
-            if folded { return; }
+            if folded {
+                return;
+            }
             ui.add_space(4.);
             for row in report.rows {
                 let msg = match row.action {

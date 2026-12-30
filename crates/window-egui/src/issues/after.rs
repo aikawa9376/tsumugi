@@ -96,11 +96,7 @@ impl After {
             };
             let path = vec![issue.id.clone()];
             let count = predecessors::rows(listed.all, &issue.id, side, &path).len();
-            let caret = if *open { "▾" } else { "▸" };
-            if ui
-                .selectable_label(false, format!("{caret} {label} ({count})"))
-                .clicked()
-            {
+            if super::disclosure(ui, draw, &format!("{label} ({count})"), *open).clicked() {
                 *open = !*open;
             }
             if !*open {
@@ -138,12 +134,12 @@ fn tree(
         ui.horizontal(|ui| {
             ui.add_space(14. * path.len() as f32);
             if expandable {
-                let caret = if open { "▾" } else { "▸" };
-                let toggle = ui.selectable_label(false, caret).on_hover_text(if open {
+                let toggle = super::disclosure(ui, draw, "", open).on_hover_text(if open {
                     "Hide what hangs from it"
                 } else {
                     "Show what hangs from it"
                 });
+                crate::a11y::toggle(&toggle, open, &row.title);
                 if toggle.clicked() && !opened.remove(&key) {
                     opened.insert(key.clone());
                 }
@@ -284,7 +280,12 @@ impl Editing {
             ui.horizontal(|ui| {
                 let title = format!("{}{}", tag(candidate.number), plain(&candidate.title));
                 if ui
-                    .add_enabled(!busy, eframe::egui::Button::new(title))
+                    .add_enabled(
+                        !busy,
+                        eframe::egui::Label::new(eframe::egui::RichText::new(title).size(13.))
+                            .wrap()
+                            .sense(eframe::egui::Sense::click()),
+                    )
                     .clicked()
                 {
                     added = Some(candidate.id.clone());

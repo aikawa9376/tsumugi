@@ -191,6 +191,7 @@ impl Bulk {
     fn body(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, selection: &mut Selection) -> bool {
         let state = draw.state;
         let theme = draw.theme;
+        ui.spacing_mut().item_spacing.y = 12.;
         let machine = state.name(&self.group.environment);
         let plain = parts::Weight::Plain;
         let mut next = None;
@@ -200,27 +201,34 @@ impl Bulk {
                 ui.label(format!("{} selected on {machine}", self.rows.len()));
                 let tags = numbers(&self.rows);
                 let numbered = !tags.is_empty();
-                if parts::button(ui, theme, plain, "Ask a bot…", numbered) {
-                    next = Some(Screen::Bot { error: None });
-                }
-                if parts::button(ui, theme, plain, "Copy numbers", numbered) {
-                    ui.ctx().copy_text(tags.clone());
-                    draw.out.push(Msg::Notice(format!("Copied {tags}")));
-                    over = true;
-                }
                 let mut preview = None;
-                if parts::button(ui, theme, plain, "Hide…", true) {
-                    preview = Some(Action::Hide);
-                }
-                if parts::button(ui, theme, plain, "Change priority…", true) {
-                    next = Some(Screen::Priority);
-                }
-                if parts::button(ui, theme, plain, "Mark done…", true) {
-                    preview = Some(Action::Done);
-                }
-                if parts::button(ui, theme, plain, "Close issues…", true) {
-                    preview = Some(Action::Close);
-                }
+                egui::Grid::new("issue-bulk-menu")
+                    .num_columns(2)
+                    .spacing(vec2(8., 8.))
+                    .show(ui, |ui| {
+                        if parts::button(ui, theme, plain, "Ask a bot…", numbered) {
+                            next = Some(Screen::Bot { error: None });
+                        }
+                        if parts::button(ui, theme, plain, "Copy numbers", numbered) {
+                            ui.ctx().copy_text(tags.clone());
+                            draw.out.push(Msg::Notice(format!("Copied {tags}")));
+                            over = true;
+                        }
+                        ui.end_row();
+                        if parts::button(ui, theme, plain, "Hide…", true) {
+                            preview = Some(Action::Hide);
+                        }
+                        if parts::button(ui, theme, plain, "Change priority…", true) {
+                            next = Some(Screen::Priority);
+                        }
+                        ui.end_row();
+                        if parts::button(ui, theme, plain, "Mark done…", true) {
+                            preview = Some(Action::Done);
+                        }
+                        if parts::button(ui, theme, plain, "Close issues…", true) {
+                            preview = Some(Action::Close);
+                        }
+                    });
                 if let Some(action) = preview {
                     next = Some(self.preview(draw, action));
                 }
