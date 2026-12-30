@@ -340,7 +340,7 @@ private fun OptionCheckbox(number: Int, option: QuestionOption, picked: Boolean,
 
 @Composable
 private fun RowScope.OptionText(option: QuestionOption) {
-    Column(Modifier.weight(1f)) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
         Text(option.label, style = MaterialTheme.typography.labelLarge)
         if (option.about.isNotEmpty()) {
             Text(
@@ -385,7 +385,7 @@ internal fun QuestionCard(questions: List<ConversationQuestion>) {
                         verticalAlignment = Alignment.Top,
                     ) {
                         OptionNumber(index + 1, isPicked)
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
                             Text(
                                 option.label, style = MaterialTheme.typography.bodyMedium,
                                 color = if (isPicked) colors.primary else colors.onSurface,

@@ -410,7 +410,7 @@ private fun GroupHeader(group: IssueGroup, enabled: Boolean, modifier: Modifier,
     val colors = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         KindTile(groupKind(group.kind))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
             Text(
                 group.name, Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -474,7 +474,7 @@ private fun IssueRow(
             }
             // Nothing is taken off by a tap meant to check a row.
             if (!selecting) {
-                IconButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onHide, enabled = connected && issue.hideable(), modifier = Modifier.size(TsumugiSpacing.touchTarget)) {
                     WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Take ${issueTag(issue) ?: issue.title} off the list")
                 }
             }

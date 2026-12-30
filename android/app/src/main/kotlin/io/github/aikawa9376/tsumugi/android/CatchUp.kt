@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilledTonalButton
@@ -381,7 +382,7 @@ internal fun CatchUpScreen(
             for (group in groups) {
                 item("project/${group.project}") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        HorizontalDivider()
+                        HorizontalDivider(Modifier.padding(top = TsumugiSpacing.sm))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (group.project != null) KindIcon(Kind.Project, 18.dp)
                             Text(group.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -422,11 +423,11 @@ internal fun CatchUpScreen(
                     ListItem(
                         modifier = modifier,
                         supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
                                 Text("${event.kind.label()} · ${catchUpTime(event.atMs.toLong())}")
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs),
                                     itemVerticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text("Then")
@@ -472,13 +473,15 @@ private fun PreviousReplyRow(reply: PreviousReply, open: () -> Unit) {
 /** The event that started a task, its pull request to open and what the bot found. */
 @Composable
 private fun TriggerRun(trigger: CatchUpTrigger, onOpen: (CatchUpDestination) -> Unit) {
-    Text("${trigger.event} · ${trigger.mode}")
-    Text(
-        trigger.url,
-        Modifier.clickable { onOpen(trigger.destination()) },
-        color = MaterialTheme.colorScheme.primary,
-    )
-    trigger.report?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
+        Text("${trigger.event} · ${trigger.mode}")
+        Text(
+            trigger.url,
+            Modifier.clickable { onOpen(trigger.destination()) },
+            color = MaterialTheme.colorScheme.primary,
+        )
+        trigger.report?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
 }
 
 /** What the core says of a session that is no longer listed when Catch Up was fetched. */

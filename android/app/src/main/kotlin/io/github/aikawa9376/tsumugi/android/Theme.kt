@@ -291,6 +291,12 @@ internal object TsumugiSpacing {
     val lg = 12.dp
     val xl = 16.dp
     val xxl = 20.dp
+    val tight = 2.dp
+    val blockGap = 10.dp
+    val cardInset = 14.dp
+    val smallControl = 32.dp
+    val compactRow = 40.dp
+    val workRow = 44.dp
     val touchTarget = 48.dp
 }
 

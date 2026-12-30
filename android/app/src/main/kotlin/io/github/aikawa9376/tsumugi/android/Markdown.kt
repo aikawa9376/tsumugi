@@ -198,11 +198,22 @@ internal fun MarkdownText(
 ) {
     val blocks = rememberMarkdown(text)
     SelectionContainer(modifier) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth()) {
             if (blocks == null) {
                 Text(text, style = style, color = color)
             } else {
-                for (block in blocks) MarkdownBlockView(block, style, color)
+                for ((index, block) in blocks.withIndex()) {
+                    if (index > 0) {
+                        val gap = when {
+                            block.kind is BlockKind.Heading -> TsumugiSpacing.xl
+                            block.kind is BlockKind.Code || blocks[index - 1].kind is BlockKind.Code -> TsumugiSpacing.lg
+                            block.indent.toInt() > 0 -> TsumugiSpacing.sm
+                            else -> TsumugiSpacing.blockGap
+                        }
+                        Spacer(Modifier.height(gap))
+                    }
+                    MarkdownBlockView(block, style, color)
+                }
             }
         }
     }
@@ -261,7 +272,6 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
                 rememberSpans(kind.spans, colors.primary, codeBackground),
                 style = heading,
                 color = color,
-                modifier = Modifier.padding(top = 4.dp),
             )
         }
         is BlockKind.Code -> CodeBlock(kind.text, kind.language, color)
