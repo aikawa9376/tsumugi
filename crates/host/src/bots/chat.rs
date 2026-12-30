@@ -390,7 +390,7 @@ pub(crate) async fn switch(
                 {
                     return Ok(Outcome::Left);
                 }
-                end(bot, &records, old, terminal, how.tidy()).await?;
+                end(watched, bot, &records, old, terminal, how.tidy()).await?;
                 Ok(Outcome::Ended)
             } else {
                 end_and_open(watched, bot, &records, old, terminal, how.tidy()).await?;
@@ -410,11 +410,12 @@ async fn end_and_open(
     terminal: Option<u128>,
     tidy: bool,
 ) -> crate::delegation::Result<super::Opened> {
-    end(bot, records, old, terminal, tidy).await?;
+    end(watched, bot, records, old, terminal, tidy).await?;
     super::open_chat(watched, bot.id.clone(), true, Some(old)).await
 }
 
 async fn end(
+    watched: &Watched,
     bot: &Bot,
     records: &[Session],
     old: SessionId,
@@ -422,6 +423,16 @@ async fn end(
     tidy: bool,
 ) -> crate::delegation::Result<()> {
     put_aside_for(bot, records, tidy).map_err(|e| Error::new(Code::Refused, e.to_string()))?;
+    if let Some(chat) = watched
+        .host()
+        .work()
+        .tree()
+        .sessions()
+        .iter()
+        .find(|s| s.delegation == Some(old))
+    {
+        watched.slack.recent.remember(chat, Instant::now());
+    }
     if let Some(terminal) = terminal
         && let Err(error) = crate::daemon::daemon().end(terminal).await
     {
