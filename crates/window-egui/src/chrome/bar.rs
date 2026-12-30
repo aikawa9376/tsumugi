@@ -136,35 +136,65 @@ fn others() -> impl Iterator<Item = &'static Action> {
 }
 
 pub fn show(ui: &mut Ui, draw: &mut Draw<'_>) {
-    let name = egui::RichText::new("Tsumugi").size(13.);
-    ui.menu_button(name, |ui| {
-        ui.set_width(WIDTH);
-        ui.spacing_mut().item_spacing.y = 0.;
-        list(ui, draw, OWN.iter());
-        rule(ui, draw);
-        ui.spacing_mut().button_padding = vec2(8., 6.);
-        for (title, parts) in GROUPS {
-            let title = egui::RichText::new(*title).size(13.);
-            ui.menu_button(title, |ui| {
-                ui.set_width(WIDTH);
-                ui.spacing_mut().item_spacing.y = 0.;
-                let room = ui.ctx().content_rect().height() - 90.;
-                egui::ScrollArea::vertical()
-                    .max_height(room)
-                    .show(ui, |ui| {
-                        for (at, part) in parts.iter().enumerate() {
-                            if at > 0 {
-                                rule(ui, draw)
+    let theme = draw.theme;
+    let label =
+        ui.painter()
+            .layout_no_wrap("Tsumugi".into(), theme::bold(12.), theme.var("--text-2"));
+    let (rect, r) = ui.allocate_exact_size(vec2(label.size().x + 30., 32.), Sense::click());
+    crate::a11y::button(&r, "Tsumugi");
+    let menu = egui::Popup::menu(&r);
+    let hot = r.hovered() || menu.is_open();
+    if hot {
+        ui.painter().rect_filled(rect, 6, theme.var("--select"));
+    }
+    if r.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            6,
+            (1., theme.var("--focus-border")),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().galley_with_override_text_color(
+        rect.left_center() - vec2(0., label.size().y / 2.),
+        label,
+        theme.var(if hot { "--text" } else { "--text-2" }),
+    );
+    draw.pictures.icon(
+        ui,
+        tsumugi_core::icons::Icon::ChevronDown,
+        Rect::from_center_size(rect.right_center() - vec2(14., 0.), vec2(12., 12.)),
+        theme.var("--text-3"),
+    );
+    menu.frame(super::sheets::frame(theme).inner_margin(4.))
+        .show(|ui| {
+            ui.set_width(WIDTH);
+            ui.spacing_mut().item_spacing.y = 0.;
+            list(ui, draw, OWN.iter());
+            rule(ui, draw);
+            ui.spacing_mut().button_padding = vec2(8., 6.);
+            for (title, parts) in GROUPS {
+                let title = egui::RichText::new(*title).size(13.);
+                ui.menu_button(title, |ui| {
+                    ui.set_width(WIDTH);
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    let room = ui.ctx().content_rect().height() - 90.;
+                    egui::ScrollArea::vertical()
+                        .max_height(room)
+                        .show(ui, |ui| {
+                            for (at, part) in parts.iter().enumerate() {
+                                if at > 0 {
+                                    rule(ui, draw)
+                                }
+                                list(ui, draw, part.iter());
                             }
-                            list(ui, draw, part.iter());
-                        }
-                    });
-            });
-        }
-        rule(ui, draw);
-        list(ui, draw, others());
-        list(ui, draw, [A::KeysHelp].iter());
-    });
+                        });
+                });
+            }
+            rule(ui, draw);
+            list(ui, draw, others());
+            list(ui, draw, [A::KeysHelp].iter());
+        });
 }
 
 fn rule(ui: &mut Ui, draw: &Draw<'_>) {

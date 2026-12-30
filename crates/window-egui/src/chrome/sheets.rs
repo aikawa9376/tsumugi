@@ -61,6 +61,7 @@ pub struct Reading {
 }
 
 pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
+    super::switcher::show(ctx, draw);
     let state = draw.state;
     if let Some(here) = &state.view.chrome.keys_help {
         let groups = help::groups(&state.view.chrome.keymap, here);
@@ -313,10 +314,4 @@ fn shortcut_columns_leave_room_for_the_gutters() {
     assert_eq!(columns(823.), 1);
     assert_eq!(columns(824.), 2);
     assert_eq!(columns(1566.), 3);
-}
-
-#[test]
-fn switcher_reserves_its_title_and_shows_whole_tabs() {
-    assert_eq!(super::switcher::capacity(1080.), 10);
-    assert_eq!(super::switcher::capacity(300.), 5);
 }

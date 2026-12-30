@@ -10,3 +10,4 @@ pub mod menu;
 pub mod picker;
 pub mod sheets;
 pub mod status_bar;
+mod switcher;
