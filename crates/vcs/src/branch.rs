@@ -403,18 +403,29 @@ pub async fn standing(path: &Path, index: &mut TotalsIndex) -> Option<Standing> 
     Some(standing)
 }
 
+/// Files written in the second the index was are read whole each time.
+const SETTLED: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Kept by the watcher for as long as it lists this worktree.
 #[derive(Default)]
-pub struct TotalsIndex(Option<(crate::RepositoryStamp, tempfile::TempDir)>);
+pub struct TotalsIndex(Option<TotalsCopy>);
+
+struct TotalsCopy {
+    stamp: crate::RepositoryStamp,
+    dir: tempfile::TempDir,
+    /// Refreshed late enough to serve until the repository changes.
+    settled: bool,
+}
 
 impl TotalsIndex {
     async fn refreshed(&mut self, path: &Path) -> Option<std::path::PathBuf> {
         let stamp = crate::repository_stamp(path)?;
-        if let Some((last, dir)) = &self.0
-            && *last == stamp
-            && dir.path().join("index").is_file()
+        if let Some(copy) = &self.0
+            && copy.settled
+            && copy.stamp == stamp
+            && copy.dir.path().join("index").is_file()
         {
-            return Some(dir.path().join("index"));
+            return Some(copy.dir.path().join("index"));
         }
         self.0 = None;
         let source = git_read(
@@ -429,6 +440,7 @@ impl TotalsIndex {
         // A newer timestamp could hide a same-size edit made at checkout time
         // from Git's racy-index check.
         let modified = original.metadata().ok()?.modified().ok()?;
+        let settled = modified.elapsed().is_ok_and(|age| age >= SETTLED);
         let mut file = std::fs::File::create(&copy).ok()?;
         std::io::copy(&mut original, &mut file).ok()?;
         file.set_modified(modified).ok()?;
@@ -455,7 +467,11 @@ impl TotalsIndex {
         if crate::repository_stamp(path).as_ref() != Some(&stamp) {
             return None;
         }
-        self.0 = Some((stamp, dir));
+        self.0 = Some(TotalsCopy {
+            stamp,
+            dir,
+            settled,
+        });
         Some(copy)
     }
 }
@@ -615,6 +631,15 @@ mod tests {
             .await
             .unwrap();
         assert!(fs::metadata(&reads).unwrap().len() > 0);
+        assert!(
+            !index.0.as_ref().unwrap().settled,
+            "the index is just written"
+        );
+        let old = std::time::SystemTime::now() - 2 * SETTLED;
+        fs::File::open(&real).unwrap().set_modified(old).unwrap();
+        refresh_totals(root, &mut standing, &mut index)
+            .await
+            .unwrap();
         fs::write(&reads, "").unwrap();
         refresh_totals(root, &mut standing, &mut index)
             .await
