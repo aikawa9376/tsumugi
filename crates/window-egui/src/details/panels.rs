@@ -366,10 +366,10 @@ pub(super) fn session_head(
     let state = draw.state;
     let shown = &details.shown;
     let Some(s) = d::shown_session(details, work.as_deref()) else {
-        if let Some(path) = &shown.worktree {
-            let home = &state.view.picker.home;
-            let text = d::directory_drawn(path, Some(home));
-            rows::fact(ui, draw, "Folder", &text);
+        let home = (shown.environment == state.hosts.environment)
+            .then_some(state.view.picker.home.as_path());
+        for fact in d::worktree_facts(details, work, home) {
+            rows::fact(ui, draw, fact.label, &fact.value);
         }
         return;
     };

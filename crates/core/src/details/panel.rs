@@ -153,7 +153,45 @@ impl Shown {
         base
     }
     fn base(&self) -> Surface {
-        self.layout.surface(self.subject())
+        let mut surface = self.layout.surface(self.subject());
+        if self.checkout_row() && self.layout.session.is_none() {
+            use Component as C;
+            surface.tabs.retain_mut(|tab| {
+                tab.components.retain_mut(|p| {
+                    if p.component == C::Running {
+                        p.folded = Some(false);
+                    }
+                    !matches!(
+                        p.component,
+                        C::Timeline
+                            | C::About
+                            | C::TurnSnapshots
+                            | C::Prompts
+                            | C::Messages
+                            | C::Subagents
+                            | C::Sessions
+                            | C::History
+                    )
+                });
+                !tab.components.is_empty()
+            });
+        }
+        surface
+    }
+
+    fn checkout_row(&self) -> bool {
+        self.subject() == Subject::Session
+            && matches!(
+                self.selected,
+                Some(Item::Workspace(..) | Item::Worktree(..))
+            )
+    }
+
+    fn tab_key(&self) -> (Subject, bool) {
+        (
+            self.subject(),
+            self.checkout_row() && self.layout.session.is_none(),
+        )
     }
 }
 
@@ -181,7 +219,7 @@ pub struct Details {
     pub nodes: HashSet<(String, String)>,
     pub shown: Shown,
     /// The tab last shown of each subject.
-    tabs: HashMap<Subject, usize>,
+    tabs: HashMap<(Subject, bool), usize>,
     /// The work and the spot the selection was last brought in line with.
     refreshed: Option<(Seq, Option<Spot>)>,
 }
@@ -442,6 +480,10 @@ pub(crate) fn follow_settings(
 pub(crate) fn follow_selected(details: &mut Details, selected: Option<&Item>) {
     let selected = selected.map(Item::own).filter(|i| {
         matches!(i, Item::GitHubItem(..))
+            || (details.sidebar_tab.is_some()
+                && details.shown.session.is_none()
+                && details.shown.worktree.is_some()
+                && matches!(i, Item::Workspace(..) | Item::Worktree(..)))
             || (details.sidebar_tab.is_some() && matches!(i, Item::LocalIssue(..) | Item::Task(..)))
     });
     if details.shown.selected.as_ref() == selected {
@@ -453,12 +495,19 @@ pub(crate) fn follow_selected(details: &mut Details, selected: Option<&Item>) {
 /// `change` made to what is shown; should the panel come to describe
 /// another subject, it leaves the tab it was on to come back to.
 pub(crate) fn retarget(details: &mut Details, change: impl FnOnce(&mut Shown)) {
-    let was = details.shown.subject();
+    let was = details.shown.tab_key();
     change(&mut details.shown);
-    let now = details.shown.subject();
+    let now = details.shown.tab_key();
     if was != now {
         details.tabs.insert(was, details.drill.tab());
-        details.drill = Drill::new(details.tabs.get(&now).copied().unwrap_or(0));
+        details.drill = Drill::new(
+            details
+                .tabs
+                .get(&now)
+                .copied()
+                .filter(|&i| i < details.shown.surface().tabs.len())
+                .unwrap_or(0),
+        );
     }
 }
 

@@ -57,6 +57,42 @@ pub(super) fn terminal_belongs(p: &Project, w: &TreeWork, t: &TerminalSession) -
         })
 }
 
+pub(super) fn checkout_rows(node: &tsumugi_model::WorktreeNode, env: &EnvironmentId) -> Vec<Entry> {
+    let row = |key, label, tag, icon, target| {
+        Entry::Overview(Box::new(OverviewRow {
+            key,
+            label,
+            tag,
+            icon,
+            target: Some(target),
+            group: Group::Running,
+            tone: "",
+            task: None,
+            report: None,
+            counts: vec![],
+        }))
+    };
+    let sessions = node.sessions.iter().filter(|s| s.rest.is_none()).map(|s| {
+        row(
+            s.id.clone(),
+            s.name.clone(),
+            s.state.word().into(),
+            Icon::Message,
+            Tab::Session(env.clone(), s.id.clone()),
+        )
+    });
+    let terminals = node.terminals.iter().filter(|t| t.running()).map(|t| {
+        row(
+            format!("terminal-{}", t.id),
+            t.name.clone(),
+            "terminal".into(),
+            Icon::Terminal2,
+            Tab::Terminal(env.clone(), t.id),
+        )
+    });
+    sessions.chain(terminals).collect()
+}
+
 pub(super) fn project_rows(
     p: &Project,
     work: &tsumugi_protocol::WorkSnapshot,

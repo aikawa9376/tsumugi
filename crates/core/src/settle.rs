@@ -1149,6 +1149,45 @@ mod tests {
     }
 
     #[test]
+    fn repository_rows_have_an_overview_without_sessions() {
+        use crate::{details, testing::worktree, tree::nav::Item};
+        for item in [
+            Item::Workspace(here(), "/r".into()),
+            Item::Worktree(here(), "/r".into()),
+        ] {
+            let run = Scenario::new()
+                .event(
+                    snapshot().listed(
+                        listed()
+                            .kept("/r")
+                            .found("/r", Some(worktree("/r", "/r", "main"))),
+                    ),
+                )
+                .send(Msg::TreeSelect(Some(item)));
+            let state = run.state();
+            let d = &state.details;
+            assert!(d.shown.session.is_none());
+            let surface = d.shown.surface();
+            assert_eq!(
+                surface
+                    .tabs
+                    .iter()
+                    .map(|t| t.title.as_str())
+                    .collect::<Vec<_>>(),
+                ["Overview", "Code", "Resources", "Status"]
+            );
+            let facts = details::worktree_facts(d, state.hosts.own_work(), None);
+            for pair in [("Repository", "r"), ("Folder", "/r"), ("Branch", "main")] {
+                assert!(
+                    facts.iter().any(|f| (f.label, f.value.as_str()) == pair),
+                    "{facts:?}"
+                );
+            }
+            assert!(details::shows(d, details::Component::Change));
+        }
+    }
+
+    #[test]
     fn project_details_follow_member_workspaces_but_leave_worktrees_alone() {
         use crate::{details::Subject, tree::nav::Item};
         let p = tsumugi_model::testing::project("p", "Shop")

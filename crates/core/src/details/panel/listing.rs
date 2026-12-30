@@ -58,18 +58,28 @@ fn all_rows(
 /// project shown.
 pub(super) fn listeners(details: &Details, work: Work<'_>) -> Vec<Entry> {
     let tree = &work.work().tree;
-    let project = (!status(details)).then(|| details.shown.project(work.work()));
+    let checkout = details.shown.checkout_row() && !status(details);
+    let project = (!status(details) && !checkout).then(|| details.shown.project(work.work()));
     let of = |belongs: &dyn Fn(&tsumugi_model::project::Project) -> bool| match project {
         Some(shown) => shown.is_some_and(belongs),
         None => true,
     };
-    let sessions = tree
-        .sessions()
+    let node = checkout.then(|| checkout_node(details, work)).flatten();
+    let sessions = if checkout {
+        node.map_or(&[][..], |n| n.sessions.as_slice())
+    } else {
+        tree.sessions()
+    };
+    let terminals = if checkout {
+        node.map_or(&[][..], |n| n.terminals.as_slice())
+    } else {
+        tree.terminals()
+    };
+    let sessions = sessions
         .iter()
         .filter(|s| of(&|p| crate::details::overview::belongs(p, tree, s)))
         .map(crate::details::PortOwner::from);
-    let terminals = tree
-        .terminals()
+    let terminals = terminals
         .iter()
         .filter(|t| t.running())
         .filter(|t| of(&|p| crate::details::overview::terminal_belongs(p, tree, t)))
@@ -216,7 +226,18 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 count: work.map_or(0, |w| w.work().agents.agents.len()),
             }];
         }
-        Component::Ports if status(details) || details.shown.project.is_some() => {
+        Component::Running if details.shown.checkout_row() => {
+            let rows = work
+                .and_then(|w| checkout_node(details, w))
+                .map(|n| crate::details::overview::checkout_rows(n, &details.shown.environment))
+                .unwrap_or_default();
+            return grouped(Group::Running, rows, &folded, opened, first(d.links_shown));
+        }
+        Component::Ports
+            if status(details)
+                || details.shown.project.is_some()
+                || details.shown.checkout_row() =>
+        {
             let rows = work.map(|w| listeners(details, w)).unwrap_or_default();
             return grouped(Group::Ports, rows, &folded, opened, first(d.links_shown));
         }
@@ -642,4 +663,53 @@ fn history(details: &Details, work: Option<Work<'_>>) -> Vec<PastRow> {
             PastRow::new(p.clone(), held)
         })
         .collect()
+}
+
+fn checkout_node<'a>(details: &Details, work: Work<'a>) -> Option<&'a tsumugi_model::WorktreeNode> {
+    let path = details.shown.worktree.as_ref()?;
+    work.work()
+        .tree
+        .tree()
+        .worktrees()
+        .find(|n| &n.worktree.path == path)
+}
+
+/// The checkout shown when there is no session to describe.
+pub fn worktree_facts(details: &Details, work: Option<Work<'_>>, home: Option<&Path>) -> Vec<Fact> {
+    let Some(path) = details.shown.worktree.as_deref() else {
+        return vec![];
+    };
+    let workspace = work.and_then(|w| w.work().tree.tree().workspace_of(path));
+    let mut facts = Vec::new();
+    if let Some(ws) = workspace {
+        facts.push(Fact::plain("Repository", ws.name.clone()));
+    }
+    facts.push(Fact::plain(
+        "Folder",
+        crate::details::directory_drawn(path, home),
+    ));
+    if let Some(branch) = branch(details, work) {
+        let card = BranchCard::of(&branch);
+        facts.push(Fact::plain("Branch", card.head));
+        if let Some(base) = card.base {
+            facts.push(Fact::plain("Base", base));
+        }
+        if let Some(note) = card.note {
+            facts.push(Fact::plain("Comparison", note));
+        } else {
+            facts.push(Fact::plain(
+                "Ahead / behind",
+                format!("{} / {}", card.ahead, card.behind),
+            ));
+        }
+    } else if let Some(name) = work
+        .and_then(|w| checkout_node(details, w))
+        .and_then(|n| n.worktree.branch.clone())
+    {
+        facts.push(Fact::plain("Branch", name));
+    }
+    if let Some(Listing::Files(files)) = working_copy(details, work).map(|v| v.listing) {
+        facts.push(Fact::plain("Uncommitted", files.len().to_string()));
+    }
+    facts
 }

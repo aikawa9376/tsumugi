@@ -119,7 +119,7 @@ pub(crate) fn sight(details: &Details) -> Sight {
         details: shown.open,
         host_processes: shown.open && shows(details, Component::HostProcesses),
         all_ports: shown.open
-            && (status(details) || shown.project.is_some())
+            && (status(details) || shown.project.is_some() || shown.checkout_row())
             && shows(details, Component::Ports),
         // A picture drawn in its console opens the file it was made from.
         overview: (reads_entries && !status(details)) || !shown.drawn.is_empty(),
