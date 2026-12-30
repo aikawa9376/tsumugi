@@ -63,6 +63,8 @@ opened next. The empty page offers the same prompt as a draft. Opening an
 existing tab and coming back keeps the unfinished prompt and its attachments.
 Sending starts a [scratch session](tree.md#scratch-sessions) with the agent
 setup chosen on that page. If the start fails, the prompt stays editable.
+With no worktree in the middle, the empty page offers files and commands
+from the scratch folder.
 
 Closing a session's windows keeps its unsent text and attachments
 with that session. Closing the last window of an unstarted draft transfers its
@@ -82,6 +84,7 @@ that answer, sent to the session; what the prompt holds stays for after.
 - a scratch send moves the prompt once with the chosen options
 - a disconnected scratch send keeps the prompt on the empty page
 - pressing the empty page dock focuses the prompt
+- the empty page offers scratch files and commands when no worktree is shown
 
 ## What it offers as it is written
 
