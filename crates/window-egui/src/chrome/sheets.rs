@@ -250,3 +250,11 @@ fn report(
     crate::a11y::dialog(&modal.response, &report.title);
     close || modal.should_close()
 }
+
+#[test]
+fn shortcut_columns_leave_room_for_the_gutters() {
+    assert_eq!(columns(400.), 1);
+    assert_eq!(columns(823.), 1);
+    assert_eq!(columns(824.), 2);
+    assert_eq!(columns(1566.), 3);
+}
