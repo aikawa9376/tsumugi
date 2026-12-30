@@ -45,6 +45,7 @@ pub(crate) fn working_dot(ui: &egui::Ui, center: egui::Pos2, color: egui::Color3
     ui.painter().circle_filled(center, 3.5, ink);
 }
 
+use crate::tokens::space;
 #[derive(Default)]
 struct List {
     rows: Vec<(f32, Row)>,
@@ -60,8 +61,10 @@ impl List {
         let mut selected = None;
         let mut reveal = None;
         for row in rows {
-            if row.heading && matches!(row.target, Target::Tree(_)) && self.height > 0. {
-                self.height += 6.;
+            if self.height > 0. && row.agent_heading() {
+                self.height += space::BASE;
+            } else if row.heading && matches!(row.target, Target::Tree(_)) && self.height > 0. {
+                self.height += space::MD;
             }
             let top = self.height;
             self.height += row.height();
@@ -456,7 +459,7 @@ impl Sidebar {
                 let height = ui.available_height();
                 let waiting = panel == Panel::Tree && !self.waiting.rows.is_empty();
                 let reserved = if waiting {
-                    (self.waiting.height + 38.).min(height * 0.4)
+                    (self.waiting.height + 22. + space::BASE + space::MD).min(height * 0.4)
                 } else {
                     0.
                 };
@@ -478,13 +481,18 @@ impl Sidebar {
                     self.sync_bulk(&draw.state.view);
                 }
                 if waiting {
+                    let area = ui.available_rect_before_wrap();
+                    ui.painter().line_segment(
+                        [area.left_top(), area.right_top()],
+                        (1., draw.theme.var("--divider")),
+                    );
                     let title = egui::RichText::new("Waiting on you").size(12.);
                     egui::Frame::NONE
                         .inner_margin(egui::Margin {
                             left: 8,
                             right: 8,
-                            top: 12,
-                            bottom: 4,
+                            top: space::BASE as i8,
+                            bottom: space::MD as i8,
                         })
                         .show(ui, |ui| {
                             ui.label(title.color(draw.theme.var("--text-2")));
@@ -602,7 +610,13 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     };
                     let word = lay(label.to_owned(), word);
                     let keys = view.chrome.keymap.keys_for(Context::Confirm, &action);
-                    let keys = keys.map(|keys| lay(keys, egui::FontId::monospace(10.)));
+                    let keys = keys.map(|keys| {
+                        ui.painter().layout_no_wrap(
+                            keys,
+                            egui::FontId::monospace(10.),
+                            theme.var("--text"),
+                        )
+                    });
                     let cap = keys.as_ref().map_or(0., |k| k.size().x + 10.);
                     let lead = if keys.is_some() { cap + 6. } else { 0. };
                     let (rect, response) = ui
@@ -617,8 +631,8 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     let left = rect.left_center() + vec2(12., 0.);
                     if let Some(keys) = keys {
                         let cap = Rect::from_center_size(left + vec2(cap / 2., 0.), vec2(cap, 20.));
-                        painter.rect_filled(cap, 4., egui::Color32::from_black_alpha(70));
-                        painter.galley(cap.center() - keys.size() / 2., keys, ink);
+                        painter.rect_filled(cap, 4., theme.var("--raised"));
+                        painter.galley(cap.center() - keys.size() / 2., keys, theme.var("--text"));
                     }
                     painter.galley(left + vec2(lead, -word.size().y / 2.), word, ink);
                     if response.clicked() {

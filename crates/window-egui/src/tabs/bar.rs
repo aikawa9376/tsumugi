@@ -17,7 +17,15 @@ use tsumugi_core::{
 };
 use tsumugi_window_shared::browser::retention;
 
-const HEIGHT: f32 = 26.;
+use crate::tokens::{height, space};
+const HEIGHT: f32 = height::TAB_BAR - 2. * space::XS;
+fn gap(left: bool, right: bool) -> f32 {
+    if left == right {
+        space::XS
+    } else {
+        space::XL + space::XS
+    }
+}
 fn reveal_offset(offset: f32, width: f32, left: f32, right: f32) -> f32 {
     offset.max(right - width).min(left).max(0.)
 }
@@ -123,11 +131,11 @@ impl Bar {
         self.shown = shown;
         egui::Panel::top("tabs")
             .show_separator_line(false)
-            .exact_size(HEIGHT + 4.)
+            .exact_size(height::TAB_BAR)
             .frame(
                 egui::Frame::NONE
                     .fill(draw.theme.var("--panel"))
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
+                    .inner_margin(egui::Margin::symmetric(8, space::XS as i8)),
             )
             .show(ui, |ui| {
                 let area = ui.available_rect_before_wrap();
@@ -153,8 +161,18 @@ impl Bar {
                         (name.size().x.ceil() + 82. + extras).min((area.width() - 44.).max(80.))
                     })
                     .collect();
-                let total =
-                    widths.iter().sum::<f32>() + self.entries.len().saturating_sub(1) as f32 * 2.;
+                let session =
+                    |i: usize| matches!(windows.tabs()[i].focused().shows, Tab::Session(..));
+                let gaps: Vec<_> = (0..widths.len())
+                    .map(|i| {
+                        if i == 0 {
+                            0.
+                        } else {
+                            gap(session(i - 1), session(i))
+                        }
+                    })
+                    .collect();
+                let total = widths.iter().sum::<f32>() + gaps.iter().sum::<f32>();
                 let overflow = total > area.width();
                 let strip = if overflow {
                     area.shrink2(vec2(22., 0.))
@@ -168,7 +186,7 @@ impl Bar {
                 if (reveal || self.viewport != strip.width())
                     && let Some(i) = self.entries.iter().position(|e| Some(e.id) == shown)
                 {
-                    let left = widths[..i].iter().sum::<f32>() + 2. * i as f32;
+                    let left = widths[..i].iter().sum::<f32>() + gaps[..=i].iter().sum::<f32>();
                     self.pending = Some(reveal_offset(
                         self.offset,
                         strip.width(),
@@ -183,10 +201,11 @@ impl Bar {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
                 child.set_clip_rect(strip.expand2(vec2(0., 2.)).intersect(ui.clip_rect()));
                 let output = scroll.show(&mut child, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.;
+                    ui.spacing_mut().item_spacing.x = 0.;
                     ui.horizontal(|ui| {
                         let mut indicator = None;
                         for (i, entry) in self.entries.iter().enumerate() {
+                            ui.add_space(gaps[i]);
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(widths[i], HEIGHT), Sense::hover());
                             let selected = shown == Some(entry.id);
@@ -279,7 +298,7 @@ impl Bar {
                                 draw.pictures
                                     .portrait(ui, draw.state, portrait, draw.theme, slot);
                             } else {
-                                let ink = if entry.freed {
+                                let ink = if entry.freed || (!selected && !session(i)) {
                                     draw.theme.var("--text-3")
                                 } else {
                                     theme::kind(entry.icon)
@@ -516,6 +535,13 @@ mod tests {
     use std::path::PathBuf;
     use tsumugi_model::EnvironmentId;
 
+    #[test]
+    fn tab_spacing_changes_only_at_a_session_boundary() {
+        assert_eq!(gap(true, true), 2.);
+        assert_eq!(gap(false, false), 2.);
+        assert_eq!(gap(false, true), 18.);
+        assert_eq!(gap(true, false), 18.);
+    }
     #[test]
     fn reveal_keeps_both_edges_inside_the_strip() {
         assert_eq!(reveal_offset(0., 400., 300., 500.), 100.);

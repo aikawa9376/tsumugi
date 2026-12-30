@@ -444,7 +444,11 @@ impl Window {
                         }
                         self.values.status(ui, theme);
                         let enabled = !pane.works() || values::writable(draw.state, &self.env);
-                        ui.add_enabled_ui(enabled, |ui| self.rows(ui, draw, pane));
+                        ui.add_enabled_ui(enabled, |ui| {
+                            crate::forms::parts::settings_groups(ui, theme, |ui| {
+                                self.rows(ui, draw, pane)
+                            })
+                        });
                         ui.add_space(inset);
                     });
             });
@@ -501,7 +505,8 @@ fn heading(ui: &mut Ui, draw: &Draw<'_>, text: &str) {
 fn bar(ui: &mut Ui, draw: &mut Draw<'_>, title: &str) -> bool {
     let theme = draw.theme;
     let width = ui.available_width();
-    let (rect, r) = ui.allocate_exact_size(vec2(width, 24.), Sense::click_and_drag());
+    use crate::tokens::{height, radius, space};
+    let (rect, r) = ui.allocate_exact_size(vec2(width, height::LINE), Sense::click_and_drag());
     if r.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
@@ -514,11 +519,15 @@ fn bar(ui: &mut Ui, draw: &mut Draw<'_>, title: &str) -> bool {
     );
     let line = (1., theme.var("--line"));
     ui.painter().hline(rect.x_range(), rect.bottom(), line);
-    let cross = Rect::from_center_size(pos2(rect.right() - 16., rect.center().y), vec2(22., 20.));
+    let cross = Rect::from_center_size(
+        pos2(rect.right() - 16., rect.center().y),
+        vec2(space::XXL, space::XXL),
+    );
     let close = ui.interact(cross, ui.scope_id().with("close"), Sense::click());
     close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close"));
     if close.hovered() {
-        ui.painter().rect_filled(cross, 4., theme.var("--select"));
+        ui.painter()
+            .rect_filled(cross, radius::SM, theme.var("--select"));
     }
     let at = Rect::from_center_size(cross.center().round(), vec2(12., 12.));
     draw.pictures.icon(ui, Icon::X, at, theme.quiet);
