@@ -408,6 +408,14 @@ impl State {
         if !self.parts.borrow().iter().any(|p| p.details()) {
             self.view.chrome.panels.layout.show_details = false;
         }
+        if let Msg::Host {
+            environment,
+            event: Event::Snapshot(_),
+        }
+        | Msg::EnvironmentRemoved(environment) = &msg
+        {
+            self.preferences.written.forget_check(environment);
+        }
         let from_host = matches!(msg, Msg::Host { .. });
         let paired = matches!(msg, Msg::AddingPaired);
         let effects = step(&mut self.view, msg);

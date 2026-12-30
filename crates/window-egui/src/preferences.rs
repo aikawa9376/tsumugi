@@ -38,7 +38,7 @@ pub struct Preferences {
     changed: Option<mpsc::Receiver<Read>>,
     /// What the files hold, once this computer has preferences.
     pub chosen: Option<client_settings::Preferences>,
-    written: Written,
+    pub(super) written: Written,
 }
 
 impl State {
@@ -180,4 +180,25 @@ impl Scaling {
             ctx.set_zoom_factor(level as f32);
         }
     }
+}
+
+#[test]
+fn a_fresh_snapshot_rechecks_the_same_appearance() {
+    let mut state = State::default();
+    let env = state.view.hosts.environment.clone();
+    let snapshot = tsumugi_protocol::testing::snapshot().build();
+    let chosen = client_settings::Preferences::of(&state.view.config.settings);
+    let check = |state: &mut State| {
+        state
+            .preferences
+            .written
+            .needs_check(&env, &snapshot.config, &chosen)
+    };
+    assert!(check(&mut state));
+    assert!(!check(&mut state));
+    state.dispatch(Msg::Host {
+        environment: env.clone(),
+        event: tsumugi_protocol::Event::Snapshot(Box::new(snapshot.clone())),
+    });
+    assert!(check(&mut state));
 }
