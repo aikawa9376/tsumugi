@@ -196,7 +196,7 @@ pub fn field(
     let edit = if lines > 1 {
         egui::TextEdit::multiline(value).desired_rows(lines)
     } else {
-        egui::TextEdit::singleline(value).vertical_align(egui::Align::Center)
+        egui::TextEdit::singleline(value).align(egui::Align2::LEFT_CENTER)
     };
     let edit = edit
         .min_size(vec2(0., if lines > 1 { 60. } else { 32. }))
@@ -234,7 +234,7 @@ pub fn secret_field(
         .id(id)
         .password(true)
         .min_size(vec2(0., 32.))
-        .vertical_align(egui::Align::Center)
+        .align(egui::Align2::LEFT_CENTER)
         .desired_width(f32::INFINITY)
         .margin(egui::Margin::ZERO)
         .frame(boxed(theme));

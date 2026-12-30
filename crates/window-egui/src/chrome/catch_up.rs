@@ -71,7 +71,7 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
         }
     }
     ui.add_space(4.);
-    let height = (ui.ctx().content_rect().height() - 48.).min(680.).max(240.) - 176.;
+    let height = (ui.ctx().content_rect().height() - 48.).clamp(240., 680.) - 176.;
     egui::ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)

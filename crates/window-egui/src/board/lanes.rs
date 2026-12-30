@@ -149,7 +149,7 @@ fn bar(ui: &mut Ui, id: WindowId, tab: &Tab, total: usize, draw: &mut Draw<'_>) 
                     .hint_text("Search cards")
                     .desired_width(257.)
                     .min_size(vec2(0., 28.))
-                    .vertical_align(egui::Align::Center)
+                    .align(egui::Align2::LEFT_CENTER)
                     .frame(
                         egui::Frame::NONE
                             .inner_margin(egui::Margin {
