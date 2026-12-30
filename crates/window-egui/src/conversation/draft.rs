@@ -248,7 +248,12 @@ fn options(
 
 /// Asks the host to start what `start` says.
 pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui::Context) {
-    let Tab::Draft { worktree, .. } = &start.draft else {
+    let Tab::Draft {
+        environment,
+        worktree,
+        ..
+    } = &start.draft
+    else {
         let _ = tell.send(Err("Only a draft starts a session".into()));
         return;
     };

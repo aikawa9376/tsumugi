@@ -14,7 +14,6 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -135,8 +134,8 @@ internal object DiagramRenderer : ComponentCallbacks2 {
 
         private suspend fun install() {
             val scripts = withContext(Dispatchers.IO) {
-                fun bundle(name: String) =
-                    GZIPInputStream(app.assets.open("diagrams/$name.gz")).use { it.readBytes() }
+                // The build unpacks a .gz asset and drops its suffix.
+                fun bundle(name: String) = app.assets.open("diagrams/$name").use { it.readBytes() }
                 val css = Base64.encodeToString(bundle("embed.css"), Base64.NO_WRAP)
                 listOf(
                     app.assets.open("diagrams/page.js").bufferedReader().use { it.readText() },
