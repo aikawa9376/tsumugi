@@ -40,6 +40,7 @@ enum Mark {
 }
 
 enum Kind {
+    Picture(egui::TextureHandle, egui::Vec2, String),
     Prose(Line),
     Heading(u8, Line),
     Code(String),
@@ -62,7 +63,7 @@ struct Block {
 type Heights = ((u32, u32, u32, u64), Vec<Option<f32>>);
 
 #[derive(Default)]
-struct Doc {
+pub(crate) struct Doc {
     blocks: Vec<Block>,
     heights: Mutex<Heights>,
 }
@@ -100,6 +101,19 @@ impl ComputerMut<(&str, &[u64]), Arc<Doc>> for Read {
 }
 
 fn parse(source: &str) -> Vec<Block> {
+    parse_with(source, |_| None)
+}
+
+type LocalImage = (egui::TextureHandle, egui::Vec2);
+
+pub(crate) fn file(source: &str, load: impl FnMut(&str) -> Option<LocalImage>) -> Doc {
+    Doc {
+        blocks: parse_with(source, load),
+        ..Default::default()
+    }
+}
+
+fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) -> Vec<Block> {
     let prepared = math::prepare(source);
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_TASKLISTS
@@ -114,7 +128,8 @@ fn parse(source: &str) -> Vec<Block> {
     let mut heading = 0;
     let mut code: Option<(Option<DiagramKind>, String)> = None;
     let mut table: Vec<Vec<Line>> = Vec::new();
-    for event in math::events(&prepared, options) {
+    let mut events = math::events(&prepared, options);
+    while let Some(event) = events.next() {
         let mut done = None;
         match event {
             Event::Start(Tag::Heading { level, .. }) => {
@@ -181,6 +196,29 @@ fn parse(source: &str) -> Vec<Block> {
             Event::End(TagEnd::Table) => done = Some(Kind::Table(std::mem::take(&mut table))),
             Event::Start(Tag::Strong) => bold += 1,
             Event::End(TagEnd::Strong) => bold = bold.saturating_sub(1),
+            Event::Start(Tag::Image { dest_url, .. }) if table.is_empty() => {
+                if let Some((texture, size)) = load(&dest_url) {
+                    if !line.text.trim().is_empty() {
+                        blocks.push(Block {
+                            kind: Kind::Prose(std::mem::take(&mut line)),
+                            quote,
+                            list: lists.len(),
+                            mark: mark.take(),
+                        });
+                    }
+                    let mut alt = String::new();
+                    for event in events.by_ref() {
+                        match event {
+                            Event::End(TagEnd::Image) => break,
+                            Event::Text(t) | Event::Code(t) => alt.push_str(&t),
+                            _ => {}
+                        }
+                    }
+                    done = Some(Kind::Picture(texture, size, alt));
+                } else {
+                    url = Some(dest_url.to_string());
+                }
+            }
             Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
                 url = Some(dest_url.to_string())
             }
@@ -264,11 +302,21 @@ fn render(
     env: Option<&tsumugi_model::EnvironmentId>,
     draw: &mut Draw<'_>,
 ) {
-    let diagrams_rev = diagrams::poll(ui.ctx());
     let doc = ui.memory_mut(|m| {
         let cache = m.caches.cache::<FrameCache<Arc<Doc>, Read>>();
         cache.get((source, numbers)).clone()
     });
+    display(ui, &doc, size, env, draw)
+}
+
+pub(crate) fn display(
+    ui: &mut Ui,
+    doc: &Doc,
+    size: f32,
+    env: Option<&tsumugi_model::EnvironmentId>,
+    draw: &mut Draw<'_>,
+) {
+    let diagrams_rev = diagrams::poll(ui.ctx());
     let width = ui.available_width().clamp(40., MEASURE);
     let scale = ui.ctx().pixels_per_point();
     let key = (
@@ -376,6 +424,20 @@ fn paint(
         }
     }
     match &block.kind {
+        Kind::Picture(texture, natural, alt) => {
+            let scaled = *natural * (size / 15.);
+            let rect = Rect::from_min_size(origin, scaled * (room / scaled.x).min(1.));
+            let response = ui.interact(rect, id, Sense::hover());
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, alt.as_str()));
+            ui.painter().image(
+                texture.id(),
+                rect,
+                Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                Color32::WHITE,
+            );
+            rect.height()
+        }
         Kind::Prose(line) => {
             let ink = theme.var(if block.quote > 0 {
                 "--text-2"
@@ -956,6 +1018,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_file_images_resolve_and_keep_surrounding_text() {
+        let ctx = egui::Context::default();
+        let source = "before ![plot](chart.png) after";
+        let doc = file(source, |url| {
+            assert_eq!(url, "chart.png");
+            Some((
+                ctx.load_texture(
+                    "image",
+                    egui::ColorImage::filled([1, 1], Color32::WHITE),
+                    Default::default(),
+                ),
+                vec2(1., 1.),
+            ))
+        });
+        assert!(matches!(&doc.blocks[0].kind, Kind::Prose(line) if line.text.trim() == "before"));
+        assert!(matches!(&doc.blocks[1].kind, Kind::Picture(_, _, alt) if alt == "plot"));
+        assert!(matches!(&doc.blocks[2].kind, Kind::Prose(line) if line.text.trim() == "after"));
+        assert!(
+            matches!(&parse(source)[0].kind, Kind::Prose(line) if line.text == "before plot after")
+        );
+    }
+
+    #[test]
     fn issue_links_keep_formatting_and_leave_unknown_numbers_and_web_links_alone() {
         let source = "## **see #7**\n\n次 #8 `#7` [#7](https://example.org)\n\n|issue|\n|---|\n|#7|\n\n```\n#7\n```";
         let doc = Read.compute((source, &[7][..]));
@@ -1003,6 +1088,7 @@ mod tests {
                         })
                         .collect::<Vec<_>>()
                         .join("/"),
+                    Kind::Picture(_, _, alt) => alt.clone(),
                     Kind::Rule => "rule".into(),
                 };
                 format!("{}{}{:?} {words}", block.quote, block.list, block.mark)

@@ -64,6 +64,11 @@ pub(super) fn render_svg(
 ) -> Result<(ColorImage, eframe::egui::Vec2), String> {
     use resvg::{tiny_skia, usvg};
     let options = usvg::Options {
+        // An embedded SVG must not widen the document’s file access.
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_string: Box::new(|_, _| None),
+            ..Default::default()
+        },
         fontdb: tsumugi_window_shared::annotation::fonts(),
         ..Default::default()
     };

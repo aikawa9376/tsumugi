@@ -92,3 +92,30 @@ fn svg_renders_to_image_with_aspect_ratio() {
     let (img, _) = formats::render_svg(svg, 400).unwrap();
     assert_eq!(img.resolution(), [400, 200]);
 }
+
+#[test]
+fn document_images_stay_under_the_worktree_after_resolving_links() {
+    use super::markdown::markdown_path;
+    let root = std::env::temp_dir().join(format!("tsumugi-md-{}", std::process::id()));
+    let docs = root.join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    let picture = root.join("sample image.png");
+    std::fs::write(&picture, []).unwrap();
+    let file = docs.join("README.md");
+    let relative = "../sample%20image.png#preview";
+    assert_eq!(
+        markdown_path(&file, &root, relative),
+        picture.canonicalize().ok()
+    );
+    assert_eq!(markdown_path(&file, &docs, relative), None);
+    assert_eq!(
+        markdown_path(&file, &root, "https://example.org/a.png"),
+        None
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&picture, docs.join("outside.png")).unwrap();
+        assert_eq!(markdown_path(&file, &docs, "outside.png"), None);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
