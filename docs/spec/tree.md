@@ -709,7 +709,7 @@ move, choose and close the picker.
 
 Choosing a session opens it as its row in the tree would, leaving the keys
 where they were. Page Up and Page Down move ten rows at a time. Choosing a named
-project or worktree reveals it in the tree and shows its tabs and details.
+project or worktree moves focus to its tree row and shows its tabs and details.
 On a named project, `Ctrl+Enter` opens New Task
 ([tasks](projects.md#tasks)). Choosing a directory opens a new session there: the first
 prompt sent starts it, named from a first line `name: <label>`, or else
@@ -813,7 +813,7 @@ session or starts one as above. The sources are:
   the dialog for a new worktree ([worktrees](#making-and-deleting-worktrees))
   of the project followed (below) with that name filled in; the matches stay first, so
   `Enter` still goes to a worktree that exists. Going to one selects its row
-  in the tree and leaves the keys where they were;
+  in the tree and moves focus there;
 - **resources**, what projects keep ([resources](resources.md)), those of the
   project followed first; choosing one opens it as the details panel's row
   does;
