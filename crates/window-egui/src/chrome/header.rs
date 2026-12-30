@@ -97,17 +97,20 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                     d.out.push(perform(Action::TreeToggle));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if button(ui, d, Icon::X, "Close window") {
-                        ui.ctx().send_viewport_cmd(Command::Close);
-                    }
-                    if button(ui, d, Icon::Square, "Maximize or restore") {
-                        let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
-                        ui.ctx().send_viewport_cmd(Command::Maximized(!max));
-                    }
-                    let min = ui.button("−");
-                    crate::a11y::button(&min, "Minimize");
-                    if min.on_hover_text("Minimize").clicked() {
-                        ui.ctx().send_viewport_cmd(Command::Minimized(true));
+                    // Elsewhere the system's own title bar has these.
+                    if cfg!(target_os = "linux") {
+                        if button(ui, d, Icon::X, "Close window") {
+                            ui.ctx().send_viewport_cmd(Command::Close);
+                        }
+                        if button(ui, d, Icon::Square, "Maximize or restore") {
+                            let max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+                            ui.ctx().send_viewport_cmd(Command::Maximized(!max));
+                        }
+                        let min = ui.button("−");
+                        crate::a11y::button(&min, "Minimize");
+                        if min.on_hover_text("Minimize").clicked() {
+                            ui.ctx().send_viewport_cmd(Command::Minimized(true));
+                        }
                     }
                     if button(ui, d, Icon::Settings, "Settings") {
                         d.out.push(perform(Action::SettingsOpen));

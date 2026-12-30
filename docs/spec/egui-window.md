@@ -94,6 +94,8 @@ presentation. The demo uses no session data.
 
 ## macOS preview
 
-The native menu bar, PDF viewer and clipboard integration are written but
-have never been built or run on macOS. File dialogs and the built-in browser
-report that they are unavailable.
+GitHub's macOS runners build the window, pass its tests and open it with the
+native menu bar and the GPU terminal. Nobody has used it by hand yet: Japanese
+input, the PDF viewer and pasted pictures are untried. The system's title bar
+has the window's buttons, so the header shows none. File dialogs, diagrams and
+the built-in browser report that they are unavailable.
