@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
@@ -138,7 +140,11 @@ internal fun rememberSpans(spans: List<Span>, linkColor: Color, codeBackground: 
                     else -> null
                 }
                 withStyle(style) {
-                    if (annotation == null) append(span.text) else withLink(annotation) { append(span.text) }
+                    when {
+                        span.math && span.text.isNotEmpty() -> appendInlineContent(span.text, span.text)
+                        annotation == null -> append(span.text)
+                        else -> withLink(annotation) { append(span.text) }
+                    }
                 }
             }
         }
@@ -150,19 +156,24 @@ private const val ENDED_LINK = "ended-session/"
 /** The spans of [rememberSpans] drawn, the codes of sessions that ended underlined with dots. */
 @Composable
 private fun SpansText(
+    spans: List<Span>,
     text: AnnotatedString,
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
     textAlign: TextAlign? = null,
 ) {
+    val inline = mutableMapOf<String, InlineTextContent>()
+    for (span in spans) {
+        if (span.math) mathInline(span.text)?.let { inline[span.text] = it }
+    }
     val ended = remember(text) {
         text.getLinkAnnotations(0, text.length).filter { range ->
             (range.item as? LinkAnnotation.Clickable)?.tag?.startsWith(ENDED_LINK) == true
         }
     }
     if (ended.isEmpty()) {
-        Text(text, modifier, style = style, color = color, textAlign = textAlign)
+        Text(text, modifier, style = style, color = color, inlineContent = inline, textAlign = textAlign)
         return
     }
     val dots = MaterialTheme.colorScheme.onSurfaceVariant
@@ -185,7 +196,7 @@ private fun SpansText(
             }
         }
     }
-    Text(text, underlined, style = style, color = color, textAlign = textAlign, onTextLayout = { laid = it })
+    Text(text, underlined, style = style, color = color, inlineContent = inline, textAlign = textAlign, onTextLayout = { laid = it })
 }
 
 /** What was said, read as Markdown, whose text can be selected across its blocks. */
@@ -261,7 +272,7 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
     val codeBackground = color.copy(alpha = 0.1f)
     when (kind) {
         is BlockKind.Paragraph ->
-            SpansText(rememberSpans(kind.spans, colors.primary, codeBackground), style = style, color = color)
+            SpansText(kind.spans, rememberSpans(kind.spans, colors.primary, codeBackground), style = style, color = color)
         is BlockKind.Heading -> {
             val heading = when (kind.level.toInt()) {
                 1 -> MaterialTheme.typography.titleLarge
@@ -269,12 +280,17 @@ private fun MarkdownBody(kind: BlockKind, style: TextStyle, color: Color) {
                 else -> MaterialTheme.typography.titleSmall
             }
             SpansText(
-                rememberSpans(kind.spans, colors.primary, codeBackground),
+                kind.spans, rememberSpans(kind.spans, colors.primary, codeBackground),
                 style = heading,
                 color = color,
             )
         }
-        is BlockKind.Code -> CodeBlock(kind.text, kind.language, color)
+        is BlockKind.Code -> if (kind.language == "mermaid") {
+            DiagramBlock(kind.text) { CodeBlock(kind.text, kind.language, color) }
+        } else {
+            CodeBlock(kind.text, kind.language, color)
+        }
+        is BlockKind.Math -> MathBlock(kind.tex) { CodeBlock(kind.tex, "math", color) }
         is BlockKind.Table -> MarkdownTable(kind, style, color)
         BlockKind.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
     }
@@ -326,7 +342,7 @@ private fun MarkdownTable(table: BlockKind.Table, style: TextStyle, color: Color
                         val lastRow = row == rows.lastIndex
                         val lastColumn = column == columns - 1
                         SpansText(
-                            rememberSpans(spans, colors.primary, color.copy(alpha = 0.1f)),
+                            spans, rememberSpans(spans, colors.primary, color.copy(alpha = 0.1f)),
                             modifier = Modifier
                                 .then(if (row == 0) Modifier.background(color.copy(alpha = 0.06f)) else Modifier)
                                 .drawBehind {
