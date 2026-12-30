@@ -44,13 +44,17 @@ impl<'a> Sheet<'a> {
         Self {
             id,
             title,
-            width: 640.,
+            width: 720.,
         }
     }
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
+    }
+
+    fn content_width(&self, room: f32) -> f32 {
+        (self.width.min(room - 32.) - 34.).max(0.)
     }
 
     /// Draws it, and says whether a press outside or on its cross closes it.
@@ -64,21 +68,22 @@ impl<'a> Sheet<'a> {
         let room = ctx.content_rect().size();
         let theme = draw.theme;
         let frame = egui::Frame::new()
-            .fill(theme.var("--panel"))
+            .fill(theme.var("--raised"))
             .stroke((1., theme.var("--line-strong")))
-            .corner_radius(12.)
-            .inner_margin(egui::Margin::symmetric(20, 16));
+            .corner_radius(10.)
+            .inner_margin(16);
         let mut closed = false;
         let shown = egui::Modal::new(egui::Id::unique(self.id))
+            .backdrop_color(theme.var("--scrim"))
             .frame(frame)
             .show(ctx, |ui| {
-                ui.set_width(self.width.min(room.x - 80.).max(200.));
+                ui.set_width(self.content_width(room.x));
                 ui.spacing_mut().item_spacing = vec2(8., 6.);
                 // A line of buttons and words is centred on the buttons.
                 ui.spacing_mut().interact_size.y = 28.;
                 ui.horizontal(|ui| {
                     let cross = 26.;
-                    let title = RichText::new(self.title).font(theme::bold(17.));
+                    let title = RichText::new(self.title).font(theme::bold(16.));
                     let width = ui.available_width() - cross - 8.;
                     ui.allocate_ui(vec2(width, cross), |ui| {
                         ui.set_min_width(width);
@@ -94,10 +99,10 @@ impl<'a> Sheet<'a> {
                     draw.pictures.icon(ui, icon, at, theme.quiet);
                     closed = r.on_hover_text("Close (Esc)").clicked();
                 });
-                ui.add_space(4.);
+                ui.add_space(6.);
                 egui::ScrollArea::vertical()
                     .id_salt(self.id)
-                    .max_height((room.y - 200.).max(120.))
+                    .max_height((room.y - 128.).max(120.))
                     .auto_shrink([false, true])
                     .show(ui, |ui| body(ui, draw));
                 ui.add_space(6.);
@@ -164,7 +169,7 @@ pub fn boxed(theme: &Theme) -> egui::Frame {
         .fill(theme.var("--raised"))
         .stroke((1., theme.var("--line-strong")))
         .corner_radius(6.)
-        .inner_margin(egui::Margin::symmetric(9, 6))
+        .inner_margin(egui::Margin::symmetric(8, 6))
 }
 
 /// A named field to write in, of one line or, where `lines` is over 1, of
@@ -181,13 +186,24 @@ pub fn field(
     let edit = if lines > 1 {
         egui::TextEdit::multiline(value).desired_rows(lines)
     } else {
-        egui::TextEdit::singleline(value)
+        egui::TextEdit::singleline(value).vertical_align(egui::Align::Center)
     };
     let edit = edit
+        .min_size(vec2(0., if lines > 1 { 60. } else { 32. }))
         .desired_width(f32::INFINITY)
         .margin(egui::Margin::ZERO)
         .frame(boxed(theme));
-    let response = ui.add(edit).labelled_by(name.id);
+    let response = ui
+        .add(edit.font(FontId::proportional(13.)))
+        .labelled_by(name.id);
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect,
+            6.,
+            (1., theme.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
     *editing |= response.has_focus();
     ui.add_space(6.);
     response
@@ -207,10 +223,22 @@ pub fn secret_field(
     let edit = egui::TextEdit::singleline(value)
         .id(id)
         .password(true)
+        .min_size(vec2(0., 32.))
+        .vertical_align(egui::Align::Center)
         .desired_width(f32::INFINITY)
         .margin(egui::Margin::ZERO)
         .frame(boxed(theme));
-    let response = ui.add(edit).labelled_by(name.id);
+    let response = ui
+        .add(edit.font(FontId::proportional(13.)))
+        .labelled_by(name.id);
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect,
+            6.,
+            (1., theme.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
     *editing |= response.has_focus();
     ui.add_space(6.);
     response
@@ -242,6 +270,8 @@ pub fn toggle(
 /// A box to tick, its edge seen while it is empty.
 pub fn check(ui: &mut Ui, on: &mut bool, text: impl Into<egui::WidgetText>) -> egui::Response {
     ui.scope(|ui| {
+        ui.spacing_mut().icon_width = 16.;
+        ui.spacing_mut().icon_spacing = 8.;
         let edge = ui.visuals().weak_text_color();
         ui.visuals_mut().widgets.inactive.bg_stroke = (1., edge).into();
         ui.checkbox(on, text.into())
@@ -260,15 +290,32 @@ pub fn choice<R>(
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 31.;
-        ui.spacing_mut().button_padding.x = 9.;
-        let closed = &mut ui.visuals_mut().widgets.inactive;
+        ui.spacing_mut().interact_size.y = 32.;
+        ui.spacing_mut().button_padding.x = 8.;
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [&mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+            state.weak_bg_fill = theme.var("--raised");
+            state.bg_stroke = (1., theme.accent).into();
+            state.corner_radius = 6.into();
+            state.expansion = 0.;
+        }
+        let closed = &mut widgets.inactive;
+        closed.corner_radius = 6.into();
         closed.weak_bg_fill = theme.var("--raised");
         closed.bg_stroke = (1., theme.var("--line-strong")).into();
         egui::ComboBox::from_id_salt(id)
             .selected_text(RichText::new(text).size(13.))
             .width(width)
-            .height(320.)
+            .height(240.)
+            .icon(|ui, rect, _, _| {
+                let c = rect.center();
+                for x in [-4., 4.] {
+                    ui.painter().line_segment(
+                        [c + vec2(x, -2.), c + vec2(0., 2.)],
+                        (1.5, Color32::from_rgb(134, 140, 150)),
+                    );
+                }
+            })
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
                 ui.spacing_mut().interact_size.y = 24.;
@@ -325,7 +372,7 @@ fn select_wide<T: PartialEq + Clone>(
             if !name.to_lowercase().contains(&query) {
                 continue;
             }
-            if ui.selectable_label(item == value, name).clicked() {
+            if option(ui, theme, item == value, name).clicked() {
                 changed = item != value;
                 *value = item.clone();
                 ui.data_mut(|d| d.remove::<String>(query_id));
@@ -336,6 +383,30 @@ fn select_wide<T: PartialEq + Clone>(
     changed
 }
 
+/// A choice in a list or a band of alternatives.
+pub fn option<'a>(
+    ui: &mut Ui,
+    theme: &Theme,
+    on: bool,
+    text: impl egui::IntoAtoms<'a>,
+) -> Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = vec2(8., 4.);
+        ui.spacing_mut().interact_size.y = 28.;
+        let visuals = ui.visuals_mut();
+        visuals.selection.bg_fill = theme.var("--select");
+        visuals.selection.stroke = (1., theme.accent).into();
+        visuals.widgets.hovered.weak_bg_fill = theme.var("--select");
+        visuals.widgets.hovered.expansion = 0.;
+        ui.add(
+            egui::Button::selectable(on, text)
+                .corner_radius(4.)
+                .min_size(vec2(0., 28.)),
+        )
+    })
+    .inner
+}
+
 /// A setting that is on or off, as a switch.
 pub fn switch(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> bool {
     let (rect, mut r) = ui.allocate_exact_size(vec2(34., 20.), Sense::click());
@@ -344,7 +415,7 @@ pub fn switch(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> bool {
         r.mark_changed();
     }
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, *on, name));
-    let ground = theme.var(if *on { "--accent" } else { "--select" });
+    let ground = theme.var(if *on { "--accent" } else { "--line-strong" });
     let painter = ui.painter();
     painter.rect_filled(rect, 10., ground);
     let x = if *on {
@@ -353,14 +424,14 @@ pub fn switch(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> bool {
         rect.left() + 10.
     };
     let knob = if *on {
-        theme.var("--on-accent")
+        theme.var("--on-run")
     } else {
-        theme.var("--text-2")
+        theme.var("--text")
     };
-    painter.circle_filled(egui::pos2(x, rect.center().y), 7., knob);
+    painter.circle_filled(egui::pos2(x, rect.center().y), 8., knob);
     if r.has_focus() {
-        let edge = (1., theme.var("--focus-line"));
-        painter.rect_stroke(rect, 10., edge, egui::StrokeKind::Outside);
+        let edge = (2., theme.accent);
+        painter.rect_stroke(rect.expand(2.), 12., edge, egui::StrokeKind::Outside);
     }
     r.changed()
 }
@@ -639,6 +710,10 @@ impl Default for Timing {
 }
 
 impl Timing {
+    fn content_width(&self, room: f32) -> f32 {
+        (self.width.min(room - 32.) - 34.).max(0.)
+    }
+
     /// Draws its fields, and answers the cadence and time zone they name.
     pub fn show(
         &mut self,

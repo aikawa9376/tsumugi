@@ -134,7 +134,7 @@ fn body(
                     crate::emoji::plain(&row.subject),
                     start_kind(&row.point)
                 );
-                let shown = ui.selectable_label(at == composer.cursor, text);
+                let shown = crate::forms::parts::option(ui, theme, at == composer.cursor, text);
                 if moved && at == composer.cursor {
                     shown.scroll_to_me(None);
                 }

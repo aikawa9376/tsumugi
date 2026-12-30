@@ -350,7 +350,7 @@ impl Skills {
                 let of = (entry.place.clone(), entry.name.clone());
                 let open = self.selected.as_ref() == Some(&of);
                 let head = format!("{} · {}", entry.name, page::origin_label(&entry.origin));
-                let row = ui.selectable_label(open, head);
+                let row = crate::forms::parts::option(ui, theme, open, head);
                 let row = match page::origin_detail(&entry.origin) {
                     Some(detail) => row.on_hover_text(detail),
                     None => row,
@@ -675,7 +675,10 @@ impl Skills {
                         name += " · not on GitHub";
                     }
                     let picked = ui
-                        .add_enabled(result.fetchable, egui::Button::new(name))
+                        .add_enabled_ui(result.fetchable, |ui| {
+                            parts::option(ui, theme, false, name)
+                        })
+                        .inner
                         .on_disabled_hover_text("Not on GitHub, so tsumugi cannot fetch it")
                         .clicked();
                     if picked {

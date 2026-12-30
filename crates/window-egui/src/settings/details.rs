@@ -59,8 +59,7 @@ fn lands(drag: Drag, slot: Slot, at: usize) -> usize {
 
 /// A button with an icon's job, named for assistive technology.
 fn tool(ui: &mut Ui, theme: &Theme, label: &str, name: &str, enabled: bool) -> bool {
-    let text = RichText::new(label).size(12.).color(theme.var("--text"));
-    let response = ui.add_enabled(enabled, egui::Button::new(text).fill(theme.var("--raised")));
+    let response = parts::compact(ui, theme, label, enabled);
     let name = name.to_owned();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
     response.on_hover_text(name).clicked()
@@ -81,17 +80,22 @@ fn glyph(
     name: &str,
     selected: bool,
 ) -> egui::Response {
-    let response = ui.add(
-        egui::Button::new("")
-            .min_size(egui::vec2(28., 28.))
-            .selected(selected),
-    );
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(28., 28.), egui::Sense::click());
+    if selected || response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(
+            rect,
+            4.,
+            cx.theme().var(if selected {
+                "--accent-tint"
+            } else {
+                "--select"
+            }),
+        );
+    }
     crate::a11y::toggle(&response, selected, name);
     if ui.is_rect_visible(response.rect) {
         let ink = cx.theme().var("--text");
-        cx.draw
-            .pictures
-            .icon(ui, icon, response.rect.shrink(6.), ink);
+        cx.draw.pictures.icon(ui, icon, rect.shrink(6.), ink);
     }
     response.on_hover_text(name)
 }
@@ -106,7 +110,7 @@ fn icons(
     let response = match current {
         Some(icon) => glyph(ui, cx, icon, name, false),
         None => {
-            let r = ui.button("– ▾");
+            let r = parts::compact(ui, cx.theme(), "– ▾", true);
             crate::a11y::button(&r, name);
             r.on_hover_text(name)
         }
@@ -129,7 +133,7 @@ fn icons(
                 if response.clicked() {
                     field.request_focus();
                 }
-                if ui.selectable_label(current.is_none(), none).clicked() {
+                if parts::option(ui, cx.theme(), current.is_none(), none).clicked() {
                     picked = Some(None);
                 }
                 egui::ScrollArea::vertical()
@@ -283,7 +287,7 @@ impl Details {
         let mut restore = false;
         ui.horizontal_wrapped(|ui| {
             for (s, name, _) in SUBJECTS {
-                if ui.selectable_label(s == subject, name).clicked() {
+                if crate::forms::parts::option(ui, theme, s == subject, name).clicked() {
                     (self.subject, self.tab, self.chosen) = (s, 0, None);
                 }
             }
@@ -317,7 +321,7 @@ impl Details {
                     for (at, tab) in surface.tabs.iter().enumerate() {
                         let r = match tab.icon() {
                             Some(icon) => glyph(ui, cx, icon, &tab.title, at == shown),
-                            None => ui.selectable_label(at == shown, &tab.title),
+                            None => crate::forms::parts::option(ui, theme, at == shown, &tab.title),
                         };
                         if r.clicked() || r.dnd_hover_payload::<Drag>().is_some() {
                             (self.tab, self.chosen) = (at, None);
@@ -572,10 +576,7 @@ impl Details {
             if c.is_button() {
                 parts::row(ui, theme, "Colour", "", |ui| {
                     for tone in Tone::ALL.into_iter().rev() {
-                        if ui
-                            .selectable_label(p.tone() == tone, tone.title())
-                            .clicked()
-                        {
+                        if parts::option(ui, theme, p.tone() == tone, tone.title()).clicked() {
                             edits.push(of(slot, at, move |p| p.tone = Some(tone)));
                         }
                     }

@@ -237,8 +237,12 @@ impl Keys {
         }
         let mut open = false;
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.view, View::ByAction, "By action");
-            ui.selectable_value(&mut self.view, View::ByArea, "By area");
+            if parts::option(ui, theme, self.view == View::ByAction, "By action").clicked() {
+                self.view = View::ByAction;
+            }
+            if parts::option(ui, theme, self.view == View::ByArea, "By area").clicked() {
+                self.view = View::ByArea;
+            }
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
                     .id_salt("keys filter")
@@ -370,7 +374,8 @@ impl Keys {
                     bound.keys.clone()
                 };
                 let hover = format!("Change what {} does: {}", bound.keys, item.label);
-                let key = ui.button(RichText::new(text).monospace().size(12.));
+                let key =
+                    parts::option(ui, theme, false, RichText::new(text).monospace().size(12.));
                 if key.on_hover_text(hover).clicked() {
                     self.form = Some(Form::Action {
                         action: action.clone(),
@@ -380,7 +385,7 @@ impl Keys {
                     });
                 }
                 let away = format!("Take {} away from {}", bound.keys, item.label);
-                if small(ui, "×", &away) {
+                if small(ui, theme, "×", &away) {
                     *next = Some(told(by_action::remove(
                         &self.text,
                         action,
@@ -392,7 +397,7 @@ impl Keys {
             if item.keys.is_empty() {
                 note(ui, theme, "No keys");
             }
-            if !editing && small(ui, "+", &format!("Add keys to {}", item.label)) {
+            if !editing && small(ui, theme, "+", &format!("Add keys to {}", item.label)) {
                 // Global covers every area already.
                 let areas = if item.areas.contains(&Context::Global) {
                     vec![Context::Global]
@@ -407,7 +412,7 @@ impl Keys {
                 });
             }
             let back = format!("Back to tsumugi's keys for {}", item.label);
-            if item.changed && small(ui, "Reset", &back) {
+            if item.changed && small(ui, theme, "Reset", &back) {
                 *next = Some(told(by_action::reset(&self.text, action)));
             }
         });
@@ -533,7 +538,7 @@ impl Keys {
                     };
                     ui.horizontal(|ui| {
                         let row = format!("{keys}   {}  ({action}){mark}", label(action));
-                        if ui.selectable_label(false, row).clicked() {
+                        if crate::forms::parts::option(ui,theme,false, row).clicked() {
                             self.form = Some(Form::Area {
                                 ctx,
                                 was: Some(keys.clone()),
@@ -547,7 +552,7 @@ impl Keys {
                                 Some(d) => ("Reset", format!("Back to {}", d.2)),
                                 None => ("Remove", format!("Take {keys} away")),
                             };
-                            if small(ui, name, &hover) {
+                            if small(ui, theme, name, &hover) {
                                 next = Some(told(edit::reset(&self.text, area, keys)));
                             }
                         }
@@ -557,14 +562,14 @@ impl Keys {
                     ui.horizontal(|ui| {
                         let row = format!("{keys}   {}  ({action}) · taken away", label(&action));
                         note(ui, theme, &row);
-                        if small(ui, "Restore", &format!("Restore {keys}")) {
+                        if small(ui, theme, "Restore", &format!("Restore {keys}")) {
                             next = Some(told(edit::reset(&self.text, area, keys)));
                         }
                     });
                 }
                 if adding {
                     self.binding(ui, theme, map, &mut next);
-                } else if small(ui, "+ Add binding", &format!("Add a binding to {}", ctx.title())) {
+                } else if small(ui, theme, "+ Add binding", &format!("Add a binding to {}", ctx.title())) {
                     let action = "cursor.down".to_owned();
                     self.form = Some(Form::Area {
                         ctx,
@@ -659,8 +664,8 @@ impl Keys {
 }
 
 /// A small button, named for assistive technology by what it does.
-fn small(ui: &mut Ui, label: &str, name: &str) -> bool {
-    let response = ui.small_button(label);
+fn small(ui: &mut Ui, theme: &Theme, label: &str, name: &str) -> bool {
+    let response = parts::compact(ui, theme, label, true);
     let name = name.to_owned();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     response.on_hover_text(name).clicked()
