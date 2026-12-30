@@ -210,6 +210,12 @@ pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, ed
             && state.view.content.focus == Area::Console
             && target(&state.view).is_some()
             && tsumugi_core::overlay::holder(&state.view).is_none();
+    #[cfg(target_os = "macos")]
+    crate::platform::option(
+        events,
+        state.view.config.settings.console.option_as_alt,
+        terminal,
+    );
     events.retain_mut(|e| {
         let Event::Key {
             key,
@@ -224,7 +230,7 @@ pub fn shortcuts(ctx: &egui::Context, state: &State, events: &mut Vec<Event>, ed
             Some(Clipboard::Copy) => *e = Event::Copy,
             Some(Clipboard::Cut) => *e = Event::Cut,
             Some(Clipboard::Paste) => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if crate::conversation::types(state)
                     && crate::conversation::attachments::paste(ctx, state)
                 {

@@ -8779,6 +8779,7 @@ dependencies = [
 name = "tsumugi-window-egui"
 version = "0.0.0"
 dependencies = [
+ "arboard",
  "arto-frontend",
  "base64 0.23.1",
  "eframe",
@@ -8789,6 +8790,11 @@ dependencies = [
  "felis-vt",
  "fontdb",
  "image",
+ "muda",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-pdf-kit",
  "pulldown-cmark",
  "resvg",
  "rfd 0.18.0",

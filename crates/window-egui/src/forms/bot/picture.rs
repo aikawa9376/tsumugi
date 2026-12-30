@@ -8,6 +8,7 @@ use crate::{
     pictures::{Portrait, decode},
     sidebar::Draw,
 };
+#[cfg(not(target_os = "macos"))]
 use base64::Engine;
 use eframe::egui::{self, TextureHandle, Ui, vec2};
 use std::{sync::mpsc, time::Duration};
@@ -64,6 +65,11 @@ impl Picture {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn choose(&mut self, _: &egui::Context) {
+        self.failed = Some(crate::platform::DIALOG.into());
+    }
+    #[cfg(not(target_os = "macos"))]
     fn choose(&mut self, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();

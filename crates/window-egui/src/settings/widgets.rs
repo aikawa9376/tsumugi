@@ -210,7 +210,7 @@ pub fn clipboard(ctx: &egui::Context) {
 /// Shows the folder `path` in the system's file manager.
 pub fn open_path(path: &std::path::Path) -> Result<(), String> {
     let args = [path.as_os_str().to_owned()];
-    let Some(mut command) = tsumugi_sys::desktop::open_command(&args) else {
+    let Some(mut command) = crate::open_command(&args) else {
         return Err("This system cannot open it from here.".into());
     };
     let mut child = command.spawn().map_err(|e| e.to_string())?;

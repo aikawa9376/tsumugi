@@ -179,3 +179,55 @@ fn desktop_matches_the_installed_launcher_and_preview_stays_separate() {
     assert_eq!(desktop.icon.unwrap().rgba.len(), 128 * 128 * 4);
     assert_eq!(viewport(false).app_id.as_deref(), Some("tsumugi-egui"));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_menu_ids_dispatch_the_actions_they_name() {
+    use tsumugi_window_shared::menu_bar::{Entry, action_of, sections};
+    for entry in sections().into_iter().flat_map(|s| s.entries) {
+        if let Entry::Action(action) = entry {
+            assert_eq!(action_of(&action.to_string()), Some(action));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn only_the_selected_option_key_sends_alt() {
+    use tsumugi_core::settings::OptionAsAlt::*;
+    assert!(platform::as_alt(Left, Some(Key::AltLeft)));
+    assert!(!platform::as_alt(Left, Some(Key::AltRight)));
+    assert!(platform::as_alt(Right, Some(Key::AltRight)));
+    assert!(!platform::as_alt(None, Some(Key::AltLeft)));
+    assert!(platform::as_alt(Both, Option::None));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn finder_reveal_keeps_the_path_as_one_argument() {
+    let cmd = platform::open_command(&["-R".into(), "/a b".into()]).unwrap();
+    assert_eq!(cmd.get_program(), "/usr/bin/open");
+    assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-R", "/a b"]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn unavailable_file_dialog_and_browser_explain_the_platform() {
+    use tsumugi_core::effect::Effect;
+    let mut out = Vec::new();
+    let state = client::State::default();
+    let mut part = browser::part();
+    assert!(
+        part.effect(
+            &state,
+            Effect::ReopenPage {
+                environment: tsumugi_model::EnvironmentId::default(),
+                worktree: Default::default()
+            },
+            &mut out
+        )
+        .is_none()
+    );
+    assert!(matches!(&out[..],[Msg::Notice(text)] if text.contains("macOS")));
+    assert!(platform::DIALOG.contains("macOS"));
+}
