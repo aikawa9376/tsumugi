@@ -90,7 +90,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     offset: [0, 8],
                     blur: 24,
                     spread: 0,
-                    color: egui::Color32::from_black_alpha(90),
+                    color: theme.var("--shadow"),
                 }
                 .as_shape(rect, 10),
             );

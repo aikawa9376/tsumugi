@@ -407,18 +407,17 @@ pub fn choice<R>(
         closed.corner_radius = 6.into();
         closed.weak_bg_fill = theme.var("--raised");
         closed.bg_stroke = (1., theme.var("--line-strong")).into();
+        let arrow = theme.var("--text-3");
         egui::ComboBox::from_id_salt(id)
             .selected_text(RichText::new(text).size(13.))
             .width(width.min(ui.available_width()))
             .truncate()
             .height(240.)
-            .icon(|ui, rect, _, _| {
+            .icon(move |ui, rect, _, _| {
                 let c = rect.center();
                 for x in [-4., 4.] {
-                    ui.painter().line_segment(
-                        [c + vec2(x, -2.), c + vec2(0., 2.)],
-                        (1.5, Color32::from_rgb(134, 140, 150)),
-                    );
+                    ui.painter()
+                        .line_segment([c + vec2(x, -2.), c + vec2(0., 2.)], (1.5, arrow));
                 }
             })
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
