@@ -19,69 +19,71 @@ import io.github.aikawa9376.tsumugi.core.CallKind
 import io.github.aikawa9376.tsumugi.core.TokenKind
 
 /** The Error status colours, which the theme's error tokens are drawn from so both read as one red. */
-private val lightErrorStatus = StatusPalette(Color(0xFFF8DAD6), Color(0xFF8A1C13))
-private val darkErrorStatus = StatusPalette(Color(0xFF5C211C), Color(0xFFFFB4AB))
+private val lightErrorStatus = StatusPalette(Color(0xFFFADCE0), Color(0xFF9E1F2E))
+private val darkErrorStatus = StatusPalette(Color(0xFF3D1A22), Color(0xFFF28B9B))
 
 internal val light = lightColorScheme(
-    primary = Color(0xFF125B53),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6ECE4),
-    onPrimaryContainer = Color(0xFF113F38),
-    secondary = Color(0xFF405D54),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0EBE5),
-    onSecondaryContainer = Color(0xFF25453C),
-    tertiary = Color(0xFF745021),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFF7E8CC),
-    onTertiaryContainer = Color(0xFF604219),
-    background = Color(0xFFF7F7F2),
-    surface = Color(0xFFFFFEFA),
-    surfaceVariant = Color(0xFFECEFE9),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF5F6F0),
-    surfaceContainer = Color(0xFFEEF0E9),
-    surfaceContainerHigh = Color(0xFFE7EBE3),
-    surfaceContainerHighest = Color(0xFFDFE6DD),
-    onSurface = Color(0xFF1B2925),
-    onSurfaceVariant = Color(0xFF4D6059),
-    outline = Color(0xFF75867D),
-    outlineVariant = Color(0xFFD4DED5),
+    primary = Color(0xFF181A1F),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFE4E6EB),
+    onPrimaryContainer = Color(0xFF181A1F),
+    secondary = Color(0xFF4A4E57),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFECEEF2),
+    onSecondaryContainer = Color(0xFF252830),
+    tertiary = Color(0xFF6E5536),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF3ECE1),
+    onTertiaryContainer = Color(0xFF4A3820),
+    background = Color(0xFFF6F7F8),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFECEDF0),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF9FAFB),
+    surfaceContainer = Color(0xFFF1F2F4),
+    surfaceContainerHigh = Color(0xFFE8EAEE),
+    surfaceContainerHighest = Color(0xFFDFE2E8),
+    onSurface = Color(0xFF15171C),
+    onSurfaceVariant = Color(0xFF555A65),
+    outline = Color(0xFF7A808D),
+    outlineVariant = Color(0xFFD8DCE3),
     error = lightErrorStatus.content,
-    onError = Color.White,
+    onError = Color(0xFFFFFFFF),
     errorContainer = lightErrorStatus.container,
     onErrorContainer = lightErrorStatus.content,
+    onBackground = Color(0xFF15171C),
 )
 
 internal val dark = darkColorScheme(
-    primary = Color(0xFF94D6C5),
-    onPrimary = Color(0xFF113A32),
-    primaryContainer = Color(0xFF244D43),
-    onPrimaryContainer = Color(0xFFC3F0E2),
-    secondary = Color(0xFFADCABC),
-    onSecondary = Color(0xFF22382F),
-    secondaryContainer = Color(0xFF30463D),
-    onSecondaryContainer = Color(0xFFDAEAE1),
-    tertiary = Color(0xFFF0C88C),
-    onTertiary = Color(0xFF412B10),
-    tertiaryContainer = Color(0xFF483820),
-    onTertiaryContainer = Color(0xFFF5D59F),
-    background = Color(0xFF131C19),
-    surface = Color(0xFF1A2420),
-    surfaceVariant = Color(0xFF25352E),
-    surfaceContainerLowest = Color(0xFF0E1613),
-    surfaceContainerLow = Color(0xFF18211D),
-    surfaceContainer = Color(0xFF202C26),
-    surfaceContainerHigh = Color(0xFF283831),
-    surfaceContainerHighest = Color(0xFF32443A),
-    onSurface = Color(0xFFE6EFE9),
-    onSurfaceVariant = Color(0xFFB7C9C0),
-    outline = Color(0xFF879D90),
-    outlineVariant = Color(0xFF3B5146),
+    primary = Color(0xFFE4E7EC),
+    onPrimary = Color(0xFF0E0F12),
+    primaryContainer = Color(0xFF23262E),
+    onPrimaryContainer = Color(0xFFEAECEF),
+    secondary = Color(0xFFB2B7C2),
+    onSecondary = Color(0xFF14161A),
+    secondaryContainer = Color(0xFF262932),
+    onSecondaryContainer = Color(0xFFDCE0E8),
+    tertiary = Color(0xFFD1B48A),
+    onTertiary = Color(0xFF261C10),
+    tertiaryContainer = Color(0xFF332B20),
+    onTertiaryContainer = Color(0xFFEAD5B7),
+    background = Color(0xFF0E0F12),
+    surface = Color(0xFF16171B),
+    surfaceVariant = Color(0xFF22242B),
+    surfaceContainerLowest = Color(0xFF0A0B0E),
+    surfaceContainerLow = Color(0xFF121317),
+    surfaceContainer = Color(0xFF191B20),
+    surfaceContainerHigh = Color(0xFF1F2127),
+    surfaceContainerHighest = Color(0xFF282B33),
+    onSurface = Color(0xFFEAECEF),
+    onSurfaceVariant = Color(0xFF9599A3),
+    outline = Color(0xFF6D727E),
+    outlineVariant = Color(0xFF2A2D35),
     error = darkErrorStatus.content,
-    onError = Color(0xFF601410),
+    onError = Color(0xFF3B0A12),
     errorContainer = darkErrorStatus.container,
-    onErrorContainer = darkErrorStatus.content,
+    onErrorContainer = Color(0xFFF7B8C2),
+    onBackground = Color(0xFFEAECEF),
 )
 
 /** A badge's background and the colour of its text and dot. */
@@ -110,20 +112,20 @@ internal class StatusColors(
 
 internal val lightStatusColors = StatusColors(
     working = StatusPalette(Color(0xFFDCEAF8), Color(0xFF1B4F82)),
-    attention = StatusPalette(Color(0xFFFBE7B8), Color(0xFF6B4300)),
-    done = StatusPalette(Color(0xFFD6ECE4), Color(0xFF113F38)),
-    idle = StatusPalette(Color(0xFFEEF0E9), Color(0xFF4D6059)),
+    attention = StatusPalette(Color(0xFFFBEBC4), Color(0xFF6E4600)),
+    done = StatusPalette(Color(0xFFD8EFE5), Color(0xFF14533C)),
+    idle = StatusPalette(Color(0xFFECEDF0), Color(0xFF555A65)),
     error = lightErrorStatus,
-    dropped = StatusPalette(Color(0xFFF1E3E6), Color(0xFF75485A)),
+    dropped = StatusPalette(Color(0xFFF0E2E7), Color(0xFF754558)),
 )
 
 internal val darkStatusColors = StatusColors(
-    working = StatusPalette(Color(0xFF1F3A57), Color(0xFFB9D7F5)),
-    attention = StatusPalette(Color(0xFF4D3A12), Color(0xFFF6D88B)),
-    done = StatusPalette(Color(0xFF244D43), Color(0xFFC3F0E2)),
-    idle = StatusPalette(Color(0xFF202C26), Color(0xFFB7C9C0)),
+    working = StatusPalette(Color(0xFF1B2A3E), Color(0xFF719CD6)),
+    attention = StatusPalette(Color(0xFF382C14), Color(0xFFDBC074)),
+    done = StatusPalette(Color(0xFF1C2F28), Color(0xFF81B29A)),
+    idle = StatusPalette(Color(0xFF1F2127), Color(0xFF9599A3)),
     error = darkErrorStatus,
-    dropped = StatusPalette(Color(0xFF402E34), Color(0xFFDDB9C3)),
+    dropped = StatusPalette(Color(0xFF2E2228), Color(0xFFC48A9B)),
 )
 
 internal val LocalStatusColors = staticCompositionLocalOf { lightStatusColors }
@@ -275,10 +277,28 @@ private val typography = defaults.copy(
     headlineSmall = defaults.headlineSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp),
     titleLarge = defaults.titleLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.25).sp),
     titleMedium = defaults.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
-    labelLarge = defaults.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-    labelMedium = defaults.labelMedium.copy(fontWeight = FontWeight.Medium),
-    bodyMedium = defaults.bodyMedium.copy(lineHeight = 21.sp),
+    labelLarge = defaults.labelLarge.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold),
+    labelMedium = defaults.labelMedium.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.Medium),
+    labelSmall = defaults.labelSmall.copy(fontFeatureSettings = "tnum"),
+    bodySmall = defaults.bodySmall.copy(fontFeatureSettings = "tnum"),
+    bodyMedium = defaults.bodyMedium.copy(fontFeatureSettings = "tnum", lineHeight = 21.sp),
 )
+
+internal object TsumugiSpacing {
+    val xs = 4.dp
+    val sm = 6.dp
+    val md = 8.dp
+    val lg = 12.dp
+    val xl = 16.dp
+    val xxl = 20.dp
+    val tight = 2.dp
+    val blockGap = 10.dp
+    val cardInset = 14.dp
+    val smallControl = 32.dp
+    val compactRow = 40.dp
+    val workRow = 44.dp
+    val touchTarget = 48.dp
+}
 
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),

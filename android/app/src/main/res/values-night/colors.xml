@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#1A2420</color>
-    <color name="widget_code_bg">#2A3934</color>
-    <color name="widget_rule">#8FA89E</color>
-    <color name="widget_link">#8CD6F1</color>
-    <color name="widget_text">#E6EFE9</color>
-    <color name="widget_muted">#B7C9C0</color>
-    <color name="widget_button">#244D43</color>
-    <color name="widget_button_text">#C3F0E2</color>
-    <color name="widget_working">#B9D7F5</color>
-    <color name="widget_attention">#F6D88B</color>
-    <color name="widget_idle">#B7C9C0</color>
-    <color name="widget_error">#FFB4AB</color>
-    <color name="widget_offline">#879D90</color>
+    <color name="widget_surface">#16171B</color>
+    <color name="widget_code_bg">#1F2127</color>
+    <color name="widget_rule">#2A2D35</color>
+    <color name="widget_link">#719CD6</color>
+    <color name="widget_text">#EAECEF</color>
+    <color name="widget_muted">#9599A3</color>
+    <color name="widget_button">#23262E</color>
+    <color name="widget_button_text">#EAECEF</color>
+    <color name="widget_working">#719CD6</color>
+    <color name="widget_attention">#DBC074</color>
+    <color name="widget_idle">#9599A3</color>
+    <color name="widget_error">#F28B9B</color>
+    <color name="widget_offline">#6D727E</color>
 </resources>

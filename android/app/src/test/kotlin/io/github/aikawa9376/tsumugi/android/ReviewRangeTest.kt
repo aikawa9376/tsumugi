@@ -27,7 +27,7 @@ class ReviewRangeTest {
     @Test
     fun the_uncommitted_changes_alone_are_named_and_stay_chosen() {
         val bar = reviewRangeBar(ReviewComparison.Uncommitted, rangeChoosable = true, uncommittedOnly = true)
-        assertEquals("未コミット", bar.label)
+        assertEquals("Uncommitted", bar.label)
         assertTrue(bar.toggle)
         assertTrue(bar.uncommittedOnly)
     }
@@ -35,7 +35,7 @@ class ReviewRangeTest {
     @Test
     fun a_worktree_with_no_base_names_its_uncommitted_changes_and_offers_no_choice() {
         val bar = reviewRangeBar(ReviewComparison.Uncommitted, rangeChoosable = false, uncommittedOnly = false)
-        assertEquals("未コミット", bar.label)
+        assertEquals("Uncommitted", bar.label)
         assertFalse(bar.toggle)
         assertFalse(bar.hidden)
     }

@@ -32,7 +32,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,7 +85,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.aikawa9376.tsumugi.core.BotAddress
 import io.github.aikawa9376.tsumugi.core.BotChoices
@@ -727,6 +727,7 @@ private fun UpdateLine(screen: Screen, onDownload: () -> Unit, onInstall: () -> 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BotChooser(
     machine: String?,
@@ -738,20 +739,20 @@ internal fun BotChooser(
     onEdit: ((BotAddress) -> Unit)? = null,
     onOpen: (String, String) -> Unit,
 ) {
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        // The rows carry project, role, agent and model: use the screen's width
-        // rather than the platform's narrow dialog.
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        icon = { KindTile(Kind.Bot, size = 48.dp) },
-        title = { Text("Bots", Modifier.semantics { heading() }) },
-        text = {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(TsumugiSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.lg),
+        ) {
+            SectionHeading("Bots", kind = Kind.Bot)
             if (projects.isEmpty()) {
                 Text("No project bots on this machine.")
             } else {
                 LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    Modifier.fillMaxWidth().weight(1f, fill = false),
                     state = listState ?: rememberLazyListState(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -808,10 +809,9 @@ internal fun BotChooser(
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    )
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    }
 }
 
 
@@ -864,15 +864,20 @@ private fun TsumugiBar(
         is Standing.Refused -> colors.error
     }
     TopAppBar(
+        navigationIcon = {
+            IconButton(onClick = onOpenDrawer, modifier = Modifier.size(TsumugiSpacing.touchTarget)) {
+                WorkspaceIcon(R.drawable.ic_menu_2, description = "Open the menu")
+            }
+        },
         title = {
             Row(
                 Modifier.clickable(role = Role.Button, onClickLabel = "Open the menu", onClick = onOpenDrawer)
-                    .heightIn(min = 48.dp),
+                    .heightIn(min = TsumugiSpacing.touchTarget),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WeaveMark(28.dp)
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.tight)) {
                     Text("Tsumugi", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${machine.name} · ${standingWord(standing)}",
@@ -983,7 +988,7 @@ private fun SessionList(
                 state = key(page.selected) { rememberLazyListState() },
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.blockGap),
             ) {
                 if (waiting.isNotEmpty()) {
                     item(key = "waiting-heading") {
@@ -1043,11 +1048,11 @@ internal fun SessionCard(
         border = BorderStroke(1.dp, if (isSelected) colors.primary else colors.outlineVariant),
     ) {
         Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            Modifier.padding(TsumugiSpacing.cardInset),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
                     if (caption != null) {
                         Text(
                             "↳ $caption", color = colors.onSurfaceVariant,

@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +108,7 @@ internal fun ReviewPane(
         if (!active || !connected) return@ForegroundPolling
         while (true) {
             val next = actions.overview(source).getOrElse {
-                problem = it.message ?: "レビューを読み込めませんでした"
+                problem = it.message ?: "Could not load the review"
                 return@ForegroundPolling
             }
             problem = null
@@ -139,10 +140,10 @@ internal fun ReviewPane(
             rangeBar?.let { RangeBar(it.copy(uncommittedOnly = source.uncommittedOnly), chooseRange) }
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
             when {
-                !connected -> Caption("接続を待っています")
+                !connected -> Caption("Waiting for a connection")
                 problem != null -> {
                     ReviewError(problem.orEmpty())
-                    TextButton(onClick = { refresh++ }) { Text("再読み込み") }
+                    TextButton(onClick = { refresh++ }) { Text("Reload") }
                 }
                 else -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -159,7 +160,7 @@ internal fun ReviewPane(
                 ReplyOutcome.Sent -> null
                 is ReplyOutcome.NotSent -> outcome.why
                 is ReplyOutcome.Refused -> outcome.why
-                is ReplyOutcome.Unknown -> "結果を確認できませんでした。再試行する前にレビューを確認してください。\n${outcome.why}"
+                is ReplyOutcome.Unknown -> "Could not confirm delivery. Check the review before trying again.\n${outcome.why}"
                 is ReplyOutcome.Held -> outcome.why
             }
             if (outcome == ReplyOutcome.Sent && draft == activeLine && draft != null) activeLine = null
@@ -214,21 +215,21 @@ internal fun ReviewPane(
     Column {
         RangeBar(reviewRangeBar(review.comparison, review.rangeChoosable, source.uncommittedOnly), chooseRange)
         Row(
-            Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().selectableGroup().padding(horizontal = TsumugiSpacing.md, vertical = TsumugiSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ReviewChoice("ガイド", shown == ReviewPage.GUIDE) { page = ReviewPage.GUIDE }
-                ReviewChoice("全ファイル一覧", shown == ReviewPage.FILES) { page = ReviewPage.FILES }
+                ReviewChoice("Guide", shown == ReviewPage.GUIDE) { page = ReviewPage.GUIDE }
+                ReviewChoice("All files", shown == ReviewPage.FILES) { page = ReviewPage.FILES }
                 if (resume.supported) {
-                    ReviewChoice("前回以降", shown == ReviewPage.SINCE) { page = ReviewPage.SINCE }
-                    ReviewChoice("コメント履歴", shown == ReviewPage.HISTORY) { page = ReviewPage.HISTORY }
+                    ReviewChoice("Since last review", shown == ReviewPage.SINCE) { page = ReviewPage.SINCE }
+                    ReviewChoice("Comment history", shown == ReviewPage.HISTORY) { page = ReviewPage.HISTORY }
                 }
             }
-            TextButton(onClick = { wrap = !wrap }) { Text(if (wrap) "横スクロール" else "折り返す") }
+            TextButton(onClick = { wrap = !wrap }) { Text(if (wrap) "Scroll horizontally" else "Wrap lines") }
         }
         HorizontalDivider()
         if (busy || review.generating) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -271,14 +272,14 @@ internal fun ReviewPane(
             ) {
                 IconButton(
                     onClick = { showRemarks = true },
-                    modifier = Modifier.semantics { contentDescription = "コメントとメモ (${review.remarks.size})" },
+                    modifier = Modifier.semantics { contentDescription = "Comments and notes (${review.remarks.size})" },
                 ) { WorkspaceIcon(R.drawable.ic_list_check, Modifier.size(20.dp)) }
                 if (review.openComments > 0u) {
                     Button(
                         onClick = { preview = review.preview },
                         enabled = canChange,
                         modifier = Modifier.weight(1f),
-                    ) { Text("コメント ${review.openComments} 件をセッションに送る") }
+                    ) { Text("Send comments to session (${review.openComments})") }
                 }
             }
         }
@@ -287,7 +288,7 @@ internal fun ReviewPane(
     preview?.let { text ->
         AlertDialog(
             onDismissRequest = { preview = null },
-            title = { Text("送信するコメント") },
+            title = { Text("Comments to send") },
             text = { LazyColumn { item { Text(text) } } },
             confirmButton = {
                 TextButton(
@@ -296,20 +297,20 @@ internal fun ReviewPane(
                         preview = null
                         change(ReviewAction.Send(text), null)
                     },
-                ) { Text("送る") }
+                ) { Text("Send") }
             },
-            dismissButton = { TextButton(onClick = { preview = null }) { Text("戻る") } },
+            dismissButton = { TextButton(onClick = { preview = null }) { Text("Back") } },
         )
     }
     if (showRemarks) {
         AlertDialog(
             onDismissRequest = { showRemarks = false },
-            title = { Text("コメントとメモ") },
+            title = { Text("Comments and notes") },
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(review.remarks, key = { it.id.toLong() }) { remark ->
-                        Column {
-                            Caption("${remark.path} · ${if (remark.side == ReviewSide.OLD) "変更前" else "変更後"} ${remark.start}")
+                        Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
+                            Caption("${remark.path} · ${if (remark.side == ReviewSide.OLD) "old" else "new"} ${remark.start}")
                             if (remark.outdated || !remark.onChange) {
                                 Caption(remark.quoted.joinToString("\n"))
                             }
@@ -318,7 +319,7 @@ internal fun ReviewPane(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showRemarks = false }) { Text("閉じる") } },
+            confirmButton = { TextButton(onClick = { showRemarks = false }) { Text("Close") } },
         )
     }
 }
@@ -433,29 +434,27 @@ private fun GuidedReview(
             Modifier.fillMaxWidth(),
             list,
             contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
         ) {
             strip()
             item { ReviewSummary(content, generateEnabled, refresh) }
             itemsIndexed(sections, key = { _, guide -> guide.index }) { _, guide ->
                 val section = guide.section
                 val open = isOpen(guide)
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                toggled = toggled.toggled(guide.index)
-                                // Unfolding is the user's going there; folding writes nothing.
-                                if (!open) resume.navigate(sectionNavigation(guide))
-                            }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                            Caption(if (open) "▾" else "▸")
-                        }
-                        Text(section.explanation, style = MaterialTheme.typography.bodyMedium)
-                        if (open) SectionDiffs(guide, content, focus, resume.navigate) { focus = it }
+                ChapterCard {
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            toggled = toggled.toggled(guide.index)
+                            // Unfolding is the user's going there; folding writes nothing.
+                            if (!open) resume.navigate(sectionNavigation(guide))
+                        }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        ReviewChevron(open)
                     }
+                    Text(section.explanation, style = MaterialTheme.typography.bodyMedium)
+                    if (open) SectionDiffs(guide, content, focus, resume.navigate) { focus = it }
                 }
             }
         }
@@ -470,7 +469,7 @@ private fun ReviewSummary(content: ReviewDiffContent, generateEnabled: Boolean, 
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${review.files.size} ファイル",
+                    "Files: ${review.files.size}",
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge,
                 )
@@ -478,25 +477,25 @@ private fun ReviewSummary(content: ReviewDiffContent, generateEnabled: Boolean, 
             }
             if (guide != null) {
                 Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
-                if (guide.staleFiles.isEmpty()) Caption("最新の差分と一致")
+                if (guide.staleFiles.isEmpty()) Caption("Matches the latest diff")
                 else {
-                    Caption("ガイド作成後に変更されたファイル")
+                    Caption("Files changed since guide generation")
                     Text(guide.staleFiles.joinToString("\n"), style = MaterialTheme.typography.bodySmall)
                 }
             } else if (review.files.isEmpty()) {
-                Caption("差分はありません")
+                Caption("No changes")
             }
             review.generationError?.let { ReviewError(it) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (review.generating) Caption("ガイドを生成中…")
+                if (review.generating) Caption("Generating guide…")
                 else if (review.files.isNotEmpty() && (guide == null || guide.staleFiles.isNotEmpty())) {
                     TextButton(
                         enabled = generateEnabled,
                         onClick = { content.change(ReviewAction.Generate, null) },
-                    ) { Text(if (guide == null) "ガイドを生成" else "ガイドを再生成") }
+                    ) { Text(if (guide == null) "Generate guide" else "Regenerate guide") }
                 }
                 Box(Modifier.weight(1f))
-                TextButton(onClick = refresh) { Text("更新") }
+                TextButton(onClick = refresh) { Text("Refresh") }
             }
         }
     }
@@ -510,7 +509,7 @@ private fun SectionContent(
     navigate: (ReviewNavigation) -> Unit,
     focused: (String?) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChapterCard {
         Text(guide.section.title, style = MaterialTheme.typography.titleMedium)
         Text(guide.section.explanation, style = MaterialTheme.typography.bodyMedium)
         SectionDiffs(guide, content, focus, navigate, focused)
@@ -525,7 +524,7 @@ private fun SectionDiffs(
     navigate: (ReviewNavigation) -> Unit,
     focused: (String?) -> Unit,
 ) {
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column {
         for ((index, item) in guide.section.items.withIndex()) key(item.path, index) {
             val file = content.review.files.firstOrNull { it.path == item.path }
             // Tapping a file's name is going to it, which moves the shared position.
@@ -534,11 +533,11 @@ private fun SectionDiffs(
                 Modifier.fillMaxWidth().clickable {
                     focused(item.path)
                     navigate(itemNavigation(guide, index))
-                },
+                }.padding(top = TsumugiSpacing.md, bottom = TsumugiSpacing.xs),
                 color = if (item.path == focus) MaterialTheme.colorScheme.primary else Color.Unspecified,
                 style = MaterialTheme.typography.labelLarge,
             )
-            if (file == null) Caption("現在の差分にこのファイルはありません")
+            if (file == null) Caption("This file is no longer in the diff")
             else ReviewFileDiff(file, item, content)
         }
     }
@@ -549,7 +548,7 @@ private fun FileReview(content: ReviewDiffContent, wide: Boolean, selectedPath: 
     val files = content.review.files
     val selected = files.firstOrNull { it.path == selectedPath } ?: files.firstOrNull()?.takeIf { wide }
     if (files.isEmpty()) {
-        Box(Modifier.padding(16.dp)) { Caption("差分はありません") }
+        Box(Modifier.padding(16.dp)) { Caption("No changes") }
     } else if (wide) {
         ReviewSplit(
             list = {
@@ -561,13 +560,16 @@ private fun FileReview(content: ReviewDiffContent, wide: Boolean, selectedPath: 
         )
     } else if (selected != null) {
         Column {
-            TextButton(onClick = { select(null) }) { Text("‹ ファイル一覧") }
+            TextButton(onClick = { select(null) }) {
+                WorkspaceIcon(R.drawable.ic_arrow_back, Modifier.size(18.dp))
+                Text("Files", Modifier.padding(start = TsumugiSpacing.sm))
+            }
             LazyColumn(contentPadding = PaddingValues(12.dp)) {
                 item(selected.path) { SelectedFile(selected, content) }
             }
         }
     } else {
-        LazyColumn(contentPadding = PaddingValues(8.dp)) {
+        LazyColumn(contentPadding = PaddingValues(TsumugiSpacing.md), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
             items(files, key = { it.path }) { file ->
                 FileRow(file, false, content) { select(file.path) }
             }
@@ -581,7 +583,12 @@ private fun ReviewSplit(
     detail: LazyListScope.() -> Unit,
 ) {
     Row {
-        LazyColumn(Modifier.width(204.dp).fillMaxHeight(), contentPadding = PaddingValues(6.dp), content = list)
+        LazyColumn(
+            Modifier.width(204.dp).fillMaxHeight(),
+            contentPadding = PaddingValues(TsumugiSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
+            content = list,
+        )
         VerticalDivider(Modifier.fillMaxHeight())
         LazyColumn(
             Modifier.weight(1f).fillMaxHeight(),
@@ -609,7 +616,7 @@ private fun FileRow(file: ReviewFile, selected: Boolean, content: ReviewDiffCont
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClick = open).padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f).clickable(onClick = open).padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
                 Text(file.path, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                 DiffCounts(file.added.toLong(), file.removed.toLong())
             }
@@ -654,4 +661,29 @@ private fun DiffCounts(added: Long, removed: Long) {
 @Composable
 internal fun ReviewError(text: String) {
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+}
+
+/** A guide chapter in either the split or stacked review. */
+@Composable
+private fun ChapterCard(content: @Composable () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(TsumugiSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
+        ) { content() }
+    }
+}
+
+/** The disclosure indicator for chapters, hunks and files. */
+@Composable
+internal fun ReviewChevron(open: Boolean) {
+    WorkspaceIcon(
+        if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right,
+        Modifier.size(18.dp),
+        description = if (open) "Collapse" else "Expand",
+    )
 }

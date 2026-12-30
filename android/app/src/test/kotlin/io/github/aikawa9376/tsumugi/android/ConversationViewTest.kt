@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.CallKind
 import io.github.aikawa9376.tsumugi.core.ConversationPart
 import io.github.aikawa9376.tsumugi.core.IncomingKind
@@ -15,10 +16,20 @@ import org.junit.Test
 
 class ConversationViewTest {
     @Test
+    fun only_new_turns_get_the_larger_gap() {
+        val user = ConversationPart.Said(1u, true, "go", null, emptyList(), emptyMap())
+        val agent = ConversationPart.Said(2u, false, "ok", null, emptyList(), emptyMap())
+        assertEquals(0.dp, user.spaceBefore(0))
+        assertEquals(16.dp, user.spaceBefore(1))
+        assertEquals(10.dp, agent.spaceBefore(2))
+    }
+
+    @Test
     fun incomingCardsKeepTheirExpansionByMessage() {
         val card = ConversationPart.Incoming(
             8u, "Alex", "9tyv", null, IncomingKind.MESSAGE, "Alex: Hi", "Hi", null, true, null,
         )
+        assertEquals(16.dp, card.spaceBefore(1))
         assertEquals(8L, partKey(card))
     }
 

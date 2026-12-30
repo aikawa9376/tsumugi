@@ -231,7 +231,7 @@ internal fun SessionPane(
         Column(Modifier.fillMaxSize()) {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = TsumugiSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (showTitle) {
@@ -672,7 +672,7 @@ private fun Composer(
             HorizontalDivider()
             Column(
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
             ) {
                 // A message that went through needs no words: the send button
                 // tells it. Only what went wrong is said here.
@@ -745,9 +745,7 @@ private fun Composer(
                     )
                 }
                 Row(
-                    // Room above for the plus floating over the typed field's corner, which the
-                    // composer's surface would otherwise clip.
-                    modifier = Modifier.fillMaxWidth().padding(top = if (typing) 8.dp else 0.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -770,11 +768,11 @@ private fun Composer(
                                 unfocusedBorderColor = colors.outlineVariant,
                                 cursorColor = MaterialTheme.colorScheme.primary,
                             ),
-                            modifier = Modifier.fillMaxWidth().focusRequester(inputFocus),
+                            modifier = Modifier.fillMaxWidth().padding(top = if (typing) TsumugiSpacing.touchTarget / 2 else 0.dp).focusRequester(inputFocus),
                         )
                         if (typing) {
                             // Floating over the corner, half above the field's top edge.
-                            Box(Modifier.align(Alignment.TopStart).offset(x = (-6).dp, y = (-12).dp)) { menu() }
+                            Box(Modifier.align(Alignment.TopStart).offset(x = -TsumugiSpacing.xl)) { menu() }
                         }
                     }
                     when (button) {
@@ -827,17 +825,14 @@ private fun ComposerMenuButton(
         if (floating) {
             // A small disc floating over the typed field's corner.
             val colors = MaterialTheme.colorScheme
-            FilledIconButton(
+            IconButton(
                 onClick = { expanded = true },
                 enabled = enabled,
-                modifier = Modifier.size(28.dp),
-                shape = CircleShape,
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = colors.surfaceContainerHighest,
-                    contentColor = colors.onSurface,
-                ),
+                modifier = Modifier.size(TsumugiSpacing.touchTarget),
             ) {
-                WorkspaceIcon(R.drawable.ic_plus, Modifier.size(16.dp), description = "Open composer menu")
+                Surface(Modifier.size(TsumugiSpacing.smallControl), shape = CircleShape, color = colors.surfaceContainerHighest) {
+                    WorkspaceIcon(R.drawable.ic_plus, Modifier.padding(TsumugiSpacing.md), description = "Open composer menu")
+                }
             }
         } else {
             IconButton(onClick = { expanded = true }, enabled = enabled) {

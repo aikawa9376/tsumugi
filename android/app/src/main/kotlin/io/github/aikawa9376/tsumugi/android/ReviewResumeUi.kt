@@ -53,28 +53,28 @@ internal class ResumeControls(
 internal fun ResumeStripView(strip: ResumeStrip, controls: ResumeControls) {
     when (strip) {
         is ResumeStrip.Continue -> StripRow(
-            "前回の続き: ${strip.place.label()}",
-            "続きから",
+            "Last position: ${strip.place.label()}",
+            "Resume",
             strip.canJump,
         ) { controls.continueAt(strip.place) }
         is ResumeStrip.Elsewhere -> StripRow(
-            "他の端末が「${strip.place.label()}」に移動しました。この端末の移動は反映していません",
-            "そこへ移動",
+            "Another device moved to ${strip.place.label()}. Your local position was not saved.",
+            "Go there",
             strip.canJump,
         ) { controls.goElsewhere(strip.place) }
         is ResumeStrip.Gone -> Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "${strip.why}ため、前回の位置（${strip.previous}）は使えません",
+                    "${strip.why}. Cannot resume at ${strip.previous}.",
                     style = MaterialTheme.typography.labelLarge,
                 )
-                Caption("もう一度確認するところ")
+                Caption("Review again")
                 for (section in strip.sections) {
                     Text(section.title, style = MaterialTheme.typography.titleSmall)
                     for (file in section.files) {
                         if (file.missing) {
                             Text(
-                                "${file.path}（差分にありません）",
+                                "${file.path} (no longer in the diff)",
                                 Modifier.padding(start = 8.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 textDecoration = TextDecoration.LineThrough,
@@ -126,12 +126,12 @@ internal fun SincePage(
             if (failure == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 ReviewError(failure)
-                TextButton(onClick = reload) { Text("再読み込み") }
+                TextButton(onClick = reload) { Text("Reload") }
             }
         }
         return
     }
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
         item {
             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -139,8 +139,8 @@ internal fun SincePage(
                     sinceUnchanged(view)?.let { Caption(it) }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // The token is the list's: a change that moved since is refused and listed again.
-                        Button(onClick = { confirm(view) }, enabled = canConfirm) { Text("ここまでレビュー済み") }
-                        TextButton(onClick = reload) { Text("更新") }
+                        Button(onClick = { confirm(view) }, enabled = canConfirm) { Text("Mark as reviewed") }
+                        TextButton(onClick = reload) { Text("Refresh") }
                     }
                 }
             }
@@ -168,7 +168,7 @@ private fun SinceRow(group: SinceGroup, file: ReviewSinceFile, wrap: Boolean) {
                     val badges = sinceBadges(file)
                     if (badges.isNotEmpty()) Caption(badges.joinToString(" · "))
                 }
-                Caption(if (open) "▾" else "▸")
+                ReviewChevron(open)
             }
             if (open) ReadOnlyPatch(file.patch, wrap)
         }
@@ -186,7 +186,7 @@ internal fun HistoryPage(ui: ResumeUi, wrap: Boolean, reload: () -> Unit) {
             if (failure == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             else {
                 ReviewError(failure)
-                TextButton(onClick = reload) { Text("再読み込み") }
+                TextButton(onClick = reload) { Text("Reload") }
             }
         }
         return
@@ -197,14 +197,14 @@ internal fun HistoryPage(ui: ResumeUi, wrap: Boolean, reload: () -> Unit) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Caption(
-                    if (all) "コメント ${comments.size} 件" else "注目するコメント ${shown.size} 件 / ${comments.size} 件",
+                    if (all) "Comments (${comments.size})" else "Flagged comments (${shown.size} of ${comments.size})",
                     Modifier.weight(1f),
                 )
-                TextButton(onClick = { all = !all }) { Text(if (all) "注目のみ" else "すべて表示") }
-                TextButton(onClick = reload) { Text("更新") }
+                TextButton(onClick = { all = !all }) { Text(if (all) "Flagged only" else "Show all") }
+                TextButton(onClick = reload) { Text("Refresh") }
             }
         }
-        if (shown.isEmpty()) item { Caption("変更済みや編集済みのコメントはありません") }
+        if (shown.isEmpty()) item { Caption("No outdated or edited comments") }
         items(shown, key = { it.id.toLong() }) { comment -> HistoryCard(comment, wrap) }
     }
 }
@@ -216,14 +216,14 @@ private fun HistoryCard(comment: ReviewCommentHistory, wrap: Boolean) {
             Text(historyPlace(comment), style = MaterialTheme.typography.labelLarge)
             val badges = historyBadges(comment)
             if (badges.isNotEmpty()) Caption(badges.joinToString(" · "))
-            Caption("書いたとき")
+            Caption("When written")
             Text(comment.firstText, style = MaterialTheme.typography.bodySmall)
             if (comment.firstText != comment.text) {
-                Caption("今")
+                Caption("Now")
                 Text(comment.text, style = MaterialTheme.typography.bodySmall)
             }
             comment.before?.let {
-                Caption("書いたときの行")
+                Caption("Original lines")
                 ReadOnlyPatch(it, wrap)
             }
             val now = spotNote(comment.now)

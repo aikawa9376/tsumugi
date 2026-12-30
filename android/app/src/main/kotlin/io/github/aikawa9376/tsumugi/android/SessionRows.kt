@@ -63,7 +63,7 @@ internal class SessionRows(
         val folded = tree.folded(session)
         val open = session.session in opened
         val caption = caption(tree, session)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.blockGap)) {
             ReplySwipe(session.session) {
                 SessionCard(
                     machine, session, selectedId == session.session, caption,
@@ -86,7 +86,7 @@ internal class SessionRows(
                             strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round,
                         )
                     },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.blockGap),
                 ) {
                     for (worker in folded) Branch(worker, depth + 1)
                 }
@@ -104,7 +104,7 @@ internal fun chipOrder(workers: List<SessionEntry>): List<SessionEntry> =
 private fun WorkerStrip(workers: List<SessionEntry>, open: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = 32.dp)
+            .heightIn(min = TsumugiSpacing.compactRow)
             .clickable(role = Role.Button, onClickLabel = if (open) "Fold the workers" else "Show the workers", onClick = onToggle)
             .semantics { stateDescription = if (open) "Workers shown" else "Workers folded" },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -113,7 +113,7 @@ private fun WorkerStrip(workers: List<SessionEntry>, open: Boolean, onToggle: ()
         FlowRow(
             Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             for (worker in chipOrder(workers).take(MOST_CHIPS)) WorkerChip(worker, Modifier)
@@ -187,7 +187,7 @@ internal fun WorkersRow(
                         opener.name,
                         Modifier.heightIn(min = 32.dp)
                             .clickable(role = Role.Button) { onOpen(opener.session) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = TsumugiSpacing.md),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -223,7 +223,6 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, runningCount: Int, 
     // The badge sticks out past the last button's circle: room for it at the end.
     Row(
         Modifier.selectableGroup().padding(end = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (entry in DetailPage.pages(reviewFiles != null)) {
             val selected = entry == page
@@ -233,13 +232,9 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, runningCount: Int, 
                 DetailPage.Timeline -> reviewBadge(runningCount.toUInt())
                 DetailPage.Conversation -> null
             }
-            // Only the background and ripple are clipped to the circle, so the
-            // badge drawn over them is never cut.
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(TsumugiSpacing.touchTarget), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.matchParentSize()
-                        .clip(CircleShape)
-                        .background(if (selected) colors.primaryContainer else Color.Transparent)
                         .selectable(selected = selected, role = Role.Tab, onClick = { onPage(entry) })
                         .semantics {
                             contentDescription = when {
@@ -248,6 +243,10 @@ private fun PageToggle(page: DetailPage, reviewFiles: UInt?, runningCount: Int, 
                                 else -> "${entry.label}, $badge changed files"
                             }
                         },
+                )
+                Box(
+                    Modifier.size(TsumugiSpacing.compactRow).clip(CircleShape)
+                        .background(if (selected) colors.primaryContainer else Color.Transparent),
                 )
                 BadgedBox(
                     badge = { if (badge != null) CountBadge(badge, colors.primary) },

@@ -76,15 +76,15 @@ internal fun ReviewFileDiff(file: ReviewFile, item: ReviewItem, content: ReviewD
     when {
         result == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
         patch == null -> Column {
-            ReviewError(result?.exceptionOrNull()?.message ?: "差分を読み込めませんでした")
-            TextButton(onClick = { retry++ }) { Text("再読み込み") }
+            ReviewError(result?.exceptionOrNull()?.message ?: "Could not load the diff")
+            TextButton(onClick = { retry++ }) { Text("Reload") }
         }
         else -> {
             val hunks = item.shownHunks(patch.hunks)
             if (hunks.isEmpty()) Caption(
-                if (item.hunks == null) "行の差分はありません" else "参照先の差分が見つかりません",
+                if (item.hunks == null) "No line changes" else "Referenced changes not found",
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
                 val remarks = remember(content.review.remarks, file.path) {
                     content.review.remarks.filter {
                         it.path == file.path && it.onChange && !it.outdated
@@ -105,10 +105,10 @@ internal fun ReviewFileDiff(file: ReviewFile, item: ReviewItem, content: ReviewD
 @Composable
 internal fun ReadOnlyPatch(patch: ReviewPatch, wrap: Boolean) {
     if (patch.hunks.all { it.lines.isEmpty() }) {
-        Caption("行の差分はありません")
+        Caption("No line changes")
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
         for ((index, hunk) in patch.hunks.withIndex()) key(index, hunk.heading) {
             Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Column(Modifier.fillMaxWidth()) {
@@ -164,7 +164,7 @@ private fun HunkBlock(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(hunk.heading, Modifier.weight(1f), style = DiffTextStyle)
-                    Caption(if (open) "▾" else "▸")
+                    ReviewChevron(open)
                 }
             }
             if (open) {
@@ -190,7 +190,10 @@ private fun HunkBlock(
                             )
                             val notes = remarks.filter { it.startsAt(line) }
                             if (notes.isNotEmpty() || anchor != null && anchor == content.activeLine) {
-                                Column(Modifier.width(width).padding(horizontal = 8.dp)) {
+                                Column(
+                                    Modifier.width(width).padding(horizontal = TsumugiSpacing.md, vertical = TsumugiSpacing.sm),
+                                    verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
+                                ) {
                                     for (remark in notes) {
                                         Remark(remark, content.canChange) { content.change(ReviewAction.Delete(remark.id), null) }
                                     }
@@ -253,7 +256,7 @@ private fun ReviewCodeLine(
         }.toAnnotatedString()
     }
     val click = if (onTap == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onTap)
-    Row(modifier.background(background).then(click).padding(horizontal = 6.dp, vertical = 1.dp)) {
+    Row(modifier.background(background).then(click).padding(horizontal = TsumugiSpacing.sm, vertical = TsumugiSpacing.xs)) {
         Text(line.old?.toString().orEmpty(), Modifier.width(32.dp), style = DiffTextStyle, color = colors.onSurfaceVariant)
         Text(line.new?.toString().orEmpty(), Modifier.width(32.dp), style = DiffTextStyle, color = colors.onSurfaceVariant)
         Text(if (drafted) "•" else sign, Modifier.width(13.dp), style = DiffTextStyle, color = accent)
@@ -274,11 +277,11 @@ private fun CommentDraft(line: ReviewDraftLine, draft: String, content: ReviewDi
     OutlinedTextField(
         state = field.state,
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("${line.number} 行目へのコメント") },
+        label = { Text("Comment on line ${line.number}") },
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = { content.selectLine(null) }) { Text("閉じる") }
+        TextButton(onClick = { content.selectLine(null) }) { Text("Close") }
         val hasWords = remember(field) { derivedStateOf { field.state.text.isNotBlank() } }
         TextButton(
             enabled = hasWords.value && content.canChange,
@@ -286,28 +289,31 @@ private fun CommentDraft(line: ReviewDraftLine, draft: String, content: ReviewDi
                 field.flush { content.actions.edit(line, it) }
                 content.change(ReviewAction.Add(line.path, line.side, line.number, line.quoted, field.text), line)
             },
-        ) { Text("保存") }
+        ) { Text("Save") }
     }
 }
 
 @Composable
 internal fun Remark(remark: ReviewRemark, canChange: Boolean, remove: () -> Unit) {
     val label = buildList {
-        add(remark.author ?: "コメント")
-        if (remark.sent) add("送信済み")
-        if (remark.resolved) add("解決済み")
-        if (remark.outdated) add("差分が変更済み")
+        add(remark.author ?: "Comment")
+        if (remark.sent) add("Sent")
+        if (remark.resolved) add("Resolved")
+        if (remark.outdated) add("Outdated")
     }.joinToString(" · ")
     Surface(
         color = if (remark.author == null) MaterialTheme.colorScheme.surfaceContainer
         else MaterialTheme.colorScheme.secondaryContainer,
         shape = MaterialTheme.shapes.small,
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = TsumugiSpacing.lg, vertical = TsumugiSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
+        ) {
             Caption(label)
             Text(remark.text, style = MaterialTheme.typography.bodySmall)
             if (remark.author == null) {
-                TextButton(onClick = remove, enabled = canChange, modifier = Modifier.align(Alignment.End)) { Text("削除") }
+                TextButton(onClick = remove, enabled = canChange, modifier = Modifier.align(Alignment.End)) { Text("Delete") }
             }
         }
     }

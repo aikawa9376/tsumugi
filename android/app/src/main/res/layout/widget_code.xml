@@ -3,6 +3,7 @@
     android:id="@+id/widget_reply_text"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:layout_marginVertical="4dp"
     android:padding="6dp"
     android:background="@drawable/widget_code_bg"
     android:textColor="@color/widget_text"

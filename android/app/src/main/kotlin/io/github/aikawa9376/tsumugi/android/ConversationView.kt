@@ -156,10 +156,9 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
                 state = list,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                itemsIndexed(parts, key = { i, _ -> keys[i] }) { _, part ->
-                    PartView(part, agent)
+                itemsIndexed(parts, key = { i, _ -> keys[i] }) { index, part ->
+                    Box(Modifier.padding(top = part.spaceBefore(index))) { PartView(part, agent) }
                 }
             }
             if (showLatest) {
@@ -173,6 +172,13 @@ internal fun ConversationContent(conversation: Conversation?, agent: String, loa
             }
         }
     }
+}
+
+/** User and incoming messages start turns, including when older history is prepended. */
+internal fun ConversationPart.spaceBefore(index: Int) = when {
+    index == 0 -> 0.dp
+    this is ConversationPart.Incoming || (this is ConversationPart.Said && user) -> TsumugiSpacing.xl
+    else -> TsumugiSpacing.blockGap
 }
 
 @Composable
@@ -207,7 +213,7 @@ private fun IncomingCard(part: ConversationPart.Incoming) {
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
+                Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.compactRow).clickable(role = Role.Button) { open = !open }
                     .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -252,9 +258,12 @@ private fun TurnErrorCard(part: ConversationPart.TurnError) {
     var open by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val danger = LocalConversationColors.current.danger
-    Column(Modifier.fillMaxWidth().background(danger.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(12.dp)) {
+    Column(
+        Modifier.fillMaxWidth().background(danger.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
+    ) {
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }
+            Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.workRow).clickable(role = Role.Button) { open = !open }
                 .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -270,7 +279,7 @@ private fun TurnErrorCard(part: ConversationPart.TurnError) {
 @Composable
 private fun ProgressNote(part: ConversationPart.Progress) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.alpha(0.85f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.alpha(0.85f), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
         Text("Progress (summary)", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         MarkdownText(part.text, color = colors.onSurfaceVariant)
     }
@@ -391,22 +400,22 @@ private fun CardHeader(@DrawableRes icon: Int, title: String, tint: Color) {
 private fun WorkRun(part: ConversationPart.Work) {
     val heading = part.heading
     if (heading == null) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
             part.items.forEach { RunLine(it) }
             if (part.pictures.isNotEmpty()) MessagePictures(part.pictures, part.pictureStamps)
         }
         return
     }
     var open by rememberSaveable { mutableStateOf(false) }
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm)) {
         RunHeader(heading, open) { open = !open }
         if (open) {
             val line = MaterialTheme.colorScheme.outlineVariant
             Column(
-                Modifier.padding(start = 8.dp, top = 2.dp).drawBehind {
+                Modifier.padding(start = TsumugiSpacing.md).drawBehind {
                     drawLine(line, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.dp.toPx())
                 }.padding(start = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
             ) {
                 part.items.forEach { RunLine(it) }
             }
@@ -420,7 +429,8 @@ private fun RunHeader(heading: RunHeading, open: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val work = LocalConversationColors.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.workRow).clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = TsumugiSpacing.xs)
             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -484,7 +494,8 @@ private fun ThoughtLine(item: RunItem.Thought) {
     val colors = MaterialTheme.colorScheme
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(role = Role.Button) { open = !open }
+            Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.workRow).clickable(role = Role.Button) { open = !open }
+                .padding(vertical = TsumugiSpacing.xs)
                 .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -496,7 +507,7 @@ private fun ThoughtLine(item: RunItem.Thought) {
         if (open) {
             MarkdownText(
                 item.text,
-                Modifier.padding(start = 24.dp, bottom = 6.dp),
+                Modifier.padding(start = 24.dp, top = TsumugiSpacing.sm, bottom = TsumugiSpacing.sm),
                 color = colors.onSurfaceVariant,
             )
         }
@@ -526,8 +537,9 @@ private fun CallLineView(call: CallLine) {
     val hasBody = call.given != Given.Nothing || call.output != null
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp)
+            Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.workRow)
                 .then(if (hasBody) Modifier.clickable(role = Role.Button) { open = !open } else Modifier)
+                .padding(vertical = TsumugiSpacing.xs)
                 .semantics { if (hasBody) stateDescription = if (open) "Expanded" else "Collapsed" },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -560,7 +572,7 @@ private fun CallLineView(call: CallLine) {
 @Composable
 private fun CallBody(call: CallLine) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.padding(start = 24.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(start = 24.dp, top = TsumugiSpacing.sm, bottom = TsumugiSpacing.sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (val given = call.given) {
             Given.Nothing -> {}
             is Given.Command -> CodeBlock(given.text, "bash", colors.onSurface)

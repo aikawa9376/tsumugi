@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -293,7 +294,7 @@ internal fun PullRequestRow(pull: PullRequest, showTitle: Boolean = true, before
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.small,
         ) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         address, Modifier.weight(1f),
@@ -325,7 +326,7 @@ private fun Panel(title: String, kind: Kind? = null, onOpen: (() -> Unit)? = nul
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // A panel that leads somewhere says so by its heading, with a chevron.
-            val heading = Modifier.fillMaxWidth().semantics { heading() }
+            val heading = Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.compactRow).semantics { heading() }
             Row(
                 if (onOpen == null) heading else heading.clip(MaterialTheme.shapes.small).clickable(onClick = onOpen),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -372,7 +373,7 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
                 Text(need.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOf(need.reason, need.workspace).filter(String::isNotBlank).joinToString(" · "),
@@ -440,7 +441,7 @@ private fun UsageRows(view: UsageView, nowMs: Long, onSignIn: () -> Unit) {
 
 @Composable
 internal fun ProfileUsageRow(row: ProfileUsage, nowMs: Long, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.blockGap)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             AgentGlyph(row.agentKey, row.agent, size = 16.dp)
             Text(

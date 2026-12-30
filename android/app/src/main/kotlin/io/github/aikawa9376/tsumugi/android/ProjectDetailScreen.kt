@@ -23,6 +23,7 @@ import io.github.aikawa9376.tsumugi.core.ProjectSection
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectDetailScreen(
     project: ProjectStatus,
@@ -45,14 +46,19 @@ internal fun ProjectDetailScreen(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             val secrets = secretSource?.let { rememberProjectSecrets(it, secretActions) }
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    KindIcon(Kind.Project, 20.dp)
-                    Text(project.name, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = onEdit) { Text("Edit") }
-                    TextButton(onClick = onClose) { Text("Back") }
-                }
-                LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+            Column(Modifier.safeDrawingPadding()) {
+                TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    navigationIcon = {
+                        IconButton(onClick = onClose) { WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back") }
+                    },
+                    title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = { TextButton(onClick = onEdit) { Text("Edit") } },
+                )
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
+                ) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(detail.status, style = MaterialTheme.typography.labelLarge)
@@ -94,9 +100,12 @@ private fun LazyListScope.section(
     }
     if (name in expanded) items(section.rows, key = { "$name/${it.id}" }) { row ->
         val action = if (open == null) Modifier else Modifier.clickable { open(row.id) }
-        Box(Modifier.fillMaxWidth().then(action).padding(vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().then(action).padding(vertical = TsumugiSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.lg),
+        ) {
             leading?.invoke(row.id)
-            Column(Modifier.padding(start = IconIndent), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(row.title, style = MaterialTheme.typography.titleSmall)
                 if (name == "Sessions" || name == "Tasks") {
                     StatusBadge(row.detail, row.tone.toStatusTone())

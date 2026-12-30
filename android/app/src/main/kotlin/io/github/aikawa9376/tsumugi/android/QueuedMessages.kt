@@ -85,7 +85,10 @@ internal fun QueuePanel(
     if (queued.isEmpty()) return
     var open by rememberSaveable { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(
+            Modifier.padding(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
+        ) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open },
                 verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +118,7 @@ internal fun QueuePanel(
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = IconIndent, bottom = 2.dp),
+                            modifier = Modifier.weight(1f).padding(start = IconIndent),
                         )
                         queuedIds.getOrNull(index)?.let { id ->
                             TextButton(onClick = { onSideChat(id) }, enabled = canSend) { Text("Side chat") }
@@ -126,7 +129,7 @@ internal fun QueuePanel(
                     words.note,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = IconIndent, top = 2.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = IconIndent),
                 )
             }
             send.note?.let {
