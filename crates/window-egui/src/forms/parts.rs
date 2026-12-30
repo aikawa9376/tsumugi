@@ -682,6 +682,13 @@ impl Timing {
 mod tests {
     use super::*;
 
+    #[test]
+    fn sheet_width_includes_the_border_and_keeps_room_outside() {
+        let sheet = Sheet::new("test", "Test");
+        assert_eq!(sheet.content_width(1000.), 686.);
+        assert_eq!(sheet.content_width(600.), 534.);
+    }
+
     fn press(key: egui::Key) -> egui::Event {
         egui::Event::Key {
             key,
