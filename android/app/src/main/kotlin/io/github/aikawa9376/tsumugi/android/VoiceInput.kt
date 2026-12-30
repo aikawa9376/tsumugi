@@ -132,11 +132,12 @@ internal fun rememberVoiceInput(session: SessionKey, enabled: Boolean): VoiceInp
                 engine = engine,
                 clock = SystemClock::elapsedRealtime,
                 after = handler::cancellable,
+                live = drafts.start(session),
                 onEnd = { heard, refine ->
                     engine.destroy()
                     dictation = null
-                    drafts.dictating = null
-                    drafts.take(session, heard, refine)
+                    if (drafts.dictating == session) drafts.dictating = null
+                    drafts.take(session, heard, refine, made.live)
                 },
             )
             dictation = made
@@ -192,7 +193,8 @@ internal fun DictationPanel(dictation: Dictation, compactHeight: Boolean) {
             elapsed = dictation.elapsedMs()
         }
     }
-    val before = dictation.segments.fold("", ::joinSpoken)
+    val refined = dictation.live?.refinedText.orEmpty()
+    val before = dictation.segments.drop(dictation.live?.refinedCount ?: 0).fold(refined, ::joinSpoken)
     val all = joinSpoken(before, dictation.partial)
     val scroll = rememberScrollState()
     LaunchedEffect(all, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
@@ -208,7 +210,10 @@ internal fun DictationPanel(dictation: Dictation, compactHeight: Boolean) {
                     buildAnnotatedString { append("Speak; pauses are fine") }
                 } else {
                     buildAnnotatedString {
-                        append(before)
+                        append(refined)
+                        withStyle(SpanStyle(color = colors.onSurface.copy(alpha = 0.75f))) {
+                            append(before.substring(refined.length))
+                        }
                         // What may still change until the stretch ends.
                         withStyle(SpanStyle(color = colors.onSurfaceVariant)) { append(all.substring(before.length)) }
                     }
@@ -249,8 +254,11 @@ internal fun VoiceNoteRow(note: VoiceNote, text: String, enabled: Boolean, onSwa
             Caption("Correcting what was heard…")
         }
         is VoiceNote.Kept -> Caption("Kept as heard. ${note.why}")
-        is VoiceNote.Corrected -> TextButton(onClick = onSwap, enabled = enabled) {
-            Text(if (text == note.corrected) "Show original" else "Show corrected")
+        is VoiceNote.Corrected -> Column {
+            note.why?.let { Caption("Part kept as heard. $it") }
+            TextButton(onClick = onSwap, enabled = enabled) {
+                Text(if (text == note.corrected) "Show original" else "Show corrected")
+            }
         }
     }
 }

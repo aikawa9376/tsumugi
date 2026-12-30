@@ -96,6 +96,7 @@ class BotVoiceActivity : ComponentActivity() {
     private var engine: DeviceSpeech? = null
     private var dictation by mutableStateOf<Dictation?>(null)
     private var draft by mutableStateOf(SheetDraft())
+    private var finishing: LiveVoiceRefiner? = null
     private var correction: Job? = null
     private var counting by mutableStateOf(false)
     private var sending by mutableStateOf(false)
@@ -128,20 +129,32 @@ class BotVoiceActivity : ComponentActivity() {
     private fun listen() {
         val handler = Handler(Looper.getMainLooper())
         lateinit var made: Dictation
+        val link = link ?: return
+        val config = config ?: return
+        val chat = VoiceChat {
+            (link.read(config.project, config.bot) as? BotReplyOutcome.Read)?.chat?.session
+        }
+        val live = LiveVoiceRefiner(scope, "") { raw, before ->
+            val session = chat.session(finalRequest = made.phase == DictationPhase.Over)
+            if (session == null) VoiceInputOutcome.Kept("No running chat was available")
+            else link.refine(session, raw, before)
+                ?: VoiceInputOutcome.Kept("The work machine is out of reach")
+        }
         val speech = DeviceSpeech(this) { made }
         engine = speech
         made = Dictation(
             engine = speech,
             clock = SystemClock::elapsedRealtime,
             after = handler::cancellable,
-            onEnd = ::heard,
+            live = live,
+            onEnd = { segments, refine -> heard(segments, refine, live, chat) },
             isLast = { said -> BotWidgets.trigger(this)?.let { spokenTrigger(said, it) } != null },
         )
         dictation = made
         made.listen()
     }
 
-    private fun heard(segments: List<String>, refine: Boolean) {
+    private fun heard(segments: List<String>, refine: Boolean, live: LiveVoiceRefiner, chat: VoiceChat) {
         dictation = null
         engine?.destroy()
         engine = null
@@ -150,24 +163,20 @@ class BotVoiceActivity : ComponentActivity() {
         if (!refine) return finish()
         val trigger = BotWidgets.trigger(this)
         val spoken = trigger?.let { spokenTrigger(segments, it) }
-        val raw = spoken ?: segments.joinToString("\n")
         draft = draft.copy(text = spoken ?: segments.fold("", ::joinSpoken))
-        if (draft.text.isBlank()) return
-        correct(raw, send = spoken != null)
-    }
-
-    private fun correct(raw: String, send: Boolean) {
-        val link = link ?: return
-        val config = config ?: return
+        if (draft.text.isBlank()) return live.cancel()
+        val send = spoken != null
+        finishing = live
         draft = draft.correcting()
         correction = scope.launch {
-            val session = (link.read(config.project, config.bot) as? BotReplyOutcome.Read)?.chat?.session
-            draft = if (session == null) {
-                draft.uncorrected()
-            } else {
-                // Asked first: the draft taken must be the one there when the answer arrives.
-                val outcome = link.refine(session, raw, "")
-                draft.corrected(outcome)
+            val result = live.finish(segments, spoken)
+            finishing = null
+            draft = when {
+                draft.touched || !draft.correcting -> draft
+                !chat.available -> draft.uncorrected()
+                result.why == null -> draft.corrected(VoiceInputOutcome.Refined(result.text))
+                result.text == draft.text -> draft.corrected(VoiceInputOutcome.Kept(result.why))
+                else -> draft.copy(text = result.text, note = "Part kept as heard. ${result.why}", correcting = false)
             }
             // Nothing is sent from a sheet that is not on screen.
             if (send && !draft.touched && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -180,6 +189,8 @@ class BotVoiceActivity : ComponentActivity() {
     private fun claim(next: SheetDraft) {
         correction?.cancel()
         correction = null
+        finishing?.cancel()
+        finishing = null
         draft = next
     }
 

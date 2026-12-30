@@ -1,6 +1,8 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.VoiceInputOutcome
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -9,7 +11,7 @@ import org.junit.Test
 
 class DictationTest {
     /** A recognizer that hears nothing by itself, a clock that moves when told and the timers set by it. */
-    private class Bench(last: String? = null) : SpeechEngine {
+    private class Bench(last: String? = null, live: LiveVoiceRefiner? = null) : SpeechEngine {
         val calls = mutableListOf<String>()
         var now = 0L
         private val timers = mutableListOf<Pair<Long, () -> Unit>>()
@@ -23,6 +25,7 @@ class DictationTest {
                 cancel
             },
             { it.lastOrNull() == last },
+            live = live,
         ) { heard, refine -> ends += heard to refine }
 
         val waiting get() = timers.size
@@ -331,5 +334,34 @@ class DictationTest {
         assertEquals("0:00", spokenTime(999))
         assertEquals("1:05", spokenTime(65_400))
         assertEquals("12:00", spokenTime(720_000))
+    }
+
+    @Test
+    fun pause_preserves_progress_and_cancel_or_leave_stops_the_request() = runTest {
+        for (leave in listOf(false, true)) {
+            var cancelled = false
+            val live = LiveVoiceRefiner(this, "") { raw, _ ->
+                if (raw == "one") VoiceInputOutcome.Refined("ONE")
+                else try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+            val bench = Bench(live = live)
+            val d = bench.dictation
+            d.listen()
+            bench.stretch("one")
+            d.background()
+            testScheduler.runCurrent()
+            assertEquals("ONE", live.refinedText)
+            d.listen()
+            bench.stretch("two")
+            testScheduler.runCurrent()
+            if (leave) d.leave() else d.cancel()
+            testScheduler.runCurrent()
+            assertTrue(cancelled)
+            assertEquals(if (leave) listOf("one", "two") else emptyList<String>(), bench.ends.single().first)
+        }
     }
 }
