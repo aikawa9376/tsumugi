@@ -333,9 +333,9 @@ impl Behind {
                     self.found = Collector::default();
                     self.asking.clear();
                 }
-                for v in &values {
-                    self.found.feed(v);
-                    self.question(v);
+                for v in values {
+                    self.found.feed(&v);
+                    self.question(&v);
                 }
             }
             crate::tail::Tailed::Missing => {
