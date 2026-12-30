@@ -32,6 +32,16 @@ ends. A prompt whose typing could not be confirmed is not typed again.
 If the host cannot save a queue change before sending, the messages stay
 queued. **Send now** reports the error.
 
+## Cancel or edit
+
+In the new desktop window and on Android, a supporting host lets you
+cancel one waiting message permanently or edit it. Editing removes it
+from the queue and appends its text and images to your draft, leaving a
+blank line between texts. Neither action is available for Claude Code.
+
+A message being delivered or moved to a side chat cannot be taken back.
+If it has already left, you are told. A failed save leaves it queued.
+
 ## Sending now
 
 **Send now** uses Claude Code's own shortcut. With Codex, Pi, OpenCode
