@@ -49,6 +49,9 @@ pub struct Collector {
     /// What waits in the agent's queue to be taken in, oldest first, and
     /// whether the user typed it.
     queue: Vec<(String, bool)>,
+    /// What was taken to have left it as the next turn, until that turn is
+    /// recorded and says what did.
+    left: Option<String>,
 }
 
 /// A call of an agent's own plan tool, as its transcript holds it: whole,
@@ -99,6 +102,7 @@ impl Collector {
             peers: HashMap::new(),
             prompts: Vec::new(),
             queue: Vec::new(),
+            left: None,
         }
     }
 
@@ -151,6 +155,7 @@ impl Collector {
         if v["type"] == "queue-operation" {
             return self.queueing(v);
         }
+        self.turned(v);
         self.conversation.take(v);
         self.notice(v, exists);
     }
@@ -208,9 +213,9 @@ impl Collector {
     /// Forget the messages and what they link to, but not what waits in the
     /// queue, as a transcript read on only for its usage needs.
     pub(crate) fn clear_except_queue(&mut self) {
-        let queue = std::mem::take(&mut self.queue);
+        let (queue, left) = (std::mem::take(&mut self.queue), self.left.take());
         self.clear();
-        self.queue = queue;
+        (self.queue, self.left) = (queue, left);
     }
 
     /// Forget every line taken in, as a transcript read again from its start
@@ -309,9 +314,10 @@ impl Collector {
             .collect()
     }
 
-    /// A record of what enters or leaves Claude Code's queue: an entry that
-    /// is taken in as the next turn leaves it from the front. One taken in
-    /// during a turn or recalled into the editor leaves by what it said.
+    /// A record of what enters or leaves Claude Code's queue. One taken in
+    /// during a turn or recalled into the editor leaves by what it said. Of
+    /// one taken in as the next turn only that it left is told: what the user
+    /// typed goes before the notices, and otherwise the oldest goes.
     fn queueing(&mut self, record: &Value) {
         let said = record["content"].as_str();
         match (record["operation"].as_str(), said) {
@@ -321,7 +327,8 @@ impl Collector {
                 self.queue.push((text.to_string(), typed));
             }
             (Some("dequeue"), _) if !self.queue.is_empty() => {
-                self.queue.remove(0);
+                let typed = self.queue.iter().position(|(_, typed)| *typed);
+                self.left = Some(self.queue.remove(typed.unwrap_or(0)).0);
             }
             (Some("remove" | "popAll"), Some(text)) => {
                 if let Some(at) = self.queue.iter().position(|(queued, _)| queued == text) {
@@ -332,19 +339,36 @@ impl Collector {
         }
     }
 
+    /// The turn that began with what left the queue, which says what that was.
+    /// What the user typed before it waits no more: Claude Code never comes
+    /// back to an entry it passed over, as after it compacted.
+    pub(crate) fn turned(&mut self, record: &Value) {
+        if self.left.is_none() || record["type"] != "user" {
+            return;
+        }
+        let said = said(&record["message"]["content"]);
+        let said = said.trim();
+        if said.is_empty() {
+            return;
+        }
+        let same = |text: &str| text.trim() == said;
+        if self.left.take().is_some_and(|left| same(&left)) {
+            return;
+        }
+        if let Some(at) = self.queue.iter().position(|(text, _)| same(text)) {
+            self.queue.remove(at);
+            let mut place = 0;
+            self.queue.retain(|(_, typed)| {
+                place += 1;
+                place > at || !typed
+            });
+        }
+    }
+
     /// What the user said in a turn of `content`, kept as a prompt; a turn
     /// of tool results alone, or of what a command printed, says nothing.
     fn prompted(&mut self, content: &Value) {
-        let said: Vec<&str> = match content {
-            Value::String(s) => vec![s.as_str()],
-            Value::Array(items) => items
-                .iter()
-                .filter(|i| i["type"].as_str() == Some("text"))
-                .filter_map(|i| i["text"].as_str())
-                .collect(),
-            _ => Vec::new(),
-        };
-        let text = without_reminders(&said.join("\n"));
+        let text = without_reminders(&said(content));
         let text = text.trim();
         // Claude Code writes the commands typed, and what they printed, in
         // the user's turn, wrapped in tags of its own.
@@ -632,6 +656,20 @@ pub(crate) fn unlinked(mut call: Value) -> Value {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// The words of a turn of `content`.
+fn said(content: &Value) -> String {
+    let words: Vec<&str> = match content {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(items) => items
+            .iter()
+            .filter(|i| i["type"].as_str() == Some("text"))
+            .filter_map(|i| i["text"].as_str())
+            .collect(),
+        _ => Vec::new(),
+    };
+    words.join("\n")
+}
 
 /// What the user typed while a turn ran, as Claude Code records it once the
 /// turn takes it in: an attachment of its own, not a turn of the user's, so

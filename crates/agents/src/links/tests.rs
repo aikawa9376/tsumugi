@@ -195,14 +195,28 @@ fn what_waits_in_claude_code_s_queue_is_what_the_user_typed_and_has_not_been_tak
         c.feed(&line, &|_| false);
     }
     assert_eq!(c.queued(), ["first", "second"]);
-    // Taken in as the next turn: the oldest leaves, which is the notice here.
-    c.feed(&op("dequeue", None), &|_| false);
-    assert_eq!(c.queued(), ["first", "second"]);
     // Taken in in the middle of a turn, by what it said.
     c.feed(&op("remove", Some("first")), &|_| false);
     assert_eq!(c.queued(), ["second"]);
+    // Taken in as the next turn: what was typed goes before a notice.
     c.feed(&op("dequeue", None), &|_| false);
     assert!(c.queued().is_empty());
+    c.feed(&user(json!([{"type":"text","text":"second"}])), &|_| false);
+    c.feed(&op("remove", Some(notice)), &|_| false);
+    assert!(c.queued().is_empty());
+
+    // The turn that follows says what left when it was not the oldest; what
+    // was passed over never leaves, and two of the same words are two.
+    for text in ["lost", "again", "again", "last"] {
+        c.feed(&op("enqueue", Some(text)), &|_| false);
+    }
+    c.feed(&op("dequeue", None), &|_| false);
+    c.feed(&user(json!("again")), &|_| false);
+    assert_eq!(c.queued(), ["again", "last"]);
+    c.feed(&op("dequeue", None), &|_| false);
+    c.feed(&user(json!("again")), &|_| false);
+    assert_eq!(c.queued(), ["last"]);
+    c.clear();
     c.feed(&op("enqueue", Some("again")), &|_| false);
     c.clear();
     assert!(c.queued().is_empty());
