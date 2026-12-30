@@ -52,9 +52,12 @@ the bot's soul and memory files intact.
 
 ## Pictures
 
-A bot has a picture from the start. Its theme colour follows its identity
-across renames and changes to the project. It shows the role's symbol or,
-without a role, the first character of its name, including a whole emoji.
+A bot has a picture from the start. Its colour comes from a fixed light and
+dark palette that follows the window's or phone's brightness rather than the
+terminal theme, and stays with the bot across renames and changes to the
+project. A bot with a role shows that role's shared icon shape, drawn the
+same way on desktop and Android; without a role, it shows the first character
+of its name, including a whole emoji.
 Tsumugi makes this picture locally without asking an agent.
 Bot pictures scale with their surroundings so they stay legible in compact
 rows and show more detail in previews.

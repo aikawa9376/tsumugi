@@ -71,14 +71,15 @@ input[type=checkbox], input[type=radio] { flex: none; margin: 0; accent-color: v
   justify-content: center;
   vertical-align: middle;
   overflow: hidden;
-  border-radius: var(--radius-sm);
+  border-radius: 20%;
   line-height: 1;
   font-weight: 600;
   font-family: var(--sans, sans-serif);
 }
+.bot-picture-icon { display: inline-flex; width: 72%; height: 72%; }
+.bot-picture-icon svg { display: block; width: 100%; height: 100%; }
 .bot-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .bot-picture-controls { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.bot-picture-controls .bot-picture { border-radius: var(--radius-md); }
 .bot-picker button.form-field {
   display: flex; align-items: center; gap: var(--space-3); padding-right: var(--space-7);
   background-image: var(--choices-mark); background-repeat: no-repeat; background-position: right 9px center;

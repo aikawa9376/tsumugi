@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.PathParser
 import io.github.aikawa9376.tsumugi.core.BotPicture
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,26 @@ internal const val BOT_ICON_INLINE_DP = 24
 internal const val BOT_ICON_TITLE_DP = 28
 internal const val BOT_ICON_LIST_DP = 36
 internal const val BOT_ICON_PREVIEW_DP = 44
+internal const val BOT_ICON_RATIO = 0.72f
+internal const val BOT_ICON_VIEWBOX = 24f
+internal const val BOT_ICON_STROKE_WIDTH = 2f
+internal const val BOT_TILE_ALPHA = 36
+internal const val BOT_TILE_CORNER_RATIO = 0.2f
+
+internal data class ShapeTransform(
+    val offset: Float,
+    val scale: Float,
+    val strokeWidth: Float,
+)
+
+internal fun shapeTransform(side: Float): ShapeTransform {
+    val iconSide = side * BOT_ICON_RATIO
+    return ShapeTransform(
+        offset = (side - iconSide) / 2f,
+        scale = iconSide / BOT_ICON_VIEWBOX,
+        strokeWidth = BOT_ICON_STROKE_WIDTH,
+    )
+}
 
 internal fun botSymbolDp(sizeDp: Int): Int =
     if (sizeDp <= 20) sizeDp * 3 / 4 else sizeDp * 2 / 3
@@ -42,12 +63,12 @@ internal fun BotPicture.ink(darkTheme: Boolean): Int =
 
 private fun BotPicture.render(path: String?, darkTheme: Boolean, sizeDp: Int): Bitmap {
     val side = PICTURE_PX.toFloat()
-    val radius = side / 5
+    val radius = side * BOT_TILE_CORNER_RATIO
     val image = Bitmap.createBitmap(PICTURE_PX, PICTURE_PX, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(image)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     paint.color = ink(darkTheme)
-    paint.alpha = 36
+    paint.alpha = BOT_TILE_ALPHA
     canvas.drawRoundRect(0f, 0f, side, side, radius, radius, paint)
     paint.alpha = 255
     val photo = path?.takeIf { File(it).isFile }?.let {
@@ -59,6 +80,8 @@ private fun BotPicture.render(path: String?, darkTheme: Boolean, sizeDp: Int): B
         }
         canvas.drawRoundRect(0f, 0f, side, side, radius, radius, paint)
         photo.recycle()
+    } else if (paths.isNotEmpty()) {
+        drawShape(canvas, paint, side)
     } else {
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.create(Typeface.DEFAULT, 600, false)
@@ -68,6 +91,24 @@ private fun BotPicture.render(path: String?, darkTheme: Boolean, sizeDp: Int): B
         canvas.drawText(symbol, side / 2, (side - paint.ascent() - paint.descent()) / 2, paint)
     }
     return image
+}
+
+private fun BotPicture.drawShape(canvas: Canvas, paint: Paint, side: Float) {
+    val transform = shapeTransform(side)
+    paint.style = if (filled) Paint.Style.FILL else Paint.Style.STROKE
+    if (!filled) {
+        paint.strokeWidth = transform.strokeWidth
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+    }
+    canvas.save()
+    canvas.translate(transform.offset, transform.offset)
+    canvas.scale(transform.scale, transform.scale)
+    for (data in paths) {
+        val vector = runCatching { PathParser.createPathFromPathData(data) }.getOrNull() ?: continue
+        canvas.drawPath(vector, paint)
+    }
+    canvas.restore()
 }
 
 internal fun Context.botIcon(

@@ -55,17 +55,31 @@ pub struct BotPicture {
     pub hash: Option<String>,
     #[uniffi(default = false)]
     pub can_draw: bool,
+    /// SVG path `d` strings in a 24×24 viewBox for the bot's role icon; empty when the bot shows its initial.
+    #[uniffi(default = [])]
+    pub paths: Vec<String>,
+    /// Whether `paths` are filled (`true`) or stroked at width 2 (`false`).
+    #[uniffi(default = false)]
+    pub filled: bool,
 }
 
 impl From<&tsumugi_model::bot::Bot> for BotPicture {
     fn from(bot: &tsumugi_model::bot::Bot) -> Self {
         let auto = tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+        let icon = bot
+            .role
+            .as_deref()
+            .and_then(tsumugi_core::icons::RoleIcon::for_role);
         Self {
             symbol: auto.symbol.to_owned(),
             light: auto.colour.light,
             dark: auto.colour.dark,
             hash: bot.picture.clone(),
             can_draw: false,
+            paths: icon
+                .map(|icon| icon.paths().into_iter().map(str::to_owned).collect())
+                .unwrap_or_default(),
+            filled: icon.is_some_and(tsumugi_core::icons::RoleIcon::filled),
         }
     }
 }
@@ -1290,6 +1304,10 @@ mod tests {
         for (entry, bot) in listed[0].bots.iter().zip(&work.tree.projects[0].bots) {
             let auto =
                 tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+            let icon = bot
+                .role
+                .as_deref()
+                .and_then(tsumugi_core::icons::RoleIcon::for_role);
             let picture = entry.picture.as_ref().unwrap();
             assert_eq!(picture.symbol, auto.symbol);
             assert_eq!(
@@ -1297,6 +1315,15 @@ mod tests {
                 (auto.colour.light, auto.colour.dark)
             );
             assert_eq!(picture.hash, bot.picture);
+            assert_eq!(
+                picture.paths,
+                icon.map(|i| i.paths().into_iter().map(str::to_owned).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            );
+            assert_eq!(
+                picture.filled,
+                icon.is_some_and(tsumugi_core::icons::RoleIcon::filled)
+            );
         }
         assert!(
             bot_projects(&work, tsumugi_protocol::Version(96))[0]
@@ -1304,6 +1331,63 @@ mod tests {
                 .iter()
                 .all(|bot| bot.picture.is_none())
         );
+    }
+
+    #[test]
+    fn bot_pictures_match_desktop_colours_and_shapes_for_every_role_and_without_one() {
+        let mut builder = tsumugi_model::testing::project("p", "Project");
+        for role in tsumugi_model::bot::roles() {
+            builder = builder.bot(role.id, role.name, format!("/bots/{}", role.id));
+        }
+        builder = builder.bot("plain", "👩🏽‍💻 Dev", "/bots/plain").bot(
+            "unknown",
+            "Mystery",
+            "/bots/unknown",
+        );
+        let mut project = builder.build();
+        for (bot, role) in project.bots.iter_mut().zip(tsumugi_model::bot::roles()) {
+            bot.role = Some(role.id.into());
+        }
+        let plain_index = tsumugi_model::bot::roles().len();
+        project.bots[plain_index + 1].role = Some("from-a-newer-host".into());
+        let work = snapshot()
+            .with(|work| work.tree.projects = vec![project.clone()])
+            .build();
+        let listed = bot_projects(&work, tsumugi_protocol::BOT_PICTURES);
+        for (entry, bot) in listed[0].bots.iter().zip(&project.bots) {
+            let auto =
+                tsumugi_model::bot::automatic_picture(&bot.id, bot.role.as_deref(), &bot.name);
+            let icon = bot
+                .role
+                .as_deref()
+                .and_then(tsumugi_core::icons::RoleIcon::for_role);
+            let picture = entry.picture.as_ref().unwrap();
+            assert_eq!(
+                (picture.light, picture.dark),
+                (auto.colour.light, auto.colour.dark),
+                "{}",
+                bot.id
+            );
+            assert_eq!(picture.symbol, auto.symbol, "{}", bot.id);
+            match icon {
+                Some(icon) => {
+                    assert_eq!(
+                        picture.paths,
+                        icon.paths()
+                            .into_iter()
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>(),
+                        "{}",
+                        bot.id
+                    );
+                    assert_eq!(picture.filled, icon.filled(), "{}", bot.id);
+                }
+                None => {
+                    assert!(picture.paths.is_empty(), "{}", bot.id);
+                    assert!(!picture.filled, "{}", bot.id);
+                }
+            }
+        }
     }
 
     #[test]

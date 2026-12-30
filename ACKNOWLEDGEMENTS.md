@@ -36,8 +36,10 @@ issues in the Tsumugi repository.
 - [Dioxus](https://dioxuslabs.com/) and WebKitGTK provide the Linux desktop UI.
 - [Arto](https://github.com/arto-app/Arto) components provide Markdown rendering;
   frontend package notices are under `assets/arto-frontend/`.
-- JetBrains Mono, Nerd Fonts, Tabler Icons, vim-nerdfont and vim-glyph-palette
-  supply fonts and file/action icons. Their licenses remain with their assets.
+- JetBrains Mono, Nerd Fonts, Tabler Icons (outline in `crates/core/icons/tabler/`
+  and filled bot-role marks in `crates/core/icons/tabler/filled/`, MIT),
+  vim-nerdfont and vim-glyph-palette supply fonts and file/action/bot-role icons.
+  Their licenses remain with their assets.
 - The agents' marks are drawn from [Orca](https://github.com/stablyai/orca) and
   [lobe-icons](https://github.com/lobehub/lobe-icons), both MIT; the notice is
   in `crates/core/icons/agents/`.
