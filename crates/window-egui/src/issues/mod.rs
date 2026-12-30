@@ -292,31 +292,6 @@ impl Part for Stage {
         matches!(holder, Holder::LocalIssues | Holder::NewTask)
     }
 
-    /// Hiding a task from the tree's menu reaches the host this way.
-    fn effect(
-        &mut self,
-        state: &State,
-        effect: tsumugi_core::effect::Effect,
-        _: &mut Vec<Msg>,
-    ) -> Option<tsumugi_core::effect::Effect> {
-        use tsumugi_core::effect::Effect;
-        match effect {
-            Effect::ChangeProject {
-                environment,
-                ask: ask @ Ask::HideLocalIssue { .. },
-            } if state.reaches(&environment) => {
-                state.ask_in(&environment, ask, |answer| {
-                    tsumugi_window_shared::schedules::refusal(answer)
-                        .map(Msg::Notice)
-                        .into_iter()
-                        .collect()
-                });
-                None
-            }
-            other => Some(other),
-        }
-    }
-
     fn input(&mut self, state: &State, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
         match overlay::holder(&state.view) {
             Some(Holder::NewTask) => {

@@ -26,7 +26,7 @@ use tsumugi_window_shared::link::{Link, Links, Route, Toward, journal_root};
 use crate::machines::{HostSignal, Machines};
 
 /// Said of what this window does not do yet.
-const NOT_YET: &str = "Not in this window yet: use the old Tsumugi window for it";
+const NOT_YET: &str = "Not in this window yet: `tsumugi --classic` has it";
 
 #[derive(Default)]
 pub struct State {
@@ -46,6 +46,8 @@ pub struct State {
     pub revision: u64,
     pub retain: Vec<crate::pane_router::Live>,
     preview: Option<(Instant, u64)>,
+    /// The kinds of effects nobody here carries out, of which the user was told.
+    skipped: std::collections::BTreeSet<String>,
     /// When the prompt on its way is taken back, and its number.
     compose: Option<(Instant, u64)>,
     started: Option<mpsc::Receiver<crate::conversation::draft::Started>>,
@@ -262,6 +264,14 @@ impl State {
         self.asks.borrow_mut().push(rx);
     }
 
+    /// Nobody here carries out `effect`: whether the user is to be told, once
+    /// for each kind.
+    fn unsupported(&mut self, effect: &impl std::fmt::Debug) -> bool {
+        let name = effect_name(effect);
+        eprintln!("skipped {name}");
+        !typed(&name) && self.skipped.insert(name)
+    }
+
     /// Dispatches what `work` comes to, which no frame waits for.
     pub fn background(&self, work: impl Future<Output = Vec<Msg>> + Send + 'static) {
         if let (Some(runtime), Some((ctx, ..))) = (&self.runtime, &self.home) {
@@ -390,13 +400,6 @@ impl State {
         ) {
             self.revision = self.revision.wrapping_add(1);
         }
-        let opening_home = matches!(
-            &msg,
-            Msg::OpenRow {
-                item: tsumugi_core::tree::nav::Item::Bot(..),
-                ..
-            }
-        );
         self.terminals.probe_message(&self.view, &mut msg);
         let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
             || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
@@ -610,23 +613,14 @@ impl State {
                         terminals,
                     });
                 }
-                Effect::ChangeProject { environment, ask }
-                    if opening_home
-                        && self.reaches(&environment)
-                        && crate::conversation::home::allowed(&ask) =>
-                {
-                    if let (Some(link), Some(runtime), Some((ctx, tx, _))) =
-                        (self.link_in(&environment), &self.runtime, &self.home)
-                    {
-                        let (answer, tx, ctx) = (link.ask(ask), tx.clone(), ctx.clone());
-                        runtime.spawn(async move {
-                            if let Some(text) = tsumugi_window_shared::link::failure(answer.await) {
-                                let _ = tx.send(text);
-                                ctx.request_repaint();
-                            }
-                        });
-                    }
-                }
+                Effect::ChangeProject { environment, ask } if self.reaches(&environment) => self
+                    .ask_in(&environment, ask, |answer| match answer {
+                        Answer::Done => Vec::new(),
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => {
+                            vec![Msg::Notice(text)]
+                        }
+                        answer => vec![Msg::Notice(format!("the work host answered {answer:?}"))],
+                    }),
                 Effect::EnvironmentClosed(environment) => self.close_environment(&environment),
                 Effect::RetryEnvironment(environment) => self.retry_remote(&environment),
                 Effect::PairAgain(environment) => {
@@ -639,10 +633,7 @@ impl State {
                 }
                 Effect::OpenRemoteEditor(environment) => self.open_remote_editor(&environment),
                 Effect::UploadFiles { into, paths } => self.upload_files(into, paths),
-                Effect::Host { request, .. } => {
-                    missing = true;
-                    unsupported(&request);
-                }
+                Effect::Host { request, .. } => missing |= self.unsupported(&request) || asked,
                 ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
                     self.dispatch(Msg::ReadingStarted)
                 }
@@ -650,13 +641,10 @@ impl State {
                 ref e if self.terminals.effect(&self.view, e) => {}
                 // No live reader or editor remains to update.
                 Effect::ConsoleLive | Effect::PromptRecall { tab: None, .. } => {}
-                other => {
-                    missing = true;
-                    unsupported(&other);
-                }
+                other => missing |= self.unsupported(&other) || asked,
             }
         }
-        if self.put_away_unseen() || asked && missing {
+        if self.put_away_unseen() || missing && !from_host {
             self.dispatch(Msg::Notice(NOT_YET.into()));
         }
         if let Some(measurement) = measurement {
@@ -718,8 +706,27 @@ impl State {
     }
 }
 
-fn unsupported(effect: &impl std::fmt::Debug) {
+/// The name of `effect`, without what it holds.
+fn effect_name(effect: &impl std::fmt::Debug) -> String {
     let debug = format!("{effect:?}");
     let name = debug.split([' ', '(', '{']).next().unwrap_or("unknown");
-    eprintln!("Preview skipped {name}");
+    name.to_owned()
+}
+
+/// Whether `name` is of typing, which finds nobody where nothing runs.
+fn typed(name: &str) -> bool {
+    ["Pane", "Prompt", "Read", "Console"]
+        .iter()
+        .any(|kind| name.starts_with(kind))
+}
+
+#[test]
+fn what_nobody_carries_out_is_told_once_and_typing_never() {
+    let mut state = State::default();
+    let effect = Effect::Notice("text".into());
+    assert_eq!(effect_name(&effect), "Notice");
+    assert!(state.unsupported(&effect));
+    assert!(!state.unsupported(&effect));
+    let typed = Effect::PromptKey(tsumugi_model::Key::new("i"));
+    assert!(!state.unsupported(&typed));
 }

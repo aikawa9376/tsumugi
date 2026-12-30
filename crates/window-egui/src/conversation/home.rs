@@ -5,19 +5,7 @@ use tsumugi_core::{
     tree::{self, nav::Item},
 };
 use tsumugi_model::EnvironmentId;
-use tsumugi_protocol::Ask;
 use tsumugi_window_shared::bot_picture;
-
-pub fn allowed(ask: &Ask) -> bool {
-    matches!(
-        ask,
-        Ask::OpenBotChat {
-            fresh: false,
-            force: false,
-            ..
-        }
-    )
-}
 
 pub fn show(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, project: &str, bot: &str) {
     let work = draw.state.hosts.work(env);

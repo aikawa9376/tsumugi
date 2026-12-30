@@ -9,8 +9,7 @@ use tsumugi_core::{
     overlay::{self, Holder},
     state::ViewState,
 };
-use tsumugi_protocol::{Ask, Version};
-use tsumugi_window_shared::link::failure;
+use tsumugi_protocol::Version;
 
 mod adding;
 mod bot;
@@ -48,22 +47,10 @@ struct Stage {
 
 impl Part for Stage {
     fn effect(&mut self, state: &State, effect: Effect, _out: &mut Vec<Msg>) -> Option<Effect> {
-        match effect {
-            // Confirmed by the user before the core asked for it.
-            Effect::ChangeProject {
-                environment,
-                ask: ask @ Ask::DeleteBot { .. },
-            } if state.reaches(&environment) => {
-                state.ask_in(&environment, ask, |answer| {
-                    failure(answer).map(Msg::Notice).into_iter().collect()
-                });
-                None
-            }
-            other => naming::effect(state, other)
-                .and_then(|effect| composer::effect(state, effect))
-                .and_then(|effect| resources::effect(state, effect))
-                .and_then(|effect| self.cleanup.effect(state, effect)),
-        }
+        naming::effect(state, effect)
+            .and_then(|effect| composer::effect(state, effect))
+            .and_then(|effect| resources::effect(state, effect))
+            .and_then(|effect| self.cleanup.effect(state, effect))
     }
 
     fn draws(&self, _view: &ViewState, holder: Holder) -> bool {
