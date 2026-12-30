@@ -265,14 +265,14 @@ impl Queues {
         self.claimed.remove(session);
     }
 
-    fn take_head(&mut self, session: &str) -> Vec<Prompt> {
+    fn take_head(&mut self, session: &str) -> Result<Vec<Prompt>, String> {
         self.take(session, |_| 1)
     }
 
     /// The prompts to send at once: all up to the first shell or slash
     /// command, or that command alone, as words typed beside one would run
     /// with it.
-    fn take_batch(&mut self, session: &str) -> Vec<Prompt> {
+    fn take_batch(&mut self, session: &str) -> Result<Vec<Prompt>, String> {
         self.take(session, |prompts| {
             prompts
                 .iter()
@@ -285,16 +285,20 @@ impl Queues {
         &mut self,
         session: &str,
         count: impl FnOnce(&VecDeque<Prompt>) -> usize,
-    ) -> Vec<Prompt> {
+    ) -> Result<Vec<Prompt>, String> {
         let Some(waiting) = self.waiting.get_mut(session) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
+        let agent = waiting.agent;
         let count = count(&waiting.prompts).min(waiting.prompts.len());
         self.in_flight.insert(session.into(), count);
         let taken = waiting.prompts.drain(..count).collect();
         self.waiting.retain(|_, w| !w.prompts.is_empty());
-        self.keep_or_warn();
-        taken
+        if let Err(error) = self.keep() {
+            self.restore(session, agent, taken);
+            return Err(error);
+        }
+        Ok(taken)
     }
 
     /// Put back at the head what was taken and then refused.
@@ -540,7 +544,7 @@ async fn deliver(session: &str, agent: Agent) -> Result<(), String> {
     if !at_prompt(seen.as_ref(), dialog) {
         return Ok(());
     }
-    let taken = with(|queues| queues.take_head(session));
+    let taken = with(|queues| queues.take_head(session))?;
     type_taken(session, agent, taken).await.map(drop)
 }
 
@@ -620,6 +624,7 @@ async fn stop_and_type(
                 }
                 Some(q.take_batch(session))
             })
+            .transpose()?
             .ok_or("the queue changed; try again")?;
             if taken.is_empty() {
                 return Err("the queue is empty".into());
@@ -656,7 +661,7 @@ async fn stop_and_type(
             }
         }
     }
-    let taken = with(|queues| queues.take_batch(session));
+    let taken = with(|queues| queues.take_batch(session))?;
     type_taken(session, agent, taken).await
 }
 
@@ -1016,7 +1021,13 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut q = queues(dir.path(), &["one", "two", "/command"]);
             let ids = q.ids("a");
-            let take = |q: &mut Queues| if batch { q.take_batch("a") } else { q.take_head("a") };
+            let take = |q: &mut Queues| {
+                if batch {
+                    q.take_batch("a")
+                } else {
+                    q.take_head("a")
+                }
+            };
             let path = q.path.clone();
             q.path = dir.path().to_owned();
             assert!(take(&mut q).is_err());
