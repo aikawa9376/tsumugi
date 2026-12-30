@@ -368,7 +368,7 @@ async fn based(path: &Path) -> Option<Branch> {
 
 /// How the worktree stands against its branch's base, or nothing where the
 /// branch cannot be compared or is the main checkout with no base chosen.
-pub async fn standing(path: &Path) -> Option<Standing> {
+pub async fn standing(path: &Path, index: &mut TotalsIndex) -> Option<Standing> {
     if crate::outside_git(path) {
         return None;
     }
@@ -399,18 +399,94 @@ pub async fn standing(path: &Path) -> Option<Standing> {
         added: 0,
         removed: 0,
     };
-    refresh_totals(path, &mut standing).await?;
+    refresh_totals(path, &mut standing, index).await?;
     Some(standing)
 }
 
-pub async fn refresh_totals(path: &Path, standing: &mut Standing) -> Option<()> {
-    let merge_base = &standing.merge_base;
-    let numstat = git_long_read(
-        path,
-        &["diff", "--numstat", "-M", "--no-ext-diff", merge_base, "--"],
-    )
-    .await
-    .ok()?;
+/// Kept by the watcher for as long as it lists this worktree.
+#[derive(Default)]
+pub struct TotalsIndex(Option<(crate::RepositoryStamp, tempfile::TempDir)>);
+
+impl TotalsIndex {
+    async fn refreshed(&mut self, path: &Path) -> Option<std::path::PathBuf> {
+        let stamp = crate::repository_stamp(path)?;
+        if let Some((last, dir)) = &self.0
+            && *last == stamp
+            && dir.path().join("index").is_file()
+        {
+            return Some(dir.path().join("index"));
+        }
+        self.0 = None;
+        let source = git_read(
+            path,
+            &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+        )
+        .await
+        .ok()?;
+        let dir = tempfile::tempdir().ok()?;
+        let copy = dir.path().join("index");
+        let mut original = std::fs::File::open(source.trim_end()).ok()?;
+        // A newer timestamp could hide a same-size edit made at checkout time
+        // from Git's racy-index check.
+        let modified = original.metadata().ok()?.modified().ok()?;
+        let mut file = std::fs::File::create(&copy).ok()?;
+        std::io::copy(&mut original, &mut file).ok()?;
+        file.set_modified(modified).ok()?;
+        drop(file);
+
+        // Resolve shared entries while the original Git directory is still
+        // available. Keep subsequent reads independent of sharedindex expiry.
+        let mut refresh = crate::command(
+            "git",
+            &[
+                "-c",
+                "core.splitIndex=false",
+                "update-index",
+                "-q",
+                "--refresh",
+                "--no-split-index",
+            ],
+            Some(path),
+        );
+        refresh.env("GIT_INDEX_FILE", &copy);
+        crate::read_bytes("git", &mut refresh, crate::WRITE_LIMIT)
+            .await
+            .ok()?;
+        if crate::repository_stamp(path).as_ref() != Some(&stamp) {
+            return None;
+        }
+        self.0 = Some((stamp, dir));
+        Some(copy)
+    }
+}
+
+pub async fn refresh_totals(
+    path: &Path,
+    standing: &mut Standing,
+    index: &mut TotalsIndex,
+) -> Option<()> {
+    // Even with optional locks disabled, diff can write back stat changes.
+    // Disable that also on the fallback path when no copy could be made.
+    let mut diff = crate::command(
+        "git",
+        &[
+            "-c",
+            "diff.autoRefreshIndex=false",
+            "diff",
+            "--numstat",
+            "-M",
+            "--no-ext-diff",
+            &standing.merge_base,
+            "--",
+        ],
+        Some(path),
+    );
+    if let Some(copy) = index.refreshed(path).await {
+        diff.env("GIT_INDEX_FILE", copy);
+    }
+    let numstat = crate::run_output_with_limit("git", &mut diff, crate::WRITE_LIMIT)
+        .await
+        .ok()?;
     (standing.added, standing.removed) = totals(&numstat);
     Some(())
 }
@@ -511,7 +587,11 @@ mod tests {
         git_in(root, &["config", "diff.autoRefreshIndex", "false"]);
         git_in(
             root,
-            &["config", "filter.count.clean", "echo read >> reads && cat"],
+            &[
+                "config",
+                "filter.count.clean",
+                "echo read >> .git/reads && cat",
+            ],
         );
         commit(root, ".gitattributes", "*.txt filter=count\n");
         commit(root, "one.txt", "one\n");
@@ -529,7 +609,7 @@ mod tests {
             merge_base: "HEAD".into(),
             ..Standing::default()
         };
-        let reads = root.join("reads");
+        let reads = root.join(".git/reads");
         fs::write(&reads, "").unwrap();
         refresh_totals(root, &mut standing, &mut index)
             .await
@@ -691,7 +771,9 @@ mod tests {
         // The checkout is the main one, which has a base only when it is chosen.
         git_in(dir.path(), &["config", &base_key("feature"), "main"]);
         std::fs::write(dir.path().join("a.txt"), "1\n2\n3\n4\n").unwrap();
-        let stood = standing(dir.path()).await.unwrap();
+        let stood = standing(dir.path(), &mut TotalsIndex::default())
+            .await
+            .unwrap();
         let parted = git_read(dir.path(), &["rev-parse", "main~1"])
             .await
             .unwrap();
@@ -709,7 +791,11 @@ mod tests {
         commit(lone.path(), "a.txt", "x\n");
         git_in(lone.path(), &["switch", "-q", "--orphan", "other"]);
         commit(lone.path(), "b.txt", "y\n");
-        assert_eq!(standing(lone.path()).await, None, "no commit shared");
+        assert_eq!(
+            standing(lone.path(), &mut TotalsIndex::default()).await,
+            None,
+            "no commit shared"
+        );
     }
 
     #[tokio::test]
@@ -1041,7 +1127,10 @@ mod tests {
 
         assert_eq!(basis.rev, Rev::WorkingCopy);
         assert_eq!(basis.label(), "uncommitted");
-        assert_eq!(standing(clone.path()).await, None);
+        assert_eq!(
+            standing(clone.path(), &mut TotalsIndex::default()).await,
+            None
+        );
     }
 
     #[tokio::test]
@@ -1053,7 +1142,11 @@ mod tests {
 
         assert_eq!(basis.rev, Rev::Base(rev(clone.path(), "origin/main")));
         assert_eq!(basis.label(), "vs origin/main");
-        assert!(standing(clone.path()).await.is_some());
+        assert!(
+            standing(clone.path(), &mut TotalsIndex::default())
+                .await
+                .is_some()
+        );
     }
 
     #[tokio::test]

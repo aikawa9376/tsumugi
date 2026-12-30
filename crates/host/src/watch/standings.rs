@@ -49,6 +49,7 @@ fn changed(
 
 pub(super) struct Reading {
     snapshot: Snapshot,
+    index: branch::TotalsIndex,
     edits: Instant,
     standing: Option<Standing>,
 }
@@ -66,16 +67,21 @@ pub(super) async fn read(
     {
         let standing = last.standing.as_mut()?;
         if working && now.duration_since(last.edits) >= REFRESH {
-            branch::refresh_totals(path, standing).await?;
+            branch::refresh_totals(path, standing, &mut last.index).await?;
             last.edits = now;
         }
         return Some(standing.clone());
     }
-    let standing = branch::standing(path).await;
+    let mut index = cache
+        .remove(path)
+        .map(|last| last.index)
+        .unwrap_or_default();
+    let standing = branch::standing(path, &mut index).await;
     cache.insert(
         path.to_owned(),
         Reading {
             snapshot,
+            index,
             edits: now,
             standing: standing.clone(),
         },
