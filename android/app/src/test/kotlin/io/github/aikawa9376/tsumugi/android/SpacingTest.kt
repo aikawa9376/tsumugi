@@ -1,5 +1,6 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.ui.unit.dp
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,6 +13,15 @@ private val SCALE = setOf(0, 1, 2, 4, 6, 8, 12, 16, 24)
 private val ICONS = setOf(16, 18, 20, 24)
 
 class SpacingTest {
+    @Test
+    fun session_tabs_keep_a_full_width_and_fit_the_phone_bar() {
+        with(TsumugiSpacing) {
+            assertEquals(48.dp, touchTarget)
+            assertEquals(44.dp, sessionBarHeight + tight)
+            assertEquals(4.dp, (sessionBarHeight - pageSelectionSize) / 2)
+        }
+    }
+
     private val sources = File("src/main/kotlin").walk().filter { it.extension == "kt" }.toList()
 
     /** Every `N.dp` within the brackets that follow [call], with where it stands. */
