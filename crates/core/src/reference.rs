@@ -404,7 +404,9 @@ mod tests {
         );
         // An array of names a setting may take reads as them.
         assert!(
-            s.contains("| `picker.scopes.sources` | array of `sessions`, `directories`,"),
+            s.contains(
+                "| `picker.scopes.sources` | array of `sessions`, `projects`, `directories`,"
+            ),
             "{s}"
         );
         // An array of tables within a table has a heading of its own too.

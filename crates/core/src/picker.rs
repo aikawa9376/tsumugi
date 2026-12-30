@@ -133,7 +133,7 @@ impl PickerView {
         }
         let aim = p.aim();
         if aim.sources.contains(&PickerSource::Files) {
-            let here = p.files.iter().map(|s| &s.place);
+            let here = p.searched().iter().map(|s| &s.place);
             let here = here.filter(|place| place.environment == *environment);
             sight.files.extend(here.map(|place| place.worktree.clone()));
         }
@@ -187,6 +187,7 @@ fn listed_dirs(work: Option<&WorkSnapshot>, dir: &Path) -> Option<Vec<PathBuf>> 
 pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -> Vec<Choice> {
     let aim = picker.aim();
     let query = aim.query;
+    let limit = picker.limit();
     let directories = aim.sources.contains(&PickerSource::Directories);
     // A shell or a Neovim opens on the machine the picker was opened on;
     // going to a session or adding a repository may be done on any.
@@ -216,27 +217,43 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
         _ => PICKS,
     };
     let mut rows = Vec::new();
+    let sessions_only =
+        aim.sources.contains(&PickerSource::Sessions) && Narrowing::new(query).states.is_some();
     for source in aim.sources {
+        if sessions_only && *source != PickerSource::Sessions {
+            continue;
+        }
         match source {
             PickerSource::Sessions => {
                 let mut offers = Vec::new();
                 for (environment, host) in hosts.each() {
-                    offers.extend(sessions(
+                    offers.extend(choices::sessions_in(
                         environment,
                         tree::listed(host.work.as_ref()),
                         tree::replies(host.work.as_ref()),
                         tree.completions.on(environment),
                         &tree.changes,
+                        limit,
                     ));
                 }
-                rows.extend(session_rows(&offers, query, cap));
+                if limit.is_some() {
+                    rows.extend(
+                        matching_sessions(&offers, query, cap)
+                            .into_iter()
+                            .map(Choice::Session),
+                    );
+                } else {
+                    rows.extend(session_rows(&offers, query, cap));
+                }
             }
-            PickerSource::Directories => {
+            PickerSource::Projects => {
                 if picker.purpose == Purpose::Go {
                     let own = &hosts.environment;
                     let projects = tree::listed_projects(hosts.own().work.as_ref());
                     rows.extend(choices::project_rows(own, projects, query, cap));
                 }
+            }
+            PickerSource::Directories => {
                 let mut found = Vec::new();
                 for (environment, _) in hosts_offering() {
                     let offered = picker.offered.get(environment).cloned().unwrap_or_default();
@@ -260,19 +277,24 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
                     github_help(query, picker.offered.values()).then_some(Choice::GitHubHelp);
                 rows.extend(clones.map(Choice::Clone).chain(help));
             }
-            PickerSource::Worktrees => {
-                rows.extend(sources::worktrees(hosts, picker.place.as_ref(), query, cap))
-            }
+            PickerSource::Worktrees => rows.extend(sources::worktrees(
+                hosts,
+                limit,
+                picker.place.as_ref(),
+                query,
+                cap,
+            )),
             PickerSource::Resources => {
                 rows.extend(sources::resources(
                     hosts,
+                    limit,
                     picker.resource_focus.as_ref().or(picker.place.as_ref()),
                     query,
                     cap,
                 ));
             }
             PickerSource::Files => {
-                rows.extend(sources::files(hosts, &picker.files, query, cap));
+                rows.extend(sources::files(hosts, picker.searched(), query, cap));
             }
             PickerSource::Actions => {
                 let running = tree.selected.as_ref().is_some_and(|row| {
@@ -288,7 +310,7 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
             PickerSource::Branches => {
                 rows.extend(sources::branches(hosts, picker.place.as_ref(), query, cap));
             }
-            PickerSource::Bots => rows.extend(sources::bots(hosts, query, cap)),
+            PickerSource::Bots => rows.extend(sources::bots(hosts, limit, query, cap)),
             PickerSource::Conversations => {
                 rows.extend(sources::conversations(
                     hosts,
@@ -363,6 +385,7 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
     let files = searched_files(state);
     let place = followed(state, &files).or_else(|| state.content.place.clone());
     let mut picker = GoPicker {
+        current: current_project(state, files.first().map(|s| &s.place).or(place.as_ref())),
         resource_focus: {
             let shown = &state.details.shown;
             shown
@@ -388,6 +411,62 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
     enter(&mut picker, work);
     state.picker.open = Some(Picking::Go(Box::new(picker)));
     Vec::new()
+}
+
+fn current_project(state: &ViewState, at: Option<&Place>) -> CurrentProject {
+    let hosts = &state.hosts;
+    let keeper = &hosts.environment;
+    let mut current = CurrentProject::default();
+    let id = crate::sidebar::selected(state)
+        .as_ref()
+        .and_then(|row| state.tree.project_of(row))
+        .and_then(|row| match row {
+            nav::Item::Project(_, id) => Some(id.clone()),
+            _ => None,
+        })
+        .or_else(|| content::project_at(state, at?));
+    if let Some(project) = tree::listed_projects(hosts.own().work.as_ref())
+        .iter()
+        .find(|p| Some(&p.id) == id.as_ref())
+    {
+        current.id = id;
+        current.folder = Some(Place::at(keeper, &project.folder));
+        for (env, _) in hosts.each() {
+            current.roots.extend(
+                project
+                    .repositories
+                    .iter()
+                    .filter(|m| m.is_in(env, keeper))
+                    .map(|m| Place::at(env, &m.path)),
+            );
+        }
+    } else if let Some(at) = at
+        && let Some(ws) = tree::listed(hosts.work(&at.environment)).workspace_of(&at.worktree)
+    {
+        current.roots.push(Place::at(&at.environment, &ws.root));
+    }
+    for (env, host) in hosts.each() {
+        for ws in &tree::listed(host.work.as_ref()).workspaces {
+            if !current.contains(env, &ws.root) {
+                continue;
+            }
+            for w in &ws.worktrees {
+                let path = &w.worktree.path;
+                current.files.push(sources::Searched {
+                    place: Place::at(env, path),
+                    within: path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                });
+            }
+        }
+    }
+    if current.files.len() == 1 {
+        current.files[0].within.clear();
+    }
+    current
 }
 
 /// The worktrees whose files the picker searches: those of the row under
@@ -531,6 +610,20 @@ pub(crate) fn every(view: &mut PickerView) -> Vec<Effect> {
 /// A key the picker's query field does not type with, or any key in its
 /// directory tree.
 pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
+    if matches!(key.key.as_str(), "PageDown" | "PageUp")
+        && !(key.ctrl || key.alt || key.shift || key.meta)
+        && let Some(open) = &state.picker.open
+        && !matches!(open, Picking::Go(p) if p.mode == Mode::Tree)
+        && !matches!(open, Picking::Commands(c) if c.stage != commands::Stage::List)
+    {
+        let len = rows_len(&state.picker, &state.hosts, &state.tree, &state.notices);
+        let delta = if key.key == "PageDown" { 10 } else { -10 };
+        let cursor = crate::cursor::clamp(open.cursor(), delta, len);
+        if let Some(open) = &mut state.picker.open {
+            open.list_mut().cursor = cursor;
+        }
+        return Vec::new();
+    }
     if matches!(state.picker.open, Some(Picking::Commands(_))) {
         return commands::press(state, key);
     }
@@ -574,6 +667,18 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         // input-context feed rewrites Ctrl+f, but not a key held with Shift.
         Picking::Go(p) if ctrl && key.shift && key.key.eq_ignore_ascii_case("f") => {
             p.toggle_mode();
+            return Vec::new();
+        }
+        Picking::Go(p) if ctrl && !key.shift && key.key == "Enter" && p.mode == Mode::List => {
+            if let Some(Choice::Project(project)) =
+                go_rows(p, &state.picker.home, &state.hosts, &state.tree)
+                    .into_iter()
+                    .nth(p.list.cursor)
+            {
+                let effects = step(state, Msg::PickerClose);
+                crate::form_drafts::open_task(state, project.environment, project.id, true);
+                return effects;
+            }
             return Vec::new();
         }
         Picking::Go(p) if ctrl && key.key == "o" && p.mode == Mode::List => {
@@ -655,6 +760,17 @@ fn rows_len(
         Some(Picking::Notices(n)) => crate::notices::rows(notices, hosts, &n.list.query).len(),
         None => 0,
     }
+}
+
+pub(crate) fn folder(state: &mut ViewState, row: Row, toggle: bool) -> Vec<Effect> {
+    if let Some(Picking::Go(p)) = &mut state.picker.open
+        && p.mode == Mode::Tree
+        && tree_rows(p, state.hosts.work(&p.environment)).contains(&row)
+    {
+        p.entering = None;
+        p.filer.select(row, toggle);
+    }
+    Vec::new()
 }
 
 /// The filer's action in the directory tree; the directory chosen, when
@@ -795,9 +911,8 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         Some(Choice::Owner(owner)) => query(&mut state.picker, GitHubTyped::owner_query(&owner)),
         Some(Choice::GitHubHelp) => query(&mut state.picker, GitHubTyped::PREFIX.to_string()),
         Some(Choice::Project(p)) => {
-            let effects = step(state, Msg::PickerClose);
-            crate::form_drafts::open_task(state, p.environment, p.id, true);
-            effects
+            close(&mut state.picker);
+            reveal(state, nav::Item::Project(p.environment, p.id))
         }
         Some(Choice::Pair) => {
             let mut effects = step(state, Msg::PickerClose);
@@ -866,20 +981,33 @@ pub(crate) fn open_branches(state: &mut ViewState, place: Place) -> Vec<Effect> 
     effects
 }
 
-/// Go to the worktree `w` in the tree: its workspace opened and its row
-/// selected, the keys left where they were.
+/// Reveal the worktree even when its project or workspace was folded.
 fn go_to_worktree(state: &mut ViewState, w: WorktreeOffer) -> Vec<Effect> {
     let root = tree::listed(state.hosts.work(&w.environment))
         .workspace_of(&w.path)
         .map(|ws| ws.root.clone());
+    if let Some(id) = content::project_at(state, &Place::at(&w.environment, &w.path)) {
+        state.tree.folds.set(
+            &nav::Item::Project(state.hosts.environment.clone(), id),
+            true,
+        );
+    }
     let folds = &mut state.tree.folds;
     if let Some(root) = root {
         folds.set(&nav::Item::Workspace(w.environment.clone(), root), true);
     }
     let row = nav::Item::Worktree(w.environment, w.path);
-    folds.set(&row, true);
+    reveal(state, row)
+}
+
+fn reveal(state: &mut ViewState, row: nav::Item) -> Vec<Effect> {
+    state.tree.folds.set(&row, true);
+    content::follow_group(state, &row);
+    if let Some(tab) = state.content.active().cloned() {
+        tree::keep_cursor(&mut state.tree, tab);
+    }
     state.tree.selected = Some(row);
-    Vec::new()
+    crate::sidebar::switch_to_selected(state, crate::sidebar::Panel::Tree)
 }
 
 /// What opening `offer` asks of the window, as opening a pinned row of the

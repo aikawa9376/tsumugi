@@ -659,6 +659,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::PickerChoose(at) => picker::choose(state, at),
         Msg::PickerScope(at) => picker::scope(&mut state.picker, at),
         Msg::PickerDir(dir) => picker::start_in(state, dir),
+        Msg::PickerFolder { row, toggle } => picker::folder(state, row, toggle),
         Msg::PickerEvery => picker::every(&mut state.picker),
         Msg::CommandsOpen => picker::commands::open(state),
         Msg::OpenBehind(tab) => {

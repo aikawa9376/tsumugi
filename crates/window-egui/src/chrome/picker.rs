@@ -12,11 +12,12 @@ use tsumugi_core::{
     icons::Icon,
     msg::Msg,
     picker::{
-        GoPicker, Line, ListState, Mark, Mode, Narrowing, Picking, Purpose,
+        Choice, GoPicker, Line, ListState, Mark, Mode, Narrowing, Picking, Purpose,
         commands::{Field, Stage},
         fuzzy::Query,
-        go_lines, short, tree_rows,
+        go_rows, labelled_lines, short, tree_rows,
     },
+    settings::PickerSource,
     state::ViewState,
 };
 use tsumugi_window_shared::bot_picture;
@@ -32,32 +33,32 @@ pub fn open(view: &ViewState) -> Option<&Picking> {
 /// A key while the picker is open: whether its field types with it, or else
 /// the picker takes it.
 pub fn types(picking: &Picking, key: Key, m: egui::Modifiers) -> bool {
-    let listed = match picking {
-        Picking::Go(picker) => picker.mode == Mode::List,
-        Picking::Commands(list) => match &list.stage {
-            Stage::List => true,
-            Stage::Run(_) | Stage::Delete(_) => false,
-            // Enter writes a new line of the command.
-            Stage::Edit(editing) if editing.field == Field::Command => {
-                return !(m.ctrl || m.alt || m.command) && !matches!(key, Key::Escape | Key::Tab);
-            }
-            Stage::Edit(_) => true,
+    let (select_all, multiline) = match picking {
+        Picking::Go(p) if p.mode == Mode::Tree => return false,
+        Picking::Go(_) => (true, false),
+        Picking::Commands(c) => match &c.stage {
+            Stage::Run(_) | Stage::Delete(_) => return false,
+            Stage::Edit(e) => (true, e.field == Field::Command),
+            Stage::List => (false, false),
         },
-        Picking::CatchUp(_) => false,
-        _ => true,
+        Picking::CatchUp(_) => return false,
+        _ => (false, false),
     };
-    listed
-        && !(m.ctrl || m.alt || m.command)
-        && !matches!(
+    if m.alt {
+        return false;
+    }
+    if m.ctrl || m.command {
+        return matches!(
             key,
-            Key::Enter
-                | Key::Escape
-                | Key::Tab
-                | Key::ArrowUp
-                | Key::ArrowDown
-                | Key::PageUp
-                | Key::PageDown
-        )
+            Key::V | Key::X | Key::Z | Key::Backspace | Key::ArrowLeft | Key::ArrowRight
+        ) || (key == Key::A && select_all);
+    }
+    !matches!(key, Key::Escape | Key::Tab)
+        && (multiline
+            || !matches!(
+                key,
+                Key::Enter | Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown
+            ))
 }
 
 /// What a key the field does not type with asks of the picker.
@@ -120,8 +121,9 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
             };
             ui.set_width((room.x - 48.).clamp(178., limit) - 18.);
             ui.spacing_mut().item_spacing.y = 8.;
+            let mut choice = None;
             match picking {
-                Picking::Go(picker) => go(ui, picker, draw),
+                Picking::Go(picker) => choice = go(ui, picker, draw),
                 Picking::Resume(list) => super::lists::resume(ui, list, draw),
                 Picking::Interrupted(list) => super::lists::interrupted(ui, list, draw),
                 Picking::Notices(list) => super::lists::notices(ui, list, draw),
@@ -132,7 +134,11 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
             inset(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(16., 6.);
-                    for hint in tsumugi_core::overlay::hints::picker(&view.chrome.keymap, picking) {
+                    for hint in tsumugi_core::overlay::hints::picker_for_choice(
+                        &view.chrome.keymap,
+                        picking,
+                        choice.as_ref(),
+                    ) {
                         crate::theme::hint(ui, &hint.keys, hint.does, draw.theme);
                     }
                 })
@@ -164,7 +170,7 @@ fn inset<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::NONE.inner_margin(side).show(ui, add).inner
 }
 
-fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
+fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Choice> {
     let title = match picker.purpose {
         Purpose::Go => "Search sessions, directories and more",
         Purpose::Add => "Add a directory to the tree",
@@ -176,17 +182,50 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     if picker.mode == Mode::List {
         field(ui, &picker.list, draw);
         scopes(ui, picker, draw);
+        let aim = picker.aim();
+        if aim.sources.contains(&PickerSource::Branches) {
+            inset(ui, |ui| {
+                ui.weak("Enter opens or creates the branch’s worktree · Ctrl+o switches this worktree to the branch")
+            });
+        }
+        if aim.sources.contains(&PickerSource::Conversations) {
+            inset(ui, |ui| {
+                ui.weak(
+                    "Search past conversations · Enter resumes a conversation or shows its session",
+                )
+            });
+        }
+    } else {
+        inset(ui, |ui| {
+            ui.weak("Directory tree · Click a folder icon to expand or collapse · Double-click or press Enter to choose")
+        });
     }
     ui.add_space(4.);
     let height = list_room(ui.ctx().content_rect().height());
-    egui::ScrollArea::vertical()
-        .max_height(height)
+    let mut area = egui::ScrollArea::vertical();
+    let id = egui::Id::unique("picker-search");
+    let search = (picker.mode, picker.aim().scope, picker.list.query.clone());
+    if ui
+        .data(|d| d.get_temp::<(Mode, usize, String)>(id))
+        .as_ref()
+        != Some(&search)
+    {
+        ui.data_mut(|d| d.insert_temp(id, search));
+        if picker.mode == Mode::List && picker.list.cursor == 0 {
+            area = area.vertical_scroll_offset(0.);
+        }
+    }
+    area.max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, false])
         .show(ui, |ui| match picker.mode {
             Mode::List => lines(ui, picker, draw),
-            Mode::Tree => tree(ui, picker, draw),
-        });
+            Mode::Tree => {
+                tree(ui, picker, draw);
+                None
+            }
+        })
+        .inner
 }
 
 pub(super) fn field(ui: &mut egui::Ui, list: &ListState, draw: &mut Draw<'_>) {
@@ -226,8 +265,18 @@ fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
                     FontId::proportional(11.),
                     theme.var("--text-3"),
                 );
+                let prefix = ui.painter().layout_no_wrap(
+                    scope.prefix.clone(),
+                    FontId::proportional(11.),
+                    theme.var("--text-3"),
+                );
+                let before = if scope.prefix.is_empty() {
+                    0.
+                } else {
+                    prefix.size().x + 4.
+                };
                 let (slot, button) =
-                    ui.allocate_exact_size(vec2(name.size().x + 18., 22.), Sense::click());
+                    ui.allocate_exact_size(vec2(before + name.size().x + 18., 22.), Sense::click());
                 crate::a11y::toggle(&button, on, &scope.name);
                 if on {
                     ui.painter()
@@ -240,8 +289,15 @@ fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
                 } else {
                     theme.var("--text-3")
                 };
+                if before > 0. {
+                    ui.painter().galley(
+                        pos2(slot.left() + 9., slot.center().y - prefix.size().y * 0.5),
+                        prefix,
+                        theme.var("--text-3"),
+                    );
+                }
                 ui.painter().galley_with_override_text_color(
-                    slot.center() - name.size() * 0.5,
+                    slot.center() + vec2(before * 0.5, 0.) - name.size() * 0.5,
                     name,
                     ink,
                 );
@@ -262,6 +318,17 @@ pub(super) fn line(
     name: &str,
     theme: &Theme,
 ) -> (Rect, bool) {
+    let (rect, response) = line_response(ui, i, on, name, theme);
+    (rect, response.clicked())
+}
+
+fn line_response(
+    ui: &mut egui::Ui,
+    i: usize,
+    on: bool,
+    name: &str,
+    theme: &Theme,
+) -> (Rect, egui::Response) {
     let size = vec2(ui.available_width(), LINE);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, on, name));
@@ -278,16 +345,26 @@ pub(super) fn line(
         ui.data_mut(|d| d.insert_temp(id, i));
         ui.scroll_to_rect(rect, None);
     }
-    (rect, response.clicked())
+    (rect, response)
 }
 
-fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
+fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Choice> {
     ui.spacing_mut().item_spacing.y = 0.;
     let view = &draw.state.view;
     let query = Query::new(&Narrowing::new(picker.aim().query).text);
-    let rows = go_lines(picker, &view.picker.home, &view.hosts, &view.tree);
+    let choices = go_rows(picker, &view.picker.home, &view.hosts, &view.tree);
+    let rows = labelled_lines(&choices, &view.picker.home, |env| {
+        (*env != view.hosts.environment).then(|| view.hosts.name(env))
+    });
     if rows.is_empty() {
-        ui.weak("Nothing matches");
+        let aim = picker.aim();
+        if aim.sources.contains(&PickerSource::Conversations)
+            && aim.query.trim().chars().count() < 2
+        {
+            ui.weak("Type at least two characters to search conversations");
+        } else {
+            ui.weak("Nothing matches");
+        }
     }
     for (i, row) in rows.iter().enumerate() {
         if let Some(heading) = row.heading {
@@ -306,6 +383,7 @@ fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
             paint(ui, rect, row, &query, draw);
         }
     }
+    choices.into_iter().nth(picker.list.cursor)
 }
 
 fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Draw<'_>) {
@@ -365,7 +443,7 @@ fn tree(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
             tsumugi_core::content::file_name(&row.path)
         };
         let on = picker.filer.cursor() == Some(&row);
-        let (rect, clicked) = line(ui, i, on, &name, draw.theme);
+        let (rect, response) = line_response(ui, i, on, &name, draw.theme);
         let left = rect.left() + PAD + row.depth as f32 * 16.;
         let icon = if picker.filer.is_expanded(&row) {
             Icon::FolderOpen
@@ -383,8 +461,51 @@ fn tree(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
             name,
             ink,
         );
-        if clicked {
+        let toggle = response
+            .interact_pointer_pos()
+            .is_some_and(|p| p.x >= left && p.x < left + 24.);
+        if response.double_clicked() && !toggle {
             draw.out.push(Msg::PickerDir(row.path));
+        } else if response.clicked() {
+            draw.out.push(Msg::PickerFolder { row, toggle });
         }
     }
+}
+
+#[test]
+fn text_editing_leaves_picker_shortcuts_and_resume_select_all_to_core() {
+    let mut picker = GoPicker::default();
+    let ctrl = egui::Modifiers::CTRL;
+    let go = Picking::Go(Box::new(picker.clone()));
+    let resume = Picking::Resume(Default::default());
+    for key in [
+        Key::V,
+        Key::X,
+        Key::Z,
+        Key::Backspace,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+    ] {
+        assert!(types(&go, key, ctrl));
+        assert!(types(&resume, key, ctrl));
+    }
+    assert!(types(&go, Key::A, ctrl));
+    assert!(!types(&resume, Key::A, ctrl));
+    for key in [
+        Key::G,
+        Key::Enter,
+        Key::C,
+        Key::N,
+        Key::P,
+        Key::J,
+        Key::K,
+        Key::S,
+        Key::E,
+        Key::T,
+        Key::O,
+    ] {
+        assert!(!types(&go, key, ctrl));
+    }
+    picker.toggle_mode();
+    assert!(!types(&Picking::Go(Box::new(picker)), Key::V, ctrl));
 }

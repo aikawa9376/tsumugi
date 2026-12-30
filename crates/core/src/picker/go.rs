@@ -46,6 +46,22 @@ impl Purpose {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct CurrentProject {
+    pub id: Option<String>,
+    pub roots: Vec<Place>,
+    pub folder: Option<Place>,
+    pub files: Vec<super::sources::Searched>,
+}
+
+impl CurrentProject {
+    pub fn contains(&self, env: &EnvironmentId, root: &std::path::Path) -> bool {
+        self.roots
+            .iter()
+            .any(|p| p.environment == *env && p.worktree == root)
+    }
+}
+
 /// What the picker holds while it is open.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GoPicker {
@@ -80,6 +96,7 @@ pub struct GoPicker {
     /// project's resources come first and a worktree is made in its project.
     pub place: Option<Place>,
     pub resource_focus: Option<Place>,
+    pub(crate) current: CurrentProject,
     /// The worktrees whose files it searches, those of the row under the
     /// tree's cursor when it opened, else of the worktree shown.
     pub files: Vec<super::sources::Searched>,
@@ -105,6 +122,17 @@ impl GoPicker {
             _ if self.purpose.directories_only() => scopes::directories_only(&self.list.query),
             _ => scopes::resolve(&self.scopes, self.scope, &self.list.query),
         }
+    }
+
+    pub(crate) fn limit(&self) -> Option<&CurrentProject> {
+        self.scopes
+            .get(self.aim().scope)?
+            .current_project
+            .then_some(&self.current)
+    }
+
+    pub(crate) fn searched(&self) -> &[super::sources::Searched] {
+        self.limit().map_or(&self.files, |c| &c.files)
     }
 
     /// Step to the next scope, or the previous, going round.

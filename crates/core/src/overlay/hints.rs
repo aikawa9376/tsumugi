@@ -75,6 +75,15 @@ pub(crate) fn pair(a: &str, b: &str) -> String {
 /// What the picker open names along its foot: the keys over the window, the
 /// filer's in its file tree, and the keys of its own.
 pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
+    picker_for_choice(keymap, open, None)
+}
+
+pub fn picker_for_choice(
+    keymap: &Keymap,
+    open: &Picking,
+    choice: Option<&crate::picker::Choice>,
+) -> Vec<Hint> {
+    use crate::picker::Choice;
     let over = [Context::Overlay];
     let close = || bound(keymap, &over, &Action::OverlayClose, "close");
     // The keys of the picker's own are those `picker::press` reads.
@@ -100,6 +109,28 @@ pub fn picker(keymap: &Keymap, open: &Picking) -> Vec<Hint> {
             if !adding && !attaching {
                 there.push(Hint::new("Ctrl+t", "add to tree"));
             }
+            let choose = match choice.filter(|_| p.mode == Mode::List) {
+                Some(Choice::Project(_)) => {
+                    there = own(&[("Ctrl+Enter", "new task")]);
+                    "go to project"
+                }
+                Some(Choice::Branch(_)) => {
+                    there = own(&[("Ctrl+o", "switch branch")]);
+                    "worktree"
+                }
+                None
+                | Some(
+                    Choice::Directory(_)
+                    | Choice::Worktree(_)
+                    | Choice::Session(_)
+                    | Choice::Clone(_)
+                    | Choice::Scratch,
+                ) => choose,
+                Some(_) => {
+                    there.clear();
+                    choose
+                }
+            };
             let there = there.into_iter().map(Some);
             match p.mode {
                 Mode::List => [

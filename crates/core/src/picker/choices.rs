@@ -56,7 +56,7 @@ pub enum Mark {
     Branch,
     /// A conversation an agent kept, found by what was said in it.
     Conversation,
-    /// A named project to ask for a task.
+    /// A named project to go to.
     Project,
     /// A bot, whose Home Chat to open.
     Bot,
@@ -104,7 +104,7 @@ pub enum Choice {
     Branch(BranchOffer),
     /// A conversation to show, or resume in a new session.
     Conversation(ConversationOffer),
-    /// A named project to ask for a task.
+    /// A named project to go to.
     Project(ProjectOffer),
     /// A bot's Home Chat, soul or memory to open.
     Bot(BotOffer),
@@ -383,6 +383,17 @@ pub fn sessions(
     completions: &Completions,
     changes: &Changes,
 ) -> Vec<SessionOffer> {
+    sessions_in(environment, tree, replies, completions, changes, None)
+}
+
+pub(super) fn sessions_in(
+    environment: &EnvironmentId,
+    tree: &Tree,
+    replies: crate::standing::Replies,
+    completions: &Completions,
+    changes: &Changes,
+    limit: Option<&super::go::CurrentProject>,
+) -> Vec<SessionOffer> {
     let offer = |s: &Session, place: String| {
         let standing = crate::standing::of(s, replies);
         let unseen = standing.word == "idle"
@@ -400,6 +411,7 @@ pub fn sessions(
     };
     tree.workspaces
         .iter()
+        .filter(|ws| limit.is_none_or(|c| c.contains(environment, &ws.root)))
         .flat_map(|ws| {
             ws.worktrees.iter().flat_map(move |w| {
                 let place = if ws.flat() {
@@ -636,7 +648,7 @@ pub fn labelled_lines(
                     },
                 ),
                 Choice::Project(p) => (
-                    Some("Projects"),
+                    Some(PickerSource::Projects.heading()),
                     Line {
                         bot: None,
                         heading: None,

@@ -626,7 +626,7 @@ impl Default for PickerSettings {
     }
 }
 
-/// Where the picker's rows come from: `sessions`, `directories`,
+/// Where the picker's rows come from: `sessions`, `projects`, `directories`,
 /// `worktrees`, `resources`, `files`, `actions`, `branches`,
 /// `conversations` or `bots`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -634,6 +634,7 @@ impl Default for PickerSettings {
 pub enum PickerSource {
     // The sessions, and the scratch session.
     Sessions,
+    Projects,
     // The directories to start a session in, and repositories to clone.
     Directories,
     // Every worktree the tree lists.
@@ -658,6 +659,7 @@ impl PickerSource {
     pub fn heading(self) -> &'static str {
         match self {
             PickerSource::Sessions => "Sessions",
+            PickerSource::Projects => "Projects",
             PickerSource::Directories => "Start in",
             PickerSource::Worktrees => "Worktrees",
             PickerSource::Resources => "Resources",
@@ -681,6 +683,9 @@ pub struct PickerScope {
     pub prefix: String,
     /// The sources it mixes, their rows listed in this order.
     pub sources: Vec<PickerSource>,
+    /// Limit sessions, bots, worktrees, resources and files to the current project or workspace.
+    #[serde(default)]
+    pub current_project: bool,
 }
 
 impl PickerScope {
@@ -689,6 +694,7 @@ impl PickerScope {
             name: name.into(),
             prefix: prefix.into(),
             sources: sources.to_vec(),
+            current_project: false,
         }
     }
 
@@ -701,20 +707,25 @@ impl PickerScope {
         ]
     }
 
-    /// The scopes the picker starts with: going to a session, a bot or a
-    /// directory, then each other source on its own, then the project's
-    /// worktrees, resources and files together, then the bots.
+    /// The scopes used when the settings list none.
     pub fn defaults() -> Vec<Self> {
         use PickerSource::*;
         vec![
-            Self::of("Go", "", &[Sessions, Bots, Directories]),
+            Self::of("Go", "", &[Sessions, Bots, Projects, Directories]),
             Self::of("Actions", ">", &[Actions]),
             Self::of("Files", ";", &[Files]),
             Self::of("Resources", "*", &[Resources]),
             Self::of("Worktrees", ":", &[Worktrees]),
-            Self::of("Branches", "@", &[Branches]),
+            Self::of("Branches", "!", &[Branches]),
             Self::of("Conversations", "#", &[Conversations]),
-            Self::of("Project", "&", &[Worktrees, Resources, Files]),
+            Self {
+                current_project: true,
+                ..Self::of(
+                    "Project",
+                    "&",
+                    &[Sessions, Bots, Worktrees, Resources, Files],
+                )
+            },
             Self::of("Bots", "%", &[Bots]),
         ]
     }

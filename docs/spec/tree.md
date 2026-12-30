@@ -708,7 +708,9 @@ cursor stays on the row it is on. The keys [over the window](keys.md#over-the-wi
 move, choose and close the picker.
 
 Choosing a session opens it as its row in the tree would, leaving the keys
-where they were. Choosing a named project opens its New Task
+where they were. Page Up and Page Down move ten rows at a time. Choosing a named
+project or worktree moves focus to its tree row and shows its tabs and details.
+On a named project, `Ctrl+Enter` opens New Task
 ([tasks](projects.md#tasks)). Choosing a directory opens a new session there: the first
 prompt sent starts it, named from a first line `name: <label>`, or else
 from its first words, a path or a URL among them by what it names. A prompt
@@ -723,7 +725,9 @@ the tab shown.
 `Ctrl+Shift+F` turns the picker into a [file tree](#file-trees) for a directory the
 list does not offer. It shows the directories under the home directory of the work machine it
 browses, under each ghq root and under each folder the settings list, side by side, and
-choosing one with the filer's open key starts a session there. `Ctrl+Shift+F` goes back to the list, and
+choosing one with the filer's open key starts a session there. In the egui window,
+a click selects a folder, its icon toggles it, and a double-click chooses it.
+`Ctrl+Shift+F` goes back to the list, and
 the filer's keys come before those over the window.
 
 Instead of choosing a row, in the list or the file tree, `Ctrl+s` opens a
@@ -803,14 +807,15 @@ every source of the scope are listed in the order the scope names them, each
 group under its heading. The picker opens on the first scope, which goes to a
 session or starts one as above. The sources are:
 
-- **sessions**, with the scratch row, and **directories**, with the rows
+- **sessions**, with the scratch row, **projects**, the named projects,
+  and **directories**, with the rows
   that clone, as above;
 - **worktrees**, every worktree the tree lists, by its branch and workspace.
   A name no worktree has is offered last as **Create worktree**, which opens
   the dialog for a new worktree ([worktrees](#making-and-deleting-worktrees))
   of the project followed (below) with that name filled in; the matches stay first, so
   `Enter` still goes to a worktree that exists. Going to one selects its row
-  in the tree and leaves the keys where they were;
+  in the tree and moves focus there;
 - **resources**, what projects keep ([resources](resources.md)), those of the
   project followed first; choosing one opens it as the details panel's row
   does;
@@ -854,9 +859,12 @@ round, and the scopes are listed above the rows, where a click goes to one.
 What is typed stays. A scope with a prefix is entered by typing the prefix
 first, and what follows is what is searched for, as `>` for the actions: the
 prefix wins over the scope stepped to. A prefix of letters stands alone as a
-word. The picker starts with scopes for going to a session, a bot or a
-directory, for the actions, the files, the resources, the worktrees, the branches and the
-conversations each alone, for the worktrees, resources and files together, and for the bots; the settings replace them with any mix and any
+word. Go lists sessions, bots, named projects and directories. Each other
+source has its own scope, including branches (`!`). Project (`&`) searches
+sessions, bots, worktrees, resources and files within the project followed
+when the picker opened, or just the current workspace outside a named
+project. Set `current_project = true` to apply this limit to these sources
+in a custom scope. The settings replace the scopes with any mix and any
 prefixes ([settings](reference/settings.md#picker)). Adding a repository
 offers directories alone, whatever the scopes say.
 

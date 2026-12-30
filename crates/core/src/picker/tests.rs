@@ -611,13 +611,13 @@ fn the_picker_lists_the_named_projects_between_the_sessions_and_the_directories(
 }
 
 #[test]
-fn choosing_a_named_project_opens_its_new_task() {
+fn ctrl_enter_on_a_named_project_opens_its_new_task() {
     let run = picking_with_projects();
     let at = names(&run)
         .iter()
         .position(|n| n == "EC")
         .expect("EC is offered");
-    let run = run.send(Msg::PickerChoose(at));
+    let run = on_row(run, at).send(ctrl("Enter"));
     assert_eq!(run.state().picker.open, None);
     assert_eq!(
         run.state().overlays.new_task,
@@ -856,6 +856,7 @@ fn a_turn_waiting_for_a_reply_stands_waiting_and_one_that_reported_idle_in_the_p
             ("b-name".to_string(), "idle".to_string()),
         ]
     );
+    assert_eq!(names(&run.send(Msg::PickerQuery("@w".into()))), ["a-name"]);
 }
 
 /// The sessions the picker lists, by id, as they stand now.
@@ -1585,7 +1586,7 @@ fn a_scope_mixing_sources_lists_their_rows_in_the_order_it_names_them() {
         .send(Msg::PickerQuery("&a".into()));
     let lines = picker_lines(&run);
     let headings: Vec<_> = lines.iter().filter_map(|l| l.heading).collect();
-    assert_eq!(headings, ["Worktrees", "Resources", "Files"]);
+    assert_eq!(headings, ["Sessions", "Worktrees", "Resources", "Files"]);
 }
 
 #[test]
@@ -1657,7 +1658,7 @@ fn the_branches_of_the_project_shown_are_asked_of_the_host_only_while_a_scope_of
         asked(&run).flatten().map(|s| s.branches),
         Some(BTreeSet::new())
     );
-    let run = run.send(Msg::PickerQuery("@".into()));
+    let run = run.send(Msg::PickerQuery("!".into()));
     assert_eq!(
         asked(&run).flatten().map(|s| s.branches),
         Some(BTreeSet::from([PathBuf::from("/r/a")]))
@@ -1667,21 +1668,21 @@ fn the_branches_of_the_project_shown_are_asked_of_the_host_only_while_a_scope_of
 #[test]
 fn branches_say_where_they_are_checked_out_and_a_remote_one_is_left_out_beside_its_local_namesake()
 {
-    let run = branching().send(Msg::PickerQuery("@".into()));
+    let run = branching().send(Msg::PickerQuery("!".into()));
     assert_eq!(names(&run), ["main", "topic", "origin/feat"]);
     let lines = picker_lines(&run);
     assert_eq!(lines[0].heading, Some("Branches"));
     assert!(lines.iter().all(|l| l.mark == Mark::Branch));
     assert_eq!(lines[0].badge, "checked out");
     assert_eq!(lines[1].badge, "");
-    let run = run.send(Msg::PickerQuery("@fea".into()));
+    let run = run.send(Msg::PickerQuery("!fea".into()));
     assert_eq!(names(&run), ["origin/feat"]);
 }
 
 #[test]
 fn choosing_a_branch_checked_out_goes_to_its_worktree() {
     let run = branching()
-        .send(Msg::PickerQuery("@main".into()))
+        .send(Msg::PickerQuery("!main".into()))
         .send(key("Enter"));
     assert_eq!(run.state().picker.open, None);
     assert!(matches!(
@@ -1694,7 +1695,7 @@ fn choosing_a_branch_checked_out_goes_to_its_worktree() {
 #[test]
 fn choosing_a_branch_checked_out_nowhere_makes_a_worktree_that_checks_it_out() {
     let run = branching()
-        .send(Msg::PickerQuery("@origin/feat".into()))
+        .send(Msg::PickerQuery("!origin/feat".into()))
         .send(key("Enter"));
     assert_eq!(run.state().picker.open, None);
     let making = &run.state().tree.making;
@@ -1721,7 +1722,7 @@ fn choosing_a_branch_checked_out_nowhere_makes_a_worktree_that_checks_it_out() {
 #[test]
 fn ctrl_o_switches_the_worktree_shown_to_the_branch_instead() {
     let run = branching()
-        .send(Msg::PickerQuery("@topic".into()))
+        .send(Msg::PickerQuery("!topic".into()))
         .send(ctrl("o"));
     assert_eq!(run.state().picker.open, None);
     assert!(
@@ -1961,7 +1962,7 @@ fn opened_on(row: crate::tree::nav::Item) -> Scenario {
 fn the_branches_listed_are_those_of_the_row_under_the_tree_cursor() {
     use crate::tree::nav::Item;
     let branches = |row: Item| {
-        let run = opened_on(row).send(Msg::PickerQuery("@".into()));
+        let run = opened_on(row).send(Msg::PickerQuery("!".into()));
         asked(&run).flatten().map(|s| s.branches)
     };
     let one = |path: &str| Some(BTreeSet::from([PathBuf::from(path)]));
@@ -1979,7 +1980,7 @@ fn the_branches_listed_are_those_of_the_row_under_the_tree_cursor() {
         .send(show_in(session_tab("a"), "/r/a"))
         .send(Msg::TreeSelect(None))
         .send(Msg::PickerOpen)
-        .send(Msg::PickerQuery("@".into()));
+        .send(Msg::PickerQuery("!".into()));
     assert_eq!(
         asked(&run).flatten().map(|s| s.branches),
         one("/r/a"),
@@ -2064,4 +2065,169 @@ fn choosing_a_bot_opens_its_home_chat_and_its_soul_or_memory_as_a_file() {
             how: crate::content::Opening::Existing,
         }
     );
+}
+
+#[test]
+fn pages_move_ten_and_stop_at_the_ends() {
+    let run = scoped("")
+        .send(Msg::PickerQuery(">".into()))
+        .send(key("PageDown"));
+    assert_eq!(picker(&run).list.cursor, 10);
+    let run = run.send(key("PageUp")).send(key("PageUp"));
+    assert_eq!(picker(&run).list.cursor, 0);
+    let run = picking().send(key("PageDown"));
+    assert_eq!(picker(&run).list.cursor, names(&run).len() - 1);
+}
+
+fn two_projects() -> Scenario {
+    use tsumugi_model::testing::{project, worktree};
+    window()
+        .event(
+            tsumugi_protocol::testing::snapshot()
+                .listed(
+                    tsumugi_protocol::testing::listed()
+                        .found("/one", Some(worktree("/one", "/one", "first")))
+                        .found("/two", Some(worktree("/two", "/two", "second")))
+                        .worktree(worktree("/two-extra", "/two", "other"))
+                        .session(session("a").cwd("/one"))
+                        .session(session("b").cwd("/two")),
+                )
+                .with(|w| {
+                    w.tree.projects = vec![
+                        project("p1", "Alpha")
+                            .repo("/one")
+                            .folder("/alpha")
+                            .bot("x", "Reviewer", BOT_HOME)
+                            .build(),
+                        project("p2", "Beta")
+                            .repo("/two")
+                            .folder("/beta")
+                            .bot("y", "Writer", "/bots/y")
+                            .build(),
+                    ]
+                }),
+        )
+        .send(show_in(session_tab("a"), "/one"))
+        .send(Msg::PickerOpen)
+}
+
+#[test]
+fn choosing_a_project_or_its_worktree_reveals_the_project_and_changes_tabs() {
+    let project = nav::Item::Project(here(), "p2".into());
+    for (query, row) in [
+        ("Beta", project.clone()),
+        (":second", nav::Item::Worktree(here(), "/two".into())),
+    ] {
+        let run = two_projects()
+            .send(Msg::PickerClose)
+            .send(show_in(session_tab("b"), "/two"))
+            .send(show_in(session_tab("a"), "/one"))
+            .send(Msg::PickerOpen)
+            .with_state(|state| state.tree.folds.set(&project, false))
+            .send(Msg::PickerQuery(query.into()));
+        let at = names(&run)
+            .iter()
+            .position(|n| n == query.trim_start_matches(':'))
+            .unwrap();
+        let run = on_row(run, at).send(key("Enter"));
+        assert!(run.state().picker.open.is_none());
+        assert!(run.state().overlays.new_task.is_none());
+        assert_eq!(run.state().tree.selected.as_ref(), Some(&row));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+        if query == "Beta" {
+            assert_eq!(run.state().details.shown.project.as_deref(), Some("p2"));
+        }
+        assert!(run.state().tree.folds.is_open(&project));
+        assert!(
+            run.state()
+                .content
+                .windows
+                .shows_anywhere(&session_tab("b"))
+        );
+        assert!(
+            !run.state()
+                .content
+                .windows
+                .shows_anywhere(&session_tab("a"))
+        );
+    }
+}
+
+#[test]
+fn project_scope_keeps_only_the_five_sources_of_the_current_project() {
+    let run = two_projects()
+        .tell(resources(&[
+            ("/alpha", "https://one", Some("Own")),
+            ("/beta", "https://two", Some("Other")),
+        ]))
+        .tell(files_of("/one", &["a.rs"]))
+        .tell(files_of("/two", &["b.rs"]))
+        .send(Msg::PickerQuery("&".into()));
+    let rows = go_rows(
+        picker(&run),
+        &run.state().picker.home,
+        &run.state().hosts,
+        &run.state().tree,
+    );
+    let [
+        Choice::Session(s),
+        Choice::Bot(b),
+        Choice::Worktree(w),
+        Choice::Resource(r),
+        Choice::File(f),
+    ] = rows.as_slice()
+    else {
+        panic!("unexpected project rows {rows:?}");
+    };
+    assert_eq!(s.id, "a");
+    assert_eq!(b.project, "Alpha");
+    assert_eq!(w.name, "first");
+    assert_eq!(r.resource.project, PathBuf::from("/alpha"));
+    assert_eq!(f.path, "a.rs");
+}
+
+#[test]
+fn clicking_a_folder_selects_or_toggles_it_without_choosing_it() {
+    let run = in_tree();
+    let row = tree_rows(picker(&run), run.state().hosts.work(&here()))
+        .into_iter()
+        .find(|r| r.path.ends_with("src"))
+        .unwrap();
+    let click = |toggle| Msg::PickerFolder {
+        row: row.clone(),
+        toggle,
+    };
+    let run = run.send(click(false));
+    assert_eq!(picker(&run).filer.cursor(), Some(&row));
+    assert!(!picker(&run).filer.is_expanded(&row));
+    let run = run.send(click(true));
+    assert!(picker(&run).filer.is_expanded(&row));
+    let run = run.send(click(true));
+    assert!(!picker(&run).filer.is_expanded(&row));
+    assert_eq!(picker(&run).filer.cursor(), Some(&row));
+}
+
+#[test]
+fn project_file_watch_includes_other_checkouts_but_not_other_projects() {
+    let run = on_a_project_of_two_worktrees(Msg::PickerOpen).send(Msg::PickerQuery("&".into()));
+    assert_eq!(
+        asked(&run).flatten().unwrap().files,
+        BTreeSet::from([PathBuf::from("/r"), PathBuf::from("/tasks/t1/r")])
+    );
+    let run = two_projects().send(Msg::PickerQuery("&".into()));
+    assert_eq!(
+        asked(&run).flatten().unwrap().files,
+        BTreeSet::from([PathBuf::from("/one")])
+    );
+}
+
+#[test]
+fn a_project_scope_outside_named_projects_stays_in_the_workspace() {
+    let run = scoped("")
+        .tell(resources(&[
+            ("/r", "https://own", Some("Own")),
+            ("/else", "https://else", Some("Other")),
+        ]))
+        .send(Msg::PickerQuery("&".into()));
+    assert_eq!(names(&run), ["a-name", "main", "Own"]);
 }

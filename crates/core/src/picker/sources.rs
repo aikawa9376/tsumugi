@@ -70,12 +70,17 @@ impl BotOffer {
 /// The bots of the projects this computer's host keeps, not archived: each
 /// one's Home Chat, and once something is typed its soul and memory too,
 /// ranked by the bot's and its project's names.
-pub fn bots(hosts: &Hosts, query: &str, cap: usize) -> Vec<Choice> {
+pub(super) fn bots(
+    hosts: &Hosts,
+    limit: Option<&super::go::CurrentProject>,
+    query: &str,
+    cap: usize,
+) -> Vec<Choice> {
     let environment = &hosts.environment;
     let projects = tree::listed_projects(hosts.own().work.as_ref());
     let offers = projects
         .iter()
-        .filter(|p| !p.archived)
+        .filter(|p| !p.archived && limit.is_none_or(|c| c.id.as_ref() == Some(&p.id)))
         .flat_map(|p| p.bots.iter().map(move |bot| (p, bot)))
         .flat_map(|(project, bot)| {
             [None, Some(BotFile::Soul), Some(BotFile::Memory)].map(|file| BotOffer {
@@ -248,25 +253,34 @@ impl ActionOffer {
 /// Every worktree of every environment `hosts` holds, in the tree's order
 /// with nothing typed, else the best `cap` for what is typed against
 /// `workspace/worktree`.
-pub fn worktrees(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) -> Vec<Choice> {
+pub(super) fn worktrees(
+    hosts: &Hosts,
+    limit: Option<&super::go::CurrentProject>,
+    focus: Option<&Place>,
+    query: &str,
+    cap: usize,
+) -> Vec<Choice> {
     let typed = query.trim();
     let query = Query::new(query);
     let offers = hosts.each().flat_map(|(environment, host)| {
         let tree: &Tree = tree::listed(host.work.as_ref());
-        tree.workspaces.iter().flat_map(move |ws| {
-            ws.worktrees.iter().map(move |w| WorktreeOffer {
-                environment: environment.clone(),
-                path: w.worktree.path.clone(),
-                name: w.worktree.branch.clone().unwrap_or_else(|| {
-                    w.worktree
-                        .path
-                        .file_name()
-                        .map(|f| f.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                }),
-                place: ws.name.clone(),
+        tree.workspaces
+            .iter()
+            .filter(move |ws| limit.is_none_or(|c| c.contains(environment, &ws.root)))
+            .flat_map(move |ws| {
+                ws.worktrees.iter().map(move |w| WorktreeOffer {
+                    environment: environment.clone(),
+                    path: w.worktree.path.clone(),
+                    name: w.worktree.branch.clone().unwrap_or_else(|| {
+                        w.worktree
+                            .path
+                            .file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    }),
+                    place: ws.name.clone(),
+                })
             })
-        })
     });
     if query.is_empty() {
         return offers.take(cap).map(Choice::Worktree).collect();
@@ -285,6 +299,7 @@ pub fn worktrees(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) 
     // What matches no worktree's name is a worktree to make, last so that
     // choosing the first row still goes to one that exists.
     if !named
+        && limit.is_none()
         && let Some(focus) = focus
         && let Some(ws) = hosts
             .work(&focus.environment)
@@ -352,7 +367,13 @@ pub fn branches(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) -
 
 /// The resources the projects of `hosts` keep, those of the project of
 /// `focus` before the others, each group ranked among its own.
-pub fn resources(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) -> Vec<Choice> {
+pub(super) fn resources(
+    hosts: &Hosts,
+    limit: Option<&super::go::CurrentProject>,
+    focus: Option<&Place>,
+    query: &str,
+    cap: usize,
+) -> Vec<Choice> {
     let query = Query::new(query);
     let mut here = Vec::new();
     let mut elsewhere = Vec::new();
@@ -364,6 +385,14 @@ pub fn resources(hosts: &Hosts, focus: Option<&Place>, query: &str, cap: usize) 
             .filter(|p| p.environment == *environment)
             .map(|p| crate::resources::owner(work, &p.worktree));
         for resource in &work.tree.resources {
+            if let Some(c) = limit
+                && !c.contains(environment, &resource.project)
+                && !c.folder.as_ref().is_some_and(|p| {
+                    p.environment == *environment && p.worktree == resource.project
+                })
+            {
+                continue;
+            }
             let offer = ResourceOffer {
                 environment: environment.clone(),
                 resource: resource.clone(),
