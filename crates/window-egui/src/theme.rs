@@ -217,17 +217,16 @@ fn definitions() -> egui::FontDefinitions {
         Family::Name("IPAexGothic"),
         Family::Name("Yu Gothic"),
     ];
-    install(
-        "Code",
-        &[
-            Family::Monospace,
-            Family::Name("Noto Sans Mono"),
-            Family::Name("DejaVu Sans Mono"),
-            Family::Name("Menlo"),
-            Family::Name("Liberation Mono"),
-        ],
-        FontFamily::Monospace,
-    );
+    let code = [
+        Family::Monospace,
+        Family::Name("Noto Sans Mono"),
+        Family::Name("DejaVu Sans Mono"),
+        Family::Name("Menlo"),
+        Family::Name("Liberation Mono"),
+    ];
+    let mode = FontFamily::Name("Bold Code".into());
+    install("Code", &code, FontFamily::Monospace);
+    install("Bold Code", &code, mode.clone());
     // Each goes before those already there: Inter, Japanese, then the rest.
     let families = [
         Family::Name("Noto Sans"),
@@ -257,6 +256,8 @@ fn definitions() -> egui::FontDefinitions {
             .or_default()
             .push("Japanese".into());
     }
+    let fallback = fonts.families[&FontFamily::Monospace].clone();
+    fonts.families.entry(mode).or_default().extend(fallback);
     // The marks of bots and what names hold, where no other font has them.
     for (name, family) in [
         ("Symbols", "Noto Sans Symbols"),

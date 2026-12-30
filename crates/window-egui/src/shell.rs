@@ -2,6 +2,17 @@ use super::*;
 use tsumugi_core::chrome::panels::layout::Side;
 use tsumugi_core::content::Area;
 
+/// Mark the pane that receives keystrokes.
+pub(crate) fn focus_line(ui: &egui::Ui, rect: egui::Rect, theme: &theme::Theme) {
+    if rect.is_positive() {
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top() + 0.75,
+            (1.5, theme.accent.gamma_multiply(0.7)),
+        );
+    }
+}
+
 /// The edge of a side panel drawn at `rect`: a drag makes it wider or
 /// narrower, a double click gives it its first width back.
 pub(crate) fn splitter(ui: &egui::Ui, rect: egui::Rect, side: Side, draw: &mut sidebar::Draw<'_>) {
@@ -119,15 +130,18 @@ impl App {
                 draw.out.push(Msg::Focus(area));
             }
         }
-        // A thin line around the panel that has the keys.
+        for x in [center.left(), center.right()] {
+            if whole.left() < x && x < whole.right() {
+                ui.painter()
+                    .vline(x, whole.y_range(), (1., draw.theme.var("--divider")));
+            }
+        }
         let keys = match focus {
             Area::Sidebar => whole.with_max_x(center.left()),
             Area::Details => whole.with_min_x(center.right()),
             _ => center,
         };
-        let line = (1., draw.theme.var("--focus-frame"));
-        ui.painter()
-            .rect_stroke(keys, 0., line, egui::StrokeKind::Inside);
+        focus_line(ui, keys, draw.theme);
         self.state.terminals.end();
         for part in draw.state.parts.borrow_mut().iter_mut() {
             part.show(ui.ctx(), &mut draw);

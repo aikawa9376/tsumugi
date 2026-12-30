@@ -46,11 +46,11 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
     if word == "READ" && state.terminals.visual(v) {
         word = "VISUAL".into();
     }
-    let (bg, fg) = match class {
-        "insert" => ("--done-tint", "--done"),
-        "pass" => ("--wait-tint", "--wait"),
-        "cmd" => ("--coord-tint", "--coord"),
-        _ => ("--run-tint", "--run"),
+    let fg = match class {
+        "insert" => "--done",
+        "pass" => "--wait",
+        "cmd" => "--coord",
+        _ => "--run",
     };
     let key = ui.make_persistent_id("footer-hints");
     let hints = ui.data_mut(|data| {
@@ -79,8 +79,9 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
         }
         hints.clone()
     });
-    egui::Panel::bottom("status")
-        .exact_size(36.)
+    let status = egui::Panel::bottom("status")
+        .show_separator_line(false)
+        .exact_size(crate::tokens::height::STATUS_BAR)
         .frame(
             egui::Frame::NONE
                 .fill(theme.var("--side"))
@@ -88,38 +89,58 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
         )
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let font = egui::FontId::monospace(11.);
+                let font = egui::FontId::new(11., egui::FontFamily::Name("Bold Code".into()));
                 let ink = theme.var(fg);
                 let text = ui.painter().layout_no_wrap(word.clone(), font, ink);
-                let size = egui::vec2(text.size().x + 16., 24.);
-                let (chip, r) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let (chip, r) = ui.allocate_exact_size(text.size(), egui::Sense::hover());
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &word));
-                ui.painter().rect_filled(chip, 6., theme.var(bg));
-                let at = chip.center() - text.size() / 2.;
-                ui.painter().galley(at, text, ink);
+                ui.painter().galley(chip.min, text, ink);
                 ui.add_space(8.);
                 if let Some(msg) = state.problem.as_ref().or(v.chrome.status.line.as_ref()) {
                     let line = egui::RichText::new(msg).size(12.);
                     ui.add(egui::Label::new(line.color(theme.var("--text-2"))).truncate());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.;
+                    ui.spacing_mut().item_spacing.x = 0.;
+                    let font = egui::FontId::monospace(11.);
+                    let label_ink = theme.var("--text-3");
+                    let key_ink = theme.var("--text-2");
                     for (at, hint) in hints.iter().rev().enumerate() {
-                        let width = hint.label.chars().count() * 7
-                            + hint.keys.as_ref().map_or(0, |k| k.len() * 7 + 20);
-                        if ui.available_width() < width as f32 + 12. {
+                        let label = ui.painter().layout_no_wrap(
+                            hint.label.clone(),
+                            font.clone(),
+                            label_ink,
+                        );
+                        let keys = hint.keys.as_ref().map(|keys| {
+                            ui.painter()
+                                .layout_no_wrap(keys.clone(), font.clone(), key_ink)
+                        });
+                        let gap = if at == 0 {
+                            0.
+                        } else {
+                            crate::tokens::space::XL
+                        };
+                        let width = label.size().x
+                            + keys
+                                .as_ref()
+                                .map_or(0., |g| g.size().x + crate::tokens::space::MD);
+                        if width + gap > ui.available_width() {
                             break;
                         }
-                        if at > 0 {
-                            ui.add_space(10.);
-                        }
-                        let does = egui::RichText::new(&hint.label).size(12.);
-                        ui.label(does.color(theme.var("--text-3")));
-                        if let Some(keys) = &hint.keys {
-                            crate::theme::keycap(ui, keys, theme);
+                        ui.add_space(gap);
+                        ui.label(label);
+                        if let Some(keys) = keys {
+                            ui.add_space(crate::tokens::space::MD);
+                            ui.label(keys);
                         }
                     }
                 });
             });
         });
+    let rect = status.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.top() + 0.5,
+        (1., theme.var("--divider")),
+    );
 }

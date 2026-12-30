@@ -98,15 +98,9 @@ fn chip(ui: &mut egui::Ui, d: &mut Draw<'_>, label: String, waiting: bool) -> bo
             egui::Sense::hover()
         },
     );
-    ui.painter().rect_filled(
-        rect,
-        10.,
-        d.theme.var(if waiting {
-            "--wait-tint-soft"
-        } else {
-            "--panel"
-        }),
-    );
+    if !waiting {
+        ui.painter().rect_filled(rect, 10., d.theme.var("--panel"));
+    }
     let mark = egui::Rect::from_center_size(rect.left_center() + vec2(16., 0.), vec2(12., 12.));
     if waiting {
         d.pictures.icon(ui, Icon::Bell, mark, color);
@@ -180,8 +174,9 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
     let hosts = &state.hosts;
     let showing = state.view.content.showing();
     let env = hosts.environment_of(showing.tab.as_ref());
-    egui::Panel::top("header")
-        .exact_size(36.)
+    let header = egui::Panel::top("header")
+        .show_separator_line(false)
+        .exact_size(crate::tokens::height::HEADER)
         .frame(
             egui::Frame::NONE
                 .fill(d.theme.var("--side"))
@@ -333,6 +328,12 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                 });
             });
         });
+    let rect = header.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        (1., d.theme.var("--divider")),
+    );
 }
 
 /// Shows the active environment's icon, standing dot/pill, and name — with a

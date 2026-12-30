@@ -129,12 +129,7 @@ pub(super) fn show(
         child.shrink_clip_rect(body);
         router.draw(&mut child, id, thing, draw);
         if split && id == tab.focused().id {
-            ui.painter().rect_stroke(
-                rect,
-                0.,
-                (1., draw.theme.var("--focus-frame")),
-                egui::StrokeKind::Inside,
-            );
+            crate::shell::focus_line(ui, rect, draw.theme);
         }
     }
     for (index, border) in tab.borders().into_iter().enumerate() {
