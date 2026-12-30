@@ -19,18 +19,10 @@ use tsumugi_window_shared::launch::{effort_choices, kept_effort, models_of};
 pub type Started = Result<(Tab, String), String>;
 
 pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
-    let Tab::Draft {
-        environment,
-        worktree,
-        ..
-    } = tab
-    else {
+    let Tab::Draft { worktree, .. } = tab else {
         return;
     };
     let view = &draw.state.view;
-    let settings = view.hosts.settings(environment, &view.config.settings);
-    let current = tsumugi_core::content::profile_of(view, Some(tab));
-    let offered = profiles::offered(settings);
     let width = body.width().min(400.);
     let place = Rect::from_center_size(body.center(), egui::vec2(width, 350.));
     let mut form = ui.new_child(
@@ -57,21 +49,62 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
             .color(draw.theme.var("--text-3")),
     );
     form.add_space(14.);
-    let label = offered
-        .iter()
-        .find(|p| p.id == current)
-        .map_or_else(|| current.to_string(), profiles::offered_as);
+    setup(&mut form, draw, Some(tab), width);
     let theme = draw.theme;
     let send = view.chrome.keymap.keys_for(
         tsumugi_core::keymap::Context::Prompt,
         &tsumugi_core::actions::Action::PromptSend,
     );
+    form.add_space(12.);
+    // The space that does not break keeps the example in one key.
+    let hints = [
+        send.map(|keys| (keys, "Send the prompt written below")),
+        Some((
+            "name:\u{a0}…".to_owned(),
+            "As its first line, names the session",
+        )),
+    ];
+    let hints: Vec<_> = hints.into_iter().flatten().collect();
+    let widest = |of: &dyn Fn(&(String, &str)) -> f32| hints.iter().map(of).fold(0., f32::max);
+    let keys = widest(&|(keys, _)| crate::theme::keycap_width(&form, keys, theme));
+    let words = widest(&|(_, does)| {
+        let font = egui::FontId::proportional(12.);
+        let laid = (form.painter()).layout_no_wrap((*does).to_owned(), font, theme.quiet);
+        laid.size().x
+    });
+    form.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(((width - keys - 12. - words) / 2.).max(0.));
+        egui::Grid::new("launch-hints")
+            .spacing(egui::vec2(12., 6.))
+            .show(ui, |ui| {
+                for (keys, does) in &hints {
+                    crate::theme::keycap(ui, keys, theme);
+                    ui.label(RichText::new(*does).size(12.).color(theme.var("--text-3")));
+                    ui.end_row();
+                }
+            });
+    });
+}
+
+/// The model, effort and permissions it starts with, those `profile` offers.
+pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>, width: f32) {
+    let view = &draw.state.view;
+    let environment = view.hosts.environment_of(tab);
+    let settings = view.hosts.settings(environment, &view.config.settings);
+    let current = tsumugi_core::content::profile_of(view, tab);
+    let offered = profiles::offered(settings);
+    let label = offered
+        .iter()
+        .find(|p| p.id == current)
+        .map_or_else(|| current.to_string(), profiles::offered_as);
+    let theme = draw.theme;
     egui::Frame::NONE
         .fill(theme.var("--panel"))
         .stroke((1., theme.var("--line")))
         .corner_radius(10)
         .inner_margin(16.)
-        .show(&mut form, |ui| {
+        .show(form, |ui| {
             let field_width = (width - 134.).max(60.);
             ui.set_width((width - 34.).max(1.));
             egui::Grid::new("launch-options")
@@ -111,7 +144,7 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
                                         ) {
                                             ui.close();
                                             draw.out.push(Msg::DraftProfile {
-                                                tab: Some(tab.clone()),
+                                                tab: tab.cloned(),
                                                 profile: profile.id.clone(),
                                             });
                                         }
@@ -124,54 +157,23 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
                     options(ui, draw, tab, &current, field_width);
                 });
         });
-    form.add_space(12.);
-    // The space that does not break keeps the example in one key.
-    let hints = [
-        send.map(|keys| (keys, "Send the prompt written below")),
-        Some((
-            "name:\u{a0}…".to_owned(),
-            "As its first line, names the session",
-        )),
-    ];
-    let hints: Vec<_> = hints.into_iter().flatten().collect();
-    let widest = |of: &dyn Fn(&(String, &str)) -> f32| hints.iter().map(of).fold(0., f32::max);
-    let keys = widest(&|(keys, _)| crate::theme::keycap_width(&form, keys, theme));
-    let words = widest(&|(_, does)| {
-        let font = egui::FontId::proportional(12.);
-        let laid = (form.painter()).layout_no_wrap((*does).to_owned(), font, theme.quiet);
-        laid.size().x
-    });
-    form.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(((width - keys - 12. - words) / 2.).max(0.));
-        egui::Grid::new("launch-hints")
-            .spacing(egui::vec2(12., 6.))
-            .show(ui, |ui| {
-                for (keys, does) in &hints {
-                    crate::theme::keycap(ui, keys, theme);
-                    ui.label(RichText::new(*does).size(12.).color(theme.var("--text-3")));
-                    ui.end_row();
-                }
-            });
-    });
 }
 
-/// The model, effort and permissions it starts with, those `profile` offers.
 fn options(
     ui: &mut egui::Ui,
     draw: &mut Draw<'_>,
-    tab: &Tab,
+    tab: Option<&Tab>,
     profile: &ProfileId,
     field_width: f32,
 ) {
     let view = &draw.state.view;
     let catalog = view
         .hosts
-        .work(tab.environment())
+        .work(view.hosts.environment_of(tab))
         .map_or(&[][..], |work| work.profile_models.as_slice());
-    let agent = tsumugi_core::content::agent_of(view, Some(tab));
-    let chosen = view.content.drafts.options.get(tab);
-    let chosen = chosen.cloned().unwrap_or_default();
+    let agent = tsumugi_core::content::agent_of(view, tab);
+    let chosen =
+        tsumugi_core::content::options_of(&view.content, view.hosts.environment_of(tab), tab);
     let mut next = chosen.clone();
     let model = chosen.model.clone().unwrap_or_default();
     let named = |name: &str| {
@@ -238,7 +240,7 @@ fn options(
     }
     if next != chosen {
         draw.out.push(Msg::DraftOptions {
-            tab: Some(tab.clone()),
+            tab: tab.cloned(),
             options: next,
         });
     }
@@ -246,12 +248,7 @@ fn options(
 
 /// Asks the host to start what `start` says.
 pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui::Context) {
-    let Tab::Draft {
-        environment,
-        worktree,
-        ..
-    } = &start.draft
-    else {
+    let Tab::Draft { worktree, .. } = &start.draft else {
         let _ = tell.send(Err("Only a draft starts a session".into()));
         return;
     };
@@ -371,4 +368,22 @@ impl super::Editors {
             .get(tab)
             .is_some_and(|e| written(&e.text, e.images.len()))
     }
+}
+
+#[test]
+fn scratch_choices_stay_separate_from_an_open_draft() {
+    use tsumugi_core::content::{ContentView, DraftOptions, options_of};
+    let mut content = ContentView::default();
+    let env = EnvironmentId::new("local");
+    let draft = Tab::draft(env.clone(), "/w");
+    let next = DraftOptions {
+        model: Some("scratch".into()),
+        ..Default::default()
+    };
+    content.drafts.next.insert(env.clone(), next.clone());
+    assert_eq!(options_of(&content, &env, None), next);
+    assert_eq!(
+        options_of(&content, &env, Some(&draft)),
+        DraftOptions::default()
+    );
 }

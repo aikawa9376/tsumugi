@@ -5,17 +5,28 @@ use tsumugi_core::{actions::Action, keymap::Context, msg::Msg};
 
 pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     let area = ui.available_rect_before_wrap();
-    let size = vec2(area.width().min(460.), 230.);
-    let mut page = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt("empty")
-            .max_rect(Rect::from_center_size(area.center(), size))
-            .layout(egui::Layout::top_down(egui::Align::Center)),
-    );
-    let ui = &mut page;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let size = vec2(ui.available_width().min(460.), 520.);
+        let center =
+            ui.min_rect().min + vec2(ui.available_width(), area.height().max(size.y)) * 0.5;
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .id_salt("empty")
+                .max_rect(Rect::from_center_size(center, size))
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+            |ui| page(ui, draw, size.x),
+        );
+    });
+}
+
+fn page(ui: &mut egui::Ui, draw: &mut Draw<'_>, width: f32) {
     let quiet = draw.theme.quiet;
     ui.label(RichText::new("Nothing open").font(crate::theme::bold(16.)));
     ui.add_space(10.);
+    let keys = &draw.state.view.chrome.keymap;
+    if let Some(key) = keys.keys_in(&[Context::Global, Context::Tree], &Action::SessionPick) {
+        crate::theme::keycap(ui, &key, draw.theme);
+    }
     if crate::forms::parts::button(
         ui,
         draw.theme,
@@ -25,9 +36,12 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     ) {
         draw.out.push(Msg::PickerOpen);
     }
-    ui.colored_label(quiet, "Pick the directory it works in");
+    ui.colored_label(quiet, "Pick the directory it works in: a workspace, a Claude Code project, a ghq repository, or any folder.");
     ui.add_space(14.);
-    let keys = &draw.state.view.chrome.keymap;
+    ui.label("Starts in");
+    ui.colored_label(quiet, "A scratch session");
+    crate::conversation::draft::setup(ui, draw, None, width.min(400.));
+    ui.label("In the tree");
     let rows = [
         (
             keys.keys_for(Context::Global, &Action::WindowLeft),
@@ -35,11 +49,18 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
         ),
         (
             keys.keys_for_all(Context::Tree, &[Action::CursorDown, Action::CursorUp]),
-            "Move through the tree",
+            "Move through the list",
         ),
         (
             keys.keys_for(Context::Tree, &Action::CursorGo),
             "Open the selected row",
+        ),
+        (
+            keys.keys_for_all(
+                Context::Tree,
+                &[Action::CursorSplit, Action::CursorVsplit, Action::CursorTab],
+            ),
+            "Open it in a split below, beside, or a new tab",
         ),
         (
             keys.keys_for(Context::Tree, &Action::SessionNew),
