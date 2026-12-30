@@ -742,14 +742,8 @@ pub fn resolve(
             .to_string(),
     };
     let fetched = fetch_skill(fetch, &source, &commit, &entries, &folder)?;
-    let skill_md = fetched
-        .files
-        .iter()
-        .find(|f| f.path == FILE)
-        .ok_or("The folder has no SKILL.md")?;
-    let text = String::from_utf8(skill_md.bytes.clone())
-        .map_err(|_| "SKILL.md is not text".to_string())?;
     let token = ProposalToken {
+        update: None,
         source: source.slug(),
         digest: digest_of(&source.slug(), &commit, &folder, &name, &fetched.files),
         commit,
@@ -757,7 +751,30 @@ pub fn resolve(
         name,
         target: place.id.clone(),
     };
+    proposed(place, token, reference, &fetched)
+}
+
+fn proposed(
+    place: &SkillPlace,
+    token: ProposalToken,
+    reference: Option<String>,
+    fetched: &Fetched,
+) -> Result<ExternalSkill, String> {
+    let skill_md = fetched
+        .files
+        .iter()
+        .find(|f| f.path == FILE)
+        .ok_or("The folder has no SKILL.md")?;
+    let text = String::from_utf8(skill_md.bytes.clone())
+        .map_err(|_| "SKILL.md is not text".to_string())?;
     let mut found = conflicts(place, &token.name, Some(&skill_md.bytes));
+    let current = token
+        .update
+        .as_ref()
+        .is_some_and(|u| u.previous == token.commit);
+    if token.update.is_some() {
+        found.retain(|c| c.kind != ConflictKind::TargetExists);
+    }
     for path in &fetched.left_out {
         found.push(Conflict {
             kind: ConflictKind::LeftOut,
@@ -788,7 +805,7 @@ pub fn resolve(
             folder: place.folder.join(&token.name),
             skill_md: text,
             total_bytes: files.iter().map(|f| f.bytes).sum(),
-            installable: !found.iter().any(|c| c.blocking),
+            installable: !current && !found.iter().any(|c| c.blocking),
             conflicts: found,
             files,
             reference,
@@ -849,6 +866,7 @@ pub fn install(
         name,
         &fetched.files,
         provenance_text(token).as_bytes(),
+        None,
     )
 }
 
@@ -859,6 +877,7 @@ fn write(
     name: &str,
     files: &[File],
     note: &[u8],
+    replacement: Option<(&ProposalToken, &Path)>,
 ) -> Result<SkillInstalled, String> {
     let failed = |e: std::io::Error| format!("Cannot write the skill: {e}");
     std::fs::create_dir_all(&place.folder).map_err(failed)?;
@@ -869,11 +888,16 @@ fn write(
     ));
     std::fs::create_dir(&staging).map_err(failed)?;
     let target = place.folder.join(name);
+    let mut backup = None;
     let done = (|| {
         for file in files {
             put(&staging, &file.path, &file.bytes, file.executable)?;
         }
         put(&staging, PROVENANCE, note, false)?;
+        if let Some((token, backups)) = replacement {
+            backup = Some(updates::replace(&staging, &target, token, backups)?);
+            return Ok(());
+        }
         // The target was free when it was looked at; it must still be.
         match std::fs::symlink_metadata(&target) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -890,6 +914,7 @@ fn write(
         return Err(failed(error));
     }
     Ok(SkillInstalled {
+        backup,
         folder: target,
         files: files.len() as u32 + 1,
         bytes: files.iter().map(|f| f.bytes.len() as u64).sum::<u64>() + note.len() as u64,
@@ -914,6 +939,9 @@ fn put(root: &Path, relative: &str, bytes: &[u8], executable: bool) -> std::io::
     let _ = executable;
     options.open(path)?.write_all(bytes)
 }
+
+mod updates;
+pub use updates::{check_update, update};
 
 #[cfg(test)]
 mod tests;

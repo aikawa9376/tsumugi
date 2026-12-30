@@ -2803,7 +2803,12 @@ fn skills_asks_and_answers_cross_the_wire_and_only_changes_are_mutations() {
     use tsumugi_model::skills::*;
 
     let token = ProposalToken {
-        update: Some(Box::new(SkillUpdate { previous: "1".repeat(40), local_digest: "a".repeat(64), edited: true, changes: vec!["Changed SKILL.md".into()] })),
+        update: Some(Box::new(SkillUpdate {
+            previous: "1".repeat(40),
+            local_digest: "a".repeat(64),
+            edited: true,
+            changes: vec!["Changed SKILL.md".into()],
+        })),
         source: "acme/skills".into(),
         commit: "0".repeat(40),
         path: "skills/alpha".into(),
@@ -2820,7 +2825,10 @@ fn skills_asks_and_answers_cross_the_wire_and_only_changes_are_mutations() {
         Ask::SearchSkills {
             query: "react".into(),
         },
-        Ask::CheckSkillUpdate { place: "t".into(), name: "alpha".into() },
+        Ask::CheckSkillUpdate {
+            place: "t".into(),
+            name: "alpha".into(),
+        },
         Ask::ResolveExternalSkill {
             source: "acme/skills".into(),
             skill: Some("alpha".into()),

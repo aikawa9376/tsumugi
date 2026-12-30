@@ -954,6 +954,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         | Ask::PreviewSkill { .. }
         | Ask::ChangeShippedSkills { .. }
         | Ask::SearchSkills { .. }
+        | Ask::CheckSkillUpdate { .. }
         | Ask::ResolveExternalSkill { .. }
         | Ask::InstallExternalSkill { .. }
         | Ask::DeleteSkill { .. }) => skills::answer(ask).await,

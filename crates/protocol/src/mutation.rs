@@ -60,7 +60,7 @@ impl Ask {
                 | Self::ListSkills
                 | Self::PreviewSkill { .. }
                 | Self::SearchSkills { .. }
-                | Self::ResolveExternalSkill { .. }
+                | Self::CheckSkillUpdate { .. } | Self::ResolveExternalSkill { .. }
                 | Self::ReadBotChat { .. }
                 | Self::ReadBotLatestReply { .. }
                 | Self::Drafts

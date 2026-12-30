@@ -935,17 +935,21 @@ fn skills_refused(
     negotiated: Option<tsumugi_protocol::Version>,
     advertised: bool,
 ) -> bool {
-    if advertised && negotiated >= Some(tsumugi_protocol::SKILLS) {
-        return false;
-    }
+    let supported = advertised && negotiated >= Some(tsumugi_protocol::SKILLS);
     match ask {
+        Ask::CheckSkillUpdate { .. } => {
+            !supported || negotiated < Some(tsumugi_protocol::SKILL_UPDATES)
+        }
+        Ask::InstallExternalSkill { token, .. } if token.update.is_some() => {
+            !supported || negotiated < Some(tsumugi_protocol::SKILL_UPDATES)
+        }
         Ask::ListSkills
         | Ask::PreviewSkill { .. }
         | Ask::ChangeShippedSkills { .. }
         | Ask::SearchSkills { .. }
         | Ask::ResolveExternalSkill { .. }
         | Ask::InstallExternalSkill { .. }
-        | Ask::DeleteSkill { .. } => true,
+        | Ask::DeleteSkill { .. } => !supported,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => skills_refused(ask, negotiated, advertised),
             _ => false,
@@ -1429,6 +1433,7 @@ fn skills_asks_are_refused_without_the_advertisement_also_inside_a_stamped_reque
         },
         Ask::InstallExternalSkill {
             token: tsumugi_model::skills::ProposalToken {
+                update: None,
                 source: "a/b".into(),
                 commit: "0".repeat(40),
                 path: String::new(),

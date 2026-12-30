@@ -907,6 +907,7 @@ mod tests {
     fn proposal(conflicts: Vec<Conflict>) -> SkillProposal {
         SkillProposal {
             token: ProposalToken {
+                update: None,
                 source: "acme/skills".into(),
                 commit: "c".repeat(40),
                 path: "pdf".into(),
@@ -1093,6 +1094,7 @@ mod tests {
         let (installing, again) = flow.confirm();
         assert!(again.is_some());
         let done = SkillInstalled {
+            backup: None,
             folder: "/claude/pdf".into(),
             files: 1,
             bytes: 5,

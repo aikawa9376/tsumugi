@@ -296,8 +296,8 @@ fn entry(
                 manager: "tsumugi".into(),
                 commit,
             },
-            false,
-            Some("Delete it and install it again to update it"),
+            true,
+            None,
             description,
         ));
     }

@@ -105,6 +105,7 @@ fn shipped(skill: &str, place: &str, status: Status) -> ShippedOutcome {
 fn proposal(blocking: bool) -> SkillProposal {
     SkillProposal {
         token: ProposalToken {
+            update: None,
             source: "acme/skills".into(),
             commit: "a".repeat(40),
             path: "pdf".into(),
@@ -516,6 +517,7 @@ fn an_installed_proposal_is_not_held_for_a_second_install() {
     let done = state.finish_install(
         &view.proposal_id,
         Reached::Answer(Answer::SkillInstalled(SkillInstalled {
+            backup: None,
             folder: "/claude/pdf".into(),
             files: 2,
             bytes: 2078,
