@@ -722,8 +722,12 @@ pub(crate) fn standing(
     }
     if let Some(elapsed) = lost.filter(|_| matches!(reported, State::Working | State::Waiting(_))) {
         // What the report said ended without a report of its own; what the
-        // screen now shows stands in its place.
-        return Some((after_lost, Overrule::Lost(elapsed)));
+        // screen now shows stands in its place, or the subagent that still
+        // runs, which the screen need not show.
+        return Some(match behind(&after_lost, followed.running) {
+            Some(state) => (state, Overrule::Transcript),
+            None => (after_lost, Overrule::Lost(elapsed)),
+        });
     }
     behind(reported, followed.running).map(|state| (state, Overrule::Transcript))
 }
@@ -1273,6 +1277,23 @@ mod tests {
             Some((State::Done, Overrule::Lost(Duration::from_secs(23))))
         );
         assert_eq!(at(State::Working, idle.clone(), None, false), None);
+        assert_eq!(at(State::Working, idle.clone(), None, true), None);
+        for reported in [State::Working, State::Waiting(Wait::Input)] {
+            assert_eq!(
+                at(reported, idle.clone(), lost, true),
+                Some((State::Background, Overrule::Transcript)),
+                "Antigravity reports no end of a turn its subagents outlive"
+            );
+        }
+        assert_eq!(
+            at(
+                State::Waiting(Wait::Input),
+                Some(State::Working),
+                lost,
+                true
+            ),
+            Some((State::Working, Overrule::Lost(Duration::from_secs(23))))
+        );
         assert_eq!(
             at(State::Working, Some(State::Background), lost, false),
             Some((State::Background, Overrule::Lost(Duration::from_secs(23)))),
