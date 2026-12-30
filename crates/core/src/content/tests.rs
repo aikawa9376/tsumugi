@@ -2930,3 +2930,21 @@ fn workspace_next_remembers_the_same_root_on_each_machine_separately() {
         .send(Msg::Window(Action::WorkspaceNext));
     assert_eq!(active(&run), Some(session_tab("b")));
 }
+
+#[test]
+fn the_empty_page_offers_scratch_files_and_commands_when_no_worktree_is_shown() {
+    let mut state = crate::state::ViewState::default();
+    state.config.scratch = "/scratch".into();
+    let effects = crate::update::step(&mut state, Msg::PromptRuns(true));
+    assert!(effects.contains(&Effect::PromptRoot(Some("/scratch".into()))));
+    let sight = crate::settle::sight(&state, &state.hosts.environment);
+    assert_eq!(
+        sight.place,
+        Some(tsumugi_protocol::HostPath::local("/scratch"))
+    );
+    assert_eq!(sight.commands.unwrap().dir, state.config.scratch);
+    assert!(state.content.place.is_none());
+    state.content.place = Some(Place::at(&state.hosts.environment, "/selected"));
+    let sight = crate::settle::sight(&state, &state.hosts.environment);
+    assert_eq!(sight.commands.unwrap().dir, Path::new("/selected"));
+}
