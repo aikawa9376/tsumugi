@@ -893,11 +893,7 @@ fn small_button(
     a11y_label: &str,
     enabled: bool,
 ) -> bool {
-    let button = egui::Button::new(RichText::new(label).size(12.).color(theme.var("--text")))
-        .fill(theme.var("--raised"))
-        .corner_radius(6.)
-        .min_size(vec2(28., 26.));
-    let resp = ui.add_enabled(enabled, button);
+    let resp = parts::compact(ui, theme, label, enabled);
     crate::a11y::button(&resp, a11y_label);
     resp.on_hover_text(a11y_label).clicked()
 }

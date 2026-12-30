@@ -278,7 +278,7 @@ impl Form {
                         let name = state.name(&EnvironmentId::new(there));
                         parts::note(ui, theme, &name);
                     }
-                    let out = ui.add_enabled(!busy, egui::Button::new("✕").frame(false));
+                    let out = parts::compact(ui, theme, "✕", !busy);
                     out.widget_info(|| {
                         let label = format!("Take {} out of the project", member.alias);
                         egui::WidgetInfo::labeled(egui::Role::Button, !busy, label)

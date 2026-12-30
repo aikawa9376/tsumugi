@@ -263,7 +263,8 @@ impl Sheet {
                 found.name, found.address, found.key
             );
             let marked = self.selected == Some(at);
-            if ui.selectable_label(marked, text).clicked() || (choose && marked) {
+            if crate::forms::parts::option(ui, theme, marked, text).clicked() || (choose && marked)
+            {
                 next = Some(leads);
             }
         }
@@ -300,7 +301,12 @@ impl Sheet {
                 let words =
                     format!("{again}On {name}, type this code beside this computer's request.");
                 parts::note(ui, theme, &words);
-                ui.label(RichText::new(code.to_string()).monospace().size(32.));
+                ui.label(
+                    RichText::new(code.to_string())
+                        .monospace()
+                        .size(24.)
+                        .strong(),
+                );
             }
             Some(PairingStep::NotAccepting) => {
                 let words = format!(
@@ -362,7 +368,7 @@ impl Form {
         let at_pair = pairing.is_some();
         let mut back = false;
         let mut cancel = false;
-        let closed = parts::Sheet::new("adding-sheet", &title).width(520.).show(
+        let closed = parts::Sheet::new("adding-sheet", &title).width(560.).show(
             ctx,
             draw,
             |ui, draw| {

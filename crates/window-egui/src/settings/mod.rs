@@ -252,9 +252,11 @@ impl Window {
 
     fn body(&mut self, ui: &mut Ui, draw: &mut Draw<'_>) {
         let whole = ui.available_rect_before_wrap();
-        let split = whole.left() + 208.;
+        let split = whole.left() + if whole.width() <= 760. { 155. } else { 208. };
         let nav = whole.with_max_x(split);
         let page = whole.with_min_x(split + 1.);
+        ui.painter()
+            .rect_filled(page, 0., draw.theme.var("--ground"));
         let line = draw.theme.var("--line");
         ui.painter().vline(split, whole.y_range(), (1., line));
         let chosen = self.pane;
@@ -279,19 +281,34 @@ impl Window {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(10, 12))
+                    .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.;
                         if envs.len() > 1 {
                             let mut chosen = self.env.clone();
-                            egui::ComboBox::from_id_salt("settings environment")
-                                .selected_text(&name)
-                                .width(ui.available_width())
-                                .show_ui(ui, |ui| {
+                            let id = ui.make_persistent_id("settings environment");
+                            crate::forms::parts::choice(
+                                ui,
+                                draw.theme,
+                                id,
+                                &name,
+                                ui.available_width(),
+                                |ui| {
                                     for (id, label) in &envs {
-                                        ui.selectable_value(&mut chosen, id.clone(), label);
+                                        if crate::forms::parts::option(
+                                            ui,
+                                            draw.theme,
+                                            *id == chosen,
+                                            label,
+                                        )
+                                        .clicked()
+                                        {
+                                            chosen = id.clone();
+                                            ui.close();
+                                        }
                                     }
-                                });
+                                },
+                            );
                             if chosen != self.env {
                                 self.env = chosen;
                                 self.values = Values::default();
@@ -319,7 +336,7 @@ impl Window {
                         for pane in EVERY_MACHINE {
                             self.item(ui, draw, pane);
                         }
-                        ui.add_space(14.);
+                        ui.add_space((ui.available_height() - 33.).max(12.));
                         self.item(ui, draw, Pane::About);
                     });
             });
@@ -332,7 +349,7 @@ impl Window {
         for entry in tsumugi_core::agent_pages::entries(&self.values.now) {
             let on = entry.page == shown;
             let width = ui.available_width();
-            let (rect, r) = ui.allocate_exact_size(vec2(width, 24.), Sense::click());
+            let (rect, r) = ui.allocate_exact_size(vec2(width, 29.), Sense::click());
             r.widget_info(|| {
                 egui::WidgetInfo::selected(egui::Role::Button, true, on, entry.label.as_str())
             });
@@ -342,10 +359,14 @@ impl Window {
             } else if r.hovered() {
                 painter.rect_filled(rect, 6., theme.var("--raised"));
             }
-            let ink = theme.var(if on { "--text" } else { "--text-2" });
+            let ink = theme.var(if on || r.hovered() {
+                "--text"
+            } else {
+                "--text-2"
+            });
             let font = FontId::proportional(12.);
             let name = crate::theme::line(painter, &entry.label, font, ink, width - 54.);
-            let at = pos2(rect.left() + 34., rect.center().y - name.size().y / 2.).round();
+            let at = pos2(rect.left() + 36., rect.center().y - name.size().y / 2.).round();
             painter.galley(at, name, ink);
             if entry.default {
                 let at = pos2(rect.right() - 12., rect.center().y).round();
@@ -363,24 +384,28 @@ impl Window {
         let on = self.pane == pane;
         let theme = draw.theme;
         let width = ui.available_width();
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 28.), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, 31.), Sense::click());
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, pane.title()));
         let painter = ui.painter();
-        if on {
+        if on && pane != Pane::Agents {
             painter.rect_filled(rect, 6., theme.var("--select"));
         } else if r.hovered() {
             painter.rect_filled(rect, 6., theme.var("--raised"));
         }
-        let ink = theme.var(if on { "--text" } else { "--text-2" });
+        let ink = theme.var(if on || r.hovered() {
+            "--text"
+        } else {
+            "--text-2"
+        });
         painter.text(
-            pos2(rect.left() + 34., rect.center().y).round(),
+            pos2(rect.left() + 36., rect.center().y).round(),
             Align2::LEFT_CENTER,
             pane.title(),
             FontId::proportional(13.),
             ink,
         );
         let at = Rect::from_center_size(
-            pos2(rect.left() + 18., rect.center().y).round(),
+            pos2(rect.left() + 20., rect.center().y).round(),
             vec2(16., 16.),
         );
         let tint = theme.var(if on { "--accent" } else { "--text-3" });
@@ -393,16 +418,26 @@ impl Window {
 
     fn page(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {
         let theme = draw.theme;
-        egui::ScrollArea::vertical()
-            .id_salt(("settings page", pane))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(24, 18))
+        let inset = if ui.ctx().content_rect().width() <= 760. {
+            16.
+        } else {
+            24.
+        };
+        let width = (ui.available_width() - 2. * inset).clamp(0., 680.);
+        let side = (ui.available_width() - width) / 2.;
+        ui.horizontal_top(|ui| {
+            ui.add_space(side);
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.add_space(24.);
+                ui.label(RichText::new(pane.title()).font(crate::theme::bold(20.)));
+                ui.add_space(6.);
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt(("settings page", pane))
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        let width = ui.available_width().min(680.);
-                        ui.set_width(width);
-                        ui.label(RichText::new(pane.title()).font(crate::theme::bold(20.)));
+                        ui.add_space(10.);
                         let kept = pane.kept(!draw.state.is_remote(&self.env));
                         if !kept.is_empty() {
                             crate::forms::parts::note(ui, theme, kept);
@@ -410,8 +445,10 @@ impl Window {
                         self.values.status(ui, theme);
                         let enabled = !pane.works() || values::writable(draw.state, &self.env);
                         ui.add_enabled_ui(enabled, |ui| self.rows(ui, draw, pane));
+                        ui.add_space(inset);
                     });
             });
+        });
     }
 
     fn rows(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {

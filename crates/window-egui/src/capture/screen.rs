@@ -228,23 +228,25 @@ impl Capture {
             .show(ctx, |ui| {
                 ui.set_min_size(room.size());
                 ui.set_max_size(room.size());
-                ui.painter()
-                    .rect_filled(room, 0., Color32::from_black_alpha(232));
+                ui.painter().rect_filled(room, 0., theme.var("--scrim"));
 
-                let bar_height = 44.;
+                let bar_height = 36.;
                 let bar_rect = Rect::from_min_size(room.min, vec2(room.width(), bar_height));
                 ui.painter().rect_filled(bar_rect, 0., theme.var("--panel"));
                 ui.painter().line_segment(
                     [bar_rect.left_bottom(), bar_rect.right_bottom()],
-                    (1., theme.var("--line")),
+                    (1., theme.var("--line-strong")),
                 );
                 ui.scope_builder(
-                    egui::UiBuilder::new().max_rect(bar_rect.shrink2(vec2(16., 8.))),
+                    egui::UiBuilder::new().max_rect(Rect::from_min_max(
+                        bar_rect.min + vec2(14., 4.),
+                        bar_rect.max - vec2(10., 4.),
+                    )),
                     |ui| {
                         ui.horizontal_centered(|ui| {
                             ui.label(
                                 RichText::new("Drag over the part to keep")
-                                    .font(theme::bold(13.))
+                                    .size(12.)
                                     .color(theme.var("--text")),
                             );
                             ui.add_space(12.);
@@ -261,13 +263,7 @@ impl Capture {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if parts::button(
-                                        ui,
-                                        theme,
-                                        parts::Weight::Plain,
-                                        "Cancel",
-                                        true,
-                                    ) {
+                                    if parts::compact(ui, theme, "Cancel", true).clicked() {
                                         draw.out.push(Msg::CaptureCancel);
                                     }
                                     if count > 1 {
@@ -285,7 +281,7 @@ impl Capture {
 
                 let stage_rect =
                     Rect::from_min_max(pos2(room.left(), room.top() + bar_height), room.max)
-                        .shrink(16.);
+                        .shrink(12.);
                 let (img_rect, scale) = fit_rect(stage_rect, size);
                 if img_rect.width() <= 0. || img_rect.height() <= 0. {
                     return;
@@ -354,7 +350,7 @@ impl Capture {
                         vec2(w as f32 * scale, h as f32 * scale),
                     )
                     .intersect(img_rect);
-                    let scrim = Color32::from_black_alpha(128);
+                    let scrim = Color32::from_black_alpha(115);
                     // Dim the four bands outside the chosen region.
                     ui.painter().rect_filled(
                         Rect::from_min_max(img_rect.min, pos2(img_rect.right(), sel.top())),
@@ -382,8 +378,12 @@ impl Capture {
                         0.,
                         scrim,
                     );
-                    ui.painter()
-                        .rect_stroke(sel, 0., (2., theme.accent), StrokeKind::Outside);
+                    ui.painter().rect_stroke(
+                        sel,
+                        0.,
+                        (2., theme.var("--focus-line")),
+                        StrokeKind::Outside,
+                    );
                 }
             });
         crate::a11y::dialog(&area.response, "Capture screen");

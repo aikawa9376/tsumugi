@@ -1,4 +1,5 @@
 //! A review keeps line addresses even when the display pairs removals and additions.
+use crate::forms::parts;
 use crate::{a11y, client::State, pane_router, part::Part, sidebar::Draw};
 use eframe::egui::{self, ScrollArea, Ui};
 use std::{
@@ -291,7 +292,7 @@ impl pane_router::Pane for Pane {
                     view.columns.two_at(ui.available_width() as f64),
                 ),
             ] {
-                let r = ui.selectable_label(on, title);
+                let r = parts::option(ui, draw.theme, on, title);
                 a11y::toggle(&r, on, title);
                 if r.clicked() {
                     actions.push(V::Diff(Diff::Choose(if title == "Files" && guided {
@@ -306,13 +307,13 @@ impl pane_router::Pane for Pane {
                     ("Comment", Review::Comment),
                     ("Review & send", Review::Send),
                 ] {
-                    let r = ui.button(title);
+                    let r = parts::compact(ui, draw.theme, title, true);
                     a11y::button(&r, title);
                     if r.clicked() {
                         actions.push(V::Review(action))
                     }
                 }
-                let find_r = ui.button("Find");
+                let find_r = parts::compact(ui, draw.theme, "Find", true);
                 a11y::button(&find_r, "Find in diff");
                 if find_r.clicked() {
                     actions.push(V::Diff(Diff::Search));
@@ -593,7 +594,7 @@ impl pane_router::Pane for Pane {
                 } else {
                     "Generate guide"
                 };
-                let r = ui.button(gen_label);
+                let r = parts::compact(ui, draw.theme, gen_label, true);
                 a11y::button(&r, gen_label);
                 if r.clicked() {
                     let (environment, worktree, rev) = fields();
@@ -613,7 +614,13 @@ impl pane_router::Pane for Pane {
                 }
                 if let Some(r) = resume {
                     if let Some(pos) = r.offer()
-                        && ui.button(format!("Continue · {}", pos.title)).clicked()
+                        && parts::compact(
+                            ui,
+                            draw.theme,
+                            &format!("Continue · {}", pos.title),
+                            true,
+                        )
+                        .clicked()
                     {
                         let (environment, worktree, rev) = fields();
                         draw.out.push(Msg::ContinueReview {
@@ -623,7 +630,7 @@ impl pane_router::Pane for Pane {
                         })
                     }
                     if let Some(s) = r.since() {
-                        if ui.button("Reviewed up to here").clicked() {
+                        if parts::compact(ui, draw.theme, "Reviewed up to here", true).clicked() {
                             let (environment, worktree, rev) = fields();
                             draw.out.push(Msg::ConfirmReviewPoint {
                                 environment,
@@ -631,7 +638,14 @@ impl pane_router::Pane for Pane {
                                 rev,
                             })
                         }
-                        if ui.button(format!("{} changed", s.files.len())).clicked() {
+                        if parts::compact(
+                            ui,
+                            draw.theme,
+                            &format!("{} changed", s.files.len()),
+                            true,
+                        )
+                        .clicked()
+                        {
                             let (environment, worktree, rev) = fields();
                             draw.out.push(Msg::ShowReviewChanges {
                                 environment,
@@ -642,7 +656,7 @@ impl pane_router::Pane for Pane {
                         }
                         if r.changes_open() {
                             for f in &s.files {
-                                if ui.button(&f.path).clicked()
+                                if parts::compact(ui, draw.theme, &f.path, true).clicked()
                                     && let Some((_, range)) =
                                         cache.files.iter().find(|(p, _)| p == &f.path)
                                 {
@@ -1020,17 +1034,17 @@ impl pane_router::Pane for Pane {
                     });
                     edit.request_focus();
                 }
-                let prev_r = ui.button("Prev");
+                let prev_r = parts::compact(ui, draw.theme, "Prev", true);
                 a11y::button(&prev_r, "Previous match");
                 if prev_r.clicked() {
                     jump_way = Some(Way::Prev);
                 }
-                let next_r = ui.button("Next");
+                let next_r = parts::compact(ui, draw.theme, "Next", true);
                 a11y::button(&next_r, "Next match");
                 if next_r.clicked() {
                     jump_way = Some(Way::Next);
                 }
-                let close_r = ui.button("Close");
+                let close_r = parts::compact(ui, draw.theme, "Close", true);
                 a11y::button(&close_r, "Close search");
                 if close_r.clicked() {
                     keep = false;
@@ -1063,24 +1077,34 @@ impl pane_router::Pane for Pane {
         match &mut pane.mode {
             Mode::Writing { .. } => (),
             Mode::Previewing(preview) => {
-                ScrollArea::vertical().max_height(145.).show(ui, |ui| {
-                    ui.label(&preview.text);
-                });
+                ScrollArea::vertical()
+                    .max_height(ui.ctx().content_rect().height() * 0.5)
+                    .show(ui, |ui| {
+                        ui.label(&preview.text);
+                    });
                 if let Some(error) = &preview.error {
                     ui.label(egui::RichText::new(error).color(draw.theme.var("--fail")));
                 }
                 ui.horizontal_wrapped(|ui| {
                     for (i, s) in destinations.iter().enumerate() {
-                        if ui.selectable_label(preview.choice == i, &s.name).clicked() {
+                        if parts::option(ui, draw.theme, preview.choice == i, &s.name).clicked() {
                             preview.choice = i
                         }
                     }
-                    send |= ui
-                        .add_enabled(!preview.busy, egui::Button::new("Send review"))
-                        .clicked();
-                    cancel = ui
-                        .add_enabled(!preview.busy, egui::Button::new("Cancel"))
-                        .clicked();
+                    send |= parts::button(
+                        ui,
+                        draw.theme,
+                        parts::Weight::Primary,
+                        "Send review",
+                        !preview.busy,
+                    );
+                    cancel = parts::button(
+                        ui,
+                        draw.theme,
+                        parts::Weight::Plain,
+                        "Cancel",
+                        !preview.busy,
+                    );
                 });
                 if send && !cancel && !preview.busy {
                     if let Some(s) = destinations

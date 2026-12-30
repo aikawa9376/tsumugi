@@ -22,15 +22,14 @@ const PAD: f32 = 12.;
 fn chip(ui: &mut Ui, theme: &Theme, on: bool, label: &str, count: Option<usize>) -> Response {
     let font = FontId::proportional(12.);
     let ink = theme.var(if on { "--accent" } else { "--text-2" });
-    let name = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font.clone(), ink);
+    let name = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
     let count = count.map(|n| {
         let quiet = theme.var("--text-3");
-        ui.painter().layout_no_wrap(n.to_string(), font, quiet)
+        ui.painter()
+            .layout_no_wrap(n.to_string(), FontId::proportional(11.), quiet)
     });
-    let beside = count.as_ref().map_or(0., |c| c.size().x + 6.);
-    let size = vec2(name.size().x + beside + 20., 24.);
+    let beside = count.as_ref().map_or(0., |c| c.size().x + 4.);
+    let size = vec2(name.size().x + beside + 16., 24.);
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
     let ground = match (on, r.hovered()) {
@@ -38,12 +37,16 @@ fn chip(ui: &mut Ui, theme: &Theme, on: bool, label: &str, count: Option<usize>)
         (_, true) => "--select",
         _ => "--raised",
     };
-    ui.painter().rect_filled(rect, 8., theme.var(ground));
+    ui.painter().rect_filled(rect, 10., theme.var(ground));
     let y = rect.center().y - name.size().y / 2.;
-    let end = rect.left() + 10. + name.size().x;
-    ui.painter().galley(pos2(rect.left() + 10., y), name, ink);
+    let end = rect.left() + 8. + name.size().x;
+    ui.painter().galley(pos2(rect.left() + 8., y), name, ink);
     if let Some(count) = count {
-        ui.painter().galley(pos2(end + 6., y), count, ink);
+        ui.painter().galley(
+            pos2(end + 4., rect.center().y - count.size().y / 2.),
+            count,
+            theme.quiet,
+        );
     }
     r
 }
@@ -54,9 +57,12 @@ pub(super) fn show(ui: &mut Ui, id: WindowId, tab: &Tab, changed: bool, draw: &m
     let completions = &state.view.tree.completions;
     let lanes = b.lanes_with(&state.hosts, Some(&state.readings), completions);
     egui::Frame::new()
-        .inner_margin(egui::Margin::symmetric(16, 8))
+        .inner_margin(egui::Margin {
+            bottom: 16,
+            ..egui::Margin::symmetric(16, 8)
+        })
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(6., 6.);
+            ui.spacing_mut().item_spacing = vec2(6., 8.);
             bar(ui, id, tab, lanes.iter().map(|l| l.cards.len()).sum(), draw);
             ui.horizontal_wrapped(|ui| {
                 for lane in b.columns() {
@@ -65,7 +71,12 @@ pub(super) fn show(ui: &mut Ui, id: WindowId, tab: &Tab, changed: bool, draw: &m
                         draw.out.push(Msg::BoardLane(lane))
                     }
                 }
-                ui.add_space(8.);
+                let (gap, _) = ui.allocate_exact_size(vec2(9., 16.), Sense::hover());
+                ui.painter().vline(
+                    gap.center().x,
+                    gap.y_range(),
+                    (1., draw.theme.var("--line-strong")),
+                );
                 for p in b.projects(&state.hosts, completions) {
                     let on = b.projects.contains(&p.name);
                     if chip(ui, draw.theme, on, &p.name, Some(p.count)).clicked() {
@@ -136,7 +147,31 @@ fn bar(ui: &mut Ui, id: WindowId, tab: &Tab, total: usize, draw: &mut Draw<'_>) 
                 egui::TextEdit::singleline(&mut query)
                     .id(search())
                     .hint_text("Search cards")
-                    .desired_width(220.),
+                    .desired_width(257.)
+                    .min_size(vec2(0., 28.))
+                    .vertical_align(egui::Align::Center)
+                    .frame(
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin {
+                                left: 27,
+                                right: 8,
+                                top: 0,
+                                bottom: 0,
+                            })
+                            .corner_radius(6.)
+                            .stroke((1., draw.theme.var("--line-strong"))),
+                    ),
+            );
+            if r.has_focus() {
+                ui.painter()
+                    .rect_stroke(r.rect, 6., (1., draw.theme.accent), StrokeKind::Inside);
+            }
+            let at = pos2(r.rect.left() + 15., r.rect.center().y);
+            draw.pictures.icon(
+                ui,
+                tsumugi_core::icons::Icon::Search,
+                Rect::from_center_size(at, vec2(13., 13.)),
+                draw.theme.quiet,
             );
             crate::a11y::field(&r, "Search the agent board");
             for a in Actions::take(ui, id, tab) {

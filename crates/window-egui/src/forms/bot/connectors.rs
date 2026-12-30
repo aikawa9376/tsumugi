@@ -96,12 +96,27 @@ impl Connectors {
             if let Some(signing) = &mut self.signing
                 && signing.row.id == found.id
             {
-                let kept = if in_window {
-                    signing.show(ui, draw, cx)
-                } else {
-                    // A host this old is signed in to with the script.
-                    script(ui, draw, &signing.row)
-                };
+                let kept = egui::Frame::NONE
+                    .fill(theme.var("--panel"))
+                    .stroke((1., theme.var("--line-strong")))
+                    .corner_radius(6.)
+                    .inner_margin(12)
+                    .outer_margin(egui::Margin {
+                        left: 24,
+                        top: 4,
+                        right: 0,
+                        bottom: 8,
+                    })
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8., 8.);
+                        if in_window {
+                            signing.show(ui, draw, cx)
+                        } else {
+                            // A host this old is signed in to with the script.
+                            script(ui, draw, &signing.row)
+                        }
+                    })
+                    .inner;
                 match kept {
                     Kept::Open => {}
                     Kept::Closed => self.signing = None,

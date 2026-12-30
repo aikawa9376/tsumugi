@@ -150,7 +150,7 @@ impl Form {
         let mut save = false;
         let mut cancel = false;
         let closed = parts::Sheet::new("resource-sheet", &title)
-            .width(520.)
+            .width(560.)
             .show(
                 ctx,
                 draw,

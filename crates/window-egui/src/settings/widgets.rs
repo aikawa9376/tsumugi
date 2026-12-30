@@ -114,8 +114,17 @@ impl<'d> Cx<'_, 'd> {
                 .hint_text(hint)
                 .desired_width(width)
                 .margin(egui::Margin::ZERO)
-                .frame(parts::boxed(self.theme())),
+                .min_size(egui::vec2(0., if lines > 1 { 64. } else { 32. }))
+                .frame(parts::boxed(self.theme()).fill(self.theme().var("--ground"))),
         );
+        if response.has_focus() {
+            ui.painter().rect_stroke(
+                response.rect,
+                6.,
+                (1., self.theme().accent),
+                egui::StrokeKind::Inside,
+            );
+        }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, name));
         let set: Set = Rc::new(set);
         if response.changed() {
@@ -150,7 +159,7 @@ impl<'d> Cx<'_, 'd> {
     ) {
         let theme = self.theme();
         parts::row(ui, theme, label, says, |ui| {
-            self.input(ui, label, current, lines, hint, 240., set)
+            self.input(ui, label, current, lines, hint, 260., set)
         });
     }
 
@@ -278,7 +287,7 @@ impl Cx<'_, '_> {
                         } => (name.clone(), description.as_str()),
                         PickRow::Typed(text) => (format!("Use {text}"), ""),
                     };
-                    let mut r = ui.selectable_label(n == marked, name);
+                    let mut r = crate::forms::parts::option(ui, theme, n == marked, name);
                     if !more.is_empty() {
                         r = r.on_hover_text(more);
                     }
