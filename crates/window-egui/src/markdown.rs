@@ -66,6 +66,7 @@ pub(crate) fn language(info: &str) -> Option<String> {
 pub(crate) struct Syntax {
     language: Option<String>,
     tokens: Vec<Token>,
+    bands: Vec<TokenKind>,
 }
 
 impl Syntax {
@@ -76,7 +77,19 @@ impl Syntax {
         } else {
             vec![]
         };
-        Self { language, tokens }
+        let bands = if matches!(language.as_deref(), Some("diff" | "patch")) {
+            tokens
+                .iter()
+                .flat_map(|t| t.text.lines().map(move |_| t.kind))
+                .collect()
+        } else {
+            vec![]
+        };
+        Self {
+            language,
+            tokens,
+            bands,
+        }
     }
 
     /// Lay out code with the same character gaps used for emoji selection.
@@ -175,11 +188,8 @@ pub(crate) fn code_frame(
                 quiet,
             );
     }
-    if matches!(syntax.language.as_deref(), Some("diff" | "patch")) {
-        let mut lines = syntax
-            .tokens
-            .iter()
-            .flat_map(|t| t.text.lines().map(move |_| t.kind));
+    if !syntax.bands.is_empty() {
+        let mut lines = syntax.bands.iter().copied();
         let mut kind = lines.next();
         for row in &galley.rows {
             let fill = match kind {
@@ -197,7 +207,7 @@ pub(crate) fn code_frame(
                     fill,
                 );
             }
-            if row.row.ends_with_newline {
+            if row.ends_with_newline {
                 kind = lines.next();
             }
         }
@@ -1723,7 +1733,15 @@ mod markdown_rendering {
     #[test]
     fn merged_diff_tokens_keep_one_band_per_source_line() {
         let syntax = Syntax::new("+a\n+b\n context\n-old", Some("diff".into()));
-        assert_eq!(syntax.bands, [TokenKind::Added, TokenKind::Added, TokenKind::Plain, TokenKind::Removed]);
+        assert_eq!(
+            syntax.bands,
+            [
+                TokenKind::Added,
+                TokenKind::Added,
+                TokenKind::Plain,
+                TokenKind::Removed
+            ]
+        );
         let limit = Syntax::new(&"+a\n".repeat(2000), Some("diff".into()));
         assert_eq!(limit.bands.len(), 2000);
     }
@@ -1733,8 +1751,8 @@ mod markdown_rendering {
         let doc = document::parse("- [x] done\n- [ ] next\n\n|a|b|\n|-|-|\n|c|d|");
         assert!(doc.tasks[&0] && !doc.tasks[&1]);
         assert!(doc.spans[0].strike);
-        assert_eq!(doc.tables[&2], (0,false));
-        assert_eq!(doc.tables[&3], (1,true));
+        assert_eq!(doc.tables[&2], (0, false));
+        assert_eq!(doc.tables[&3], (1, true));
     }
 
     #[test]
