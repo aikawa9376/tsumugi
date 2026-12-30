@@ -477,3 +477,20 @@ fn incoming_cards_split_work_and_share_expansion() {
         ]
     ));
 }
+
+#[test]
+fn compaction_on_the_phone_starts_closed_and_has_no_preview_limit() {
+    use tsumugi_model::conversation::incoming;
+    let mut msg = incoming::parse(&incoming::schedule(&"line\n".repeat(20)), Some(7)).unwrap();
+    msg.incoming.as_mut().unwrap().compaction = true;
+    assert!(matches!(
+        read(&[msg], false).as_slice(),
+        [ConversationPart::Incoming {
+            kind: IncomingKind::Compaction,
+            open: false,
+            preview: None,
+            at_ms: Some(7),
+            ..
+        }]
+    ));
+}

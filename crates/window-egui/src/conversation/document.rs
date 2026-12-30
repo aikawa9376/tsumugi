@@ -377,6 +377,9 @@ pub fn incoming_doc(m: &Message, show_all: bool) -> (Document, bool) {
         .as_ref()
         .and_then(|t| t.output.as_deref())
         .unwrap_or_default();
+    if source.compaction {
+        return (parse(raw), false);
+    }
     let body = match source.kind {
         tsumugi_model::conversation::incoming::Kind::Message => raw.to_owned(),
         _ => line_by_line(raw),

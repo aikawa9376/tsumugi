@@ -758,3 +758,14 @@ fn pressing_the_empty_page_dock_focuses_the_prompt() {
     assert!(out.iter().any(|m| matches!(m, Msg::Focus(Area::Prompt))));
     assert!(!out.iter().any(|m| matches!(m, Msg::WindowFocus(_))));
 }
+
+#[test]
+fn compaction_opens_in_full_without_a_second_expansion() {
+    use tsumugi_model::conversation::incoming;
+    let body = vec!["line"; 15].join("\n");
+    let mut msg = incoming::parse(&incoming::schedule(&body), None).unwrap();
+    msg.incoming.as_mut().unwrap().compaction = true;
+    let (full, more) = incoming_doc(&msg, false);
+    assert!(!more);
+    assert!(full.text.contains("line"));
+}

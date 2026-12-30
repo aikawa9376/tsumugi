@@ -65,13 +65,14 @@ pub fn parts(messages: &[Message]) -> Vec<Part<'_>> {
             let body = tool.output.as_deref().unwrap_or_default();
             // Sessions write Markdown to each other; the rest is told in lines.
             let body = match source.kind {
+                _ if source.compaction => body.to_owned(),
                 super::incoming::Kind::Message => body.to_owned(),
                 _ => line_by_line(body),
             };
             let preview = body
                 .match_indices('\n')
                 .nth(11)
-                .filter(|(at, _)| at + 1 < body.len())
+                .filter(|(at, _)| !source.compaction && at + 1 < body.len())
                 .map(|(at, _)| body[..at].to_owned());
             out.push(Part::Incoming(
                 i,

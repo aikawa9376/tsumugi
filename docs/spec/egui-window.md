@@ -18,6 +18,8 @@ Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
 session requires confirmation. Unavailable viewers identify the selected tab.
 Read a session’s conversation across screen boundaries, copy selections and
 send prompts or answer questions there.
+A marked conversation summary starts folded into one line with its time
+and any recorded token counts. Open it to read the full summary.
 
 A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
 leads to the tree from any of them.

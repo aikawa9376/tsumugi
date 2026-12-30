@@ -64,9 +64,14 @@ pub struct Answer {
     pub last: bool,
 }
 
+/// The agent's own summary, which may come amid a turn and quote its prompts.
+fn compacted(message: &Message) -> bool {
+    message.incoming.as_ref().is_some_and(|i| i.compaction)
+}
+
 /// A prompt that can begin a new report, including a tick in a notice.
 fn asked(message: &Message) -> bool {
-    message.incoming.is_some()
+    (message.incoming.is_some() && !compacted(message))
         || (message.role == Role::User && message.tool.is_none() && !message.thinking)
 }
 
@@ -89,7 +94,7 @@ fn ended_with(turn: &[Message]) -> Option<Answer> {
     Some(Answer {
         text: turn[at].text.trim().to_owned(),
         at_ms: turn[at].at_ms,
-        last: at + 1 == turn.len(),
+        last: turn[at + 1..].iter().all(compacted),
     })
 }
 

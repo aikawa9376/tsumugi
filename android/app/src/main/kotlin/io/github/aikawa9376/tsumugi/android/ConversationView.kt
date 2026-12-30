@@ -202,7 +202,7 @@ private fun IncomingCard(part: ConversationPart.Incoming) {
     val icon = when (part.kind) {
         IncomingKind.MESSAGE -> R.drawable.ic_message
         IncomingKind.REPORT -> R.drawable.ic_bot
-        IncomingKind.SCHEDULE -> R.drawable.ic_timeline_event
+        IncomingKind.SCHEDULE, IncomingKind.COMPACTION -> R.drawable.ic_timeline_event
         IncomingKind.SLACK -> R.drawable.ic_world
     }
     Surface(
@@ -219,7 +219,12 @@ private fun IncomingCard(part: ConversationPart.Incoming) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 WorkspaceIcon(icon, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-                val sender = part.sender + (part.role?.let { " · $it" } ?: "")
+                val compacted = part.kind == IncomingKind.COMPACTION
+                val sender = if (compacted && part.summary.isNotEmpty()) {
+                    "${part.sender} · ${part.summary}"
+                } else {
+                    part.sender + (part.role?.let { " · $it" } ?: "")
+                }
                 Text(
                     sender, Modifier.weight(1f, fill = open), style = MaterialTheme.typography.labelMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -233,7 +238,7 @@ private fun IncomingCard(part: ConversationPart.Incoming) {
                         style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace,
                     )
                 }
-                if (!open) {
+                if (!open && !compacted) {
                     Text(
                         part.summary, Modifier.weight(2f), style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
