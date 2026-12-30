@@ -13,6 +13,8 @@ pub mod console_read;
 pub mod dialog;
 pub mod editor;
 pub mod environments;
+#[cfg(target_os = "linux")]
+pub mod input_context;
 pub mod installed_fonts;
 pub mod issues;
 pub mod launch;

@@ -43,6 +43,8 @@ mod sidebar;
 mod socket;
 use options::Options;
 mod input;
+#[cfg(target_os = "linux")]
+mod input_context;
 mod tabs;
 mod terminal;
 #[cfg(test)]
@@ -243,6 +245,11 @@ impl eframe::App for App {
         }
         self.state.metrics.update(ctx);
         self.state.receive();
+        // What waits unread, a pair of Escapes and the input context go by it.
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
+        if self.state.view.chrome.focused != focused {
+            self.state.dispatch(Msg::WindowFocused(focused));
+        }
         self.state.timers(ctx);
         self.state.publish();
         let unread = self.state.view.tree.completions.unread_count();

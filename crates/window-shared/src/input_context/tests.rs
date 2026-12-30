@@ -42,7 +42,7 @@ async fn every_input_target_publishes_only_the_version_pid_and_destination() {
     let path = root.path().join("input-context/12345.sock");
     assert_eq!(endpoint.path, path);
     assert!(!root.path().join("tsumugi").exists());
-    let publisher = Publisher::new();
+    let publisher = Publisher::default();
     let server = tokio::spawn(endpoint.serve(publisher.clone()));
     let mut client = BufReader::new(UnixStream::connect(&path).await.unwrap());
     for (target, wire) in [
@@ -77,7 +77,7 @@ fn native_fields_and_a_page_without_focus_publish_gui() {
 
 #[tokio::test]
 async fn a_native_menu_reports_gui_immediately_and_restores_the_latest_route() {
-    let publisher = Publisher::new();
+    let publisher = Publisher::default();
     publisher.update(InputTarget::Neovim);
     let (_, mut changes) = publisher.subscribe();
     let menu = publisher.suspend();
@@ -93,7 +93,7 @@ async fn a_read_only_subscriber_gets_a_snapshot_changes_and_a_fresh_snapshot_on_
     let root = runtime();
     let endpoint = Endpoint::bind(root.path(), 12345).unwrap();
     let path = endpoint.path.clone();
-    let publisher = Publisher::new();
+    let publisher = Publisher::default();
     publisher.update(InputTarget::Neovim);
     let server = tokio::spawn(endpoint.serve(publisher.clone()));
     let mut first = BufReader::new(UnixStream::connect(&path).await.unwrap());
@@ -126,7 +126,7 @@ async fn a_disconnected_or_idle_subscriber_does_not_hold_up_another() {
     let root = runtime();
     let endpoint = Endpoint::bind(root.path(), 7).unwrap();
     let path = endpoint.path.clone();
-    let publisher = Publisher::new();
+    let publisher = Publisher::default();
     let server = tokio::spawn(endpoint.serve(publisher.clone()));
     let idle = UnixStream::connect(&path).await.unwrap();
     let mut active = BufReader::new(UnixStream::connect(&path).await.unwrap());
@@ -193,7 +193,7 @@ async fn a_subscriber_that_falls_behind_is_disconnected_and_can_reconnect() {
     let root = runtime();
     let endpoint = Endpoint::bind(root.path(), 42).unwrap();
     let path = endpoint.path.clone();
-    let publisher = Publisher::new();
+    let publisher = Publisher::default();
     let server = tokio::spawn(endpoint.serve(publisher.clone()));
     let mut client = BufReader::new(UnixStream::connect(&path).await.unwrap());
     assert!(line(&mut client).await.contains("\"target\":\"gui\""));

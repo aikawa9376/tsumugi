@@ -639,7 +639,8 @@ impl Entry {
         };
         if r.clicked() || r.drag_started() {
             if let Some(id) = id {
-                out.extend([Msg::WindowFocus(id), Msg::Focus(Area::Console)]);
+                // The core knows whether the prompt or the program has the keys.
+                out.push(Msg::WindowFocus(id));
             } else {
                 out.push(Msg::FloatingFocus);
             }

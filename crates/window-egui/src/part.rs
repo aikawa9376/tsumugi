@@ -64,6 +64,8 @@ pub fn all() -> Vec<Box<dyn Part>> {
         crate::capture::part(),
         crate::work::part(),
         crate::socket::part(),
+        #[cfg(target_os = "linux")]
+        crate::input_context::part(),
         crate::details::part(),
         crate::review::part(),
         crate::viewers::part(),
