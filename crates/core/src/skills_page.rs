@@ -19,6 +19,38 @@ pub fn supported(link: Option<&Link>) -> bool {
     matches!(link, Some(Link::Ready { version }) if *version >= SKILLS)
 }
 
+pub fn updates_supported(link: Option<&Link>) -> bool {
+    matches!(link, Some(Link::Ready { version }) if *version >= tsumugi_protocol::SKILL_UPDATES)
+}
+
+pub fn update_summary(proposal: &SkillProposal) -> Option<String> {
+    let update = proposal.token.update.as_ref()?;
+    let mut lines = vec![format!("Installed commit: {}", update.previous)];
+    if update.previous == proposal.token.commit {
+        lines.push("Up to date".into());
+    } else {
+        lines.push("The previous copy will be backed up.".into());
+    }
+    if update.edited {
+        lines.push("Local changes detected or the installed copy could not be verified.".into());
+    }
+    if update.changes.is_empty() {
+        lines.push("No file changes".into());
+    } else {
+        lines.extend(update.changes.iter().cloned());
+    }
+    Some(lines.join("\n"))
+}
+
+pub fn confirm_label(proposal: &SkillProposal) -> &'static str {
+    match proposal.token.update.as_deref() {
+        None => "Install",
+        Some(u) if u.previous == proposal.token.commit => "Up to date",
+        Some(u) if u.edited => "Replace local edits",
+        Some(_) => "Update",
+    }
+}
+
 /// What to say of an answer that is not the one an ask waited for.
 fn unexpected(answer: Answer) -> String {
     match answer {

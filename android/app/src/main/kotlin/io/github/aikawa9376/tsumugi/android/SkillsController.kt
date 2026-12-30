@@ -29,6 +29,7 @@ internal class SkillsGateway(
     val changeShipped: suspend (SettingsSource, ShippedChange) -> ShippedChangeOutcome,
     val replaceLeft: suspend (SettingsSource, List<LeftCopyRef>) -> ShippedChangeOutcome,
     val search: suspend (SettingsSource, query: String) -> SkillSearchOutcome,
+    val checkUpdate: suspend (SettingsSource, place: String, name: String) -> ExternalSkillOutcome,
     val resolve: suspend (SettingsSource, ExternalSkillForm) -> ExternalSkillOutcome,
     val install: suspend (SettingsSource, proposalId: String, confirmed: Boolean) -> SkillInstallOutcome,
     val delete: suspend (SettingsSource, place: String, name: String, confirmed: Boolean) -> SkillDeleteOutcome,
@@ -203,8 +204,20 @@ internal class SkillsController(
         if (current == null) return Checked.Nothing
         val form = shown.value.externalForm(pick) ?: return Checked.Nothing
         if (!begin({ it.mayCheck(current) }) { it.beginCheck(pick) }) return Checked.Nothing
+        return readProposal(current) { gateway.resolve(current, form) }
+    }
+
+    suspend fun checkUpdate(current: SettingsSource?, place: String, name: String): Checked {
+        if (current == null) return Checked.Nothing
+        if (!begin({ it.mayChange(current) && it.entry(place, name)?.updatable == true }) { it.beginCheck() }) {
+            return Checked.Nothing
+        }
+        return readProposal(current) { gateway.checkUpdate(current, place, name) }
+    }
+
+    private suspend fun readProposal(current: SettingsSource, read: suspend () -> ExternalSkillOutcome): Checked {
         return scope.async {
-            val outcome = runCatching { gateway.resolve(current, form) }
+            val outcome = runCatching { read() }
                 .getOrElse { ExternalSkillOutcome.Failed(it.message ?: "The work machine did not answer.") }
             shown.update { it.checkFinished(current, outcome) }
             when (outcome) {

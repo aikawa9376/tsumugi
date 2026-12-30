@@ -70,6 +70,7 @@ pub struct Skills {
     /// The shipped skill being installed, and the places chosen for it.
     installing: Option<String>,
     chosen: Vec<String>,
+    updating: bool,
     adding: Option<Add>,
     search: Search,
     /// A change is under way.
@@ -92,6 +93,7 @@ impl Default for Skills {
             forcing: false,
             installing: None,
             chosen: Vec::new(),
+            updating: false,
             adding: None,
             search: Search::default(),
             busy: false,
@@ -156,6 +158,10 @@ impl Skills {
             Some(Notice::Done(text)) => note(ui, theme, text),
             Some(Notice::Failed(text)) => failed(ui, theme, text),
             None => {}
+        }
+        if self.updating {
+            self.adding(ui, cx);
+            return;
         }
         self.installed(ui, cx);
         self.shipped(ui, cx);
@@ -333,6 +339,7 @@ impl Skills {
             };
             note(ui, theme, why);
         }
+        let mut check = None;
         let mut pressed = None;
         let (mut ask_delete, mut confirm, mut keep) = (false, false, false);
         let (busy, deleting) = (self.busy, self.deleting);
@@ -376,10 +383,46 @@ impl Skills {
                                 });
                             });
                     } else {
+                        if entry.updatable
+                            && matches!(
+                                entry.origin,
+                                tsumugi_model::skills::Origin::External { .. }
+                            )
+                            && page::updates_supported(
+                                cx.draw.state.view.hosts.get(cx.env).map(|h| &h.link),
+                            )
+                            && button(
+                                ui,
+                                theme,
+                                Weight::Plain,
+                                "Check for updates",
+                                !busy && self.adding.is_none(),
+                            )
+                        {
+                            check = Some((entry.place.clone(), entry.name.clone()));
+                        }
                         ask_delete = button(ui, theme, Weight::Danger, "Delete…", !busy);
                     }
                 }
             }
+        }
+        if let Some((place, name)) = check {
+            self.updating = true;
+            self.adding = Some(Add::Resolving {
+                form: Form {
+                    target: place.clone(),
+                    source: name.clone(),
+                    ..Form::default()
+                },
+            });
+            cx.ask(
+                &self.answers.0,
+                Ask::CheckSkillUpdate { place, name },
+                |answer| Told::Added {
+                    installing: false,
+                    answer,
+                },
+            );
         }
         self.deleting = (self.deleting || ask_delete) && !keep;
         if confirm && let Some((place, name)) = self.selected.clone() {
@@ -540,7 +583,15 @@ impl Skills {
         let Some(Ok(found)) = &self.inventory else {
             return;
         };
-        section(ui, theme, "Add a skill from a repository");
+        section(
+            ui,
+            theme,
+            if self.updating {
+                "Check for updates"
+            } else {
+                "Add a skill from a repository"
+            },
+        );
         let (mut start, mut resolve, mut back, mut done) = (None, false, false, false);
         let (mut confirm, mut search, mut choose) = (false, false, None);
         match &mut self.adding {
@@ -555,6 +606,12 @@ impl Skills {
                     let target = page::default_target(found).map(|p| p.id.clone());
                     start = Some(target.unwrap_or_default());
                 }
+            }
+            Some(Add::Naming { error, .. }) if self.updating => {
+                if let Some(text) = error {
+                    failed(ui, theme, text);
+                }
+                done = button(ui, theme, Weight::Plain, "Back", true);
             }
             Some(Add::Naming { form, error }) => {
                 if let Some(text) = error {
@@ -604,6 +661,13 @@ impl Skills {
                     page::size_label(installed.bytes)
                 );
                 note(ui, theme, &said);
+                if let Some(path) = &installed.backup {
+                    note(
+                        ui,
+                        theme,
+                        &format!("Previous copy saved at {}", path.display()),
+                    );
+                }
                 done = button(ui, theme, Weight::Plain, "Done", true);
             }
         }
@@ -625,10 +689,11 @@ impl Skills {
         if confirm {
             self.advance(cx, Add::confirm);
         }
-        if back {
+        if back && !self.updating {
             self.adding = self.adding.take().and_then(Add::back);
         }
-        if done {
+        if done || back && self.updating {
+            self.updating = false;
             self.adding = None;
         }
     }
@@ -713,7 +778,15 @@ impl Skills {
     fn review(ui: &mut Ui, theme: &Theme, proposal: &SkillProposal, busy: bool) -> (bool, bool) {
         let ok = page::can_confirm(proposal);
         let token = &proposal.token;
-        let asks = format!("Install {}?", token.name);
+        let asks = format!(
+            "{} {}?",
+            if token.update.is_some() {
+                "Update"
+            } else {
+                "Install"
+            },
+            token.name
+        );
         ui.label(RichText::new(asks).font(crate::theme::bold(13.)));
         let folder = proposal.folder.display().to_string();
         let mut facts = vec![
@@ -729,6 +802,9 @@ impl Skills {
         }
         for (label, value) in facts {
             note(ui, theme, &format!("{label}: {value}"));
+        }
+        if let Some(summary) = page::update_summary(proposal) {
+            ui.label(RichText::new(summary).color(theme.var("--wait")));
         }
         for conflict in &proposal.conflicts {
             let blocks = if conflict.blocking {
@@ -754,14 +830,18 @@ impl Skills {
         read(ui, theme, "proposed skill", &proposal.skill_md);
         ui.label(
             RichText::new(
-                "A skill written by someone else is read by your agents as instructions, and can tell them to do things you did not ask for, such as run commands or send what they find. Read the whole of SKILL.md and the files above before you install it. It is never replaced later, and never updated by tsumugi.",
+                "A skill written by someone else is read by your agents as instructions, and can tell them to do things you did not ask for, such as run commands or send what they find. Read the whole of SKILL.md and the files above before you install it.",
             )
             .size(12.)
             .color(theme.var("--wait")),
         );
         let (mut confirm, mut back) = (false, false);
         ui.horizontal(|ui| {
-            let label = if busy { "Installing…" } else { "Install" };
+            let label = if busy {
+                "Installing…"
+            } else {
+                page::confirm_label(proposal)
+            };
             confirm = button(ui, theme, Weight::Primary, label, ok && !busy);
             back = button(ui, theme, Weight::Plain, "Back", !busy);
         });

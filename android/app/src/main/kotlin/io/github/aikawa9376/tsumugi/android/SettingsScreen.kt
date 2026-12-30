@@ -182,6 +182,7 @@ internal fun SettingsScreen(
             is SettingsRoute.SkillText,
             SettingsRoute.SkillAdd,
             SettingsRoute.SkillConfirm,
+            is SettingsRoute.SkillUpdate,
             -> SkillsSettings(
                 route = route,
                 machine = machine,

@@ -763,6 +763,11 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         phone.searchSkills(it, source.generation, query)
                     }
                 },
+                checkUpdate = { source, place, name ->
+                    manageAsk(source, { ExternalSkillOutcome.Failed(it) }, { ExternalSkillOutcome.Failed(it) }) {
+                        phone.checkSkillUpdate(it, source.generation, place, name)
+                    }
+                },
                 resolve = { source, form ->
                     manageAsk(source, { ExternalSkillOutcome.Failed(it) }, { ExternalSkillOutcome.Failed(it) }) {
                         phone.resolveExternalSkill(it, source.generation, form)

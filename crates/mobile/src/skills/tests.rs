@@ -700,11 +700,11 @@ fn replacing_local_edits_is_explicit_in_the_held_proposal() {
     let mut p = proposal(false);
     p.token.update = Some(Box::new(tsumugi_model::skills::SkillUpdate {
         previous: "b".repeat(40),
-        edited:true,
+        edited: true,
         local_digest: "c".repeat(64),
-        changes:vec!["Changed SKILL.md".into()],
+        changes: vec!["Changed SKILL.md".into()],
     }));
-    let view = loaded().proposal_view("held",&p);
-    assert_eq!(view.confirm_label,"Replace local edits");
+    let view = loaded().proposal_view("held", &p);
+    assert_eq!(view.confirm_label, "Replace local edits");
     assert!(view.update_summary.unwrap().contains("Changed SKILL.md"));
 }

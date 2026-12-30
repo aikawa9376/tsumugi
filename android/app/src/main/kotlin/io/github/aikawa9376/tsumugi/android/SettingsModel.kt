@@ -26,6 +26,7 @@ internal sealed interface SettingsRoute {
     data object SkillAdd : SettingsRoute
     /** What installing the checked skill would write, to confirm. */
     data object SkillConfirm : SettingsRoute
+    data class SkillUpdate(val from: SkillText) : SettingsRoute
     /** The MCP servers the work machine keeps. */
     data object Mcp : SettingsRoute
     /** The form of one MCP server, new or changed; Back goes to where it was opened from. */
@@ -54,6 +55,7 @@ internal fun settingsBack(route: SettingsRoute): SettingsRoute? = when (route) {
     is SettingsRoute.AgentProfile -> SettingsRoute.Agents
     is SettingsRoute.SkillText, SettingsRoute.SkillAdd -> SettingsRoute.Skills
     SettingsRoute.SkillConfirm -> SettingsRoute.SkillAdd
+    is SettingsRoute.SkillUpdate -> route.from
     is SettingsRoute.McpForm -> route.from.route()
     is SettingsRoute.McpReview -> route.form?.let { SettingsRoute.McpForm(it) } ?: SettingsRoute.Mcp
     SettingsRoute.McpSearch, SettingsRoute.McpFound -> SettingsRoute.Mcp
@@ -80,6 +82,7 @@ internal fun isWorkMachineRoute(route: SettingsRoute): Boolean = when (route) {
     is SettingsRoute.SkillText,
     SettingsRoute.SkillAdd,
     SettingsRoute.SkillConfirm,
+    is SettingsRoute.SkillUpdate,
     SettingsRoute.Mcp,
     is SettingsRoute.McpForm,
     is SettingsRoute.McpReview,
@@ -102,6 +105,7 @@ internal fun isManagePage(route: SettingsRoute): Boolean = when (route) {
     is SettingsRoute.SkillText,
     SettingsRoute.SkillAdd,
     SettingsRoute.SkillConfirm,
+    is SettingsRoute.SkillUpdate,
     SettingsRoute.Mcp,
     is SettingsRoute.McpForm,
     is SettingsRoute.McpReview,
@@ -166,6 +170,7 @@ internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProf
     is SettingsRoute.SkillText -> route.name
     SettingsRoute.SkillAdd -> "Get a skill"
     SettingsRoute.SkillConfirm -> "Install this skill?"
+    is SettingsRoute.SkillUpdate -> "Check for updates"
     SettingsRoute.Mcp -> "MCP servers"
     is SettingsRoute.McpForm -> "MCP server"
     is SettingsRoute.McpReview -> "Confirm this server?"

@@ -136,6 +136,27 @@ impl Phone {
         watch.manage(&generation, |m| m.skills.finish_replace(reached))
     }
 
+    pub fn check_skill_update(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        place: String,
+        name: String,
+    ) -> ExternalSkillOutcome {
+        let reached = self.read_via(
+            &watch,
+            &generation,
+            Family::SkillsRead,
+            Ask::CheckSkillUpdate { place, name },
+        );
+        if matches!(reached, Reached::Unsupported) {
+            return ExternalSkillOutcome::Failed {
+                why: "Update the work host to check for skill updates.".into(),
+            };
+        }
+        watch.manage(&generation, |m| m.skills.finish_resolve(reached))
+    }
+
     /// Search skills.sh. An empty query asks nothing.
     pub fn search_skills(
         &self,
