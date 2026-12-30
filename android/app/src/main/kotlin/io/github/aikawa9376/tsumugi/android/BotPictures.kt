@@ -14,9 +14,37 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val digest = Regex("[0-9a-f]{64}")
+
+internal data class SavedPictureRecord(
+    val symbol: String,
+    val light: Int,
+    val dark: Int,
+    val hash: String?,
+    val paths: List<String> = emptyList(),
+    val filled: Boolean = false,
+)
+
+internal fun BotPicture.toSavedRecord(): SavedPictureRecord = SavedPictureRecord(
+    symbol = symbol,
+    light = light.toInt(),
+    dark = dark.toInt(),
+    hash = hash,
+    paths = paths,
+    filled = filled,
+)
+
+internal fun SavedPictureRecord.toBotPicture(): BotPicture = BotPicture(
+    symbol = symbol,
+    light = light.toUInt(),
+    dark = dark.toUInt(),
+    hash = hash?.takeIf(digest::matches),
+    paths = paths.filter { it.isNotBlank() },
+    filled = filled,
+)
 
 /** One serial writer for the foreground watch and widget setup, across all machines. */
 internal class PictureFiles(private val root: File, private val limit: Long = 16L * 1024 * 1024) {
@@ -91,11 +119,16 @@ internal class BotPictures(private val app: TsumugiApplication) {
         val addresses = mutableMapOf<String, BotAddress>()
         for (project in projects) for (bot in project.bots) {
             val picture = bot.picture ?: continue
+            val record = picture.toSavedRecord()
             records.put(bot.id, JSONObject().apply {
-                put("symbol", picture.symbol)
-                put("light", picture.light.toInt())
-                put("dark", picture.dark.toInt())
-                put("hash", picture.hash)
+                put("symbol", record.symbol)
+                put("light", record.light)
+                put("dark", record.dark)
+                put("hash", record.hash)
+                if (record.paths.isNotEmpty()) {
+                    put("paths", JSONArray().apply { record.paths.forEach(::put) })
+                    put("filled", record.filled)
+                }
             })
             picture.hash?.let { addresses[it] = BotAddress(project.id, bot.id) }
         }
@@ -144,10 +177,19 @@ internal class BotPictures(private val app: TsumugiApplication) {
         val data = saved.getString(machine, null) ?: return null
         return runCatching {
             val row = JSONObject(data).getJSONObject(bot)
-            BotPicture(
-                row.getString("symbol"), row.getInt("light").toUInt(), row.getInt("dark").toUInt(),
-                row.optString("hash").takeIf(digest::matches),
-            )
+            val paths = row.optJSONArray("paths")?.let { array ->
+                buildList(array.length()) {
+                    for (index in 0 until array.length()) add(array.getString(index))
+                }
+            } ?: emptyList()
+            SavedPictureRecord(
+                symbol = row.getString("symbol"),
+                light = row.getInt("light"),
+                dark = row.getInt("dark"),
+                hash = row.optString("hash").takeIf { it.isNotEmpty() },
+                paths = paths,
+                filled = row.optBoolean("filled", false),
+            ).toBotPicture()
         }.getOrNull()
     }
 

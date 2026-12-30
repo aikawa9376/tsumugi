@@ -76,10 +76,31 @@ class BotPicturesTest {
         val picture = BotPicture("👩‍💻", 0x010203u, 0x040506u, null)
         assertEquals(0xff010203.toInt(), picture.ink(false))
         assertEquals(0xff040506.toInt(), picture.ink(true))
+        assertTrue(picture.paths.isEmpty())
+        assertTrue(!picture.filled)
         assertTrue(PICTURE_PX in 1..128)
         assertTrue(PICTURE_PX * PICTURE_PX * 4 <= 65536)
         assertEquals(PictureCrop(512, 256, 128, 0), pictureCrop(4000, 2000))
         assertEquals(PictureCrop(256, 512, 0, 128), pictureCrop(2000, 4000))
         assertEquals(PictureCrop(256, 256, 0, 0), pictureCrop(20, 20))
+    }
+
+    @Test fun roleShapesMatchDesktopGeometryAndSurviveOfflineCacheIncludingLegacyEntries() {
+        assertEquals(36, BOT_TILE_ALPHA)
+        assertEquals(0.2f, BOT_TILE_CORNER_RATIO, 0.0001f)
+        assertEquals(0.72f, BOT_ICON_RATIO, 0.0001f)
+        val transform = shapeTransform(PICTURE_PX.toFloat())
+        assertEquals(17.92f, transform.offset, 0.01f)
+        assertEquals(3.84f, transform.scale, 0.01f)
+        assertEquals(2f, transform.strokeWidth, 0.0001f)
+
+        val filled = BotPicture("★", 0x80651cu, 0xd1bb7bu, first, paths = listOf("M8 7z"), filled = true)
+        assertEquals(filled, filled.toSavedRecord().toBotPicture())
+
+        val stroked = BotPicture("✓", 0x327054u, 0x85af9bu, null, paths = listOf("M5 12l5 5l10 -10"), filled = false)
+        assertEquals(stroked, stroked.toSavedRecord().toBotPicture())
+
+        val legacy = SavedPictureRecord("★", 0x80651c, 0xd1bb7b, "not-a-hash").toBotPicture()
+        assertEquals(BotPicture("★", 0x80651cu, 0xd1bb7bu, null), legacy)
     }
 }
