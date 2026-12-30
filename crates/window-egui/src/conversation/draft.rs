@@ -83,23 +83,43 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>, tab: &Tab, body: Rect) {
                             .size(12.)
                             .color(theme.var("--text-3")),
                     );
-                    let choice_id = ui.make_persistent_id(("draft-profile", tab));
-                    crate::forms::parts::choice(ui, theme, choice_id, &label, field_width, |ui| {
-                        for profile in &offered {
-                            if super::complete::option(
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(field_width, 32.),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            if let Some(keys) = view.chrome.keymap.keys_for(
+                                tsumugi_core::keymap::Context::Draft,
+                                &tsumugi_core::actions::Action::SessionProfileNext,
+                            ) {
+                                crate::theme::keycap(ui, &keys, theme);
+                            }
+                            let field_width = ui.available_width().max(60.);
+                            let choice_id = ui.make_persistent_id(("draft-profile", tab));
+                            crate::forms::parts::choice(
                                 ui,
                                 theme,
-                                &profiles::offered_as(profile),
-                                profile.id == current,
-                            ) {
-                                ui.close();
-                                draw.out.push(Msg::DraftProfile {
-                                    tab: Some(tab.clone()),
-                                    profile: profile.id.clone(),
-                                });
-                            }
-                        }
-                    });
+                                choice_id,
+                                &label,
+                                field_width,
+                                |ui| {
+                                    for profile in &offered {
+                                        if super::complete::option(
+                                            ui,
+                                            theme,
+                                            &profiles::offered_as(profile),
+                                            profile.id == current,
+                                        ) {
+                                            ui.close();
+                                            draw.out.push(Msg::DraftProfile {
+                                                tab: Some(tab.clone()),
+                                                profile: profile.id.clone(),
+                                            });
+                                        }
+                                    }
+                                },
+                            );
+                        },
+                    );
                     ui.end_row();
                     options(ui, draw, tab, &current, field_width);
                 });

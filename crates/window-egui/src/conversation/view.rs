@@ -93,7 +93,13 @@ pub(crate) fn chips(
 }
 
 pub(super) fn prefix(before: usize, index: usize) -> f32 {
-    if before > 0 && index == 0 { 42. } else { 0. }
+    if index != 0 {
+        0.
+    } else if before > 0 {
+        66.
+    } else {
+        24.
+    }
 }
 
 pub fn whole(before: usize, n: usize) -> Option<usize> {
@@ -976,8 +982,8 @@ impl View {
                 });
             }
             ui.vertical_centered(|ui| {
-                ui.add_space(24.);
-                ui.colored_label(draw.theme.quiet, "No conversation yet.");
+                ui.add_space(48.);
+                ui.colored_label(draw.theme.var("--text-2"), "No conversation yet.");
             });
             return;
         }
@@ -1161,9 +1167,10 @@ impl View {
                 delta = 0.;
             }
         }
+        let padding = |i| prefix(read.before, i) + if i + 1 == n { 48. } else { 0. };
         if self.end && delta >= 0. {
             self.top = n - 1;
-            self.offset = self.layout(ui, read, n - 1).height + prefix(read.before, n - 1) - h;
+            self.offset = self.layout(ui, read, n - 1).height + padding(n - 1) - h;
         } else {
             self.offset += delta.clamp(-h * 2., h * 2.);
         }
@@ -1171,14 +1178,14 @@ impl View {
         loop {
             while self.offset < 0. && self.top > 0 {
                 self.top -= 1;
-                let height = self.layout(ui, read, self.top).height + prefix(read.before, self.top);
+                let height = self.layout(ui, read, self.top).height + padding(self.top);
                 self.offset += height;
             }
             self.offset = self.offset.max(0.);
             let mut y = -self.offset;
             let mut i = self.top;
             while i < n && y < h {
-                let height = self.layout(ui, read, i).height + prefix(read.before, i);
+                let height = self.layout(ui, read, i).height + padding(i);
                 y += height;
                 i += 1;
                 if y <= 0. && i < n {
@@ -1220,7 +1227,7 @@ impl View {
             && let Some(messages) = tsumugi_core::content::conversation_earlier(read)
         {
             let rect = Rect::from_center_size(
-                pos2(bounds.center().x, start + earlier / 2.),
+                pos2(bounds.center().x, start + earlier - 29.),
                 vec2(204., 28.),
             );
             ui.scope_builder(eframe::egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -1288,8 +1295,8 @@ impl View {
                     painter.rect(
                         rect.translate(origin),
                         12,
-                        draw.theme.var("--accent-tint"),
-                        (1., draw.theme.var("--accent").gamma_multiply(0.4)),
+                        draw.theme.var("--raised"),
+                        (1., draw.theme.var("--line-strong")),
                         StrokeKind::Inside,
                     );
                 }
@@ -1309,7 +1316,7 @@ impl View {
                         box_rect,
                         8,
                         draw.theme.var("--raised"),
-                        (1., draw.theme.var("--line")),
+                        (1., draw.theme.var("--line-strong")),
                         StrokeKind::Inside,
                     );
                     let hdr = Rect::from_min_size(box_rect.min, vec2(width, 30.));
@@ -1508,12 +1515,12 @@ impl View {
                     let stroke = if *failed {
                         draw.theme.var("--fail").gamma_multiply(0.6)
                     } else {
-                        draw.theme.var("--line")
+                        draw.theme.var("--line-strong")
                     };
                     painter.rect(
                         box_rect,
-                        8,
-                        draw.theme.var("--raised"),
+                        10,
+                        Color32::TRANSPARENT,
                         (1., stroke),
                         StrokeKind::Inside,
                     );
@@ -1562,24 +1569,21 @@ impl View {
                     box_height,
                 } => {
                     let box_rect = Rect::from_min_size(row.min, vec2(width, *box_height));
-                    let border = match state {
-                        AskedState::Waiting => draw.theme.accent.gamma_multiply(0.7),
-                        AskedState::Answered => draw.theme.var("--done").gamma_multiply(0.5),
-                        AskedState::Dismissed => draw.theme.var("--line"),
+                    let waiting = matches!(state, AskedState::Waiting);
+                    let border = if waiting {
+                        (2., draw.theme.var("--wait"))
+                    } else {
+                        (1., draw.theme.var("--line-strong"))
                     };
                     painter.rect(
                         box_rect,
-                        8,
-                        draw.theme.var("--raised"),
-                        (1., border),
+                        10,
+                        Color32::TRANSPARENT,
+                        border,
                         StrokeKind::Inside,
                     );
                     let hdr = Rect::from_min_size(box_rect.min, vec2(width, 30.));
-                    let ic_color = match state {
-                        AskedState::Waiting => draw.theme.accent,
-                        AskedState::Answered => draw.theme.var("--done"),
-                        AskedState::Dismissed => draw.theme.quiet,
-                    };
+                    let ic_color = draw.theme.var(if waiting { "--wait" } else { "--text-2" });
                     draw.pictures.icon(
                         ui,
                         Icon::MessageQuestion,
@@ -1591,7 +1595,7 @@ impl View {
                         Align2::LEFT_CENTER,
                         *title,
                         theme::bold(13.),
-                        ink,
+                        ic_color,
                     );
                     for (picked, run) in picked_rows.iter().zip(&l.runs) {
                         if *picked {
@@ -1682,7 +1686,7 @@ impl View {
                     ui.interact(rect, ui.make_persistent_id(("fold", index)), Sense::click());
                 crate::a11y::button(&response, &h.title);
                 if response.hovered() || response.has_focus() {
-                    painter.rect_filled(rect.expand2(vec2(6., 0.)), 6, draw.theme.var("--select"));
+                    painter.rect_filled(rect.expand2(vec2(6., 0.)), 6, draw.theme.var("--raised"));
                 }
                 if response.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -1759,7 +1763,7 @@ impl View {
                             pos2(row.left() + 7., y + ih.top),
                             pos2(row.left() + 7., row.bottom() - 2.),
                         ],
-                        (1., draw.theme.var("--line")),
+                        (1., draw.theme.var("--line-strong")),
                     );
                 }
                 let rect = Rect::from_min_size(
@@ -1778,7 +1782,7 @@ impl View {
                 };
                 crate::a11y::button(&resp, &label);
                 if resp.hovered() || resp.has_focus() {
-                    painter.rect_filled(rect.expand2(vec2(6., 0.)), 6, draw.theme.var("--select"));
+                    painter.rect_filled(rect.expand2(vec2(6., 0.)), 6, draw.theme.var("--raised"));
                 }
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -2052,7 +2056,7 @@ impl View {
                         chip.translate(origin.to_vec2()),
                         5,
                         draw.theme.var("--raised"),
-                        (1., draw.theme.var("--line")),
+                        (1., draw.theme.var("--line-strong")),
                         eframe::egui::StrokeKind::Inside,
                     );
                 }
