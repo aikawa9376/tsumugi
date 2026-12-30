@@ -228,3 +228,15 @@ impl Pair {
         controls.add(egui::Slider::new(&mut self.at, 0.0..=100.0).show_value(false));
     }
 }
+
+#[test]
+fn a_non_png_picture_is_scaled_to_the_texture_limit_before_upload() {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(8, 4)
+        .write_to(&mut bytes, image::ImageFormat::Bmp)
+        .unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes.into_inner());
+    let url = format!("data:image/bmp;base64,{data}");
+    assert_eq!(decode(&url, 4).unwrap().size, [4, 2]);
+    assert!(decode("data:image/png;base64,AA==", 4).is_none());
+}
