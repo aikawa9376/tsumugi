@@ -1,11 +1,15 @@
 # The egui desktop window
 
-The default desktop stays available throughout migration. Run
-`tsumugi-egui` beside it to inspect the local work host, connection status,
-theme and environment and session counts. The preview has its own window
-identity and state. It never launches a host. The focused
-console accepts keys, selection and scrollback through its host. Confirming Japanese composition consumes the confirming
-Enter. A quiet window schedules no continuous redraw.
+`tsumugi` opens this window. It keeps its layout and tabs in the same files as
+the one it replaces, which `tsumugi --classic` still opens; while a window of
+either kind is open, `tsumugi` brings it to the front and only `--new-window`
+opens another. What is written in a prompt and not sent, with its images, is
+kept by the window's own work host within two seconds and as the window
+closes, and comes back in either kind of window. `tsumugi-egui` runs beside
+them as a preview with its own window identity and state, and never launches a
+host. The focused console accepts keys, selection and scrollback through its
+host. Confirming Japanese composition consumes the confirming Enter. A quiet
+window schedules no continuous redraw.
 Working marks in the sidebar and tabs breathe with a faint ripple. They stay
 still when the window loses focus. Hidden marks never keep the window redrawing.
 

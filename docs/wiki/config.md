@@ -139,6 +139,7 @@ kitty を選んだコンソールも、Tsumugi のフォントと配色を使い
 tsumugi --instance playground        # playground インスタンスを開く（なければ作る）
 TSUMUGI_INSTANCE=playground tsumugi  # 同じ
 tsumugi --new-window                 # 同じインスタンスの別ウィンドウ（Mod+n でも可）
+tsumugi --classic                    # 以前のウィンドウで開く（移行中のみ）
 ```
 
 インスタンスのウィンドウがすでに開いていれば、`tsumugi` を起動しても新しいウィンドウは開かず、そのウィンドウが前に出ます。ウィンドウを閉じても、ホストとセッションは動き続けます。

@@ -4,6 +4,7 @@ pub mod document;
 pub mod draft;
 pub(crate) mod home;
 pub mod inline;
+mod keep;
 mod nvim;
 mod prompt;
 mod rows;
@@ -478,13 +479,19 @@ pub fn card_key(state: &State, event: &egui::Event) -> bool {
     false
 }
 
-struct Delivery;
+#[derive(Default)]
+struct Delivery {
+    keeper: keep::Keeper,
+}
 
 pub fn part() -> Box<dyn crate::part::Part> {
-    Box::new(Delivery)
+    Box::<Delivery>::default()
 }
 
 impl crate::part::Part for Delivery {
+    fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        self.keeper.work(ctx, draw.state);
+    }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         if matches!(effect, Effect::TakePrompt) {
             if !state.editors.effect(&state.view, &effect) {
