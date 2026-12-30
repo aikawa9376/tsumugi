@@ -1,8 +1,16 @@
 //! The issue sheet keeps the place it was opened on while focus changes.
+use tsumugi_model::LocalIssueState;
+
+use crate::actions::Action;
 use crate::content::{self, Area};
 use crate::effect::Effect;
+use crate::msg::Msg;
 use crate::state::ViewState;
-use crate::tree::{self, Place, nav};
+use crate::tree::{
+    self, Place,
+    nav::{self, Item},
+};
+use crate::update::step;
 
 pub(crate) fn open(state: &mut ViewState) -> Vec<Effect> {
     show(state, false)
@@ -11,6 +19,55 @@ pub(crate) fn open(state: &mut ViewState) -> Vec<Effect> {
 /// The sheet on its hand-over to a leader.
 pub(crate) fn open_for_leader(state: &mut ViewState) -> Vec<Effect> {
     show(state, true)
+}
+
+/// Whether `action`, offered on an issue's row, does anything to one standing
+/// so.
+pub(crate) fn applies(action: &Action, state: LocalIssueState) -> bool {
+    match action {
+        Action::IssueEdit => state == LocalIssueState::Open,
+        Action::IssueDone | Action::IssueClose => state.can_close(),
+        Action::IssueReopen => state.can_reopen(),
+        Action::TaskHide => state.can_hide(),
+        _ => true,
+    }
+}
+
+/// Do `action` to the issue `row` stands for, or say that it cannot be done as
+/// the issue stands.
+pub(crate) fn act(state: &mut ViewState, row: Option<Item>, action: Action) -> Vec<Effect> {
+    use tsumugi_protocol::Ask;
+    let (environment, id) = match row.as_ref().map(Item::own) {
+        Some(Item::LocalIssue(environment, _, id) | Item::Task(environment, id)) => {
+            (environment.clone(), id.clone())
+        }
+        _ => return Vec::new(),
+    };
+    let work = state.hosts.work(&environment);
+    let Some(issue) = tree::listed_issues(work).iter().find(|i| i.id == id) else {
+        return Vec::new();
+    };
+    if !applies(&action, issue.state) {
+        let why = match action {
+            Action::TaskHide => "Stop the task before hiding it",
+            Action::IssueEdit => "Only an open issue can be edited",
+            _ => "The issue's state does not allow this",
+        };
+        return step(state, Msg::Notice(why.into()));
+    }
+    let ask = match action {
+        Action::IssueEdit => {
+            let mut effects = show_issue(state, environment, id.clone());
+            effects.extend(step(state, Msg::IssueEdit(Some(id))));
+            return effects;
+        }
+        Action::IssueDone => Ask::DoneLocalIssue { id },
+        Action::IssueClose => Ask::CloseLocalIssue { id },
+        Action::IssueReopen => Ask::ReopenLocalIssue { id },
+        Action::TaskHide => Ask::HideLocalIssue { id, hidden: true },
+        _ => return Vec::new(),
+    };
+    vec![Effect::ChangeProject { environment, ask }]
 }
 
 pub(crate) fn show_issue(

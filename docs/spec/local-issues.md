@@ -137,6 +137,14 @@ from its `+`, a pasted image or dropped files, and saving names them below
 the edited description the same way; what is attached is not kept once the
 edit ends.
 
+## From an issue's row
+
+A right click on an issue in the tree offers what can be done to it as it
+stands: **Open**, **Edit…** while it is open, **Mark done** and **Close issue**
+until it is settled, **Reopen** once it is, and **Hide issue** unless it is at
+work. What opens sessions, shells and pages in its directory is offered by the
+row of its project or directory instead.
+
 ## Selecting several issues on desktop
 
 The tree and Local Issues sheet let you check visible local issues in one
@@ -365,6 +373,8 @@ calls out requests for your reply without pulsing.
 
 ## Tests
 
+- An issue's row offers what its state allows.
+- An issue is edited, settled and hidden from its row.
 - An agent lists issue summaries with dependencies and linked pulls and reads the full request separately.
 
 - Only working issues pulse, even when queued and starting share their colour.

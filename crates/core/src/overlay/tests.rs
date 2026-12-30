@@ -90,6 +90,99 @@ fn opening_a_local_issue_shows_that_issue_without_starting_a_session() {
     );
 }
 
+/// A window whose tree lists the issue `i1` standing as `state`, with the menu
+/// of its row open.
+fn on_issue(state: tsumugi_model::LocalIssueState) -> Scenario {
+    let row = Item::LocalIssue(here(), "/r/a".into(), "i1".into());
+    let mut issue = crate::testing::open_issue("i1", "/r/a");
+    issue.state = state;
+    Scenario::new()
+        .event(tsumugi_protocol::testing::snapshot().with(|w| w.tree.local_issues = vec![issue]))
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::TreeSelect(Some(row.clone())))
+        .send(menu_on(Target::Row(row)))
+}
+
+#[test]
+fn an_issue_s_row_offers_what_its_state_allows() {
+    use tsumugi_model::LocalIssueState as S;
+    let offered = |state| {
+        let run = on_issue(state);
+        let state = run.state();
+        menu_entries(state.overlays.menu.as_ref().unwrap(), &state.hosts)
+            .into_iter()
+            .map(|entry| entry.label)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        offered(S::Open),
+        ["Open", "Edit…", "Mark done", "Close issue", "Hide issue"]
+    );
+    assert_eq!(
+        offered(S::Failed),
+        ["Open", "Mark done", "Close issue", "Reopen", "Hide issue"]
+    );
+    assert_eq!(offered(S::Done), ["Open", "Reopen", "Hide issue"]);
+    assert_eq!(offered(S::Running), ["Open"]);
+}
+
+#[test]
+fn an_issue_is_edited_settled_and_hidden_from_its_row() {
+    use tsumugi_model::LocalIssueState as S;
+    use tsumugi_protocol::Ask;
+    let run = |state, action| {
+        // The window hands the action chosen back, on the row the menu selected.
+        on_issue(state)
+            .send(Msg::MenuRun {
+                target: Target::Row(Item::LocalIssue(here(), "/r/a".into(), "i1".into())),
+                action: Action::clone(&action),
+            })
+            .send(Msg::Perform {
+                action,
+                key: None,
+                probe: Box::default(),
+            })
+    };
+    let edited = run(S::Open, Action::IssueEdit);
+    let sheet = edited.state().overlays.local_issues.as_ref().unwrap();
+    assert_eq!(sheet.selected.as_deref(), Some("i1"));
+    assert_eq!(sheet.editing.as_deref(), Some("i1"));
+    let id = || "i1".to_owned();
+    for (state, action, ask) in [
+        (S::Open, Action::IssueDone, Ask::DoneLocalIssue { id: id() }),
+        (
+            S::Open,
+            Action::IssueClose,
+            Ask::CloseLocalIssue { id: id() },
+        ),
+        (
+            S::Done,
+            Action::IssueReopen,
+            Ask::ReopenLocalIssue { id: id() },
+        ),
+        (
+            S::Open,
+            Action::TaskHide,
+            Ask::HideLocalIssue {
+                id: id(),
+                hidden: true,
+            },
+        ),
+    ] {
+        let asked = run(state, action);
+        assert!(
+            asked.last_effects().contains(&Effect::ChangeProject {
+                environment: here(),
+                ask
+            }),
+            "{:?}",
+            asked.last_effects()
+        );
+    }
+    let refused = run(S::Running, Action::IssueDone);
+    assert!(refused.state().chrome.status.line.is_some());
+}
+
 fn held(name: &str) -> Msg {
     Msg::HeldKey(Key::new(name))
 }

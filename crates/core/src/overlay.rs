@@ -216,7 +216,22 @@ pub fn menu_entries(menu: &Menu, hosts: &Hosts) -> Vec<MenuEntry> {
         }
         _ => None,
     };
-    context_menu::groups(&target, session.as_ref(), menu.reach, dismiss)
+    let issue = match &target {
+        Target::Row(Item::LocalIssue(environment, _, id)) => {
+            crate::tree::listed_issues(hosts.work(environment))
+                .iter()
+                .find(|issue| issue.id == *id)
+        }
+        _ => None,
+    };
+    let mut groups = context_menu::groups(&target, session.as_ref(), menu.reach, dismiss);
+    if let Some(issue) = issue {
+        for group in &mut groups {
+            group.retain(|(action, _)| crate::local_issues::applies(action, issue.state));
+        }
+        groups.retain(|group| !group.is_empty());
+    }
+    groups
         .into_iter()
         .enumerate()
         .flat_map(|(g, group)| {

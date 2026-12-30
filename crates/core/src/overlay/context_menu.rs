@@ -298,9 +298,14 @@ pub fn entries(
                 .chain(here)
                 .collect()
         }
-        Target::Row(Item::LocalIssue(..)) => std::iter::once((Action::CursorGo, "Open"))
-            .chain(here)
-            .collect(),
+        Target::Row(Item::LocalIssue(..)) => vec![
+            (Action::CursorGo, "Open"),
+            offer(Action::IssueEdit),
+            offer(Action::IssueDone),
+            offer(Action::IssueClose),
+            offer(Action::IssueReopen),
+            (Action::TaskHide, "Hide issue"),
+        ],
         Target::Row(Item::GitHubFailed(..)) => here.into_iter().collect(),
         Target::Row(Item::Project(..)) => here
             .into_iter()

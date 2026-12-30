@@ -125,6 +125,10 @@ pub enum Action {
     TaskStart,
     TaskStop,
     TaskHide,
+    IssueEdit,
+    IssueDone,
+    IssueClose,
+    IssueReopen,
     ProjectOpen,
     ProjectNew,
     BotAdd,
@@ -661,9 +665,21 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::TaskStop, "task.stop", "end, after asking, every session and terminal running for the task selected in the tree: its leader and what runs in its folder and its worktrees, which stay ([details](projects.md#tasks))")
         .icon(Icon::PlayerStop)
         .row("Stop task", Start),
-    S::new(A::TaskHide, "task.hide", "take the task selected in the tree off the lists once nothing works on it, keeping its request and state; stop it first while it runs ([details](projects.md#tasks))")
+    S::new(A::TaskHide, "task.hide", "take the task or the issue selected in the tree off the lists once nothing works on it, keeping its request and state; stop it first while it runs ([details](projects.md#tasks))")
         .icon(Icon::X)
         .row("Hide task", Start),
+    S::new(A::IssueEdit, "issue.edit", "edit the title and description of the open issue selected in the tree ([details](local-issues.md#from-an-issues-row))")
+        .icon(Icon::Pencil)
+        .row("Edit…", Go),
+    S::new(A::IssueDone, "issue.done", "mark the issue selected in the tree done ([details](local-issues.md#from-an-issues-row))")
+        .icon(Icon::Check)
+        .row("Mark done", Start),
+    S::new(A::IssueClose, "issue.close", "close the issue selected in the tree as dropped ([details](local-issues.md#from-an-issues-row))")
+        .icon(Icon::X)
+        .row("Close issue", Start),
+    S::new(A::IssueReopen, "issue.reopen", "reopen the issue selected in the tree, which is done, closed, failed or cancelled ([details](local-issues.md#from-an-issues-row))")
+        .icon(Icon::Restore)
+        .row("Reopen", Start),
     S::new(A::WorktreeMerge, "worktree.merge", "merge the branch of the worktree selected in the tree, or of the first worktree the task selected left unmerged, into the main checkout with a merge commit, after asking and saying what it brings; a merge that would conflict is never begun there, and uncommitted changes in the main checkout are stashed or committed only as the question says; afterwards the local issue its session was started for is marked done and the worktree is offered for deleting ([details](tree.md#merging-a-worktree-into-main))")
         .icon(Icon::GitBranch)
         .row("Merge into main…", Start),
@@ -1177,6 +1193,10 @@ mod tests {
             TaskStart,
             TaskStop,
             TaskHide,
+            IssueEdit,
+            IssueDone,
+            IssueClose,
+            IssueReopen,
             ProjectOpen,
             ProjectNew,
             BotAdd,

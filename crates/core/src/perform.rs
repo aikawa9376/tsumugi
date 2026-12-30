@@ -1014,23 +1014,11 @@ pub(crate) fn perform(
             Some(Item::Task(environment, id)) => stop_task(state, environment, &id),
             _ => Vec::new(),
         },
-        Action::TaskHide => match cur.filter(|_| on_list) {
-            Some(Item::Task(environment, id)) => {
-                let can = state
-                    .hosts
-                    .work(&environment)
-                    .and_then(|w| w.tree.local_issues.iter().find(|i| i.id == id))
-                    .is_some_and(|task| task.state.can_hide());
-                if !can {
-                    return step(state, Msg::Notice("Stop the task before hiding it".into()));
-                }
-                vec![Effect::ChangeProject {
-                    environment,
-                    ask: tsumugi_protocol::Ask::HideLocalIssue { id, hidden: true },
-                }]
-            }
-            _ => Vec::new(),
-        },
+        Action::TaskHide
+        | Action::IssueEdit
+        | Action::IssueDone
+        | Action::IssueClose
+        | Action::IssueReopen => crate::local_issues::act(state, cur.filter(|_| on_list), action),
         Action::WorktreeNew => match cur.filter(|_| on_list) {
             Some(row) => step(state, Msg::ComposerOpen(row)),
             None => Vec::new(),
