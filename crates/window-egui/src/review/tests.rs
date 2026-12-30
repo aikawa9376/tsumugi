@@ -124,7 +124,7 @@ fn only_non_text_pictures_get_a_comparison_under_the_header() {
             &[],
             &HashMap::from([(0, 240.)]),
         );
-        assert_eq!(prefix, [0., FILE_H + 240., FILE_H * 2. + 240.]);
+        assert_eq!(prefix, [0., FILE_H + 240., FILE_H * 2. + 240. + 8.]);
     }
 }
 
@@ -221,4 +221,9 @@ fn file_selection_leaves_a_gap_inside_the_hit_target() {
     );
     let fill = render::file_fill(row);
     assert_eq!((fill.top(), fill.bottom(), fill.width()), (1., 27., 160.));
+}
+
+#[test]
+fn review_row_heights_match_the_design_system() {
+    assert_eq!((LINE_H, FOLD_H, FILE_H), (22., 26., 32.));
 }

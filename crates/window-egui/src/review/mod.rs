@@ -1,5 +1,6 @@
 //! A review keeps line addresses even when the display pairs removals and additions.
 use crate::forms::parts;
+use crate::tokens::space;
 use crate::{a11y, client::State, pane_router, part::Part, sidebar::Draw};
 use eframe::egui::{self, ScrollArea, Ui};
 use std::{
@@ -148,7 +149,8 @@ fn build_prefix_y(
                 h += FOLD_H;
             }
             if lines[i].kind == DiffKind::File {
-                h = FILE_H
+                h = file_gap(i)
+                    + FILE_H
                     + pictures.get(&i).copied().unwrap_or_default()
                     + if folds.contains_key(&i) { FOLD_H } else { 0. };
             }
@@ -157,6 +159,10 @@ fn build_prefix_y(
         prefix.push(y);
     }
     prefix
+}
+
+fn file_gap(index: usize) -> f32 {
+    if index == 0 { 0. } else { space::BASE }
 }
 
 /// How tall a row of lines is with the rows its longest line breaks into.
@@ -223,7 +229,7 @@ pub(crate) fn plain_line(ui: &mut Ui, of: &DiffLine, theme: &crate::theme::Theme
         marked: false,
         noted: false,
     };
-    let size = egui::vec2(ui.available_width(), 18.);
+    let size = egui::vec2(ui.available_width(), LINE_H);
     let laid = render::Laid::default();
     render::diff_line(ui, size, of, Default::default(), None, laid, look, theme);
 }
@@ -1376,6 +1382,9 @@ impl pane_router::Pane for Pane {
                     };
                     match row {
                         Row::Whole(i) if lines[i].kind == DiffKind::File => {
+                            let gap = file_gap(i);
+                            line_y += gap;
+                            row_h += gap;
                             let h = FILE_H;
                             let size = egui::vec2(width, h);
                             let rect =

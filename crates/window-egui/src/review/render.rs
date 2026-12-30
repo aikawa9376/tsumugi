@@ -17,9 +17,9 @@ use tsumugi_model::{
     review::{self as notes, GuideKind},
 };
 
-pub(super) const LINE_H: f32 = 20.;
-pub(super) const FILE_H: f32 = 28.;
-pub(super) const FOLD_H: f32 = 22.;
+pub(super) const LINE_H: f32 = height::DIFF_LINE;
+pub(super) const FILE_H: f32 = LINE_H + space::BASE + space::XS;
+pub(super) const FOLD_H: f32 = LINE_H + space::SM;
 
 /// How a line stands in the review.
 pub(super) struct Look {
