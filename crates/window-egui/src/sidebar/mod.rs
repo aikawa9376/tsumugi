@@ -35,6 +35,16 @@ pub struct Draw<'a> {
     pub out: &'a mut Vec<Msg>,
 }
 
+pub(crate) fn working_dot(ui: &egui::Ui, center: egui::Pos2, color: egui::Color32) {
+    let ink = crate::working_mark::ink(
+        ui,
+        Rect::from_center_size(center, vec2(7., 7.)),
+        color,
+        true,
+    );
+    ui.painter().circle_filled(center, 3.5, ink);
+}
+
 #[derive(Default)]
 struct List {
     rows: Vec<(f32, Row)>,
@@ -50,6 +60,9 @@ impl List {
         let mut selected = None;
         let mut reveal = None;
         for row in rows {
+            if row.heading && matches!(row.target, Target::Tree(_)) && self.height > 0. {
+                self.height += 6.;
+            }
             let top = self.height;
             self.height += row.height();
             if matches!(row.target, Target::Naming)
@@ -282,13 +295,18 @@ impl Sidebar {
         }
         let panel = view.sidebar.panel;
         egui::Panel::left("sidebar")
-            .default_size(320.)
+            .default_size(300.)
             .min_size(208.)
-            .frame(egui::Frame::side_top_panel(ui.style()).fill(draw.theme.var("--side")))
+            .frame(
+                egui::Frame::NONE
+                    .fill(draw.theme.var("--side"))
+                    .inner_margin(egui::Margin::symmetric(12, 0)),
+            )
             .show(ui, |ui| {
                 ui.spacing_mut().scroll.dormant_handle_opacity = 0.22;
                 ui.spacing_mut().scroll.active_handle_opacity = 0.4;
-                ui.add_space(4.);
+                ui.spacing_mut().item_spacing.y = 0.;
+                ui.add_space(12.);
                 switch(ui, panel, draw);
                 let before_selection = self.bulk_tree.clone();
                 if panel == Panel::Tree
@@ -322,61 +340,107 @@ impl Sidebar {
                         }
                     });
                 } else {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.;
-                        let small = egui::FontId::proportional(11.);
-                        let quiet = draw.theme.var("--text-3");
-                        let words = |text: &str, colour| {
-                            egui::Label::new(
-                                egui::RichText::new(text).font(small.clone()).color(colour),
-                            )
-                            .truncate()
-                        };
-                        ui.add(words(&self.counts.0, quiet));
-                        for (icon, tone, text) in &self.counts.1 {
-                            let idle = *tone == Tone::Idle;
-                            let color = if idle { quiet } else { draw.theme.tone(*tone) };
-                            ui.add_space(2.);
-                            let (rect, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
-                            if idle {
-                                ui.painter().circle_filled(rect.center(), 3., color);
-                            } else {
-                                let mark = Rect::from_center_size(rect.center(), vec2(12., 12.));
-                                let ink = crate::working_mark::ink(
-                                    ui,
-                                    mark,
-                                    color,
-                                    *tone == Tone::Working && view.sidebar.totals.active() > 0,
+                    let width = ui.available_width();
+                    let band = ui
+                        .allocate_ui_with_layout(
+                            vec2(width, 30.),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_min_size(vec2(width, 30.));
+                                ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                                ui.spacing_mut().item_spacing.x = 2.;
+                                let quiet = draw.theme.var("--text-3");
+                                let short = |text: &str, limit: f32| {
+                                    if width <= limit {
+                                        text.split_whitespace()
+                                            .next()
+                                            .unwrap_or_default()
+                                            .to_owned()
+                                    } else {
+                                        text.to_owned()
+                                    }
+                                };
+                                ui.label(
+                                    egui::RichText::new(short(&self.counts.0, 255.))
+                                        .size(11.)
+                                        .color(quiet),
                                 );
-                                draw.pictures.icon(ui, *icon, mark, ink);
-                            }
-                            ui.add(words(text, color));
-                        }
-                    });
+                                for (icon, tone, text) in &self.counts.1 {
+                                    let idle = *tone == Tone::Idle;
+                                    let color = if idle { quiet } else { draw.theme.tone(*tone) };
+                                    ui.add_space(if width <= 255. { 2. } else { 6. });
+                                    let size = if idle || *tone == Tone::Working {
+                                        6.
+                                    } else {
+                                        12.
+                                    };
+                                    let (rect, _) =
+                                        ui.allocate_exact_size(vec2(size, size), Sense::hover());
+                                    if size == 6. {
+                                        ui.painter().circle_filled(rect.center(), 3., color);
+                                    } else {
+                                        draw.pictures.icon(ui, *icon, rect, color);
+                                    }
+                                    let font = if idle {
+                                        egui::FontId::proportional(11.)
+                                    } else {
+                                        crate::theme::bold(11.)
+                                    };
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(short(text, 200.))
+                                                .font(font)
+                                                .color(color),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                            },
+                        )
+                        .response
+                        .rect;
+                    ui.painter().line_segment(
+                        [band.left_bottom(), band.right_bottom()],
+                        (1., draw.theme.var("--divider")),
+                    );
                 }
+                ui.add_space(8.);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.;
-                    let (mark, _) = ui.allocate_exact_size(vec2(14., 14.), Sense::hover());
-                    draw.pictures
-                        .icon(ui, Icon::Filter, mark, draw.theme.var("--text-3"));
-                    filter::show(ui, view, draw.out);
+                    filter::show(ui, draw);
+                    ui.spacing_mut().item_spacing.x = 2.;
                     {
                         let (rect, response) =
-                            ui.allocate_exact_size(vec2(24., 24.), Sense::click());
+                            ui.allocate_exact_size(vec2(22., 22.), Sense::click());
                         let active = view.tree.active_only();
                         crate::a11y::toggle(&response, active, "Active only");
                         if active || response.hovered() {
-                            ui.painter()
-                                .rect_filled(rect, 4., ui.visuals().selection.bg_fill);
+                            ui.painter().rect_filled(
+                                rect,
+                                4.,
+                                draw.theme.var(if active {
+                                    "--run-tint"
+                                } else {
+                                    "--line-strong"
+                                }),
+                            );
                         }
-                        draw.pictures
-                            .icon(ui, Icon::Activity, rect.shrink(4.), draw.theme.accent);
+                        draw.pictures.icon(
+                            ui,
+                            Icon::Activity,
+                            rect.shrink(4.),
+                            if active {
+                                draw.theme.accent
+                            } else {
+                                draw.theme.var("--text-3")
+                            },
+                        );
                         if response.on_hover_text("Active").clicked() {
                             draw.out.push(Msg::SidebarPanel(Panel::Tree));
                             draw.out.push(Msg::TreeActiveOnly);
                         }
                     }
-                    let (rect, plus) = ui.allocate_exact_size(vec2(24., 24.), Sense::click());
+                    let (rect, plus) = ui.allocate_exact_size(vec2(22., 22.), Sense::click());
                     crate::a11y::button(&plus, "Start a session");
                     draw.pictures
                         .icon(ui, Icon::Plus, rect.shrink(4.), draw.theme.var("--text-2"));
@@ -384,6 +448,7 @@ impl Sidebar {
                         draw.out.push(Msg::PickerOpen);
                     }
                 });
+                ui.add_space(12.);
                 let height = ui.available_height();
                 let waiting = panel == Panel::Tree && !self.waiting.rows.is_empty();
                 let reserved = if waiting {

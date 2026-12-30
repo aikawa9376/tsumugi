@@ -9,7 +9,6 @@ use tsumugi_core::{
         rename::Rename,
     },
     sidebar::Panel,
-    state::ViewState,
 };
 
 pub fn find() -> egui::Id {
@@ -23,10 +22,12 @@ pub fn naming_id() -> egui::Id {
 }
 
 fn field_width(room: f32) -> f32 {
-    (room - 72.).max(24.)
+    (room - 52.).max(24.)
 }
 
-pub fn show(ui: &mut egui::Ui, view: &ViewState, out: &mut Vec<Msg>) {
+pub fn show(ui: &mut egui::Ui, draw: &mut super::Draw<'_>) {
+    let view = &draw.state.view;
+    let out = &mut *draw.out;
     let tree = view.sidebar.panel == Panel::Tree;
     let (on, mut text) = if tree {
         (view.tree.filtering, view.tree.filter.clone())
@@ -51,8 +52,41 @@ pub fn show(ui: &mut egui::Ui, view: &ViewState, out: &mut Vec<Msg>) {
     let response = ui.add(
         TextEdit::singleline(&mut text)
             .id(find())
-            .hint_text("Find")
+            .hint_text(
+                egui::RichText::new("Find")
+                    .font(egui::FontId::proportional(12.))
+                    .color(draw.theme.var("--text-3")),
+            )
+            .font(egui::FontId::monospace(13.))
+            .frame(
+                egui::Frame::NONE
+                    .fill(draw.theme.var("--raised"))
+                    .corner_radius(6.)
+                    .stroke((
+                        1.,
+                        if on {
+                            draw.theme.var("--line-strong")
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        },
+                    )),
+            )
+            .margin(egui::Margin {
+                left: 28,
+                right: 9,
+                top: 5,
+                bottom: 5,
+            })
             .desired_width(width),
+    );
+    draw.pictures.icon(
+        ui,
+        tsumugi_core::icons::Icon::Filter,
+        egui::Rect::from_center_size(
+            response.rect.left_center() + egui::vec2(15., 0.),
+            egui::vec2(13., 13.),
+        ),
+        draw.theme.var("--text-3"),
     );
     crate::a11y::field(&response, "Filter sidebar");
     if response.gained_focus() && !on {
@@ -154,6 +188,6 @@ pub fn naming(ui: &mut egui::Ui, rect: egui::Rect, naming: &Naming, out: &mut Ve
 
 #[test]
 fn find_keeps_room_for_both_actions() {
-    assert_eq!(field_width(260.), 188.);
+    assert_eq!(field_width(260.), 208.);
     assert_eq!(field_width(50.), 24.);
 }

@@ -66,7 +66,7 @@ pub fn row(state: &State, item: &Item, freed: &HashSet<BrowserId>) -> Row {
                     .iter()
                     .find(|p| p.id == *id)
                     .map_or_else(|| id.clone(), |p| p.name.clone()),
-                folder,
+                arrow,
             )
         }
         Item::ProjectPart(_, _, part) => (part.name().into(), arrow),
@@ -170,10 +170,49 @@ pub fn row(state: &State, item: &Item, freed: &HashSet<BrowserId>) -> Row {
         ),
         Item::InTask(..) | Item::InProject(..) | Item::Gathered(..) => unreachable!(),
     };
-    // Its folder looks like a repository's.
-    if matches!(item.own(), Item::Project(..)) {
-        row.hue = Some("--hue-project");
+    row.group = matches!(
+        item.own(),
+        Item::ProjectPart(..) | Item::Heading(..) | Item::Across(..) | Item::GitHub(..)
+    );
+    row.empty = view.tree.is_empty_heading(item);
+    let windows = &view.content.windows;
+    let mut chips = Vec::new();
+    let mut track = |tab: Tab| {
+        row.shown |= windows.focused() == Some(&tab);
+        row.drafted |= view.prompt.drafted.contains(&tab) || state.editors.has_draft(&tab);
+        chips.extend(windows.tabs_showing(&tab));
+    };
+    match chat.as_ref().unwrap_or(item.own()) {
+        Item::Session(env, id) => track(Tab::Session(env.clone(), id.clone())),
+        Item::Terminal(env, id) => track(Tab::Terminal(env.clone(), *id)),
+        Item::Browser(env, worktree, id) => track(Tab::Browser {
+            environment: env.clone(),
+            worktree: worktree.clone(),
+            id: *id,
+        }),
+        Item::File {
+            environment,
+            path,
+            dir: false,
+            ..
+        } => {
+            track(Tab::Viewer(environment.clone(), path.clone()));
+            for t in tree::terminals(work)
+                .iter()
+                .filter(|t| t.file.as_ref() == Some(path))
+            {
+                track(Tab::Terminal(environment.clone(), t.id));
+            }
+        }
+        _ => {}
     }
+    chips.sort_unstable();
+    chips.dedup();
+    row.chips = chips
+        .iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(" ");
     row.name = name;
     row.icon = icon;
     if let Item::Session(_, id) | Item::Waiting(_, id) = chat.as_ref().unwrap_or(item.own())
@@ -201,6 +240,18 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn projects_have_a_disclosure_arrow() {
+        let state = State::default();
+        let item = Item::Project(EnvironmentId::new("local"), "demo".into());
+        let project = row(&state, &item, &HashSet::new());
+        assert!(matches!(
+            project.icon,
+            Icon::ChevronDown | Icon::ChevronRight
+        ));
+        assert_eq!(project.height(), 36.);
+    }
 
     #[test]
     fn freed_browser_row_is_dimmed_and_marked_freed() {
