@@ -128,6 +128,14 @@ pub fn digit(key: Key, m: Modifiers) -> Option<u8> {
         .filter(|n| (1..=9).contains(n))
 }
 impl Editor {
+    pub(super) fn drop_busy(&self, state: &tsumugi_core::state::ViewState, tab: &Tab) -> bool {
+        match tab {
+            Tab::Session(..) => self.waiting.is_some(),
+            Tab::Draft { .. } => state.prompt.is_sending() && !self.sending,
+            _ => true,
+        }
+    }
+
     pub fn empty(&self) -> bool {
         self.images.is_empty() && self.text.trim().is_empty()
     }
@@ -589,7 +597,7 @@ impl Editor {
     fn draft(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, id: WindowId, tab: &Tab, rows: usize) {
         let state = draw.state;
         // The key that sends has the core wait for what is written here.
-        let busy = state.view.prompt.is_sending() && !self.sending;
+        let busy = self.drop_busy(&state.view, tab);
         self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         let can = state.connected_in(tab.environment()) && !busy && !self.empty();
@@ -756,7 +764,7 @@ impl Editor {
             parts::failed(ui, draw.theme, error);
         }
         let ready = self.waiting.is_none() && self.submitted.is_none() && state.connected_in(env);
-        let busy = self.waiting.is_some();
+        let busy = self.drop_busy(&state.view, tab);
         self.attachments(ui, draw, tab, busy);
         let mut send = self.write(ui, draw, id, tab, rows, busy);
         if send

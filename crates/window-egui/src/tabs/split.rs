@@ -70,6 +70,25 @@ pub(super) fn show(
                 vec2(space::XXL, space::XXL),
             )
             .intersect(bar);
+            let handle = ui.interact(
+                bar.with_max_x(close.left()),
+                ui.make_persistent_id(("move split", id)),
+                Sense::click_and_drag(),
+            );
+            crate::a11y::button_for(&handle, "Focus or drag split", &title);
+            if handle.clicked() {
+                draw.out.push(Msg::WindowFocus(id));
+            }
+            if handle.drag_started()
+                && let Some(start) = ui.input(|i| i.pointer.press_origin())
+            {
+                draw.out.push(Msg::WindowMoveStart {
+                    window: id,
+                    tab: None,
+                    x: start.x.into(),
+                    y: start.y.into(),
+                });
+            }
             let button = ui.interact(
                 close,
                 ui.make_persistent_id(("close split", id)),

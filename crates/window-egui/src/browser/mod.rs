@@ -114,6 +114,11 @@ fn pool<T>(does: impl FnOnce(&mut Pool) -> T) -> T {
     POOL.with_borrow_mut(does)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn failure() -> Option<String> {
+    pool(|pool| pool.failed.as_ref().map(|(reason, _)| reason.clone()))
+}
+
 /// What a page's tab and row are called, once it is somewhere.
 pub fn title(tab: &Tab) -> Option<String> {
     let Tab::Browser { id, .. } = tab else {

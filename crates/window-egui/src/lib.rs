@@ -180,6 +180,9 @@ impl eframe::App for App {
                 }
                 return true;
             }
+            if !editing && self.input.review_control(&self.state.view, event, ctx) {
+                return true;
+            }
             if !editing && self.sidebar.input(&self.state, event) {
                 self.keys.push(now);
                 skip_text = matches!(event, egui::Event::Key { .. });

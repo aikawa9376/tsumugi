@@ -656,3 +656,22 @@ fn a_queue_is_counted_until_it_is_opened() {
     let open = editor.band_height();
     assert!(open > folded + 90. && open < folded + 140., "{open}");
 }
+
+#[test]
+fn console_drop_reaches_above_the_prompt_but_stays_in_the_pane() {
+    use eframe::egui::{Context, Event, RawInput, Rect, pos2};
+    let ctx = Context::default();
+    let mut output = ctx.run_ui(
+        RawInput {
+            events: vec![Event::PointerMoved(pos2(60., 50.))],
+            ..Default::default()
+        },
+        |ui| {
+            let pane = Rect::from_min_max(pos2(10., 10.), pos2(300., 400.));
+            assert!(super::drop_target(ui, pane, false));
+            assert!(!super::drop_target(ui, pane, true));
+            assert!(!super::drop_target(ui, pane.with_min_y(300.), false));
+        },
+    );
+    output.textures_delta.clear();
+}

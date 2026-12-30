@@ -815,7 +815,80 @@ impl Row {
         } else {
             emoji::plain(&self.name)
         };
+        let tip = match &self.target {
+            Target::Tree(item) => format!("{tip}\n{}", row_tip(item)),
+            _ => tip,
+        };
         response.on_hover_text(tip);
+    }
+}
+
+fn row_tip(item: &Item) -> &'static str {
+    use tsumugi_core::tree::nav;
+    use tsumugi_model::github::Listing;
+    match item {
+        Item::Workspace(_, _) => {
+            "A workspace: a git repository or a directory sessions run in. Enter folds it; n starts a session there"
+        }
+        Item::Worktree(_, _) => {
+            "A worktree: a checkout of the repository, on a branch of its own. A click folds or unfolds it; Enter or l unfolds it while folded, else opens its session; n starts a session in it, s a shell"
+        }
+        Item::Session(_, _) | Item::Waiting(_, _) => "A session. Enter opens it",
+        Item::Terminal(_, _) => {
+            "A terminal tsumugi runs. Enter shows it; closing its tab leaves it running"
+        }
+        Item::Browser(..) => "A page of the browser. Enter shows it; closing its tab ends the page",
+        Item::Across(..) => {
+            "What runs in every worktree of the repository, of one kind. Enter folds it"
+        }
+        Item::Gathered(own) | Item::InTask(_, own) | Item::InProject(_, own) => row_tip(own),
+        Item::Project(..) => {
+            "A project: the repositories of one product, its material and the sessions working across them. Enter folds it"
+        }
+        Item::ProjectPart(_, _, nav::ProjectPart::Tasks) => {
+            "The tasks of the project, each led by a session of its own. Enter folds it; n starts a task"
+        }
+        Item::ProjectPart(_, _, nav::ProjectPart::Bots) => {
+            "The project's bots, each an agent kept with a soul and a memory of its own. Enter folds it"
+        }
+        Item::Bot(..) => {
+            "A bot of the project; its row stands for its Home Chat, which Enter opens. Several Home Chats are listed under it; its sheet changes it"
+        }
+        Item::ProjectPart(_, _, nav::ProjectPart::Repositories) => {
+            "The repositories of the project and what runs in each. Enter folds it"
+        }
+        Item::ProjectPart(_, _, nav::ProjectPart::Resources) => {
+            "The material kept for the whole project, which its sessions are told. Enter folds it"
+        }
+        Item::ProjectPart(_, _, nav::ProjectPart::Issues) => {
+            "The project's tasks saved and not started. Enter folds it; n saves one"
+        }
+        Item::Resource(..) => "Material kept for the project. Enter opens it",
+        Item::Task(..) => {
+            "A task of the project and what its work runs. Enter folds it; g s starts one not started"
+        }
+        Item::Heading(..) => "What runs in the worktree, of one kind. Enter folds it",
+        Item::File { dir: true, .. } => {
+            "A directory of the worktree. l goes into it, h folds it or the one it is in, Enter folds or unfolds it"
+        }
+        Item::File { .. } => "A file of the worktree",
+        Item::GitHub(_, _, Listing::Issues) => {
+            "Local issues and issues open on GitHub. Enter folds it"
+        }
+        Item::GitHub(..) => {
+            "What is open on GitHub of the repository, as gh sees it there. Enter folds it"
+        }
+        Item::GitHubItem(_, _, Listing::Pulls, _) => {
+            "A pull request open on GitHub. Enter shows it with its comments, g x opens it in the browser; n starts a session in a worktree at its head"
+        }
+        Item::GitHubItem(..) => {
+            "An issue open on GitHub. Enter shows it with its comments, g x opens it in the browser; n starts a session on it"
+        }
+        Item::LocalIssue(..) => "A local issue. Enter shows its description; ▸ starts work on it",
+        Item::GitHubFailed(..) => "Why gh could not say what is open on GitHub",
+        Item::Pending(..) => {
+            "A worktree being made. It goes once a session's draft opens in it; one that failed stays until x puts it away"
+        }
     }
 }
 
@@ -823,6 +896,15 @@ impl Row {
 mod tests {
     use super::*;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn gathered_session_has_the_session_tip() {
+        let own = Item::Session(EnvironmentId::new("local"), "s1".into());
+        assert_eq!(
+            row_tip(&Item::Gathered(Box::new(own))),
+            "A session. Enter opens it"
+        );
+    }
 
     #[test]
     fn renames_here_picks_only_one_row_when_session_is_gathered() {

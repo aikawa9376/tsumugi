@@ -119,3 +119,10 @@ fn document_images_stay_under_the_worktree_after_resolving_links() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn wheel_over_picture_zooms_in_the_scroll_direction() {
+    assert!(matches!(wheel_zoom(1.), Some(Action::LightboxZoomIn)));
+    assert!(matches!(wheel_zoom(-1.), Some(Action::LightboxZoomOut)));
+    assert!(wheel_zoom(0.).is_none());
+}

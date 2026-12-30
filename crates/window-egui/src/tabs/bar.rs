@@ -53,6 +53,10 @@ fn arrow(
     enabled && response.on_hover_text(title).clicked()
 }
 
+fn insert_after(from: Option<usize>, target: usize) -> bool {
+    from.is_none_or(|i| i < target)
+}
+
 struct Entry {
     id: WindowId,
     name: String,
@@ -157,6 +161,11 @@ impl Bar {
                             + if session { 29. } else { 0. }
                             + if e.code.is_some() { 32. } else { 0. }
                             + if e.mark.is_some() { 18. } else { 0. }
+                            + if windows.tabs()[i].windows().len() > 1 {
+                                space::XXL
+                            } else {
+                                0.
+                            }
                             + if e.freed { 40. } else { 0. };
                         (name.size().x.ceil() + 82. + extras).min((area.width() - 44.).max(80.))
                     })
@@ -339,6 +348,20 @@ impl Bar {
                                     draw.theme.accent,
                                 );
                             }
+                            let count = windows.tabs()[i].windows().len();
+                            if count > 1 && label.width() > space::XXL {
+                                label.max.x = ui
+                                    .painter()
+                                    .text(
+                                        label.right_center(),
+                                        Align2::RIGHT_CENTER,
+                                        count.to_string(),
+                                        FontId::monospace(space::LG),
+                                        draw.theme.var("--text-3"),
+                                    )
+                                    .left()
+                                    - space::MD;
+                            }
                             if entry.freed {
                                 let ink = draw.theme.var("--text-3");
                                 let tag = ui.painter().layout_no_wrap(
@@ -466,6 +489,19 @@ impl Bar {
                                 draw.out.push(Msg::Window(Action::TabClose));
                             }
                             button.on_hover_text("Close tab");
+                            if *moving && target {
+                                let from = view.content.moving.as_ref().and_then(|m| m.tab);
+                                let x = if insert_after(from, i) {
+                                    rect.right()
+                                } else {
+                                    rect.left()
+                                };
+                                ui.painter().vline(
+                                    x,
+                                    rect.y_range(),
+                                    (space::XS, draw.theme.accent),
+                                );
+                            }
                             let tip = if entry.freed {
                                 format!(
                                     "{} · Freed (loads again when shown)",
@@ -474,7 +510,15 @@ impl Bar {
                             } else {
                                 emoji::plain(&entry.name)
                             };
-                            r.on_hover_text(tip);
+                            let windows_label = if count == 1 {
+                                "1 window".to_owned()
+                            } else {
+                                format!("{count} windows")
+                            };
+                            let code = entry.code.as_ref().map_or(String::new(), |code| {
+                                format!("\nThe code it keeps: {code}")
+                            });
+                            r.on_hover_text(format!("{tip} · {windows_label}{code}"));
                         }
                         if let Some(rect) = indicator {
                             let left = ui.ctx().animate_value_with_time(
@@ -528,6 +572,13 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use tsumugi_model::EnvironmentId;
+
+    #[test]
+    fn insertion_edge_follows_tab_order() {
+        assert!(insert_after(Some(1), 2));
+        assert!(!insert_after(Some(2), 1));
+        assert!(insert_after(None, 0));
+    }
 
     #[test]
     fn tabs_fill_the_strip_to_its_underline() {

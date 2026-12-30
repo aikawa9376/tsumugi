@@ -593,7 +593,11 @@ pub(crate) fn drag_end(view: &mut ContentView) -> Vec<Effect> {
 }
 
 /// The options chosen for the draft `tab`, or for the next draft with none.
-fn options_of(view: &ContentView, environment: &EnvironmentId, tab: Option<&Tab>) -> DraftOptions {
+pub fn options_of(
+    view: &ContentView,
+    environment: &EnvironmentId,
+    tab: Option<&Tab>,
+) -> DraftOptions {
     match tab {
         Some(tab) => view.drafts.options.get(tab).cloned(),
         None => view.drafts.next.get(environment).cloned(),

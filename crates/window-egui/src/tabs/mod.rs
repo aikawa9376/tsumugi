@@ -40,7 +40,17 @@ impl Tabs {
             if let Some(p) = pointer {
                 let at = (f64::from(p.x), f64::from(p.y));
                 let target = match over {
-                    Some(DropAt::Tab(i)) => Some(DropAt::Place(i)),
+                    Some(DropAt::Tab(i))
+                        if draw
+                            .state
+                            .view
+                            .content
+                            .moving
+                            .as_ref()
+                            .is_some_and(|m| m.tab.is_some()) =>
+                    {
+                        Some(DropAt::Place(i))
+                    }
                     other => other,
                 };
                 if !draw

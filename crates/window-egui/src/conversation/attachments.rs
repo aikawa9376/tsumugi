@@ -91,22 +91,8 @@ impl Editor {
         busy: bool,
     ) {
         let state = draw.state;
-        if state.view.content.active() == Some(tab) {
-            if ui.rect_contains_pointer(ui.max_rect()) && !busy {
-                let paths: Vec<_> = ui.input(|i| {
-                    i.raw
-                        .dropped_files
-                        .iter()
-                        .map(|f| f.path().to_owned())
-                        .collect()
-                });
-                if !paths.is_empty() {
-                    draw.out.push(Msg::FilesDropped(paths));
-                }
-            }
-            if self.images != state.view.prompt.images {
-                draw.out.push(Msg::PromptImages(self.images.clone()));
-            }
+        if state.view.content.active() == Some(tab) && self.images != state.view.prompt.images {
+            draw.out.push(Msg::PromptImages(self.images.clone()));
         }
         if self.images.is_empty() {
             return;

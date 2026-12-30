@@ -338,6 +338,10 @@ impl Editors {
     }
 }
 
+fn drop_target(ui: &egui::Ui, pane: egui::Rect, busy: bool) -> bool {
+    !busy && ui.rect_contains_pointer(pane)
+}
+
 pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -> egui::Rect {
     let rect = ui.available_rect_before_wrap();
     let env = match tab {
@@ -417,6 +421,18 @@ pub fn prompt(ui: &mut egui::Ui, id: WindowId, tab: &Tab, draw: &mut Draw<'_>) -
     egui::ScrollArea::vertical()
         .max_height(inside.height())
         .show(&mut fields, |ui| editor.show(ui, draw, id, tab, rows));
+    if state.content.active() == Some(tab) && drop_target(ui, rect, editor.drop_busy(state, tab)) {
+        let paths: Vec<_> = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_owned())
+                .collect()
+        });
+        if !paths.is_empty() {
+            draw.out.push(Msg::FilesDropped(paths));
+        }
+    }
     let above = rect.with_max_y(foot.min.y);
     let read = state.content.conversation(tab);
     let asked = editor.asks(ui, draw, id, tab, above);
