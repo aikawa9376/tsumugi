@@ -59,8 +59,10 @@ a session is kept beside what another writes for another session; two windows
 writing for the same session do not see each other's text, and a window opened
 later gets back the one kept last.
 What is written with nothing open becomes the first prompt of a new session
-opened next. Sent with nothing open, it starts a
-[scratch session](tree.md#scratch-sessions).
+opened next. The empty page offers the same prompt as a draft. Opening an
+existing tab and coming back keeps the unfinished prompt and its attachments.
+Sending starts a [scratch session](tree.md#scratch-sessions) with the agent
+setup chosen on that page. If the start fails, the prompt stays editable.
 
 Closing a session's windows keeps its unsent text and attachments
 with that session. Closing the last window of an unstarted draft transfers its
@@ -73,6 +75,13 @@ for within a few seconds, with a word why.
 
 While the focused window's session waits on an answer, the prompt's keys and text are
 that answer, sent to the session; what the prompt holds stays for after.
+
+### Tests
+
+- the empty page keeps its prompt and attachments across tab changes
+- a scratch send moves the prompt once with the chosen options
+- a disconnected scratch send keeps the prompt on the empty page
+- pressing the empty page dock focuses the prompt
 
 ## What it offers as it is written
 
