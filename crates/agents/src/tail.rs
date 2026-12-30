@@ -21,9 +21,51 @@ pub(crate) fn file_stamp(path: &Path) -> Option<u64> {
     Some(stamp.finish())
 }
 
-/// More lines than this at once are a transcript read from its start, whose
-/// passing copies are worth handing back to the system.
-const MANY: usize = 2048;
+/// Small appends should never trigger a process-wide trim.
+const LARGE_BATCH: usize = 4 << 20;
+
+/// Keep only the source bytes between records. A parsed JSON tree can be
+/// many times larger than the line that produced it.
+#[derive(Debug, Default)]
+pub(crate) struct Records {
+    bytes: Vec<u8>,
+    offset: usize,
+}
+
+impl Iterator for Records {
+    type Item = Value;
+
+    fn next(&mut self) -> Option<Value> {
+        loop {
+            let rest = &self.bytes[self.offset..];
+            let end = rest.iter().position(|&b| b == b'\n')?;
+            self.offset += end + 1;
+            if let Ok(value) = serde_json::from_str(&String::from_utf8_lossy(&rest[..end])) {
+                return Some(value);
+            }
+        }
+    }
+}
+
+impl Drop for Records {
+    fn drop(&mut self) {
+        if self.bytes.capacity() >= LARGE_BATCH {
+            drop(std::mem::take(&mut self.bytes));
+            tsumugi_sys::process::return_free_memory();
+        }
+    }
+}
+
+#[cfg(test)]
+impl PartialEq for Records {
+    fn eq(&self, other: &Self) -> bool {
+        let decoded = |records: &Self| Records {
+            bytes: records.bytes.clone(),
+            offset: records.offset,
+        };
+        decoded(self).eq(decoded(other))
+    }
+}
 
 /// How far a file has been read.
 #[derive(Debug, Clone, Default)]
@@ -37,7 +79,8 @@ pub(crate) struct Tail {
 }
 
 /// What one read found.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub(crate) enum Tailed {
     /// The file could not be opened; the tail starts over.
     Missing,
@@ -49,7 +92,7 @@ pub(crate) enum Tailed {
     Lines {
         restarted: bool,
         ended: bool,
-        values: Vec<Value>,
+        values: Records,
     },
 }
 
@@ -75,7 +118,7 @@ impl Tail {
             return Tailed::Lines {
                 restarted: false,
                 ended: false,
-                values: Vec::new(),
+                values: Records::default(),
             };
         }
         let rewritten = self.inode.is_some() && same_size && self.modified != modified;
@@ -88,7 +131,7 @@ impl Tail {
         let unended = Tailed::Lines {
             restarted,
             ended: false,
-            values: Vec::new(),
+            values: Records::default(),
         };
         let mut bytes = Vec::new();
         if file
@@ -116,10 +159,10 @@ impl Tail {
         Tailed::Lines {
             restarted,
             ended: true,
-            values: String::from_utf8_lossy(&done)
-                .lines()
-                .filter_map(|line| serde_json::from_str(line).ok())
-                .collect(),
+            values: Records {
+                bytes: done,
+                offset: 0,
+            },
         }
     }
 }
@@ -159,12 +202,8 @@ impl Tailed {
                 if restarted {
                     reader.restart();
                 }
-                let whole = values.len() > MANY;
                 for value in values {
                     reader.take(&value);
-                }
-                if whole {
-                    tsumugi_sys::process::return_free_memory();
                 }
             }
         }
@@ -182,7 +221,13 @@ mod tests {
         Tailed::Lines {
             restarted,
             ended,
-            values: values.to_vec(),
+            values: Records {
+                bytes: values
+                    .iter()
+                    .flat_map(|v| format!("{v}\n").into_bytes())
+                    .collect(),
+                offset: 0,
+            },
         }
     }
 
@@ -225,7 +270,7 @@ mod tests {
         let Tailed::Lines { values, .. } = tail.read(&path) else {
             panic!()
         };
-        assert_eq!(values.len(), 10_000);
+        assert_eq!(values.count(), 10_000);
         assert_eq!(tail.rest, b"{\"a\"");
         assert!(tail.rest.capacity() < 64);
         append(&path, ":1}\n");
