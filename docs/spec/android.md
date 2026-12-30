@@ -580,8 +580,12 @@ the last completed tidy ended and what happened to memory and the Home Chat.
 
 The [same picture as on the desktop](bots.md#pictures) identifies a bot in
 the list, at the top of a conversation, on the widget, in reply notifications
-and when talking by voice. Offline, the phone shows the saved picture when
-available and the automatic one otherwise.
+and when talking by voice. Automatic pictures draw the same role icon shapes
+and light or dark palette colours as the desktop across every surface, and
+keep doing so offline once cached; bots without a role, and cached entries
+saved before role shapes were stored, show the initial. Offline, the phone
+shows the saved chosen photo when available and the automatic picture
+otherwise.
 
 On work machines that support pictures, **Choose image…** in **Edit Bot**
 changes the picture immediately. Android shares only the photo you choose.
