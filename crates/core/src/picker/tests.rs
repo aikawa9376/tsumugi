@@ -2160,3 +2160,24 @@ fn project_scope_keeps_only_the_five_sources_of_the_current_project() {
         "{rows:?}"
     );
 }
+
+#[test]
+fn clicking_a_folder_selects_or_toggles_it_without_choosing_it() {
+    let run = in_tree();
+    let row = tree_rows(picker(&run), run.state().hosts.work(&here()))
+        .into_iter()
+        .find(|r| r.path.ends_with("src"))
+        .unwrap();
+    let click = |toggle| Msg::PickerFolder {
+        row: row.clone(),
+        toggle,
+    };
+    let run = run.send(click(false));
+    assert_eq!(picker(&run).filer.cursor(), Some(&row));
+    assert!(!picker(&run).filer.is_expanded(&row));
+    let run = run.send(click(true));
+    assert!(picker(&run).filer.is_expanded(&row));
+    let run = run.send(click(true));
+    assert!(!picker(&run).filer.is_expanded(&row));
+    assert_eq!(picker(&run).filer.cursor(), Some(&row));
+}

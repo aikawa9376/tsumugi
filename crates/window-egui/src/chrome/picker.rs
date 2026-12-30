@@ -388,3 +388,41 @@ fn tree(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
         }
     }
 }
+
+#[test]
+fn text_editing_leaves_picker_shortcuts_and_resume_select_all_to_core() {
+    let mut picker = GoPicker::default();
+    let ctrl = egui::Modifiers::CTRL;
+    let go = Picking::Go(Box::new(picker.clone()));
+    let resume = Picking::Resume(Default::default());
+    for key in [
+        Key::V,
+        Key::X,
+        Key::Z,
+        Key::Backspace,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+    ] {
+        assert!(types(&go, key, ctrl));
+        assert!(types(&resume, key, ctrl));
+    }
+    assert!(types(&go, Key::A, ctrl));
+    assert!(!types(&resume, Key::A, ctrl));
+    for key in [
+        Key::G,
+        Key::Enter,
+        Key::C,
+        Key::N,
+        Key::P,
+        Key::J,
+        Key::K,
+        Key::S,
+        Key::E,
+        Key::T,
+        Key::O,
+    ] {
+        assert!(!types(&go, key, ctrl));
+    }
+    picker.toggle_mode();
+    assert!(!types(&Picking::Go(Box::new(picker)), Key::V, ctrl));
+}
