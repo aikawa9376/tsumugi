@@ -1540,8 +1540,9 @@ impl View {
                     if m.incoming.as_ref().is_some_and(|s| s.compaction)
                         && let Some(ms) = m.at_ms
                     {
-                        let minutes = ms / 60_000;
-                        let stamp = format!("{:02}:{:02}Z", minutes / 60 % 24, minutes % 60);
+                        let stamp = tsumugi_model::time::ago(
+                            tsumugi_model::time::now_ms().saturating_sub(ms),
+                        );
                         let rect = painter.text(
                             pos2(hdr.right() - 32., hdr.center().y),
                             Align2::RIGHT_CENTER,

@@ -240,6 +240,10 @@ fn chat_answer(
             end = at;
             break;
         }
+        // A summary quotes earlier prompts: they start nothing again.
+        if message.incoming.as_ref().is_some_and(|i| i.compaction) {
+            continue;
+        }
         let prompt = if message.incoming.is_some() {
             message
                 .tool
@@ -404,6 +408,31 @@ mod tests {
             );
             assert_eq!(chat_answer(&messages, 1, 20, None).unwrap().text, "second");
         }
+    }
+
+    #[test]
+    fn a_compaction_that_quotes_a_scheduled_prompt_does_not_start_its_run_again() {
+        use tsumugi_model::conversation::{Message, Role, incoming};
+        let quoted = incoming::schedule("schedule: #1 Brief\nschedule_run: #1 10\n");
+        let run = incoming::parse(&quoted, Some(10)).unwrap();
+        let mut summary = incoming::parse(&quoted, Some(20)).unwrap();
+        summary.incoming.as_mut().unwrap().compaction = true;
+        let said = |text: &str, at| Message {
+            role: Role::Assistant,
+            text: text.into(),
+            at_ms: Some(at),
+            thinking: false,
+            narration: false,
+            turn_error: false,
+            incoming: None,
+            tool: None,
+        };
+        let answer = |messages: &[Message]| chat_answer(messages, 1, 10, None).map(|a| a.text);
+        let mut messages = vec![run, said("the report", 15)];
+        let before = answer(&messages);
+        assert_eq!(before.as_deref(), Some("the report"));
+        messages.push(summary);
+        assert_eq!(answer(&messages), before);
     }
 
     #[test]
