@@ -1,5 +1,6 @@
 //! Drawing helpers for the diff review: file headers, diff lines with
 //! word-level change marks, fold bars, and the files/guide sidebar.
+use crate::tokens::{height, radius, space};
 use crate::{a11y, sidebar::Draw, theme};
 use eframe::egui::{
     self, Align2, Color32, FontId, Rect, Sense, StrokeKind, Ui, pos2,
@@ -604,6 +605,11 @@ pub(super) fn file_list(
     picked
 }
 
+pub(super) fn guide_offsets() -> (f32, f32) {
+    let title = space::MD + space::XS / 2.;
+    (title, height::GUIDE_ROW / 2. + space::SM)
+}
+
 /// The Guide table of contents in the left sidebar.
 pub(super) fn guide_list(
     ui: &mut Ui,
@@ -613,6 +619,8 @@ pub(super) fn guide_list(
 ) -> Option<(usize, bool)> {
     let theme = draw.theme;
     let mut picked = None;
+    ui.spacing_mut().item_spacing.y = space::XS;
+    let (title_y, meta_y) = guide_offsets();
     for (i, section) in sections.iter().enumerate() {
         let group = guide_group(section.kind);
         if !group.is_empty() && (i == 0 || guide_group(sections[i - 1].kind) != group) {
@@ -629,7 +637,7 @@ pub(super) fn guide_list(
         }
         let is_active = active == Some(section.id);
         let width = ui.available_width();
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 40.), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, height::GUIDE_ROW), Sense::click());
         let meta = format!(
             "Files {} · Hunks {} · {}/{} viewed",
             section.files, section.hunks, section.viewed, section.files
@@ -637,14 +645,7 @@ pub(super) fn guide_list(
         a11y::tree_row(&r, is_active, &section.title, Some(&meta));
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if is_active || r.hovered() {
-            painter.rect_filled(rect, 0., theme.var("--select"));
-        }
-        if is_active {
-            painter.rect_filled(
-                rect.with_max_x(rect.left() + 2.),
-                0.,
-                theme.var("--focus-border"),
-            );
+            painter.rect_filled(rect, radius::MD, theme.var("--select"));
         }
         let left_x = rect.left() + 8.;
         let inner_w = (rect.width() - 16.).max(0.);
@@ -655,7 +656,7 @@ pub(super) fn guide_list(
             theme.var("--text"),
             inner_w,
         );
-        painter.galley(pos2(left_x, rect.top() + 5.), title_g, Color32::WHITE);
+        painter.galley(pos2(left_x, rect.top() + title_y), title_g, Color32::WHITE);
         let meta_g = theme::line(
             &painter,
             &meta,
@@ -663,7 +664,7 @@ pub(super) fn guide_list(
             theme.var("--text-3"),
             inner_w,
         );
-        painter.galley(pos2(left_x, rect.top() + 22.), meta_g, Color32::WHITE);
+        painter.galley(pos2(left_x, rect.top() + meta_y), meta_g, Color32::WHITE);
         if r.clicked() {
             picked = Some((section.id, section.folded));
         }

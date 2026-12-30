@@ -205,3 +205,10 @@ fn a_stand_in_host_receives_only_the_selected_revision_and_can_prepare_a_draft()
     );
     assert!(!refresh && chosen.is_empty());
 }
+
+#[test]
+fn guide_lines_leave_room_for_a_japanese_title() {
+    let (title, meta) = render::guide_offsets();
+    assert_eq!((title, meta), (7., 28.));
+    assert_eq!(crate::tokens::height::GUIDE_ROW - meta, 20.);
+}
