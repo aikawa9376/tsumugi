@@ -19,6 +19,7 @@ An Agent Workspace for people who live in Vim: drive any coding agent in its own
   | `docs/concept.md` | what this is and for whom |
   | `docs/adr/` | one decision and why it was made |
   | `docs/spec/` | the behaviour users and other components can rely on |
+  | `docs/design-system.md` | visual principles, tokens, spacing rhythm and component conventions |
   | Tests | the details that pin the behaviour down: rules, boundaries, tables |
   | Code | how it is done |
   | Commits | why a change was made |

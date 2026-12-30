@@ -50,6 +50,9 @@ mod terminal;
 #[cfg(test)]
 mod tests;
 pub mod theme;
+// The review, the bars and the tabs take theirs with the issues that restyle them.
+#[allow(dead_code)]
+mod tokens;
 mod viewers;
 mod work;
 mod working_mark;

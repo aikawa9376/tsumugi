@@ -1,0 +1,238 @@
+# Tsumugi Design System
+
+Visual principles, tokens, spacing rhythm, typography and component conventions shared across the PC desktop window (`crates/window-egui`) and the Android app (`android/`).
+
+Every UI change follows this document. When a better pattern replaces a rule here, update this file in the same change.
+
+---
+
+## 1. Principles
+
+1. **Quiet chrome, loud signals.** Strip decorative borders, beveled keycaps, nested card boxes and heavy filled pills so only state changes and actionable work draw the eye.
+2. **Preserve meaningful visual anchors.** Never remove bot portraits, entity kind icons or icon-first Details tabs in the name of minimalism. A quiet shell makes those small anchors scan instantaneously.
+3. **Never drop capabilities or Vim ergonomics.** Vim navigation, embedded Neovim, Project vs Repository boundaries and user custom keybindings are non-negotiable.
+4. **One semantic role per color.** Surfaces and UI chrome stay neutral. Chromatic colors are reserved strictly for the **6 status tones** and **6 entity kinds**.
+5. **Calm motion, zero idle cost.** Only `Working` indicators animate (breathing dot/ripple). `Attention` never pulses. Backgrounded windows, off-screen marks and zero-working states trigger **0 redraws** and **0 polling**.
+6. **No magic numbers.** Use named tokens (`crates/window-egui/src/tokens.rs` on PC; `Theme.kt` / `TsumugiSpacing` on Android) rather than scattering literal floats or `dp` values.
+
+---
+
+## 2. Color System
+
+### 2.1 Semantic Roles (PC & Android)
+
+- **6 Status Tones** (derived by `core`; clients only map tone to color):
+  - `Working` — blue (animated breathing dot when active & visible)
+  - `Attention` — amber (static, high contrast, never pulses)
+  - `Done` — green
+  - `Error` — red / rose
+  - `Dropped` — muted rose / mauve (distinct from `Idle`)
+  - `Idle` — muted neutral
+- **6 Entity Kinds** (applied **only** to icons and small `0.14`-alpha icon tiles, never to body text or card surfaces):
+  - `Project` (copper), `Repo` (green), `Session` (blue), `Bot` (violet), `Issue` (gold), `Port` (cyan).
+- **Dense list rule:** In Overview/Catch Up summaries, show non-zero counts as colored status chips; in dense lists, use status dot + text color rather than filled pills.
+
+### 2.2 PC Dynamic Palette (`crates/window-shared/src/themes.rs`)
+
+- Every PC color derives automatically from the user's Ghostty terminal palette (Dark or Light).
+- `crates/window-egui` must read colors exclusively via `theme.var("--...")` or `theme.tone(...)`. Hardcoded `Color32::from_rgb` / `from_black_alpha` literals are forbidden in UI code.
+- Key structural tokens: `--panel`, `--side`, `--ground`, `--raised`, `--select`, `--track`, `--divider`, `--line`, `--line-strong`, `--shadow`, `--accent`, `--text` .. `--text-4`, `--run`, `--wait`, `--done`, `--fail`, `--dropped`, `--coord`.
+
+### 2.3 Android Neutral Monochrome Palette (`Theme.kt`)
+
+Android uses an achromatic neutral theme so it harmonizes with any PC Ghostty theme and guarantees zero hue collision between UI chrome (`primary` / `primaryContainer`) and status tones (`Done` green / `Working` blue).
+
+| Material 3 Role | Light | Dark | Purpose |
+| --- | --- | --- | --- |
+| `primary` | `#181A1F` | `#E4E7EC` | Primary CTA, active filter chip, active tab underline (soft off-white on OLED dark) |
+| `onPrimary` | `#FFFFFF` | `#0E0F12` | Content on `primary` |
+| `primaryContainer` | `#E4E6EB` | `#23262E` | User chat bubbles, selected containers (completely separate from `Done` green) |
+| `onPrimaryContainer` | `#181A1F` | `#EAECEF` | Content on `primaryContainer` |
+| `secondary` / `onSecondary` | `#4A4E57` / `#FFFFFF` | `#B2B7C2` / `#14161A` | Secondary controls |
+| `secondaryContainer` / `onSecondaryContainer` | `#ECEEF2` / `#252830` | `#262932` / `#DCE0E8` | Auxiliary chips & hover/toggle fills |
+| `background` | `#F6F7F8` | `#0E0F12` | App ground |
+| `surface` | `#FFFFFF` | `#16171B` | Primary cards, panels and top/bottom bars |
+| `surfaceVariant` | `#ECEDF0` | `#22242B` | Inputs & subtle surfaces |
+| `surfaceContainerLowest` | `#FFFFFF` | `#0A0B0E` | Deep inset (code blocks, diff backgrounds) |
+| `surfaceContainerLow` | `#F9FAFB` | `#121317` | Nested sections & secondary bands |
+| `surfaceContainer` | `#F1F2F4` | `#191B20` | Standard sheets & containers |
+| `surfaceContainerHigh` | `#E8EAEE` | `#1F2127` | Elevated inputs, chips, swipe action backgrounds |
+| `surfaceContainerHighest` | `#DFE2E8` | `#282B33` | Pressed / highest elevation surfaces |
+| `onSurface` / `onSurfaceVariant` | `#15171C` / `#555A65` | `#EAECEF` / `#9599A3` | Primary body (~APCA Lc 85) / muted metadata (~Lc 48) |
+| `outline` / `outlineVariant` | `#7A808D` / `#D8DCE3` | `#6D727E` / `#2A2D35` | Focus rings / `1.dp` card borders & hairline dividers |
+| `error` / `errorContainer` | `#9E1F2E` / `#FADCE0` | `#F28B9B` / `#3D1A22` | Unified with `StatusTone.Error` |
+
+| Android `StatusColors` | Light Container / Content | Dark Container / Content |
+| --- | --- | --- |
+| `Working` | `#DCEAF8` / `#1B4F82` | `#1B2A3E` / `#719CD6` |
+| `Attention` | `#FBEBC4` / `#6E4600` | `#382C14` / `#DBC074` |
+| `Done` | `#D8EFE5` / `#14533C` | `#1C2F28` / `#81B29A` |
+| `Idle` | `#ECEDF0` / `#555A65` | `#1F2127` / `#9599A3` |
+| `Error` | `#FADCE0` / `#9E1F2E` | `#3D1A22` / `#F28B9B` |
+| `Dropped` | `#F0E2E7` / `#754558` | `#2E2228` / `#C48A9B` |
+
+Android home-screen widgets (`res/values/colors.xml`, `res/values-night/colors.xml`) mirror the same neutral surfaces (`#FFFFFF` / `#16171B`), buttons (`#E8EAEE` / `#23262E`) and status ink colors.
+
+---
+
+## 3. Typography & Numerals
+
+### 3.1 PC (`crates/window-egui/src/theme.rs`)
+
+- **Interface stack (strict fallback order):**
+  1. Bundled static `Inter 4.1` (`Inter-Regular.ttf`, `Inter-Bold.ttf`) for Latin, digits and punctuation.
+  2. System `Noto Sans CJK JP` (shared-file mmap via `fontdb`, prioritized before Korean; never bundle multi-megabyte CJK fonts into the binary).
+  3. System `Noto Sans` / `DejaVu Sans` → `Noto Sans Symbols` / `Symbols 2` → **Color Emoji strictly last** (preserves emoji rendering and Japanese glyph priority).
+- **Console / code fonts:** Keep existing monospace font discovery untouched.
+- **Scale:** `10.5 / 11 / 12 / 13 (base) / 14 / 16 (conversation body, max width 960px) / 20 (headings)`.
+- **Width measurement:** Always measure text/hints with actual egui `Galley` widths; never estimate with `chars().count() * N`.
+
+### 3.2 Android (`Theme.kt`)
+
+- System Roboto (Latin) + Noto Sans CJK JP (Japanese), SemiBold headings with negative letter spacing (`-0.9.sp` to `-0.25.sp`), `bodyMedium` line height `21.sp`.
+- **Tabular numerals (`fontFeatureSettings = "tnum"`):** Enabled across `labelLarge`, `labelMedium`, `labelSmall`, `bodySmall`, `bodyMedium` and all monospace code/diff/counter styles so percentages, line numbers, issue tags and elapsed clocks align vertically without jitter.
+
+---
+
+## 4. Spatial Scale, Heights & Vertical Rhythm
+
+Stacked elements must never collide (`0px` / `0dp` gaps between distinct rows, badges, headings or cards are bugs).
+
+### 4.1 PC Scale (`px` — `crates/window-egui/src/tokens.rs`)
+
+- **Spacing:** `XS=2`, `SM=4`, `MD=6`, `BASE=8`, `LG=12`, `XL=16`, `XXL=24`.
+- **Corner radii:** `SM=4` (avatars, micro badges, diff frames), `MD=6` (selection fills, inline cards, inputs), `LG=10` (dialogs, settings groups, outer window). Never use `5`.
+- **Chrome heights:** Header `34`, Tab strips (Sidebar / Center / Details) `34`, Status bar `26`, Split `.win-bar` `32`, Settings Linux title strip `30`.
+- **List & row heights:**
+  - Sidebar 1-line `LINE = 30` (inner fill `shrink2(0., 1.)` -> `2px` separation), 2-line `CARD = 58` (inner fill `52` -> `6px` gap, CJK-safe line pitch), `ENV_HEADING = 28` (+`8px` top gap).
+  - Details `ScrollArea` default `item_spacing.y = 4`, `fact = 24`, `state_badge = 22`, `section` top `12` / bottom `6`, `head = 28` + bottom `6`, `gauge = 48` (label-to-bar `5`, note bottom `5`), `readiness = 26`, `host_processes = 22/24`, `log = 52`.
+  - Conversation `RunHeader` / `ItemHeader = 30` (gap `6`), `Queued = 24` (gap `4`), Question option label-to-about `4` / padding `10`, Markdown heading `+14` top / code block `10` inner padding & `12` bottom gap / list item `6`.
+  - Review `guide_list = 48` (CJK-safe 2 lines), `file_list = 28` (gap `2`), `plain_line` / `LINE_H = 22`, `FOLD_H = 26`, `FILE_H = 32` (+`8` top between files), comment card outer `8` / header-to-body `6`.
+
+### 4.2 Android Scale (`dp` — `TsumugiSpacing`)
+
+- **Spacing:** `xs = 4.dp`, `sm = 6.dp`, `md = 8.dp`, `lg = 12.dp`, `xl = 16.dp`, `xxl = 20.dp`.
+- **Touch targets vs visual density:**
+  - Standalone controls (drawer, details, `+`, `✕`, `PageToggle`, `Ports`, send/pause) must provide **≥ `48.dp`** hit targets (via `minimumInteractiveComponentSize` or transparent padding when the visual glyph is `32–40.dp`).
+  - Dense scannable rows (such as `ReviewDiff` code lines) keep compact visual height (`25–26.dp` via `vertical = 4.dp`) to preserve screen density while keeping taps accurate.
+- **Vertical rhythm baselines:**
+  - `SessionCard`: `padding(14.dp)`, title column `spacedBy(6.dp)`, list `spacedBy(10.dp)`.
+  - `Conversation`: turn boundary `16.dp`, intra-turn `10.dp`, `WorkRun` `spacedBy(6.dp)` with `min = 44.dp` rows + `6.dp` expanded body top padding, `TurnErrorCard` `spacedBy(8.dp)`, `QueuedMessages` `spacedBy(6.dp)`, `Markdown` heading `16.dp` top / paragraph `10.dp` / list `6.dp` / code `12.dp`.
+  - `Review`: `ReviewDiff` comment container `padding(vertical = 6.dp)` + `spacedBy(6.dp)`, `HunkBlock` `8.dp`, mode tabs `vertical = 6.dp`, file list `spacedBy(6.dp)`.
+  - `Overview` / `CatchUp` / `Questions` / `Issues`: inner multi-line rows `spacedBy(4.dp)` (never `0.dp`), `LimitBar` groups `10.dp`, project dividers `14.dp` top.
+  - Home widget: title-to-project `2dp`, header bottom `6dp`, reply list `marginVertical 8dp`, reply blocks `paddingVertical 4dp`, buttons `44dp`.
+
+---
+
+## 5. Component & Layout Conventions
+
+### 5.1 Bot Portrait Sizes (Immutable)
+
+Bot portraits never alter surrounding row height. Fix layout overlaps by adjusting layout spacing/columns, never by shrinking the portrait.
+
+| Slot | PC (`bot_picture.rs`) | Android (`BotPictureIcon.kt`) |
+| --- | --- | --- |
+| Tab / Inline | `18 px` | `24 dp` |
+| Sidebar Row / Title | `20 px` | `28 dp` |
+| Details / List Card | `28 px` | `36 dp` |
+| Hero / Preview | `48 px` | `44 dp` |
+
+### 5.2 PC Frameless Chrome (`crates/window-egui`)
+
+- **Panes & focus (`shell.rs`):** 3-pane edge-to-edge frameless layout separated solely by `1px --divider`. Do **not** draw a full-perimeter focus rectangle; indicate focus solely with a **`1.5px` `--accent` (alpha `0.7`) top hairline** on the focused pane.
+- **Underline tabs everywhere:** `Tree | Agents`, Center tabs and Details tabs all use `34px` flat underline switches (`1.5px` active underline, `1px --divider` bottom edge) — no boxed segmented controls or heavy tab pills. Separate conversation tabs and tool tabs by `18px`. Keep Details tabs icon-only when inactive and icon + label when active.
+- **Sidebar rows:** No box borders around rows; selected row uses flat `--select` (or `--raised` when unfocused) starting to the right of the vertical depth guide, with **no left blue bar**. Tree counts have transparent backgrounds. Separate `"Waiting on you"` with `1px --divider`.
+- **Conversation & prompt:** User turns use a **`2.5px --line-strong` left vertical bar** + `16px` indent (no bubble box). The prompt dock sits **flush at the bottom** under `1px --divider` with an inline footer.
+- **Header & status bar:** Top header `34px` with quiet waiting indicator (`bell` + `--wait` text, no filled pill). Bottom status bar `26px` with bold colored monospace mode text (no pill) and flat monospace key hints (no beveled keycap boxes).
+- **Settings:** Group related settings rows inside `--panel` cards (`1px --line`, `10px` radius) divided internally by `1px --divider`.
+
+### 5.3 Android Surfaces & Navigation (`android/`)
+
+- **Card surfaces:** Primary cards (`SessionCard`, `Overview Panel`, `IssueRow`, `TimelineCard`, Guided Review chapters) use `surface` + `1.dp outlineVariant`. Reserve `surfaceContainerLow` for nested insets and secondary bands.
+- **Hierarchy without indentation collapse:** Expand child workers at full card width with a left gutter rail (max 2 levels, never a nested tree).
+- **Navigation icons:** Left top bar (`TsumugiBar`) shows `ic_menu_2` to open the drawer; session detail top-right shows `ic_info_circle` (never `ic_menu_2`).
+- **Overlays & icons:** Use `ModalBottomSheet` (`skipPartiallyExpanded = true`) for multi-item pickers (including `BotChooser`), `TopAppBar` + left back arrow for fullscreen overlays, and `WorkspaceIcon(R.drawable.ic_chevron_down)` for all expand/collapse indicators (never raw Unicode `"▾"`/`"▸"`).
+- **Swipe actions:** Render a `MaterialTheme.shapes.medium` container in `surfaceContainerHigh` + icon + `HapticFeedbackType.LongPress` on threshold cross, animated only during active drag.
+- **Language consistency:** Keep all UI chrome strings in English across all screens (never mix hardcoded Japanese into isolated screens).
+
+---
+
+## 6. Anti-Patterns (Reject in Review)
+
+- `0px` / `0dp` gaps where badges, headings, comments or stacked rows visually touch.
+- Hardcoded RGB/alpha colors in `crates/window-egui` instead of `theme.var` / `theme.tone`.
+- Assigning `primary` / `primaryContainer` to green or blue on Android where it collides with `Done` or `Working`.
+- Beveled 3D keycap boxes in the persistent PC status bar or full-pane purple focus rectangles.
+- Box-in-box borders around sidebar rows, underline tabs or flat filter bars.
+- Shrinking bot portraits to work around text overlap.
+- Standalone Android controls smaller than `48.dp` touch target.
+- Raw Unicode triangles (`▾`/`▸`) instead of vector chevrons, or `chars().count() * N` text width guesses.
+- Numeric counters, percentages, line numbers or clocks without `tnum`.
+- Continuous repaints or polling when unfocused, off-screen or zero sessions are working.
+
+---
+
+## 7. Minimal Code Token Modules
+
+### PC (`crates/window-egui/src/tokens.rs`)
+
+```rust
+pub mod space {
+    pub const XS: f32 = 2.;
+    pub const SM: f32 = 4.;
+    pub const MD: f32 = 6.;
+    pub const BASE: f32 = 8.;
+    pub const LG: f32 = 12.;
+    pub const XL: f32 = 16.;
+    pub const XXL: f32 = 24.;
+}
+pub mod radius {
+    pub const SM: f32 = 4.;
+    pub const MD: f32 = 6.;
+    pub const LG: f32 = 10.;
+}
+pub mod height {
+    pub const HEADER: f32 = 34.;
+    pub const TAB_BAR: f32 = 34.;
+    pub const STATUS_BAR: f32 = 26.;
+    pub const WIN_BAR: f32 = 32.;
+    pub const LINE: f32 = 30.;
+    pub const CARD: f32 = 58.;
+    pub const ENV_HEADING: f32 = 28.;
+    pub const FACT: f32 = 24.;
+    pub const GAUGE: f32 = 48.;
+    pub const GUIDE_ROW: f32 = 48.;
+    pub const FILE_ROW: f32 = 28.;
+    pub const DIFF_LINE: f32 = 22.;
+}
+```
+
+### Android (`TsumugiSpacing` in `Theme.kt`)
+
+```kotlin
+internal object TsumugiSpacing {
+    val xs = 4.dp
+    val sm = 6.dp
+    val md = 8.dp
+    val lg = 12.dp
+    val xl = 16.dp
+    val xxl = 20.dp
+    val touchTarget = 48.dp
+}
+```
+
+---
+
+## 8. Markdown Rendering (PC & Android)
+
+Every full Markdown surface on **both** PC (`crates/window-egui`: `.md` files, Notebook, Details, Issues, GitHub threads and Conversations) and Android (`MarkdownText`: Conversations, Issues, Reports, Ended and Catch Up) uses the same tiered palette and component styling. Short plain preview snippets in Android `Sessions` list cards are excluded. All PC colors derive exclusively from existing `window-shared/src/themes.rs` tokens; Android maps the same semantic roles via `KindColors`, `StatusColors` and `ConversationColors` on its neutral monochrome surfaces.
+
+- **Headings (H1–H4) & Inline Emphasis (Full Tiered Hues Everywhere):**
+  - **H1** `--accent` / Android blue working ink + `1px` bottom divider (`size * 1.50` Bold, top `size * 1.4`), **H2** `--hue-port` / `Kind.Port` + `1px` bottom divider (`size * 1.28` Bold, top `size * 1.25`), **H3** `--hue-repo` / `Kind.Repo` (`size * 1.12` Bold, top `size * 1.0`), **H4** `--hue-project` / `Kind.Project` (`size * 1.00` Bold, top `size * 1.0`), H5/H6 `--text-2` / `onSurfaceVariant`.
+  - **Links:** `--accent` on PC; blue link ink (`StatusColors.working.content`) on Android neutral surfaces so links stand out clearly against monochrome chrome.
+  - **Bold** stays `--text` / `onSurface` (uncolored); **Italic** uses italic rendering (`TextFormat::italics = true` / `FontStyle.Italic`); **Strikethrough** uses `--text-3` / `onSurfaceVariant` with a `1px` strike line.
+- **Inline Code:** `--hue-project` / `Kind.Project` text (links keep link blue) on `--raised` / `surfaceContainerHigh` fill with `1px` subtle hairline (`--line` alpha `0.65` / `outlineVariant`), `4px`/`4.dp` radius and `4px`/`4.dp` horizontal padding.
+- **Code Blocks & Syntax Highlighting:** Share the zero-dependency tokenizer (`TokenKind`) across PC and Android: `Keyword` → `--coord`, `Type` → `--hue-issue`, `String` → `--done`, `Number` → `--usage-cpu`, `Comment` → `--text-3` italic, `Plain` → `--text`, `Added`/`Removed` → `--done`/`--fail` with `--done-tint`/`--fail-tint` line fill (Android uses matching `ConversationColors`). Frame uses `--ground` / `surfaceContainerLowest` body + `1px` divider border + `6px`/`8.dp` radius, topped by a `26px` (`32.dp` on Android) `--raised` / `surfaceContainerHigh` header strip (language label left; persistent `Copy` button right that shows `--done` `Copied` for `1.5s`).
+- **GitHub Alerts & Blockquotes:** Map `NOTE` (`--run` / `--run-tint-soft` / `InfoCircle`), `TIP` (`--done` / `0.08` tint / `Check`), `IMPORTANT` (`--coord` / `0.08` tint / `MessageQuestion`), `WARNING` (`--wait` / `--wait-tint-soft` / `AlertTriangle`), `CAUTION` (`--fail` / `0.08` tint / `AlertTriangle`) to borderless tinted cards with a `3px`/`3.dp` left accent bar and header icon. Plain `>` quotes stay unfilled with a `3px`/`3.dp` neutral bar and muted text.
+- **Tables, Rules, Tasks & Frontmatter:** Tables use `1px` outer border, horizontal `1px` row dividers, `--raised` / `surfaceContainerHigh` bold header with stronger bottom rule, subtle even-row striping (`--surface-faint` / `surfaceContainerLow`), generous cell padding (`12×7px` PC) and `28px` min row height. Horizontal rules use `1px` hairline with `12px`/`12.dp` vertical margins. Completed task checkboxes fill with `--done` and strike through muted text. Leading YAML frontmatter renders as a compact key-value properties card with tag chips **only in `.md` files** (never applied to Issue/Conversation bodies).
+

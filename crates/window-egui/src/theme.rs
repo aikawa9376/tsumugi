@@ -17,7 +17,7 @@ pub struct Theme {
     pub palette: Palette,
     pub accent: Color32,
     pub quiet: Color32,
-    tones: [Color32; 5],
+    tones: [Color32; 6],
     vars: HashMap<&'static str, Color32>,
 }
 
@@ -95,7 +95,8 @@ impl Theme {
             Attention => 1,
             Error => 2,
             Done => 3,
-            Idle | Dropped => 4,
+            Idle => 4,
+            Dropped => 5,
         }]
     }
     /// The old window's colour of that name, so both windows look the same.
@@ -147,6 +148,7 @@ impl Theme {
                 color(palette.ansi[1]),
                 color(palette.ansi[2]),
                 color(c.quiet),
+                var("--dropped"),
             ],
             vars,
         }
@@ -162,7 +164,15 @@ fn mapped(db: &mut Database, id: fontdb::ID) -> Option<egui::FontData> {
     Some(egui::FontData::from_blob(data, index))
 }
 
+// egui reads no WOFF2 and picks no weight out of a variable font.
+const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+const INTER_BOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-Bold.ttf");
+
 pub fn fonts(ctx: &egui::Context) {
+    ctx.set_fonts(definitions());
+}
+
+fn definitions() -> egui::FontDefinitions {
     let mut db = Database::new();
     db.load_system_fonts();
     EMOJI.get_or_init(|| {
@@ -207,7 +217,6 @@ pub fn fonts(ctx: &egui::Context) {
         Family::Name("IPAexGothic"),
         Family::Name("Yu Gothic"),
     ];
-    install("Japanese", &japanese, FontFamily::Proportional);
     install(
         "Code",
         &[
@@ -219,15 +228,26 @@ pub fn fonts(ctx: &egui::Context) {
         ],
         FontFamily::Monospace,
     );
+    // Each goes before those already there: Inter, Japanese, then the rest.
     let families = [
-        Family::SansSerif,
         Family::Name("Noto Sans"),
         Family::Name("DejaVu Sans"),
+        Family::SansSerif,
     ];
-    install("Interface", &families, FontFamily::Proportional);
     let bold = FontFamily::Name("Bold".into());
-    install("Bold Japanese", &japanese, bold.clone());
+    install("Interface", &families, FontFamily::Proportional);
+    install("Japanese", &japanese, FontFamily::Proportional);
     install("Bold", &families, bold.clone());
+    install("Bold Japanese", &japanese, bold.clone());
+    for (name, data, family) in [
+        ("Inter", INTER, FontFamily::Proportional),
+        ("Bold Inter", INTER_BOLD, bold.clone()),
+    ] {
+        let data = egui::FontData::from_static(data);
+        fonts.font_data.insert(name.into(), data.into());
+        let list = fonts.families.entry(family).or_default();
+        list.insert(0, name.into());
+    }
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     fonts.families.entry(bold).or_default().extend(fallback);
     if fonts.font_data.contains_key("Japanese") {
@@ -259,7 +279,7 @@ pub fn fonts(ctx: &egui::Context) {
             list.push(name.into());
         }
     }
-    ctx.set_fonts(fonts);
+    fonts
 }
 
 /// Adds a field that stands in a selected row, its selected text in a colour
@@ -389,6 +409,33 @@ mod tests {
         for name in names {
             assert!(theme.vars.contains_key(name), "{name}");
         }
+    }
+
+    #[test]
+    fn latin_is_drawn_in_inter_and_colour_emoji_come_last() {
+        let fonts = definitions();
+        for (family, first) in [
+            (FontFamily::Proportional, "Inter"),
+            (FontFamily::Name("Bold".into()), "Bold Inter"),
+        ] {
+            let list = &fonts.families[&family];
+            assert_eq!(list[0], first);
+            let at = |name: &str| list.iter().position(|n| n == name);
+            // Which of the system's fonts are there depends on the machine.
+            if let (Some(japanese), Some(other)) = (at("Japanese"), at("Interface")) {
+                assert!(japanese < other);
+            }
+            if let Some(emoji) = at("Emoji") {
+                assert!(list[emoji..].iter().all(|n| n.starts_with("Emoji")));
+            }
+        }
+    }
+
+    #[test]
+    fn work_that_was_dropped_looks_unlike_idle_work() {
+        use tsumugi_core::standing::Tone;
+        let theme = Theme::apply(&egui::Context::default(), &Palette::default());
+        assert_ne!(theme.tone(Tone::Dropped), theme.tone(Tone::Idle));
     }
 
     #[test]

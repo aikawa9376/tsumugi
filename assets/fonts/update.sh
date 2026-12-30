@@ -19,6 +19,11 @@ curl -fsSL "https://registry.npmjs.org/@fontsource-variable/inter/-/inter-$inter
     tar -C "$work" -xz package/files/inter-latin-wght-normal.woff2 package/LICENSE
 cp "$work/package/files/inter-latin-wght-normal.woff2" "$here/Inter.woff2"
 cp "$work/package/LICENSE" "$here/Inter-OFL.txt"
+# egui reads no WOFF2 and picks no weight out of a variable font.
+static=4.1
+curl -fsSL -o "$work/inter.zip" \
+    "https://github.com/rsms/inter/releases/download/v$static/Inter-$static.zip"
+unzip -q -o -j "$work/inter.zip" extras/ttf/Inter-Regular.ttf extras/ttf/Inter-Bold.ttf -d "$here"
 if [[ ${1:-} == --ui-only ]]; then exit 0; fi
 
 tag=${1:-$(curl -fsSL https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest |
@@ -27,7 +32,7 @@ curl -fsSL -o "$work/font.tar.xz" \
     "https://github.com/ryanoasis/nerd-fonts/releases/download/$tag/JetBrainsMono.tar.xz"
 tar -C "$work" -xf "$work/font.tar.xz"
 
-rm -f "$here"/*.ttf "$here"/JetBrains*.woff2
+rm -f "$here"/JetBrains*
 for style in Regular Bold Italic BoldItalic; do
     uvx --from fonttools --with brotli fonttools ttLib.woff2 compress \
         -o "$here/JetBrainsMonoNerdFontMono-$style.woff2" \
