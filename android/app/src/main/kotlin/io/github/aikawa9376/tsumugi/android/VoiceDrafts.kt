@@ -20,7 +20,7 @@ internal sealed interface VoiceNote {
     data class Kept(override val heard: String, val why: String) : VoiceNote
 
     /** [corrected] is the whole draft with them corrected. */
-    data class Corrected(override val heard: String, val corrected: String) : VoiceNote
+    data class Corrected(override val heard: String, val corrected: String, val why: String? = null) : VoiceNote
 
     /** Whether it still speaks of a draft that holds [text]. */
     fun of(text: String): Boolean = text == heard || (this is Corrected && text == corrected)
@@ -46,37 +46,46 @@ internal class VoiceDrafts(
     fun note(session: SessionKey): VoiceNote? =
         notes[session]?.takeIf { it.of(fields[session].text.toString()) }
 
-    /** Put the stretches [heard] in the draft, and have them corrected when [refine]. */
-    fun take(session: SessionKey, heard: List<String>, refine: Boolean) {
-        if (heard.isEmpty()) return
-        fields.edit(session) { before ->
-            val text = heard.fold(before, ::joinSpoken)
-            if (refine) correct(session, before, heard, text) else notes.remove(session)
-            text
-        }
-    }
+    fun start(session: SessionKey) = refiner(session, fields[session].text.toString())
 
-    private fun correct(session: SessionKey, before: String, heard: List<String>, text: String) {
-        val asked = VoiceNote.Correcting(text)
-        notes[session] = asked
-        scope.launch {
-            val outcome = correct(session, heard.joinToString("\n"), before)
-            // A later dictation has a note of its own.
-            if (notes[session] !== asked) return@launch
-            when (outcome) {
-                is VoiceInputOutcome.Kept -> notes[session] = VoiceNote.Kept(text, outcome.why)
-                is VoiceInputOutcome.Refined -> fields.edit(session) { now ->
-                    if (notes[session] !== asked) return@edit now
-                    val corrected = joinSpoken(before, outcome.text)
-                    if (now != text || corrected == text || locked(session)) {
+    private fun refiner(session: SessionKey, before: String) =
+        LiveVoiceRefiner(scope, before) { raw, existing -> correct(session, raw, existing) }
+
+    fun take(session: SessionKey, heard: List<String>, refine: Boolean, live: LiveVoiceRefiner? = null) {
+        if (!refine || heard.isEmpty()) live?.cancel() else live?.seal()
+        if (heard.isEmpty()) return
+        var before = ""
+        fields.edit(session) { draft ->
+            before = draft
+            notes.remove(session)
+            heard.fold(draft, ::joinSpoken)
+        }
+        if (!refine) return
+        // Queue behind the insertion even during IME conversion. An already finished result
+        // can return synchronously, so the field must hold the original before we ask.
+        fields.edit(session) { text ->
+            val asked = VoiceNote.Correcting(text)
+            notes[session] = asked
+            scope.launch {
+                val result = (live ?: refiner(session, before)).finish(heard)
+                if (notes[session] !== asked) return@launch
+                fields.edit(session) replace@{ now ->
+                    if (notes[session] !== asked) return@replace now
+                    val corrected = joinSpoken(before, result.text)
+                    if (now != text || locked(session)) {
                         notes.remove(session)
                         now
+                    } else if (corrected == text) {
+                        if (result.why == null) notes.remove(session)
+                        else notes[session] = VoiceNote.Kept(text, result.why)
+                        now
                     } else {
-                        notes[session] = VoiceNote.Corrected(text, corrected)
+                        notes[session] = VoiceNote.Corrected(text, corrected, result.why)
                         corrected
                     }
                 }
             }
+            text
         }
     }
 

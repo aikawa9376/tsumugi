@@ -54,6 +54,7 @@ internal class Dictation(
     private val after: (Long, () -> Unit) -> () -> Unit,
     /** Whether what was heard so far ends the dictation, as Done does. */
     private val isLast: (List<String>) -> Boolean = { false },
+    val live: LiveVoiceRefiner? = null,
     private val onEnd: (List<String>, Boolean) -> Unit,
 ) {
     var phase by mutableStateOf(DictationPhase.Paused)
@@ -116,10 +117,12 @@ internal class Dictation(
             lastHeard = clock()
         }
         keepPartial()
+        val last = phase != DictationPhase.Finishing && !words.isNullOrBlank() && isLast(segments)
+        if (!last && phase == DictationPhase.Listening) live?.settle(segments)
         when {
             phase == DictationPhase.Finishing -> end(refine = true)
             // Off the recognizer's own call, as its next start is.
-            !words.isNullOrBlank() && isLast(segments) -> later(0) {
+            last -> later(0) {
                 stopClock()
                 end(refine = true)
             }
@@ -203,6 +206,7 @@ internal class Dictation(
         if (running) engine.cancel()
         running = false
         keepPartial()
+        live?.settle(segments)
         stopClock()
         phase = DictationPhase.Paused
         note = why
@@ -213,6 +217,7 @@ internal class Dictation(
         running = false
         keepPartial()
         phase = DictationPhase.Over
+        if (refine) live?.seal() else live?.cancel()
         onEnd(segments, refine)
     }
 
