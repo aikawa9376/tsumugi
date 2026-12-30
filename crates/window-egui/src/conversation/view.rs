@@ -941,6 +941,8 @@ impl View {
                     2.
                 } else if matches!(style, Style::Label) {
                     4.
+                } else if table.is_some_and(|(_, last)| last) {
+                    after + 9.
                 } else {
                     after
                 };
@@ -1340,9 +1342,10 @@ impl View {
             self.cache.retain(|k, _| (self.top..i).contains(k));
             break;
         }
-        let painter = ui
-            .painter()
-            .with_clip_rect(bounds.intersect(ui.clip_rect()));
+        // Icons and buttons of a message half scrolled away stay inside too.
+        let outside = ui.clip_rect();
+        ui.set_clip_rect(bounds.intersect(outside));
+        let painter = ui.painter().clone();
         painter.rect_filled(
             Rect::from_min_size(
                 track.min + vec2(3., travel * self.fraction(n)),
@@ -2455,6 +2458,7 @@ impl View {
             }
             y += l.height;
         }
+        ui.set_clip_rect(outside);
         if let Some(which) = toggle {
             match which {
                 Toggle::Run(i) => {

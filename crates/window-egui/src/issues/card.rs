@@ -2,7 +2,7 @@
 //! it.
 use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{RichText, Ui, UiBuilder};
 use tsumugi_core::{
     content::Area,
     details::{Fact, issue_facts},
@@ -243,10 +243,13 @@ fn known(draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) -> Vec<Fact> 
 fn row(ui: &mut Ui, draw: &Draw<'_>, fact: &Fact) {
     use crate::details::rows;
     let (label, value, note) = (fact.label, &fact.value, fact.note.as_deref());
-    match fact.tone {
+    // A fact stands a step in from the panel's edge, where the title already is.
+    let mut room = ui.available_rect_before_wrap();
+    room.min.x -= crate::tokens::space::BASE;
+    ui.scope_builder(UiBuilder::new().max_rect(room), |ui| match fact.tone {
         Some(tone) => _ = rows::fact_badge(ui, draw, label, value, tone, note, false),
         None => rows::fact_with_note(ui, draw, label, value, note),
-    }
+    });
 }
 
 fn pulls(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {

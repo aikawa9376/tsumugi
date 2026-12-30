@@ -590,7 +590,14 @@ impl Row {
                 .left()
                 - 8.;
         }
-        if wide && let Some(since) = self.since {
+        // How long it works gives way to the name.
+        let beside =
+            if self.drafted { 20. } else { 0. } + if self.chips.is_empty() { 0. } else { 20. };
+        let roomy = right - x - beside > 100.;
+        if wide
+            && roomy
+            && let Some(since) = self.since
+        {
             let now = tsumugi_model::time::now_ms();
             let elapsed = tsumugi_model::work_elapsed(since, now);
             ui.ctx()
