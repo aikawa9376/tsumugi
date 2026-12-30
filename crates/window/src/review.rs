@@ -524,19 +524,6 @@ fn line_class(kind: DiffKind, cursor: bool, marked: bool, commented: bool) -> St
     class
 }
 
-/// How the lines of `anchor` are said.
-fn said(anchor: &notes::Anchor) -> String {
-    let side = match anchor.side {
-        notes::Side::Old => "before",
-        notes::Side::New => "after",
-    };
-    if anchor.start == anchor.end {
-        format!("{side}, line {}", anchor.start)
-    } else {
-        format!("{side}, lines {}-{}", anchor.start, anchor.end)
-    }
-}
-
 /// The lines a row draws.
 fn row_lines(row: Row) -> Vec<usize> {
     match row {
@@ -621,7 +608,7 @@ fn Thread(judged: Judged, at: bool, outdated: bool) -> Element {
         div { class: "rv-head",
             if let Some(url) = &comment.github { span { class: "rv-badge rv-author", title: "A review thread of the pull request on GitHub, {url}: T takes it into your review", "GitHub" } }
             else if let Some(author) = &comment.author { span { class: "rv-badge rv-author", title: "A note the session's agent left", "note · {author}" } }
-            span { class: "rv-range", "{said(&comment.anchor)}" }
+            span { class: "rv-range", "{tsumugi_core::review::said(&comment.anchor)}" }
             if outdated { span { class: "rv-badge", title: "The lines changed since it was written; it is not moved to others", "outdated" } }
             if comment.resolved { span { class: "rv-badge", "resolved" } }
             else if comment.sent { span { class: "rv-badge", "sent" } }
@@ -1064,7 +1051,7 @@ pub(crate) fn ReviewRows(
                     div { class: "rv-composer",
                         span { class: "rv-label",
                             match target {
-                                Target::Add { anchor , .. } => format!("Comment, {}", said(anchor)),
+                                Target::Add { anchor , .. } => format!("Comment, {}", tsumugi_core::review::said(anchor)),
                                 Target::Edit { .. } => "Edit the comment".to_string(),
                             }
                         }
@@ -1198,7 +1185,10 @@ mod tests {
             start,
             end,
         };
-        assert_eq!(said(&anchor(3, 3)), "before, line 3");
-        assert_eq!(said(&anchor(3, 5)), "before, lines 3-5");
+        assert_eq!(tsumugi_core::review::said(&anchor(3, 3)), "before, line 3");
+        assert_eq!(
+            tsumugi_core::review::said(&anchor(3, 5)),
+            "before, lines 3-5"
+        );
     }
 }

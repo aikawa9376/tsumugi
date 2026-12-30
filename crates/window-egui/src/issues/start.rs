@@ -39,17 +39,19 @@ impl Picks {
             if let Some(project) = project {
                 parts::bot(ui, draw, editing, env, project, &mut self.bot);
             }
-            let role = if project.is_some() { "Leader" } else { "Issue" };
-            parts::note(ui, theme, &format!("{role}: agent, model, effort"));
-            parts::launch(ui, draw, editing, env, role, &mut self.launch);
             if project.is_some() {
-                parts::note(ui, theme, "Worker: agent, model, effort");
-                parts::launch(ui, draw, editing, env, "Worker", &mut self.worker);
+                let roles = [("Leader", &mut self.launch), ("Worker", &mut self.worker)];
+                parts::launches(ui, draw, editing, env, roles);
+            } else {
+                parts::launches(ui, draw, editing, env, [("Issue", &mut self.launch)]);
             }
         });
         let retry = issue.state != LocalIssueState::Open;
         let label = if retry { "Retry" } else { "▸ Start" };
-        if parts::button(ui, theme, parts::Weight::Primary, label, free) {
+        let start = parts::to_right(ui, "start", |ui| {
+            parts::button(ui, theme, parts::Weight::Primary, label, free)
+        });
+        if start {
             let default = default_profile(draw, env);
             let ask = Ask::StartLocalIssueAs {
                 id: issue.id.clone(),

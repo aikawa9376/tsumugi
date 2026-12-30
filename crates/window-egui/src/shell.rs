@@ -67,8 +67,26 @@ impl App {
         }
         let center = ui.available_rect_before_wrap();
         self.tabs.show(ui, &mut draw, &mut self.router);
+        // A press anywhere in a side panel gives it the keys, as on its rows.
+        let focus = draw.state.view.content.focus;
+        let pressed = ui.input(|i| {
+            let at = i.pointer.interact_pos().filter(|_| i.pointer.any_pressed());
+            at.filter(|at| whole.contains(*at))
+        });
+        if let Some(at) = pressed.filter(|at| ui.ctx().layer_id_at(*at) == Some(ui.layer_id())) {
+            let area = if at.x < center.left() {
+                Some(Area::Sidebar)
+            } else if at.x > center.right() {
+                Some(Area::Details)
+            } else {
+                None
+            };
+            if let Some(area) = area.filter(|area| *area != focus) {
+                draw.out.push(Msg::Focus(area));
+            }
+        }
         // A thin line around the panel that has the keys.
-        let keys = match draw.state.view.content.focus {
+        let keys = match focus {
             Area::Sidebar => whole.with_max_x(center.left()),
             Area::Details => whole.with_min_x(center.right()),
             _ => center,

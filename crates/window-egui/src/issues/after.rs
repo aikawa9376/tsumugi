@@ -62,7 +62,7 @@ impl After {
         let theme = draw.theme;
         let can_edit = predecessors::can_edit(&draw.state.view.hosts, listed.env);
         ui.horizontal(|ui| {
-            parts::section(ui, theme, "Dependencies");
+            ui.label(eframe::egui::RichText::new("Dependencies").font(crate::theme::bold(12.)));
             if !can_edit {
                 parts::note(
                     ui,
@@ -70,7 +70,11 @@ impl After {
                     "The work machine needs an update to edit what an issue follows",
                 );
             } else if self.edit.is_none()
-                && parts::button(ui, theme, parts::Weight::Plain, "Edit dependencies", true)
+                && parts::to_right(ui, "edit", |ui| {
+                    let edit = parts::compact(ui, theme, "Edit", true);
+                    crate::a11y::button(&edit, "Edit dependencies");
+                    edit.clicked()
+                })
             {
                 self.edit = Some(Editing {
                     draft: Draft::of(issue),

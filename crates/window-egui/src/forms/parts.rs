@@ -106,11 +106,34 @@ impl<'a> Sheet<'a> {
                     .auto_shrink([false, true])
                     .show(ui, |ui| body(ui, draw));
                 ui.add_space(6.);
-                ui.horizontal(|ui| foot(ui, draw));
+                to_right(ui, "foot", |ui| foot(ui, draw));
             });
         crate::a11y::dialog(&shown.response, self.title);
         closed || shown.should_close()
     }
+}
+
+/// A line that ends at the right edge. How wide it is is known from the
+/// frame before, so that it is drawn, read and wrapped in its own order.
+pub fn to_right<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.make_persistent_id(("to-right", id));
+    let known: Option<f32> = ui.data(|d| d.get_temp(id));
+    ui.horizontal_wrapped(|ui| {
+        let room = ui.available_width();
+        let gap = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space((room - known.unwrap_or(room)).max(0.));
+        ui.spacing_mut().item_spacing.x = gap;
+        let start = ui.cursor().left();
+        let inner = add(ui);
+        let width = (ui.min_rect().right() - start).max(0.).ceil();
+        if known != Some(width) {
+            ui.data_mut(|d| d.insert_temp(id, width));
+            ui.ctx().request_repaint();
+        }
+        inner
+    })
+    .inner
 }
 
 /// The heading of what follows in a sheet or page.
@@ -351,7 +374,8 @@ pub fn select<T: PartialEq + Clone>(
     select_wide(ui, theme, editing, id, value, options, 220.)
 }
 
-fn select_wide<T: PartialEq + Clone>(
+/// As [`select`], `width` wide.
+pub fn select_wide<T: PartialEq + Clone>(
     ui: &mut Ui,
     theme: &Theme,
     editing: &mut bool,
@@ -640,6 +664,40 @@ impl Pending {
     }
 }
 
+/// What each of `roles` starts with, a column for each under its name.
+pub fn launches<const N: usize>(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    editing: &mut bool,
+    env: &EnvironmentId,
+    roles: [(&str, &mut TryAs); N],
+) {
+    ui.add_space(4.);
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 24.;
+        ui.columns(N, |columns| {
+            for (ui, (role, pick)) in columns.iter_mut().zip(roles) {
+                ui.spacing_mut().item_spacing = vec2(8., 8.);
+                ui.label(RichText::new(role).font(theme::bold(12.)));
+                picks(ui, draw, editing, env, role, pick, true);
+            }
+        });
+    });
+}
+
+/// A field under a short name at its left, `width` wide with it.
+fn labelled(ui: &mut Ui, theme: &Theme, label: &str, add: impl FnOnce(&mut Ui, f32)) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(44., 32.), Sense::hover());
+        let font = egui::FontId::proportional(12.);
+        let ink = theme.var("--text-2");
+        let (at, align) = (rect.left_center(), egui::Align2::LEFT_CENTER);
+        ui.painter().text(at, align, label, font, ink);
+        let width = ui.available_width();
+        add(ui, width);
+    });
+}
+
 /// The profile, model and effort something starts with, each its default
 /// when none is chosen.
 pub fn launch(
@@ -649,6 +707,18 @@ pub fn launch(
     env: &EnvironmentId,
     role: &str,
     pick: &mut TryAs,
+) -> bool {
+    picks(ui, draw, editing, env, role, pick, false)
+}
+
+fn picks(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    editing: &mut bool,
+    env: &EnvironmentId,
+    role: &str,
+    pick: &mut TryAs,
+    column: bool,
 ) -> bool {
     use tsumugi_window_shared::launch::{effort_choices, models_of};
     let (view, theme) = (&draw.state.view, draw.theme);
@@ -661,50 +731,57 @@ pub fn launch(
     ui.push_id(role, |ui| {
         // Three beside each other where there is room for them.
         let width = (ui.available_width() / 3. - 8.).clamp(140., 220.);
-        ui.horizontal_wrapped(|ui| {
+        let lay = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+            if column {
+                ui.vertical(|ui| add(ui));
+            } else {
+                ui.horizontal_wrapped(|ui| add(ui));
+            }
+        };
+        let one = |ui: &mut Ui, label: &str, add: &mut dyn FnMut(&mut Ui, f32)| {
+            if column {
+                labelled(ui, theme, label, |ui, width| add(ui, width));
+            } else {
+                add(ui, width);
+            }
+        };
+        lay(ui, &mut |ui| {
             let leads = role == "Leader";
             let choices = list
                 .iter()
                 .filter(|p| !leads || p.agent() != tsumugi_model::Agent::Generic)
                 .map(|p| (Some(p.id.to_string()), profiles::offered_as(p)));
-            let profiles = default().chain(choices);
-            if select_wide(
-                ui,
-                theme,
-                editing,
-                "profile",
-                &mut pick.profile,
-                profiles,
-                width,
-            ) {
-                (pick.model, pick.effort) = (None, None);
-                changed = true;
-            }
+            let profiles: Vec<_> = default().chain(choices).collect();
+            one(ui, "Agent", &mut |ui, width| {
+                let (id, of) = ("profile", profiles.clone());
+                if select_wide(ui, theme, editing, id, &mut pick.profile, of, width) {
+                    (pick.model, pick.effort) = (None, None);
+                    changed = true;
+                }
+            });
             let fallback = settings.profile_of(settings.default_agent());
             let named = pick.profile.as_deref();
             let profile = list.iter().find(|p| Some(p.id.as_str()) == named);
             let profile = profile.unwrap_or(&fallback);
             let models = models_of(catalog, &profile.id, Some(profile.agent()));
             let models = models.iter().map(|m| (Some(m.id.clone()), m.name.clone()));
-            let models = default().chain(models);
-            if select_wide(ui, theme, editing, "model", &mut pick.model, models, width) {
-                pick.effort = None;
-                changed = true;
-            }
+            let models: Vec<_> = default().chain(models).collect();
+            one(ui, "Model", &mut |ui, width| {
+                let (id, of) = ("model", models.clone());
+                if select_wide(ui, theme, editing, id, &mut pick.model, of, width) {
+                    pick.effort = None;
+                    changed = true;
+                }
+            });
             let model = pick.model.as_deref().unwrap_or_default();
             let efforts = effort_choices(catalog, &profile.id, profile.agent(), model);
-            if !efforts.is_empty() {
+            if column || !efforts.is_empty() {
                 let efforts = efforts.into_iter().map(|(id, name)| (Some(id), name));
-                let efforts = default().chain(efforts);
-                changed |= select_wide(
-                    ui,
-                    theme,
-                    editing,
-                    "effort",
-                    &mut pick.effort,
-                    efforts,
-                    width,
-                );
+                let efforts: Vec<_> = default().chain(efforts).collect();
+                one(ui, "Effort", &mut |ui, width| {
+                    let (id, of) = ("effort", efforts.clone());
+                    changed |= select_wide(ui, theme, editing, id, &mut pick.effort, of, width);
+                });
             }
         });
     });
@@ -728,7 +805,11 @@ pub fn bot(
     let bots = project.bots.iter();
     let bots = bots.map(|b| (Some(b.id.clone()), crate::emoji::plain(&b.name)));
     let options = std::iter::once((None, "No bot".into())).chain(bots);
-    select(ui, draw.theme, editing, "bot", picked, options)
+    let mut changed = false;
+    labelled(ui, draw.theme, "As bot", |ui, width| {
+        changed = select_wide(ui, draw.theme, editing, "bot", picked, options, width);
+    });
+    changed
 }
 
 /// The files attached to what is written in `input`, and the button that

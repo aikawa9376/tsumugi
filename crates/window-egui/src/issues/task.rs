@@ -125,10 +125,8 @@ impl Open {
             if asked.start {
                 let env = &self.environment;
                 parts::bot(ui, draw, editing, env, &self.project, &mut self.bot);
-                parts::note(ui, theme, "Leader: agent, model, effort");
-                parts::launch(ui, draw, editing, env, "Leader", &mut self.leader);
-                parts::note(ui, theme, "Worker: agent, model, effort");
-                parts::launch(ui, draw, editing, env, "Worker", &mut self.worker);
+                let roles = [("Leader", &mut self.leader), ("Worker", &mut self.worker)];
+                parts::launches(ui, draw, editing, env, roles);
             }
         });
         if changed {
@@ -143,7 +141,7 @@ impl Open {
         } else {
             "Starting…"
         };
-        ui.horizontal(|ui| {
+        parts::to_right(ui, "actions", |ui| {
             if parts::button(ui, theme, parts::Weight::Plain, "Close", true) {
                 draw.out.push(Msg::NewTaskClose);
             }

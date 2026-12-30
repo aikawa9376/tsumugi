@@ -344,7 +344,12 @@ impl Stage {
                 } else {
                     if tab == 0 && shown.subject() == d::Subject::LocalIssue {
                         if let Some(issue) = work.as_deref().and_then(|w| shown.issue(w)) {
-                            self.issue.show(ui, draw, &shown.environment, &issue);
+                            egui::Frame::NONE
+                                .inner_margin(egui::Margin::symmetric(8, 4))
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 6.;
+                                    self.issue.show(ui, draw, &shown.environment, &issue);
+                                });
                         } else {
                             ui.label("Issue unavailable");
                         }

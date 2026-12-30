@@ -2282,6 +2282,27 @@ fn a_neovim_started_after_its_window_moved_on_opens_beside_what_it_shows_now() {
 }
 
 #[test]
+fn another_change_of_a_diff_takes_the_place_of_the_one_shown() {
+    let diff = |rev| Tab::Diff {
+        environment: here(),
+        worktree: "/r/a".into(),
+        spot: Box::new(tsumugi_model::repository::Spot::Files(rev)),
+    };
+    use tsumugi_model::repository::Rev;
+    let run = document_work(false).send(show(diff(Rev::WorkingCopy)));
+    let tabs = run.state().content.windows.tabs().len();
+    let other = diff(Rev::Branch("base".into()));
+    let window = focused_window(&run);
+    let switched = run.send(Msg::Show {
+        thing: other.clone(),
+        place: None,
+        how: Some(Opening::InWindow(window)),
+    });
+    assert_eq!(active(&switched), Some(other));
+    assert_eq!(switched.state().content.windows.tabs().len(), tabs);
+}
+
+#[test]
 fn a_neovim_that_could_not_start_lets_the_document_ask_for_one_again() {
     let run = document_work(false).send(show(readme()));
     let window = focused_window(&run);

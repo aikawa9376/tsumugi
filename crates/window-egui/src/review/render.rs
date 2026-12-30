@@ -316,6 +316,19 @@ pub(super) fn fold_bar(
     r.on_hover_text("Show the whole file (z a)").clicked()
 }
 
+/// Where a line's text starts, after both its numbers or the one of its side.
+pub(super) const GUTTER_BOTH: f32 = 86.;
+pub(super) const GUTTER_ONE: f32 = 52.;
+
+/// What of a line's text changed, where it breaks into rows, and how far it
+/// is scrolled across.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Laid<'a> {
+    pub marks: &'a [(usize, usize)],
+    pub breaks: &'a [usize],
+    pub across: f32,
+}
+
 /// One line of the diff (unified or one side of two-column view): its line
 /// numbers, then its text with optional word-level change marks.
 #[allow(clippy::too_many_arguments)]
@@ -325,7 +338,7 @@ pub(super) fn diff_line(
     of: &DiffLine,
     number: notes::Numbers,
     single_number: Option<Option<u32>>,
-    marks: &[(usize, usize)],
+    laid: Laid<'_>,
     look: Look,
     theme: &theme::Theme,
 ) -> egui::Response {
@@ -358,8 +371,9 @@ pub(super) fn diff_line(
         painter.rect_filled(rect.with_max_x(rect.left() + 3.), 0., edge);
     }
 
-    let y = rect.center().y;
-    let mono = FontId::monospace(12.);
+    // The numbers stand at the first of the rows a long line takes.
+    let y = rect.top() + (rect.height() - LINE_H * laid.breaks.len() as f32) / 2.;
+    let mono = super::long::font();
     let quiet = theme.var("--text-3");
     let mut x = rect.left() + 8.;
     if !matches!(of.kind, DiffKind::File) {
@@ -381,6 +395,8 @@ pub(super) fn diff_line(
         }
         x += 10.;
     }
+    let painter = painter.with_clip_rect(painter.clip_rect().with_min_x(x));
+    let x = x - laid.across;
 
     let font = if of.kind == DiffKind::File {
         theme::bold(13.)
@@ -388,30 +404,29 @@ pub(super) fn diff_line(
         mono
     };
 
-    if matches!(of.kind, DiffKind::Added | DiffKind::Removed) && !marks.is_empty() {
+    let marked = matches!(of.kind, DiffKind::Added | DiffKind::Removed) && !laid.marks.is_empty();
+    if marked || !laid.breaks.is_empty() {
         let mut job = LayoutJob {
             wrap: TextWrapping {
                 max_width: f32::INFINITY,
-                max_rows: 1,
                 ..Default::default()
             },
             ..Default::default()
         };
         let highlight = ink.gamma_multiply(0.32);
+        let marks = if marked { laid.marks } else { &[] };
+        let mut from = 0;
         for (piece, changed) in diff_view::pieces(&of.text, marks) {
             let mut fmt = TextFormat::simple(font.clone(), ink);
+            fmt.line_height = Some(LINE_H);
             if changed {
                 fmt.background = highlight;
             }
-            let expanded = piece.replace('\t', "    ");
-            job.append(&expanded, 0., fmt);
+            job.append(&super::long::broken(piece, from, laid.breaks), 0., fmt);
+            from += piece.len();
         }
         let galley = painter.layout_job(job);
-        painter.galley(
-            pos2(x, (y - galley.size().y * 0.5).round()),
-            galley,
-            Color32::WHITE,
-        );
+        painter.galley(pos2(x, (y - LINE_H * 0.5).round()), galley, Color32::WHITE);
         r.widget_info(|| {
             egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &of.text)
         });
@@ -422,7 +437,7 @@ pub(super) fn diff_line(
             of.text.clone()
         };
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &text));
-        let text = text.replace('\t', "    ");
+        let text = text.replace('\t', super::long::TAB);
         painter.text(pos2(x, y), Align2::LEFT_CENTER, text, font, ink);
     }
     r

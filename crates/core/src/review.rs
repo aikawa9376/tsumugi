@@ -665,6 +665,19 @@ pub enum Go {
     Note(Way),
 }
 
+/// How the lines of `anchor` are said.
+pub fn said(anchor: &Anchor) -> String {
+    let side = match anchor.side {
+        Side::Old => "before",
+        Side::New => "after",
+    };
+    if anchor.start == anchor.end {
+        format!("{side}, line {}", anchor.start)
+    } else {
+        format!("{side}, lines {}-{}", anchor.start, anchor.end)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

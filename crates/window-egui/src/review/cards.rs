@@ -37,7 +37,11 @@ fn across(width: f32) -> f32 {
 /// Who a comment is of, and how it stands.
 fn told(note: &Judged) -> (String, Vec<(&'static str, &'static str)>) {
     let comment = &note.comment;
-    let by = comment.author.clone().unwrap_or_else(|| "You".into());
+    let said = tsumugi_core::review::said(&comment.anchor);
+    let by = match &comment.author {
+        Some(author) => format!("{author} · {said}"),
+        None => said,
+    };
     let states = [
         (comment.is_github(), "GitHub", "--coord"),
         (note.freshness == Freshness::Outdated, "outdated", "--wait"),
@@ -210,10 +214,16 @@ mod tests {
             },
             freshness: Freshness::Current,
         };
-        assert_eq!(told(&note), ("You".into(), vec![("sent", "--run")]));
+        assert_eq!(
+            told(&note),
+            ("after, line 1".into(), vec![("sent", "--run")])
+        );
         note.freshness = Freshness::Outdated;
         note.comment.sent = false;
         note.comment.author = Some("abcd".into());
-        assert_eq!(told(&note), ("abcd".into(), vec![("outdated", "--wait")]));
+        assert_eq!(
+            told(&note),
+            ("abcd · after, line 1".into(), vec![("outdated", "--wait")])
+        );
     }
 }

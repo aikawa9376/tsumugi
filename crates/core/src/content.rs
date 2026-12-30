@@ -371,7 +371,12 @@ pub(crate) fn show(
     }
     match how {
         Some(how) => {
-            let how = started_in(view, how);
+            // Only a Neovim is started for a window that may show another
+            // thing by the time it opens.
+            let how = match thing {
+                Tab::Terminal(..) => started_in(view, how),
+                _ => how,
+            };
             view.windows.open_in(thing, how)
         }
         None => view.windows.open(thing),

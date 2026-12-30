@@ -326,12 +326,13 @@ fn actions(
     let id = issue.id.clone();
     let free = !change.busy();
     let mut ask = None;
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         let plain = parts::Weight::Plain;
         let mut priority = issue.priority;
         ui.add_enabled_ui(free, |ui| {
             let key = ("issue-priority", &issue.id);
-            if parts::select(ui, theme, editing, key, &mut priority, edit::priorities()) {
+            let of = edit::priorities();
+            if parts::select_wide(ui, theme, editing, key, &mut priority, of, 160.) {
                 let order = Ask::OrderLocalIssue {
                     id: id.clone(),
                     priority: Some(priority),
@@ -341,44 +342,47 @@ fn actions(
                 ask = Some((order, Then::Nothing));
             }
         });
-        if issue.state == LocalIssueState::Open && parts::button(ui, theme, plain, "Edit", free) {
-            *edit = Some(edit::Edit::of(issue));
-            draw.out.push(Msg::IssueEdit(Some(id.clone())));
-        }
-        if let Some(session) = &issue.session
-            && parts::button(ui, theme, plain, "Open session", true)
-        {
-            draw.out.push(Msg::LocalIssuesClose);
-            let session = session.clone();
-            draw.out.push(Msg::ShowSession(listed.env.clone(), session));
-        }
-        if let Some(action) = lifecycle(ui, draw, issue, free) {
-            ask = Some((action, Then::Nothing));
-        }
-        // The sheet opened on an issue that leaves the lists has nothing left.
-        let alone = listed.sheet.selected.as_ref() == Some(&issue.id);
-        if issue.state.can_hide() {
-            let label = if issue.hidden { "Unhide" } else { "Hide" };
-            if parts::button(ui, theme, plain, label, free) {
-                let hidden = !issue.hidden;
-                let then = if hidden && alone {
-                    Then::Close
-                } else {
-                    Then::Nothing
-                };
-                let hide = Ask::HideLocalIssue {
-                    id: id.clone(),
-                    hidden,
-                };
-                ask = Some((hide, then));
+        parts::to_right(ui, "actions", |ui| {
+            if issue.state == LocalIssueState::Open && parts::button(ui, theme, plain, "Edit", free)
+            {
+                *edit = Some(edit::Edit::of(issue));
+                draw.out.push(Msg::IssueEdit(Some(id.clone())));
             }
-        }
-        if issue.state.can_delete()
-            && parts::button(ui, theme, parts::Weight::Danger, "Delete issue", free)
-        {
-            let then = if alone { Then::Close } else { Then::Nothing };
-            ask = Some((Ask::DeleteLocalIssue { id: id.clone() }, then));
-        }
+            if let Some(session) = &issue.session
+                && parts::button(ui, theme, plain, "Open session", true)
+            {
+                draw.out.push(Msg::LocalIssuesClose);
+                let session = session.clone();
+                draw.out.push(Msg::ShowSession(listed.env.clone(), session));
+            }
+            if let Some(action) = lifecycle(ui, draw, issue, free) {
+                ask = Some((action, Then::Nothing));
+            }
+            // The sheet opened on an issue that leaves the lists has nothing left.
+            let alone = listed.sheet.selected.as_ref() == Some(&issue.id);
+            if issue.state.can_hide() {
+                let label = if issue.hidden { "Unhide" } else { "Hide" };
+                if parts::button(ui, theme, plain, label, free) {
+                    let hidden = !issue.hidden;
+                    let then = if hidden && alone {
+                        Then::Close
+                    } else {
+                        Then::Nothing
+                    };
+                    let hide = Ask::HideLocalIssue {
+                        id: id.clone(),
+                        hidden,
+                    };
+                    ask = Some((hide, then));
+                }
+            }
+            if issue.state.can_delete()
+                && parts::button(ui, theme, parts::Weight::Danger, "Delete issue", free)
+            {
+                let then = if alone { Then::Close } else { Then::Nothing };
+                ask = Some((Ask::DeleteLocalIssue { id: id.clone() }, then));
+            }
+        });
     });
     if let Some((ask, then)) = ask {
         change.send(draw.state, listed.env, ask, then);

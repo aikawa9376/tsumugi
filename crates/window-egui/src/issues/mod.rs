@@ -185,7 +185,7 @@ impl Issues {
         } else {
             format!("Local Issues · {name}")
         };
-        let closed = parts::Sheet::new("local-issues", &title).width(820.).show(
+        let closed = parts::Sheet::new("local-issues", &title).width(720.).show(
             ctx,
             draw,
             |ui, draw| self.body(ui, draw, sheet),

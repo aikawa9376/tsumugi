@@ -439,7 +439,7 @@ impl Editor {
                 let keymap = &draw.state.view.chrome.keymap;
                 let keys = keymap.keys_for(Context::Prompt, &Act::PromptSend);
                 let hint = ui.scope(|ui| {
-                    ui.set_opacity(if can { 1. } else { 0.5 });
+                    ui.set_opacity(if can { 1. } else { 0. });
                     ui.add(
                         egui::Label::new(small("send", theme.var("--text-3"))).selectable(false),
                     );
