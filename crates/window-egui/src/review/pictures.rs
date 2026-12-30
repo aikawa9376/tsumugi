@@ -40,12 +40,18 @@ enum Side {
     Ready(TextureHandle),
 }
 
-fn decode(url: &str) -> Option<egui::ColorImage> {
+fn decode(url: &str, limit: u32) -> Option<egui::ColorImage> {
     let (_, data) = url.split_once(',')?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
         .ok()?;
-    let pixels = image::load_from_memory(&bytes).ok()?.into_rgba8();
+    let image = image::load_from_memory(&bytes).ok()?;
+    let pixels = if image.width().max(image.height()) > limit {
+        image.thumbnail(limit, limit)
+    } else {
+        image
+    }
+    .into_rgba8();
     Some(egui::ColorImage::from_rgba_unmultiplied(
         [pixels.width() as usize, pixels.height() as usize],
         pixels.as_raw(),
@@ -58,6 +64,7 @@ impl Side {
         environment: &EnvironmentId,
         worktree: &Path,
         source: Option<Source>,
+        limit: u32,
     ) -> Self {
         let Some(source) = source else {
             return Self::Absent;
@@ -72,7 +79,7 @@ impl Side {
             },
             move |answer| {
                 let image = match answer {
-                    Answer::Picture { url: Some(url) } => decode(&url),
+                    Answer::Picture { url: Some(url) } => decode(&url, limit),
                     _ => None,
                 };
                 let _ = tx.send(image);
@@ -131,11 +138,12 @@ impl Pair {
         worktree: &Path,
         rev: &Rev,
         change: &Change,
+        limit: u32,
     ) -> Self {
         let (before, after) = diff_view::versions(rev, change);
         Self {
-            before: Side::read(state, environment, worktree, before),
-            after: Side::read(state, environment, worktree, after),
+            before: Side::read(state, environment, worktree, before, limit),
+            after: Side::read(state, environment, worktree, after, limit),
             at: 50.,
         }
     }
@@ -192,7 +200,16 @@ impl Pair {
                     label(image.min, "It cannot be shown");
                 }
                 if matches!(side, Side::Ready(_)) {
-                    ui.painter().rect_filled(image, 0., theme.var("--raised"));
+                    let light = theme.var("--raised");
+                    let clear = Color32::TRANSPARENT;
+                    let tile = ui.ctx().load_texture_cached(
+                        "diff transparency",
+                        egui::Id::unique("diff transparency"),
+                        egui::ColorImage::new([2, 2], vec![light, clear, clear, light]),
+                        egui::TextureOptions::NEAREST_REPEAT,
+                    );
+                    let uv = Rect::from_min_size(egui::Pos2::ZERO, image.size() / 16.);
+                    ui.painter().image(tile.id(), image, uv, Color32::WHITE);
                     side.paint(ui, image, 1., 1.);
                     ui.painter().rect_stroke(
                         image,

@@ -1235,16 +1235,11 @@ impl pane_router::Pane for Pane {
             .filter(|f| diff_view::is_picture(f))
             .map(|f| (f.path.as_str(), f))
             .collect::<HashMap<_, _>>();
+        let hidden = if guided { &seen } else { &collapsed };
         let mut heights = HashMap::new();
         if !images.is_empty() {
             for (path, range) in &cache.files {
-                if images.contains_key(path.as_str())
-                    && !(if guided {
-                        seen.contains(path)
-                    } else {
-                        collapsed.contains(path)
-                    })
-                {
+                if images.contains_key(path.as_str()) && !hidden.contains(path) {
                     let h = pictures
                         .get_mut(path)
                         .map_or(LINE_H, |pair| pair.height(ui, width, view.pictures));
@@ -1254,7 +1249,8 @@ impl pane_router::Pane for Pane {
         }
         let resized = heights != cache.picture_heights;
         cache.picture_heights = heights;
-        if cache.prefix_y.is_empty() || cache.wrap != wrap || resized {
+        let rewrap = cache.prefix_y.is_empty() || cache.wrap != wrap;
+        if rewrap {
             let texts = || lines.iter().filter(|l| l.kind != DiffKind::File);
             cache.wrap = wrap;
             cache.breaks = match wrap {
@@ -1270,6 +1266,8 @@ impl pane_router::Pane for Pane {
                 Some(_) => 0.,
                 None => long::widest(ui, texts().map(|l| l.text.as_str())),
             };
+        }
+        if rewrap || resized {
             cache.prefix_y = build_prefix_y(
                 lines,
                 &cache.rows,
@@ -1415,6 +1413,7 @@ impl pane_router::Pane for Pane {
                                         worktree,
                                         rev,
                                         images[path.as_str()],
+                                        ui.input(|input| input.max_texture_side as u32),
                                     )
                                 });
                                 let rect = egui::Rect::from_min_size(
