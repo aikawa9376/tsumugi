@@ -21,6 +21,7 @@ mod environment;
 pub mod files;
 pub mod github;
 pub mod highlight;
+pub mod math;
 mod inbox;
 mod interrupted;
 mod key;

@@ -1,8 +1,15 @@
 //! Recognition of fenced diagram/math blocks and LaTeX math delimiters
 //! (`$..$`, `$$..$$`, `\(..\)`, `\[..\]`) outside code.
-use super::Kind;
 use pulldown_cmark::{Event, Options, Parser};
 use std::borrow::Cow;
+
+/// What kind of graphic is requested.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Mermaid,
+    DisplayMath,
+    InlineMath,
+}
 
 /// The diagram or formula kind a fenced code block's info string names.
 pub fn fenced_kind(info: &str) -> Option<Kind> {

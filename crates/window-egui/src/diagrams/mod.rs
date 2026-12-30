@@ -12,7 +12,7 @@ use tsumugi_window_shared::themes;
     allow(dead_code, reason = "Diagrams are drawn on Linux only.")
 )]
 mod engine;
-pub mod math;
+pub use tsumugi_model::math::{self, Kind};
 
 /// Maximum number of rendered or failed entries retained in memory.
 const MAX_ENTRIES: usize = 128;
@@ -20,14 +20,6 @@ const MAX_ENTRIES: usize = 128;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of distinct pending renders queued at once.
 const MAX_PENDING: usize = 64;
-
-/// What kind of graphic is requested.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Kind {
-    Mermaid,
-    DisplayMath,
-    InlineMath,
-}
 
 /// Cache key: kind + source + theme colours + text size + display scale.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
