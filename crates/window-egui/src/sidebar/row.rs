@@ -554,6 +554,8 @@ impl Row {
         if let Some(status) = &self.status
             && wide
             && self.meta.is_some()
+            // Under "Waiting on you" the second line says what it waits for.
+            && !matches!(self.target, Target::Tree(Item::Waiting(..)))
         {
             right = painter
                 .text(

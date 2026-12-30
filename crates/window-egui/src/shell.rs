@@ -1,5 +1,35 @@
 use super::*;
+use tsumugi_core::chrome::panels::layout::Side;
 use tsumugi_core::content::Area;
+
+/// The edge of a side panel drawn at `rect`: a drag makes it wider or
+/// narrower, a double click gives it its first width back.
+pub(crate) fn splitter(ui: &egui::Ui, rect: egui::Rect, side: Side, draw: &mut sidebar::Draw<'_>) {
+    let (id, x) = match side {
+        Side::Sidebar => ("sidebar-edge", rect.right() - 1.5),
+        Side::Details => ("details-edge", rect.left() + 1.5),
+    };
+    let grip = egui::Rect::from_x_y_ranges((x - 4.5)..=(x + 4.5), rect.y_range());
+    let edge = ui
+        .interact(grip, ui.scope_id().with(id), egui::Sense::click_and_drag())
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    if edge.double_clicked() {
+        draw.out.push(Msg::PanelReset(side));
+    } else if let Some(p) = edge.interact_pointer_pos() {
+        if edge.drag_started() {
+            draw.out.push(Msg::PanelDragStart {
+                side,
+                x: f64::from(p.x - edge.drag_delta().x),
+            });
+        }
+        if edge.dragged() {
+            draw.out.push(Msg::PanelDragMove { x: p.x.into() });
+        }
+    }
+    if edge.drag_stopped() {
+        draw.out.push(Msg::PanelDragEnd);
+    }
+}
 
 impl App {
     /// What the parts do whether or not the window is drawn.
@@ -56,6 +86,10 @@ impl App {
             .terminals
             .begin(ui.ctx(), draw.gpu, draw.state, &self.palette);
         let whole = ui.available_rect_before_wrap();
+        let body = f64::from(whole.width());
+        if (draw.state.view.chrome.panels.body - body).abs() > 0.5 {
+            draw.out.push(Msg::BodyResized(body));
+        }
         if self.state.view.chrome.panels.layout.show_sidebar {
             self.sidebar.show(ui, &mut draw);
         } else {

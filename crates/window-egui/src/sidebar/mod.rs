@@ -294,9 +294,10 @@ impl Sidebar {
             self.revision = Some(draw.state.revision);
         }
         let panel = view.sidebar.panel;
-        egui::Panel::left("sidebar")
-            .default_size(300.)
-            .min_size(208.)
+        let panels = &view.chrome.panels;
+        let width = panels.layout.drawn(panels.body).0 as f32;
+        let shown = egui::Panel::left("sidebar")
+            .exact_size(width)
             .frame(
                 egui::Frame::NONE
                     .fill(draw.theme.var("--side"))
@@ -489,6 +490,12 @@ impl Sidebar {
                     self.waiting.show(ui, "waiting", left, draw, None);
                 }
             });
+        crate::shell::splitter(
+            ui,
+            shown.response.rect,
+            tsumugi_core::chrome::panels::layout::Side::Sidebar,
+            draw,
+        );
         if let Some(bulk) = &mut self.bulk_dialog
             && bulk.show(ui.ctx(), draw, &mut self.bulk_tree)
         {

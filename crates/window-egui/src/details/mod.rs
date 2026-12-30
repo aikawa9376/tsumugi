@@ -129,29 +129,7 @@ impl Part for Stage {
             .show(ui, |ui| {
                 self.panel(ui, draw);
             });
-        let rect = panel.response.rect;
-        let edge = ui
-            .interact(
-                rect.with_max_x(rect.left() + 3.)
-                    .expand2(egui::vec2(3., 0.)),
-                ui.scope_id().with("details-edge"),
-                egui::Sense::drag(),
-            )
-            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-        if let Some(p) = edge.interact_pointer_pos() {
-            if edge.drag_started() {
-                draw.out.push(Msg::PanelDragStart {
-                    side: Side::Details,
-                    x: f64::from(p.x - edge.drag_delta().x),
-                })
-            }
-            if edge.dragged() {
-                draw.out.push(Msg::PanelDragMove { x: p.x.into() })
-            }
-        }
-        if edge.drag_stopped() {
-            draw.out.push(Msg::PanelDragEnd)
-        }
+        crate::shell::splitter(ui, panel.response.rect, Side::Details, draw);
     }
 }
 
