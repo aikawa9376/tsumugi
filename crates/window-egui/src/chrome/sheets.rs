@@ -84,25 +84,29 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     }
 }
 
+pub(super) fn frame(theme: &theme::Theme) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(theme.var("--raised"))
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(10)
+        .inner_margin(16.)
+}
+
+fn columns(width: f32) -> usize {
+    (((width + 24.) / 424.).floor() as usize).max(1)
+}
+
 fn keys(ctx: &egui::Context, groups: &[Group], draw: &mut Draw<'_>) -> bool {
     let room = ctx.content_rect().size();
     let total: usize = groups.iter().map(|g| g.rows.len() + 3).sum();
-    let mut left = 0;
-    let split = groups
-        .iter()
-        .position(|g| {
-            left += g.rows.len() + 3;
-            left * 2 >= total
-        })
-        .map_or(groups.len(), |i| i + 1);
     let modal = egui::Modal::new(egui::Id::unique("keys-help"))
-        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(18.))
+        .frame(frame(draw.theme))
         .show(ctx, |ui| {
-            let width = (room.x - 80.).min(980.);
+            let width = (room.x - 32.).clamp(120., 1600.) - 34.;
             ui.set_width(width);
-            ui.label(RichText::new("Keyboard Shortcuts").font(theme::bold(18.)));
+            ui.label(RichText::new("Keyboard Shortcuts").font(theme::bold(16.)));
             ui.separator();
-            let height = (room.y - 160.).max(120.);
+            let height = (room.y - 112.).max(120.);
             draw.state
                 .moved
                 .area(height)
@@ -110,16 +114,23 @@ fn keys(ctx: &egui::Context, groups: &[Group], draw: &mut Draw<'_>) -> bool {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     draw.state.moved.go(ui);
-                    let column = (width - 50.) * 0.5;
+                    let count = columns(width);
+                    let column = (width - 24. * (count - 1) as f32) / count as f32;
+                    ui.spacing_mut().item_spacing.x = 24.;
                     ui.horizontal_top(|ui| {
-                        for groups in [&groups[..split], &groups[split..]] {
+                        let mut at = 0;
+                        let mut used = 0;
+                        for i in 1..=count {
                             ui.vertical(|ui| {
                                 ui.set_width(column);
-                                for group in groups {
+                                ui.spacing_mut().item_spacing = vec2(8., 0.);
+                                while at < groups.len() && used * count < total * i {
+                                    let group = &groups[at];
                                     section(ui, group, column, draw);
+                                    used += group.rows.len() + 3;
+                                    at += 1;
                                 }
                             });
-                            ui.add_space(24.);
                         }
                     });
                 });
@@ -128,43 +139,86 @@ fn keys(ctx: &egui::Context, groups: &[Group], draw: &mut Draw<'_>) -> bool {
     modal.should_close()
 }
 
-fn section(ui: &mut Ui, group: &Group, width: f32, draw: &Draw<'_>) {
-    let quiet = draw.theme.quiet;
+fn section(ui: &mut Ui, group: &Group, width: f32, draw: &mut Draw<'_>) {
+    let quiet = draw.theme.var("--text-3");
+    ui.add_space(4.);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(group.context.title()).font(theme::bold(15.)));
+        ui.set_height(28.);
+        ui.label(RichText::new(group.context.title()).font(theme::bold(13.)));
         if group.here {
-            ui.colored_label(draw.theme.accent, "Here");
+            egui::Frame::NONE
+                .fill(draw.theme.var("--accent-tint"))
+                .corner_radius(4)
+                .inner_margin(egui::Margin::symmetric(6, 1))
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Here").size(10.).color(draw.theme.accent));
+                });
         }
     });
-    ui.add(egui::Label::new(RichText::new(group.context.hint()).color(quiet)).wrap());
-    let ink = ui.visuals().text_color();
+    ui.add(egui::Label::new(RichText::new(group.context.hint()).size(12.).color(quiet)).wrap());
+    ui.add_space(6.);
+    let ink = draw.theme.var("--text");
+    let key_width = (width - 248.).clamp(60., width.max(120.) * 0.5);
     for row in &group.rows {
-        let keys: Vec<String> = row
-            .keys
-            .iter()
-            .map(|keys| {
-                let (lead, ends) = (keys.lead.join(" "), keys.ends.join(" / "));
-                format!("{lead} {ends}").trim().to_owned()
-            })
-            .collect();
-        let keys = keys.join("   ");
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 22.), Sense::hover());
-        let font = FontId::monospace(12.);
-        let shown = theme::line(ui.painter(), &keys, font, quiet, width * 0.5);
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 28.), Sense::hover());
+        if !ui.is_rect_visible(rect) {
+            continue;
+        }
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, 6, draw.theme.var("--select"));
+        }
+        if let Some(icon) = row.icon {
+            draw.pictures.icon(
+                ui,
+                icon,
+                egui::Rect::from_center_size(rect.left_center() + vec2(14., 0.), vec2(16., 16.)),
+                quiet,
+            );
+        }
         let repeats = if row.repeats { "  ↻" } else { "" };
-        let room = width - shown.size().x - 16.;
-        let label = format!("{}{repeats}", row.label);
-        let label = theme::line(ui.painter(), &label, FontId::proportional(14.), ink, room);
-        let y = |h: f32| rect.center().y - h * 0.5;
-        let at = pos2(rect.right() - shown.size().x, y(shown.size().y));
-        ui.painter().galley(at, shown.clone(), quiet);
-        let at = pos2(rect.left(), y(label.size().y));
-        ui.painter().galley(at, label, ink);
-        if shown.elided {
-            response.on_hover_text(keys);
+        let label = theme::line(
+            ui.painter(),
+            &format!("{}{repeats}", row.label),
+            FontId::proportional(13.),
+            ink,
+            width - key_width - 40.,
+        );
+        ui.painter().galley(
+            pos2(rect.left() + 28., rect.center().y - label.size().y * 0.5),
+            label.clone(),
+            ink,
+        );
+        let slot = rect.with_min_x(rect.right() - key_width);
+        let mut keys = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(slot)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        keys.shrink_clip_rect(slot);
+        keys.spacing_mut().item_spacing.x = 6.;
+        for sequence in &row.keys {
+            if !sequence.lead.is_empty() {
+                theme::keycap(&mut keys, &sequence.lead.join(" "), draw.theme);
+            }
+            for (i, end) in sequence.ends.iter().enumerate() {
+                if i > 0 {
+                    keys.label(RichText::new("/").size(11.).color(quiet));
+                }
+                theme::keycap(&mut keys, end, draw.theme);
+            }
+        }
+        if label.elided || keys.min_rect().width() > key_width {
+            let all = row
+                .keys
+                .iter()
+                .map(|k| format!("{} {}", k.lead.join(" "), k.ends.join(" / ")))
+                .collect::<Vec<_>>()
+                .join("   ");
+            response.on_hover_text(format!("{}   {all}", row.label));
         }
     }
-    ui.add_space(14.);
+    ui.add_space(16.);
 }
 
 fn report(
@@ -205,7 +259,7 @@ fn report(
     let quiet = draw.theme.quiet;
     let mut close = false;
     let modal = egui::Modal::new(egui::Id::unique("report"))
-        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(18.))
+        .frame(frame(draw.theme))
         .show(ctx, |ui| {
             ui.set_width((room.x - 80.).min(820.));
             ui.horizontal(|ui| {
@@ -213,19 +267,19 @@ fn report(
                 said.push(ago(now_ms().saturating_sub(report.at_ms)));
                 ui.colored_label(quiet, said.join(" · "));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = ui.button("Close").clicked();
+                    close = crate::forms::parts::compact(ui, draw.theme, "Close", true).clicked();
                     let work = state.view.hosts.work(&sheet.environment);
                     let open = match source(work, report) {
                         Some(Source::Session(_)) => "Open session",
                         Some(Source::Issue(_)) => "Open issue",
                         None => return,
                     };
-                    if ui.button(open).clicked() {
+                    if crate::forms::parts::compact(ui, draw.theme, open, true).clicked() {
                         draw.out.push(Msg::ReportFollow);
                     }
                 });
             });
-            ui.label(RichText::new(&report.title).font(theme::bold(20.)));
+            ui.label(RichText::new(&report.title).font(theme::bold(16.)));
             ui.separator();
             state
                 .moved
@@ -239,7 +293,9 @@ fn report(
                         }
                         Some(Err(why)) => {
                             ui.colored_label(ui.visuals().error_fg_color, why);
-                            if ui.button("Try again").clicked() {
+                            if crate::forms::parts::compact(ui, draw.theme, "Try again", true)
+                                .clicked()
+                            {
                                 *reading = Reading::default();
                             }
                         }

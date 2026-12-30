@@ -78,7 +78,7 @@ impl Glimpse {
             self.said = Some(preview);
         }
         let quiet = draw.theme.quiet;
-        let height = ui.ctx().content_rect().height() * 0.24;
+        let height = super::picker::list_room(ui.ctx().content_rect().height()) * 0.4;
         egui::ScrollArea::vertical()
             .id_salt("glimpse")
             .max_height(height)
@@ -126,11 +126,10 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     let home = &view.picker.home;
     let quiet = draw.theme.quiet;
-    ui.colored_label(quiet, "Resume a conversation");
+    super::picker::title(ui, "Resume a conversation");
     field(ui, &list.list, draw);
     ui.horizontal(|ui| {
-        if ui
-            .button(list.group.label())
+        if crate::forms::parts::compact(ui, draw.theme, list.group.label(), true)
             .on_hover_text("Ctrl+g")
             .clicked()
         {
@@ -145,7 +144,7 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
             } else {
                 short(dir, home)
             };
-            if ui.button(scope).clicked() {
+            if crate::forms::parts::compact(ui, draw.theme, &scope, true).clicked() {
                 draw.out.push(Msg::PickerEvery);
             }
         }
@@ -188,7 +187,7 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
         list.list.cursor,
         &list.list.query,
         none,
-        0.36,
+        0.6,
         draw,
     );
     ui.separator();
@@ -199,10 +198,7 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
 pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     let home = &view.picker.home;
-    ui.colored_label(
-        draw.theme.quiet,
-        "Bring back what the sessions' daemon took",
-    );
+    super::picker::title(ui, "Bring back what the sessions' daemon took");
     field(ui, &list.list, draw);
     let now = now_ms();
     let rows: Vec<Row> = interrupted::rows(list, home, &view.hosts)
@@ -238,7 +234,7 @@ pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Dr
         list.list.cursor,
         &list.list.query,
         none,
-        0.6,
+        1.,
         draw,
     );
 }
@@ -246,7 +242,7 @@ pub fn interrupted(ui: &mut egui::Ui, list: &interrupted::Waiting, draw: &mut Dr
 pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     let quiet = draw.theme.quiet;
-    ui.colored_label(quiet, "What needed you");
+    super::picker::title(ui, "What needed you");
     field(ui, &list.list, draw);
     let now = now_ms();
     let rows: Vec<Row> = notices::rows(&view.notices, &view.hosts, &list.list.query)
@@ -284,7 +280,7 @@ pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) 
         list.list.cursor,
         &list.list.query,
         none,
-        0.6,
+        1.,
         draw,
     );
 }
@@ -294,14 +290,20 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
     let view = &draw.state.view;
     let quiet = draw.theme.quiet;
     let machine = draw.state.name(&list.place.environment);
-    ui.colored_label(quiet, format!("Saved commands · {machine}"));
+    super::picker::title(ui, &format!("Saved commands · {machine}"));
     let act = |ui: &mut egui::Ui, does: &str, out: &mut Vec<Msg>| {
         ui.add_space(10.);
         ui.horizontal(|ui| {
-            if ui.button(does).on_hover_text("Enter").clicked() {
+            if crate::forms::parts::compact(ui, draw.theme, does, true)
+                .on_hover_text("Enter")
+                .clicked()
+            {
                 out.push(Msg::PickerKey(Key::new("Enter")));
             }
-            if ui.button("Back").on_hover_text("Esc").clicked() {
+            if crate::forms::parts::compact(ui, draw.theme, "Back", true)
+                .on_hover_text("Esc")
+                .clicked()
+            {
                 out.push(Msg::PickerKey(Key::new("Escape")));
             }
         });
@@ -336,7 +338,7 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
                 list.list.cursor,
                 &list.list.query,
                 none,
-                0.6,
+                1.,
                 draw,
             );
         }
@@ -425,7 +427,7 @@ fn table(
     draw: &mut Draw<'_>,
 ) {
     ui.add_space(4.);
-    let height = (ui.ctx().content_rect().height() * share).max(160.);
+    let height = super::picker::list_room(ui.ctx().content_rect().height()) * share;
     egui::ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)
@@ -476,7 +478,7 @@ fn paint(ui: &mut egui::Ui, rect: Rect, row: &Row, draw: &mut Draw<'_>) {
         let format = egui::text::TextFormat::simple(FontId::proportional(size), ink);
         job.append(text, 0., format);
     };
-    say(&crate::emoji::plain(&row.name), 14., ink);
+    say(&crate::emoji::plain(&row.name), 13., ink);
     say("  ", 12., ink);
     for (text, ink) in &row.about {
         say(text, 12., *ink);

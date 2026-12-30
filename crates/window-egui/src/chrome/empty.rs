@@ -14,9 +14,15 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     );
     let ui = &mut page;
     let quiet = draw.theme.quiet;
-    ui.label(RichText::new("Nothing open").font(crate::theme::bold(20.)));
+    ui.label(RichText::new("Nothing open").font(crate::theme::bold(16.)));
     ui.add_space(10.);
-    if ui.button("Start a session").clicked() {
+    if crate::forms::parts::button(
+        ui,
+        draw.theme,
+        crate::forms::parts::Weight::Primary,
+        "Start a session",
+        true,
+    ) {
         draw.out.push(Msg::PickerOpen);
     }
     ui.colored_label(quiet, "Pick the directory it works in");
@@ -46,12 +52,12 @@ pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     ];
     ui.allocate_ui(vec2(340., 0.), |ui| {
         egui::Grid::new("empty-keys")
-            .spacing([16., 6.])
+            .spacing([12., 6.])
             .show(ui, |ui| {
                 for (keys, does) in rows {
                     let Some(keys) = keys else { continue };
-                    ui.label(RichText::new(keys).monospace());
-                    ui.colored_label(quiet, does);
+                    crate::theme::keycap(ui, &keys, draw.theme);
+                    ui.label(RichText::new(does).size(12.).color(quiet));
                     ui.end_row();
                 }
             });
