@@ -610,10 +610,11 @@ pub(crate) fn every(view: &mut PickerView) -> Vec<Effect> {
 /// A key the picker's query field does not type with, or any key in its
 /// directory tree.
 pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
-    if (*key == Key::new("PageDown") || *key == Key::new("PageUp"))
+    if matches!(key.key.as_str(), "PageDown" | "PageUp")
+        && !(key.ctrl || key.alt || key.shift || key.meta)
         && let Some(open) = &state.picker.open
-        && !matches!(open,Picking::Go(p) if p.mode==Mode::Tree)
-        && !matches!(open,Picking::Commands(c) if c.stage!=commands::Stage::List)
+        && !matches!(open, Picking::Go(p) if p.mode == Mode::Tree)
+        && !matches!(open, Picking::Commands(c) if c.stage != commands::Stage::List)
     {
         let len = rows_len(&state.picker, &state.hosts, &state.tree, &state.notices);
         let delta = if key.key == "PageDown" { 10 } else { -10 };
@@ -980,8 +981,7 @@ pub(crate) fn open_branches(state: &mut ViewState, place: Place) -> Vec<Effect> 
     effects
 }
 
-/// Go to the worktree `w` in the tree: its workspace opened and its row
-/// selected, the keys left where they were.
+/// Reveal the worktree even when its project or workspace was folded.
 fn go_to_worktree(state: &mut ViewState, w: WorktreeOffer) -> Vec<Effect> {
     let root = tree::listed(state.hosts.work(&w.environment))
         .workspace_of(&w.path)
@@ -1003,6 +1003,9 @@ fn go_to_worktree(state: &mut ViewState, w: WorktreeOffer) -> Vec<Effect> {
 fn reveal(state: &mut ViewState, row: nav::Item) -> Vec<Effect> {
     state.tree.folds.set(&row, true);
     content::follow_group(state, &row);
+    if let Some(tab) = state.content.active().cloned() {
+        tree::keep_cursor(&mut state.tree, tab);
+    }
     state.tree.selected = Some(row);
     crate::sidebar::switch_to_selected(state, crate::sidebar::Panel::Tree)
 }
