@@ -31,6 +31,8 @@ enum Foot {
 
 pub struct Form {
     pub opened: ProjectSheet,
+    /// The name takes the keys once, as the sheet opens.
+    fresh: bool,
     /// A new project's is made here, so that the repositories added while the
     /// sheet is open go to the project it made.
     id: String,
@@ -59,6 +61,7 @@ impl Form {
                 .unwrap_or_else(|| SessionId::new().to_string()),
             place: opened.environment.clone(),
             opened,
+            fresh: true,
             filled: false,
             name: String::new(),
             description: String::new(),
@@ -212,6 +215,9 @@ impl Form {
         let busy = self.change.busy();
         ui.add_enabled_ui(!busy, |ui| {
             let typed = parts::field(ui, theme, editing, "Name", &mut self.name, 1);
+            if std::mem::take(&mut self.fresh) {
+                typed.request_focus();
+            }
             if typed.changed() {
                 ui.ctx().request_repaint();
             }

@@ -80,6 +80,8 @@ enum Foot {
 
 pub struct Form {
     pub opened: BotSheet,
+    /// The name takes the keys once, as the sheet opens.
+    fresh: bool,
     id: String,
     filled: bool,
     name: String,
@@ -114,6 +116,7 @@ impl Form {
                 .clone()
                 .unwrap_or_else(|| SessionId::new().to_string()),
             opened,
+            fresh: true,
             filled: false,
             name: String::new(),
             description: String::new(),
@@ -347,6 +350,9 @@ impl Form {
         let mut picture_change = cx.and_then(|cx| cx.change);
         ui.add_enabled_ui(!busy, |ui| {
             let typed = parts::field(ui, theme, editing, "Name", &mut self.name, 1);
+            if std::mem::take(&mut self.fresh) {
+                typed.request_focus();
+            }
             if typed.changed() {
                 ui.ctx().request_repaint();
             }
