@@ -510,6 +510,45 @@ fn opening_a_bot_shows_its_home_chat_running_or_asks_the_work_host_for_one() {
     );
 }
 
+/// The bot's Home Chat appears, the user having asked for it with another
+/// session shown and done `then` since.
+fn chat_appears_after(then: Option<Msg>) -> Scenario {
+    let chats = |chats: &[&str]| {
+        let mut all = listed()
+            .found(BOT, None)
+            .session(session("other").cwd("/r"));
+        for chat in chats {
+            all = all.session(session(chat).cwd(BOT).show());
+        }
+        all.build()
+    };
+    a_bot(false)
+        .event(tsumugi_protocol::testing::patch(1).listed(chats(&[])))
+        .send(show(session_tab("other")))
+        .send(Msg::OpenRow {
+            item: bot_row(),
+            how: None,
+            take_keys: true,
+        })
+        .send_all(then)
+        .event(tsumugi_protocol::testing::patch(2).listed(chats(&["chat"])))
+}
+
+#[test]
+fn a_home_chat_asked_for_comes_to_the_front_unless_the_user_went_elsewhere() {
+    let run = chat_appears_after(None);
+    assert_eq!(run.state().content.active(), Some(&session_tab("chat")));
+    assert_eq!(run.state().content.focus, Area::Prompt);
+    let away = chat_appears_after(Some(Msg::Focus(Area::Details)));
+    assert_eq!(away.state().content.active(), Some(&session_tab("other")));
+    assert!(
+        away.state()
+            .content
+            .windows
+            .shows_anywhere(&session_tab("chat"))
+    );
+}
+
 /// `/r` a repository of the project `p1`, whose task `t1` works in its
 /// worktree `/tasks/t1/r`, synced into `/r` when `synced` says so.
 fn a_task_at_work(synced: bool) -> Scenario {

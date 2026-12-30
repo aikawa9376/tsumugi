@@ -57,6 +57,10 @@ pub struct ContentView {
     /// The session last shown in each workspace, by machine and root, which the
     /// next workspace's session goes back to.
     pub last_shown: HashMap<EnvironmentId, HashMap<PathBuf, String>>,
+    /// The bot whose Home Chat was asked to start, with the tab shown and the
+    /// area that had the keys then: while both are as they were, the chat
+    /// comes to the front as it appears.
+    pub(crate) awaited: Option<(crate::tree::nav::Item, Option<Tab>, Area)>,
     /// A border between windows being dragged.
     pub drag: Option<WindowDrag>,
     /// A window being dragged with the mouse, to move it.
@@ -110,6 +114,7 @@ impl Default for ContentView {
             focus: Area::Sidebar,
             came_from: None,
             last_shown: HashMap::new(),
+            awaited: None,
             drag: None,
             moving: None,
             drafts: Drafts::default(),

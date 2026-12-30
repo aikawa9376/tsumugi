@@ -565,9 +565,29 @@ fn listed_ids(hosts: &Hosts, environment: &EnvironmentId) -> Listed {
     }
 }
 
+/// The Home Chat running that the user asked to start from its bot, while they
+/// stay where they asked from. It is awaited no longer.
+fn awaited_chat(state: &mut ViewState, environment: &EnvironmentId) -> Option<String> {
+    let work = state.hosts.work(environment);
+    let content = &mut state.content;
+    let (nav::Item::Bot(at, project, id), tab, focus) = content.awaited.as_ref()? else {
+        return None;
+    };
+    if at != environment {
+        return None;
+    }
+    let bot = tree::listed_bot(work, project, id)?;
+    let chat = nav::home_chats(tree::listed(work), bot)
+        .into_iter()
+        .next()?;
+    let stayed = content.active() == tab.as_ref() && content.focus == *focus;
+    content.awaited = None;
+    stayed.then_some(chat)
+}
+
 /// Open each session or terminal of `environment` not among `before` that was
 /// not started in the background and is not shown already. A session may take the keys from its
-/// opener; a terminal only changes the tab, and waits behind it while the
+/// opener, or from where the user asked for a bot's Home Chat; a terminal only changes the tab, and waits behind it while the
 /// input has focus.
 fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Listed) -> Vec<Effect> {
     let Some(work) = state.hosts.work(environment) else {
@@ -601,6 +621,7 @@ fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Liste
                 }),
         )
         .collect();
+    let awaited = awaited_chat(state, environment);
     // One shown already, as a bot's Home Chat is again after its host comes
     // back, keeps its tab rather than gain another.
     let appeared: Vec<_> = appeared
@@ -610,9 +631,11 @@ fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Liste
     let mut effects = Vec::new();
     let mut tab_shown = false;
     for (tab, opener, cwd) in appeared {
+        let awaited = matches!(&tab, Tab::Session(_, id) if awaited.as_ref() == Some(id));
         let writing =
             matches!(tab, Tab::Terminal(..)) && state.content.focus == crate::content::Area::Prompt;
-        if tab_shown || writing || looked_at.is_none() || opener != looked_at {
+        let asked = awaited || (looked_at.is_some() && opener == looked_at);
+        if tab_shown || writing || !asked {
             state.content.windows.open_behind(tab);
             continue;
         }

@@ -678,14 +678,19 @@ pub(crate) fn open_bot(
             state.content.focus = home_area(state.content.active());
             effects
         }
-        None => vec![Effect::ChangeProject {
-            environment: environment.clone(),
-            ask: tsumugi_protocol::Ask::OpenBotChat {
-                id: id.to_owned(),
-                fresh: false,
-                force: false,
-            },
-        }],
+        None => {
+            let content = &mut state.content;
+            let bot = Item::Bot(environment.clone(), project.to_owned(), id.to_owned());
+            content.awaited = Some((bot, content.active().cloned(), content.focus));
+            vec![Effect::ChangeProject {
+                environment: environment.clone(),
+                ask: tsumugi_protocol::Ask::OpenBotChat {
+                    id: id.to_owned(),
+                    fresh: false,
+                    force: false,
+                },
+            }]
+        }
     }
 }
 

@@ -237,7 +237,8 @@ A bot's Home Chat is its own session, started in its home with the bot's
 profile and model. The bot's row stands for it while it is the only one, and
 lists each under it while there are several. Opening the bot's row shows the
 Home Chat that runs, or else resumes its last conversation, or else starts
-one, shown as it starts. A click opens the row unless the bot has several
+one, shown as it starts: it comes to the front with the keys, or opens behind
+the tab shown when you went elsewhere meanwhile. A click opens the row unless the bot has several
 Home Chats, in which case it folds or unfolds their rows.
 
 Moving the cursor to a bot previews its running Home Chat. Otherwise the
@@ -900,6 +901,7 @@ claiming a review or lost confirmation, check its Home Chat and the
 - an agent without instructions of a launch reads its persona first in its prompt
 - a read-only session's shell may write only the directories given it
 - a home chat opens the one running else resumes the last else starts
+- a home chat asked for comes to the front unless the user went elsewhere
 - a task is led only by a bot of its own project
 - a task led as a bot starts from its launch unless another was chosen
 - a task's leader is told the repositories, how to add one to the task and the request
