@@ -382,6 +382,12 @@ mod tests {
         let theme = Theme::apply(&egui::Context::default(), &Palette::default());
         let source = [
             include_str!("theme.rs"),
+            include_str!("shell.rs"),
+            include_str!("tabs/split.rs"),
+            include_str!("sidebar/filter.rs"),
+            include_str!("conversation/mod.rs"),
+            include_str!("conversation/view.rs"),
+            include_str!("conversation/prompt.rs"),
             include_str!("pictures.rs"),
             include_str!("sidebar/mod.rs"),
             include_str!("sidebar/row.rs"),
@@ -409,6 +415,13 @@ mod tests {
         for name in names {
             assert!(theme.vars.contains_key(name), "{name}");
         }
+    }
+
+    #[test]
+    fn mode_font_falls_back_to_the_code_fonts() {
+        let fonts = definitions();
+        let mode = &fonts.families[&FontFamily::Name("Bold Code".into())];
+        assert!(mode.ends_with(&fonts.families[&FontFamily::Monospace]));
     }
 
     #[test]

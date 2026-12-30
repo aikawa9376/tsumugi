@@ -538,6 +538,11 @@ mod tests {
     use tsumugi_model::EnvironmentId;
 
     #[test]
+    fn tabs_fill_the_strip_to_its_underline() {
+        assert_eq!(HEIGHT, 34.);
+    }
+
+    #[test]
     fn tab_spacing_changes_only_at_a_session_boundary() {
         assert_eq!(gap(true, true), 2.);
         assert_eq!(gap(false, false), 2.);
