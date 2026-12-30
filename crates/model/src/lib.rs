@@ -19,6 +19,7 @@ pub mod daemon;
 pub mod ended;
 mod environment;
 pub mod files;
+pub mod highlight;
 pub mod github;
 mod inbox;
 mod interrupted;
