@@ -1,5 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
+import androidx.compose.ui.graphics.luminance
+import org.junit.Assert.assertTrue
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
 import io.github.aikawa9376.tsumugi.core.Prompt
@@ -129,6 +131,21 @@ class SessionStatusTest {
         for (colors in listOf(lightStatusColors, darkStatusColors)) {
             val containers = StatusTone.entries.map { colors.of(it).container }
             assertEquals(containers.size, containers.toSet().size)
+        }
+    }
+
+    @Test
+    fun status_ink_is_readable_and_done_is_distinct_from_selection() {
+        for ((scheme, colors) in listOf(light to lightStatusColors, dark to darkStatusColors)) {
+            assertTrue(colors.done.container != scheme.primaryContainer)
+            for (tone in StatusTone.entries) {
+                val palette = colors.of(tone)
+                val ink = palette.content.luminance() + 0.05f
+                for (surface in listOf(palette.container, scheme.surface, scheme.background)) {
+                    val paper = surface.luminance() + 0.05f
+                    assertTrue("$tone on $surface", maxOf(ink, paper) / minOf(ink, paper) >= 4.5f)
+                }
+            }
         }
     }
 
