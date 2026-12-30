@@ -120,8 +120,48 @@ abstract class PackCompileProfile : DefaultTask() {
     }
 }
 
+// Share the desktop rasterizer, with a smaller canvas budget on phones.
+abstract class DiagramPage : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val script: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun pack() {
+        val target = output.get().file("diagrams/page.js").asFile
+        target.parentFile.mkdirs()
+        val js = script.get().asFile.readText()
+        val render = "state.mermaid.render(req.source, {"
+        val insert = "stage.replaceChildren(svg);"
+        check(render in js && insert in js && "const limit = 4096;" in js)
+        // Arto uses Pele, which lacks Mermaid.js's security switch. Enforce the
+        // restriction before importing any drawing into the live document too.
+        target.writeText(
+            js.replace("const limit = 4096;", "const limit = 2048;")
+                .replace(render, "$render securityLevel: 'strict',")
+                .replace(insert, """
+                    if (svg.querySelector('script,iframe,object,embed')) throw Error('Unsafe diagram');
+                    for (const node of [svg, ...svg.querySelectorAll('*')]) {
+                      for (const attr of [...node.attributes]) {
+                        if (/^on/i.test(attr.name) || (attr.localName === 'href' && !attr.value.startsWith('#')))
+                          node.removeAttribute(attr.name);
+                      }
+                    }
+                    $insert
+                """.trimIndent()),
+        )
+    }
+}
+
 androidComponents {
     onVariants { variant ->
+        val page = tasks.register<DiagramPage>("pack${variant.name.replaceFirstChar(Char::uppercase)}DiagramPage") {
+            script.set(repository.resolve("crates/window-egui/src/diagrams/page.js"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(page, DiagramPage::output)
         // Android does not compile a debuggable app, and none is written for one.
         if (variant.debuggable) return@onVariants
         val name = variant.name.replaceFirstChar(Char::uppercase)

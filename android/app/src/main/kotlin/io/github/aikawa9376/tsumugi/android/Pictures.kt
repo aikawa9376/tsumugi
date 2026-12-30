@@ -22,6 +22,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -117,9 +119,19 @@ internal class PictureLoader(
 internal val LocalPictures = compositionLocalOf<PictureLoader?> { null }
 
 /** Pictures already fetched, the least recently read going first once they outgrow `maxBytes`. */
-internal class BytesCache<K, V : Any>(private val maxBytes: Int, private val sizeOf: (V) -> Int) {
+internal class BytesCache<K, V : Any>(
+    private val maxBytes: Int,
+    private val maxEntries: Int = Int.MAX_VALUE,
+    private val sizeOf: (V) -> Int,
+) {
     private val kept = LinkedHashMap<K, V>(16, 0.75f, true)
     private var size = 0
+
+    @Synchronized
+    fun clear() {
+        kept.clear()
+        size = 0
+    }
 
     @Synchronized
     operator fun get(key: K): V? = kept[key]
@@ -131,7 +143,7 @@ internal class BytesCache<K, V : Any>(private val maxBytes: Int, private val siz
         kept.put(key, value)?.let { size -= sizeOf(it) }
         size += weight
         val oldest = kept.entries.iterator()
-        while (size > maxBytes && oldest.hasNext()) {
+        while ((size > maxBytes || kept.size > maxEntries) && oldest.hasNext()) {
             val entry = oldest.next()
             size -= sizeOf(entry.value)
             oldest.remove()
@@ -206,18 +218,30 @@ internal fun MessagePictures(paths: List<String>, stamps: Map<String, ULong>) {
 /** A picture over the whole screen, which pinching zooms and a double tap zooms in or out of. */
 @Composable
 private fun PictureViewer(path: String, stamp: ULong?, loader: PictureLoader, onClose: () -> Unit) {
+    var failed by remember { mutableStateOf(false) }
+    val picture by produceState<Drawable?>(null, loader, path, stamp) {
+        val bytes = loader.whole(path, stamp)
+        value = withContext(Dispatchers.Default) { bytes?.let(::decodeWhole) }
+        failed = value == null
+    }
+    PictureViewer(picture, failed, onClose = onClose)
+}
+
+@Composable
+internal fun PictureViewer(
+    shown: Drawable?,
+    failed: Boolean,
+    source: String? = null,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val background = if (source == null) Color.Black else MaterialTheme.colorScheme.surface
+    val foreground = if (source == null) Color.White else MaterialTheme.colorScheme.onSurface
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            var failed by remember { mutableStateOf(false) }
-            val picture by produceState<Drawable?>(null, loader, path, stamp) {
-                val bytes = loader.whole(path, stamp)
-                value = withContext(Dispatchers.Default) { bytes?.let(::decodeWhole) }
-                failed = value == null
-            }
+        Box(Modifier.fillMaxSize().background(background)) {
             var scale by remember { mutableFloatStateOf(1f) }
             var offset by remember { mutableStateOf(Offset.Zero) }
             var view by remember { mutableStateOf(Size.Zero) }
-            val shown = picture
             if (shown != null) {
                 Box(
                     modifier = Modifier
@@ -264,8 +288,14 @@ private fun PictureViewer(path: String, stamp: ULong?, loader: PictureLoader, on
             } else {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
+            if (source != null) {
+                TextButton(
+                    onClick = { copyToClipboard(context, source, "Source") },
+                    modifier = Modifier.align(Alignment.TopStart),
+                ) { Text("Copy source") }
+            }
             IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                WorkspaceIcon(R.drawable.ic_x, Modifier.size(24.dp), description = "Close", tint = Color.White)
+                WorkspaceIcon(R.drawable.ic_x, Modifier.size(24.dp), description = "Close", tint = foreground)
             }
         }
     }
