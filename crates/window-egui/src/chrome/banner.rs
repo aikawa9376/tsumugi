@@ -208,7 +208,7 @@ fn settings(ui: &mut egui::Ui, draw: &Draw<'_>) {
     if v.chrome.panels.layout.show_details && env != &v.hosts.environment {
         let file = v.hosts.work(env).and_then(|w| w.config.settings.as_ref());
         let error = ui.data_mut(|data| {
-            data.get_temp_mut_or_default::<Warning>(egui::Id::new("environment-settings"))
+            data.get_temp_mut_or_default::<Warning>(egui::Id::unique("environment-settings"))
                 .read(file)
         });
         if let Some(error) = error {
