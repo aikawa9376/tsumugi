@@ -560,7 +560,7 @@ pub(super) fn tray(
                         .show_ui(ui, |ui| {
                             for (session, label) in &choices {
                                 let on = Some(session) == target.as_ref();
-                                if ui.selectable_label(on, label).clicked() {
+                                if parts::option(ui, draw.theme, on, label).clicked() {
                                     feedback.chosen.clone_from(session);
                                 }
                             }

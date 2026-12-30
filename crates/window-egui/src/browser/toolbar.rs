@@ -1,10 +1,11 @@
 //! The bar over a page: where it is, how to go elsewhere, its profile and
 //! size, the search of its text and its downloads.
 use super::{Pool, Sheet, chromium::Link, notes};
+use crate::forms::parts;
 use crate::{sidebar::Draw, theme};
 use eframe::egui::{
-    self, Align, Button, ComboBox, Frame, Key, Layout, Margin, Response, RichText, Sense, Stroke,
-    TextEdit, Ui, vec2,
+    self, Align, ComboBox, Frame, Key, Layout, Margin, Response, RichText, Sense, Stroke, TextEdit,
+    Ui, vec2,
 };
 use tsumugi_cef::Ask;
 use tsumugi_core::{
@@ -112,7 +113,7 @@ pub(super) fn show(
     let link = link.as_ref();
     Frame::NONE.inner_margin(6.).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
+            ui.spacing_mut().item_spacing.x = 6.;
             let page = sheet.page.name;
             let ask = |ask: Ask| {
                 if let Some(link) = link.filter(|_| page != 0) {
@@ -166,26 +167,48 @@ pub(super) fn show(
             if out.clicked() && target(&sheet.page.address, Ok).is_ok() {
                 open([&sheet.page.address]);
             }
+            let narrow = ui.max_rect().width() + 12. <= 760.;
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if *keys == Some(page) && page != 0 {
+                if *keys == Some(page) && page != 0 && !narrow {
                     ui.label(
                         RichText::new("Ctrl+Shift+Esc: workspace")
                             .size(12.)
                             .color(draw.theme.quiet),
                     );
                 }
-                notes::tools(&mut tool_used, &sheet.feedback, ui, draw);
-                sizes(ui, window, id);
-                if let Some(to) = profile(ui, window, id, sheet, fields) {
-                    remake = Some(to);
-                }
+                Frame::NONE
+                    .fill(draw.theme.var("--raised"))
+                    .corner_radius(6.)
+                    .inner_margin(2)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        notes::tools(&mut tool_used, &sheet.feedback, ui, draw);
+                    });
+                ui.scope(|ui| {
+                    ui.spacing_mut().interact_size.y = 26.;
+                    ui.spacing_mut().button_padding = vec2(5., 3.);
+                    let closed = &mut ui.visuals_mut().widgets.inactive;
+                    closed.weak_bg_fill = draw.theme.var("--raised");
+                    closed.bg_stroke = (1., draw.theme.var("--line")).into();
+                    closed.corner_radius = 6.into();
+                    sizes(ui, draw.theme, window, id);
+                    if let Some(to) = profile(ui, draw.theme, window, id, sheet, fields) {
+                        remake = Some(to);
+                    }
+                });
                 let field = egui::Id::unique(("browser-address", window));
                 fields.push(field);
                 let typed = ui.add(
                     TextEdit::singleline(&mut sheet.typed)
                         .id(field)
                         .desired_width(ui.available_width())
-                        .margin(Margin::symmetric(8, 5))
+                        .frame(
+                            Frame::NONE
+                                .inner_margin(Margin::symmetric(8, 5))
+                                .fill(draw.theme.var("--raised"))
+                                .stroke((1., draw.theme.var("--line")))
+                                .corner_radius(6.),
+                        )
                         .hint_text("Enter a URL, e.g. localhost:3000"),
                 );
                 if std::mem::take(&mut sheet.ask_address) {
@@ -276,7 +299,7 @@ pub(super) fn show(
         ui.horizontal(|ui| {
             ui.add_space(8.);
             ui.colored_label(fail, format!("Browser could not start: {why}"));
-            if ui.button("Try again").clicked() {
+            if parts::compact(ui, draw.theme, "Try again", true).clicked() {
                 load = Some(sheet.typed.clone());
             }
         });
@@ -311,14 +334,16 @@ pub(super) fn show(
             }));
             let path = down.path.to_string_lossy();
             if down.state == Way::Done {
-                if ui.add(Button::new("Open").frame(false)).clicked() {
+                if parts::compact(ui, draw.theme, "Open", true).clicked() {
                     open([&*path]);
                 }
-                if ui.add(Button::new("Show").frame(false)).clicked() {
+                if parts::compact(ui, draw.theme, "Show", true).clicked() {
                     open(["-R", &*path]);
                 }
             }
-            if down.state != Way::Running && ui.add(Button::new("Dismiss").frame(false)).clicked() {
+            if down.state != Way::Running
+                && parts::compact(ui, draw.theme, "Dismiss", true).clicked()
+            {
                 dismissed = Some(down.id);
             }
         });
@@ -358,16 +383,20 @@ fn select_all(ui: &Ui, field: egui::Id, text: &str) {
     state.store(ui.ctx(), field);
 }
 
-fn sizes(ui: &mut Ui, window: WindowId, id: BrowserId) {
+fn sizes(ui: &mut Ui, theme: &theme::Theme, window: WindowId, id: BrowserId) {
     let now = viewport::chosen(id).unwrap_or("responsive");
     let mut to = now;
     let label = viewport::preset(now).map_or("Responsive", |p| p.label);
     ComboBox::from_id_salt(("browser-size", window))
         .selected_text(theme_small(label.into()))
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut to, "responsive", "Responsive");
+            if parts::option(ui, theme, to == "responsive", "Responsive").clicked() {
+                to = "responsive";
+            }
             for preset in viewport::PRESETS {
-                ui.selectable_value(&mut to, preset.id, preset.label);
+                if parts::option(ui, theme, to == preset.id, preset.label).clicked() {
+                    to = preset.id;
+                }
             }
         });
     if to != now {
@@ -378,6 +407,7 @@ fn sizes(ui: &mut Ui, window: WindowId, id: BrowserId) {
 /// The profile the page is moved to, once another is chosen.
 fn profile(
     ui: &mut Ui,
+    theme: &theme::Theme,
     window: WindowId,
     id: BrowserId,
     sheet: &mut Sheet,
@@ -421,11 +451,15 @@ fn profile(
             now.clone().unwrap_or_else(|| profiles::DEFAULT.into()),
         ))
         .show_ui(ui, |ui| {
-            ui.selectable_value(&mut to, None, profiles::DEFAULT);
-            for name in profiles::made() {
-                ui.selectable_value(&mut to, Some(name.clone()), name);
+            if parts::option(ui, theme, to.is_none(), profiles::DEFAULT).clicked() {
+                to = None;
             }
-            if ui.selectable_label(false, "New profile…").clicked() {
+            for name in profiles::made() {
+                if parts::option(ui, theme, to.as_ref() == Some(&name), &name).clicked() {
+                    to = Some(name);
+                }
+            }
+            if parts::option(ui, theme, false, "New profile…").clicked() {
                 sheet.naming = Some(String::new());
             }
         });
