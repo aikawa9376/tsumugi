@@ -1449,6 +1449,7 @@ mod tests {
         });
         round_trips(TreeChange::LocalIssues {
             issues: vec![LocalIssue {
+                times: Default::default(),
                 hidden: false,
                 number: 0,
                 members: Vec::new(),

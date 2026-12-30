@@ -1178,6 +1178,7 @@ mod tests {
 
     fn a_task() -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t".into(),
             number: 1,

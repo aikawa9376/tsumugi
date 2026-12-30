@@ -412,6 +412,7 @@ mod tests {
 
     fn task(state: LocalIssueState, kept: Option<&str>) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t".into(),
             number: 0,

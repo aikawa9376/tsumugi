@@ -11,7 +11,7 @@ use tsumugi_model::{
 
 use super::{Asker, Code, Error, Result, Store};
 
-pub(super) const ALL_ISSUES: &str = "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden
+pub(super) const ALL_ISSUES: &str = "SELECT i.id, i.dir, i.title, i.body, i.state, i.session, s.terminal, i.error, i.seq, o.schedule, t.project, i.priority, b.bot, i.hidden, i.created_ms, i.edited_ms, i.state_ms
              FROM local_issues i LEFT JOIN sessions s ON s.id = i.session
              LEFT JOIN task_projects t ON t.issue = i.id
              LEFT JOIN task_bots b ON b.issue = i.id
@@ -334,6 +334,10 @@ impl Store {
         let rows = query.query_map([], |row| {
             let state: String = row.get(4)?;
             let record: Option<String> = row.get(5)?;
+            let time = |at: usize| -> rusqlite::Result<Option<u64>> {
+                let ms: Option<i64> = row.get(at)?;
+                Ok(ms.and_then(|ms| u64::try_from(ms).ok()))
+            };
             let parse_error = |error: Box<dyn std::error::Error + Send + Sync>| {
                 rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, error)
             };
@@ -366,6 +370,11 @@ impl Store {
                 bot: row.get(12)?,
                 hidden: row.get(13)?,
                 requester: None,
+                times: tsumugi_model::IssueTimes {
+                    created_ms: time(14)?,
+                    edited_ms: time(15)?,
+                    state_ms: time(16)?,
+                },
             };
             Ok(issue)
         })?;
@@ -1246,6 +1255,7 @@ mod tests {
 
     fn failed_project_task() -> tsumugi_model::LocalIssue {
         tsumugi_model::LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "task".into(),
             number: 0,
@@ -1414,9 +1424,12 @@ mod tests {
             .edit_local_issue(&new.id, Some("After".into()), Some("New body".into()))
             .unwrap();
         let after = store.local_issue_named(&new.id).unwrap().1;
+        let before_edit = before.times;
         let mut expected = before;
         expected.title = "After".into();
         expected.body = "New body".into();
+        assert!(before_edit.edited_ms.is_none() && after.times.edited_ms.is_some());
+        expected.times.edited_ms = after.times.edited_ms;
         assert_eq!(after, expected);
         store.start_local_issue(&new.id).unwrap();
         assert!(

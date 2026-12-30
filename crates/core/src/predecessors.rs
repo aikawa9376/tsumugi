@@ -331,6 +331,7 @@ mod tests {
 
     fn issue(id: &str, number: u64, state: LocalIssueState, after: &[&str]) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             number,
             members: Vec::new(),

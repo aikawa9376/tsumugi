@@ -88,6 +88,7 @@ pub fn shows_there<S: Into<Session>>(
 
 pub fn open_issue(id: &str, dir: &str) -> tsumugi_model::LocalIssue {
     tsumugi_model::LocalIssue {
+        times: Default::default(),
         hidden: false,
         number: 0,
         members: Vec::new(),

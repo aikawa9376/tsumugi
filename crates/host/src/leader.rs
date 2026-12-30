@@ -188,6 +188,7 @@ mod tests {
 
     fn issue(state: LocalIssueState) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             number: 0,
             members: Vec::new(),

@@ -802,3 +802,55 @@ fn latest_context_is_a_plain_fact_only_without_a_window() {
     assert_eq!(fact.value, "98.5k tokens");
     assert!(fact.note.unwrap().contains("limit"));
 }
+
+#[test]
+fn an_issue_says_how_it_stands_and_when_it_was_saved_and_edited() {
+    use tsumugi_model::{IssueTimes, LocalIssueState, Priority};
+    let zone = jiff::tz::TimeZone::UTC;
+    let at = |text: &str| tsumugi_model::time::parse_utc(text).unwrap();
+    let now = at("2026-12-30T12:00:00Z");
+    let created = at("2026-12-28T09:05:00Z");
+    let mut issue = crate::testing::open_issue("i", "/home/me/repo");
+    issue.times = IssueTimes {
+        created_ms: Some(created),
+        edited_ms: None,
+        state_ms: Some(created),
+    };
+    let home = std::path::Path::new("/home/me");
+    let told = |issue: &tsumugi_model::LocalIssue| {
+        issue_facts_in(issue, None, Some(home), now, &zone)
+            .into_iter()
+            .map(|f| (f.label, f.value, f.tone, f.note))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told(&issue),
+        [
+            ("State", "open".into(), Some("idle"), None),
+            ("Priority", "Normal".into(), None, None),
+            ("Created", "12-28 09:05 · 2 days ago".into(), None, None),
+            (
+                "Folder",
+                "~/repo".into(),
+                None,
+                Some("/home/me/repo".into())
+            ),
+        ]
+    );
+
+    issue.state = LocalIssueState::Done;
+    issue.priority = Priority::High;
+    issue.times.edited_ms = Some(at("2026-12-30T08:00:00Z"));
+    issue.times.state_ms = Some(at("2026-12-30T11:18:00Z"));
+    let done = told(&issue);
+    assert_eq!(done[0].3.as_deref(), Some("11:18 · 42 min ago"));
+    assert_eq!((done[1].1.as_str(), done[1].2), ("High", Some("wait")));
+    assert_eq!(done[3].0, "Edited");
+    assert_eq!(done[3].1, "08:00 · 4 h ago");
+
+    // One whose times no host kept says none.
+    issue.times = IssueTimes::default();
+    let old = told(&issue);
+    assert_eq!(old[0].3, None);
+    assert!(!old.iter().any(|f| matches!(f.0, "Created" | "Edited")));
+}

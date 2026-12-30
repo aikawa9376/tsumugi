@@ -572,7 +572,10 @@ mod tests {
         let migrated = Store::open(&copy).unwrap();
         assert_eq!(migrated.bot("b").unwrap(), old);
         assert_eq!(super::super::schema(&store.connection).unwrap(), 56);
-        assert_eq!(super::super::schema(&migrated.connection).unwrap(), 57);
+        assert_eq!(
+            super::super::schema(&migrated.connection).unwrap(),
+            super::super::SCHEMA_VERSION
+        );
     }
 
     #[test]

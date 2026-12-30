@@ -127,6 +127,7 @@ fn notices_reach_every_window_and_are_in_a_new_windows_snapshot() {
 fn local_issues_reach_every_window_and_are_in_a_new_windows_snapshot() {
     let mut host = two_windows("a", "b");
     let issue = tsumugi_model::LocalIssue {
+        times: Default::default(),
         hidden: false,
         number: 3,
         members: Vec::new(),
@@ -2035,6 +2036,7 @@ fn issue_ids(of: &Event) -> Vec<String> {
 
 fn an_issue(id: &str, hidden: bool) -> tsumugi_model::LocalIssue {
     tsumugi_model::LocalIssue {
+        times: Default::default(),
         hidden,
         number: 1,
         members: Vec::new(),

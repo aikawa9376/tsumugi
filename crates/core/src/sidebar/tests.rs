@@ -937,6 +937,7 @@ fn a_tasks_leader_and_a_bots_home_chat_go_to_their_project() {
                 project("z", "Zed").build(),
             ];
             w.tree.local_issues = vec![tsumugi_model::LocalIssue {
+                times: Default::default(),
                 id: "t".into(),
                 number: 1,
                 dir: "/tasks/t".into(),

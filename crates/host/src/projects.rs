@@ -699,6 +699,7 @@ mod tests {
             bots: Vec::new(),
         };
         let task = tsumugi_model::LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t1".into(),
             number: 0,
@@ -822,6 +823,7 @@ mod tests {
         };
         let holder = tsumugi_model::SessionId::new();
         let mut task = tsumugi_model::LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t1".into(),
             number: 0,

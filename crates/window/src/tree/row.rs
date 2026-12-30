@@ -1710,6 +1710,7 @@ mod tests {
     fn a_local_issue_row_marks_a_priority_that_is_not_normal_and_what_it_waits_for_and_says_no_words()
      {
         let issue = |id: &str, state, priority, after: &[&str]| LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: id.into(),
             number: 0,
@@ -1765,6 +1766,7 @@ mod tests {
     fn a_task_s_or_a_local_issue_s_row_writes_its_number_and_no_other_row_does() {
         let env = tsumugi_model::EnvironmentId::default();
         let issue = |id: &str, number| LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: id.into(),
             number,
@@ -1813,6 +1815,7 @@ mod tests {
             kept: kept.map(Into::into),
         };
         let task = LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t".into(),
             number: 0,
@@ -1905,6 +1908,7 @@ mod tests {
         for (state, class, icon) in cases {
             let (mark, _, _) = task_look(
                 &LocalIssue {
+                    times: Default::default(),
                     hidden: false,
                     id: "task".into(),
                     number: 0,
@@ -1938,6 +1942,7 @@ mod tests {
     fn a_task_unmerged_keeps_how_it_ended_as_its_mark_and_says_unmerged_after_its_title() {
         use tsumugi_model::LocalIssueState as State;
         let task = |state, kept: Option<&str>| LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: "t".into(),
             number: 0,

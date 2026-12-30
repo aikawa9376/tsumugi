@@ -3,7 +3,13 @@
 use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
 use eframe::egui::{RichText, Ui};
-use tsumugi_core::{content::Area, details::task_usage_facts, msg::Msg, tone, tree::issue_pulls};
+use tsumugi_core::{
+    content::Area,
+    details::{Fact, issue_facts},
+    msg::Msg,
+    tone,
+    tree::issue_pulls,
+};
 use tsumugi_model::{Attempt, EnvironmentId, LocalIssue, LocalIssueState, time};
 use tsumugi_protocol::Ask;
 use tsumugi_window_shared::issues::{
@@ -56,7 +62,14 @@ impl Card {
             }
             crate::markdown::issue(ui, &issue.body, listed.env, draw);
         }
-        self.facts(ui, draw, listed.env, issue);
+        // The heading or the row says how it stands, the choice below how
+        // urgent it is.
+        for fact in known(draw, listed.env, issue) {
+            if !matches!(fact.label, "State" | "Priority") {
+                row(ui, draw, &fact);
+            }
+        }
+        pulls(ui, draw, listed.env, issue);
         let waiting = issue.waiting_on(listed.all);
         if !waiting.is_empty() {
             let titles: Vec<_> = waiting.iter().map(|i| i.title.as_str()).collect();
@@ -85,46 +98,6 @@ impl Card {
         }
         actions(ui, draw, listed, issue, change, edit, editing);
         ui.add_space(8.);
-    }
-
-    fn facts(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
-        let state = draw.state;
-        let theme = draw.theme;
-        let work = state.view.hosts.work(env);
-        let mut directory = issue.dir.display().to_string();
-        if let Some(id) = &issue.schedule {
-            let schedule = work.and_then(|w| w.tree.schedules.iter().find(|s| s.id == *id));
-            let from = schedule.map_or_else(|| id.clone(), |s| format!("#{} {}", s.number, s.name));
-            directory = format!("{directory} · from schedule {from}");
-        }
-        parts::note(ui, theme, &directory);
-        let pulls = issue_pulls(work, &issue.id);
-        if !pulls.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                for pull in pulls {
-                    let mut label = pull_label(pull);
-                    if let Some(mark) = inbox_mark(work, &pull.key.repository, pull.key.number) {
-                        label = format!("{label} · {mark}");
-                    }
-                    let pressed = ui.link(label).on_hover_text(&pull.title).clicked();
-                    if pressed {
-                        let action = open_pull(work, env, pull.clone());
-                        let shows = matches!(action, Msg::Show { .. });
-                        draw.out.push(Msg::LocalIssuesClose);
-                        draw.out.push(action);
-                        if shows {
-                            draw.out.push(Msg::Focus(Area::Console));
-                        }
-                    }
-                }
-            });
-        }
-        let usage = work.and_then(|w| w.details.task_usage.get(&issue.id));
-        if let Some(usage) = usage {
-            for (label, value) in task_usage_facts(usage) {
-                parts::note(ui, theme, &format!("{label}: {value}"));
-            }
-        }
     }
 
     fn history(
@@ -259,28 +232,75 @@ impl Card {
     }
 }
 
+fn known(draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) -> Vec<Fact> {
+    let hosts = &draw.state.view.hosts;
+    // The home of a work machine is not this computer's.
+    let home = hosts.is_local(env).then(tsumugi_model::paths::home);
+    issue_facts(issue, hosts.work(env), home.as_deref(), time::now_ms())
+}
+
+fn row(ui: &mut Ui, draw: &Draw<'_>, fact: &Fact) {
+    use crate::details::rows;
+    let (label, value, note) = (fact.label, &fact.value, fact.note.as_deref());
+    match fact.tone {
+        Some(tone) => _ = rows::fact_badge(ui, draw, label, value, tone, note, false),
+        None => rows::fact_with_note(ui, draw, label, value, note),
+    }
+}
+
+fn pulls(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
+    let work = draw.state.view.hosts.work(env);
+    let pulls = issue_pulls(work, &issue.id);
+    if pulls.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for pull in pulls {
+            let mut label = pull_label(pull);
+            if let Some(mark) = inbox_mark(work, &pull.key.repository, pull.key.number) {
+                label = format!("{label} · {mark}");
+            }
+            if ui.link(label).on_hover_text(&pull.title).clicked() {
+                let action = open_pull(work, env, pull.clone());
+                let shows = matches!(action, Msg::Show { .. });
+                draw.out.push(Msg::LocalIssuesClose);
+                draw.out.push(action);
+                if shows {
+                    draw.out.push(Msg::Focus(Area::Console));
+                }
+            }
+        }
+    });
+}
+
+/// The issue's number, and what else `with` draws beside it, over its title.
+fn titled(ui: &mut Ui, draw: &Draw<'_>, issue: &LocalIssue, with: impl FnOnce(&mut Ui)) {
+    ui.horizontal_wrapped(|ui| {
+        if let Some(number) = issue.tag() {
+            ui.colored_label(draw.theme.quiet, number);
+        }
+        with(ui);
+    });
+    ui.label(RichText::new(plain(&issue.title)).font(theme::bold(17.)));
+}
+
 fn heading(ui: &mut Ui, draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
     let theme = draw.theme;
     let status = tone::issue_status(issue, draw.state.view.hosts.work(env));
-    ui.horizontal_wrapped(|ui| {
-        if let Some(number) = issue.tag() {
-            ui.colored_label(theme.quiet, number);
-        }
-        let mut state = status.display();
-        if let Some(since) = status.since {
-            let ago = time::ago(time::now_ms().saturating_sub(since));
-            state = format!("{state} · since {ago}");
-        }
+    let stands = known(draw, env, issue).into_iter().next();
+    titled(ui, draw, issue, |ui| {
         let ink = theme.tone(status.tone);
         eframe::egui::Frame::new()
             .fill(ink.gamma_multiply(0.14))
             .corner_radius(4.)
             .inner_margin(eframe::egui::Margin::symmetric(5, 2))
-            .show(ui, |ui| ui.colored_label(ink, state));
+            .show(ui, |ui| ui.colored_label(ink, status.display()));
+        if let Some(since) = stands.and_then(|fact| fact.note) {
+            ui.colored_label(theme.quiet, since);
+        }
         let ink = theme.tone(tone::priority(issue.priority));
         ui.colored_label(ink, priority_label(issue.priority));
     });
-    ui.label(RichText::new(plain(&issue.title)).font(theme::bold(17.)));
 }
 
 fn actions(
@@ -408,7 +428,10 @@ impl Overview {
         let theme = draw.theme;
         self.change.pending.done();
         let free = !self.change.busy();
-        heading(ui, draw, env, issue);
+        titled(ui, draw, issue, |_| {});
+        for fact in known(draw, env, issue) {
+            row(ui, draw, &fact);
+        }
         if let Some(bot) = overview.bot {
             ui.horizontal(|ui| {
                 let portrait = crate::pictures::Portrait::new(env, bot);
@@ -483,9 +506,9 @@ impl Overview {
                     .push(Msg::LocalIssueShow(env.clone(), dependency.id.clone()));
             }
         }
+        pulls(ui, draw, env, issue);
         ui.separator();
         crate::markdown::issue(ui, &issue.body, env, draw);
-        self.card.facts(ui, draw, env, issue);
         self.card.history(ui, draw, env, issue);
     }
 }

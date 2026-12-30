@@ -19,7 +19,7 @@ use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
 mod extras;
 mod panels;
-mod rows;
+pub(crate) mod rows;
 #[cfg(test)]
 mod tests;
 

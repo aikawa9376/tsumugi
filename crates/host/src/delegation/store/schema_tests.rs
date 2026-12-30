@@ -851,3 +851,63 @@ fn schema_55_keeps_existing_timeline_entries_without_an_order() {
     assert_eq!(entries[0].at_ms, 7);
     assert_eq!(entries[0].order, None);
 }
+
+#[test]
+fn a_database_of_schema_57_gains_the_times_of_its_issues_that_catch_up_remembers() {
+    let mut db = Connection::open_in_memory().unwrap();
+    db.pragma_update(None, "foreign_keys", true).unwrap();
+    migrate(&mut db).unwrap();
+    db.execute_batch(
+        "DROP TRIGGER local_issues_created;
+         DROP TRIGGER local_issues_edited;
+         DROP TRIGGER local_issues_moved;
+         ALTER TABLE local_issues DROP COLUMN created_ms;
+         ALTER TABLE local_issues DROP COLUMN edited_ms;
+         ALTER TABLE local_issues DROP COLUMN state_ms;
+         INSERT INTO local_issues (id, dir, title, body, state) VALUES
+             ('old', '/r', 'Old', '', 'done'),
+             ('done', '/r', 'Done', '', 'done'),
+             ('again', '/r', 'Again', '', 'open');
+         DELETE FROM catch_up_events;
+         INSERT INTO catch_up_events (kind, at_ms, subject, title, state) VALUES
+             ('issue_created', 10, 'done', 'Done', 'open'),
+             ('task_failed', 20, 'done', 'Done', 'failed'),
+             ('task_completed', 30, 'done', 'Done', 'done'),
+             ('issue_created', 11, 'again', 'Again', 'open'),
+             ('task_completed', 40, 'again', 'Again', 'done');
+         PRAGMA user_version = 57;",
+    )
+    .unwrap();
+
+    migrate(&mut db).unwrap();
+
+    let times = |id: &str| -> (Option<i64>, Option<i64>, Option<i64>) {
+        db.query_row(
+            "SELECT created_ms, edited_ms, state_ms FROM local_issues WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(times("old"), (None, None, None));
+    assert_eq!(times("done"), (Some(10), None, Some(30)));
+    // Its last outcome is not the state it is in now.
+    assert_eq!(times("again"), (Some(11), None, None));
+
+    db.execute("UPDATE local_issues SET state = 'done'", [])
+        .unwrap();
+    assert_eq!(times("done").2, Some(30), "it was done already");
+    assert!(times("again").2 > Some(40));
+    db.execute("UPDATE local_issues SET title = 'Old', body = ''", [])
+        .unwrap();
+    assert_eq!(times("old").1, None, "nothing of it changed");
+    assert!(times("done").1.is_some());
+    db.execute(
+        "INSERT INTO local_issues (id, dir, title, body, state) VALUES ('new', '/r', 'New', '', 'open')",
+        [],
+    )
+    .unwrap();
+    let new = times("new");
+    assert!(new.0.is_some() && new.0 == new.2 && new.1.is_none());
+    assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
+}

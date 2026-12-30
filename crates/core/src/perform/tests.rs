@@ -843,6 +843,7 @@ fn closing_a_worktree_asks_first_naming_what_ends_and_then_ends_it_all() {
 fn task_scenario(state: tsumugi_model::LocalIssueState) -> Scenario {
     const TASK: &str = "/projects/p1/tasks/t1";
     let task = tsumugi_model::LocalIssue {
+        times: Default::default(),
         hidden: false,
         number: 0,
         members: Vec::new(),

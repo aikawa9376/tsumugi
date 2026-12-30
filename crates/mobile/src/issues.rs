@@ -1047,6 +1047,7 @@ mod tests {
         priority: Priority,
     ) -> LocalIssue {
         LocalIssue {
+            times: Default::default(),
             hidden: false,
             id: id.into(),
             number: 0,

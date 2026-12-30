@@ -1026,6 +1026,7 @@ mod tests {
         };
         fn task() -> tsumugi_model::LocalIssue {
             tsumugi_model::LocalIssue {
+                times: Default::default(),
                 hidden: false,
                 number: 42,
                 members: Vec::new(),

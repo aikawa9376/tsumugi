@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const SCHEMA_VERSION: i64 = 57;
+pub(super) const SCHEMA_VERSION: i64 = 58;
 
 /// The tables as the first schema made them; a new database is made by it
 /// and then by every step in `MIGRATIONS`, so it ends as one carried forward.
@@ -423,6 +423,8 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 57 {
+            migrate_issue_times(&transaction)?;
         } else if version == 56 {
             let needs_picture = transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pragma_table_info('bots'))
@@ -568,6 +570,65 @@ fn migrate_hidden(db: &Connection) -> Result<()> {
              OR (NEW.state = 'open' AND OLD.state != 'open'))
          BEGIN
              UPDATE local_issues SET hidden = 0 WHERE id = NEW.id;
+         END;",
+    )?;
+    Ok(())
+}
+
+/// When an issue was saved, last edited and came to its state. Triggers keep
+/// the times, so that no write of an issue can leave them behind. What Catch
+/// Up still remembers fills in those of the issues there already are.
+fn migrate_issue_times(db: &Connection) -> Result<()> {
+    // A database that holds only what an old step made has no issues.
+    let holds_issues = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_issues'))
+             AND EXISTS(SELECT 1 FROM pragma_table_info('catch_up_events'))",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !holds_issues {
+        return Ok(());
+    }
+    for column in ["created_ms", "edited_ms", "state_ms"] {
+        let present = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('local_issues') WHERE name = ?1)",
+            [column],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !present {
+            db.execute_batch(&format!(
+                "ALTER TABLE local_issues ADD COLUMN {column} INTEGER;"
+            ))?;
+        }
+    }
+    db.execute_batch(
+        "UPDATE local_issues SET
+             created_ms = COALESCE(created_ms, (SELECT MIN(at_ms) FROM catch_up_events
+                 WHERE subject = local_issues.id AND kind = 'issue_created')),
+             state_ms = COALESCE(state_ms, (SELECT MAX(at_ms) FROM catch_up_events
+                 WHERE subject = local_issues.id
+                     AND kind IN ('task_completed', 'task_failed')
+                     AND state = local_issues.state));
+         CREATE TRIGGER IF NOT EXISTS local_issues_created AFTER INSERT ON local_issues
+         BEGIN
+             UPDATE local_issues
+             SET created_ms = CAST(unixepoch('subsec') * 1000 AS INTEGER),
+                 state_ms = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+             WHERE id = NEW.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS local_issues_edited AFTER UPDATE OF title, body ON local_issues
+         WHEN OLD.title <> NEW.title OR OLD.body <> NEW.body
+         BEGIN
+             UPDATE local_issues
+             SET edited_ms = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+             WHERE id = NEW.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS local_issues_moved AFTER UPDATE OF state ON local_issues
+         WHEN OLD.state <> NEW.state
+         BEGIN
+             UPDATE local_issues
+             SET state_ms = CAST(unixepoch('subsec') * 1000 AS INTEGER)
+             WHERE id = NEW.id;
          END;",
     )?;
     Ok(())
