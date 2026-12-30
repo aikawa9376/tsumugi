@@ -231,6 +231,11 @@ Code wrote before a call is not folded into a line: it stands between the runs
 as a dimmed note headed *Progress (summary)*. A plan is a checklist. The
 light and the dark theme each have colours of their own for them.
 
+Markdown draws Mermaid diagrams and inline and display formulas offline.
+Tap a diagram or display formula to zoom in or copy its source. The source
+stays visible while the picture loads and alongside the reason if drawing
+fails.
+
 The phone first reads the end of a conversation, some 200 messages back to where
 a turn begins. Scrolling up towards the first of them reads further back, and
 the place being read stays where it is. A work machine too old for this sends
