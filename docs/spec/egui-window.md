@@ -39,8 +39,16 @@ are no formula.
 
 A diff shows its lines with their numbers and each comment under the line it
 ends at; one whose lines are gone is listed after the last. A comment is
-written in a box at its line. The details panel names each row with an icon in
+written in a box at its line. Lines wider than the tab scroll across together,
+or break where the row is full while `Wrap` is on. The details panel names each row with an icon in
 the colour of its kind and tells the rest at the right.
+
+What a session asks shows as a card over the console or the conversation,
+above the prompt. Over the console it gets the keys only once it is pressed:
+until then they are the program's.
+
+On Linux a notification goes to the desktop's daemon over the session bus;
+without a daemon none is shown.
 
 Local Issues, New Task, the hand-over to a leader and the environment's
 schedules are sheets. The list finds issues by words or `#number`, narrows them
