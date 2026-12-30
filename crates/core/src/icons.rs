@@ -1,9 +1,10 @@
 //! The window's icons. Which one each action is shown with, wherever it
 //! appears, is told in `crate::actions`; how they are drawn is the window's.
 //!
-//! They are Tabler Icons 3.49.0, outline style, copied unchanged into
-//! `icons/tabler/` with Tabler's MIT license beside them. The agents' marks
-//! are apart, in `icons/agents/`, whose `NOTICE.md` tells where each is from.
+//! They are Tabler Icons 3.49.0 (outline in `icons/tabler/`, and the filled
+//! marks for bot roles in `icons/tabler/filled/`), copied unchanged with
+//! Tabler's MIT license beside them. The agents' marks are apart, in
+//! `icons/agents/`, whose `NOTICE.md` tells where each is from.
 
 use tsumugi_model::Agent;
 
@@ -102,6 +103,7 @@ icons! {
     GitBranch => "git-branch",
     GitCommit => "git-commit",
     Gpu => "gpu",
+    Hammer => "hammer",
     InfoCircle => "info-circle",
     Keyboard => "keyboard",
     LayoutColumns => "layout-columns",
@@ -161,6 +163,113 @@ icons! {
     ZoomReset => "zoom-reset",
 }
 
+/// The vector shape drawn for a bot's role, on a 24×24 viewBox (Tabler Icons).
+/// Bots without a recognised role draw their name's initial instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoleIcon {
+    Lead,
+    Builder,
+    Designer,
+    Reviewer,
+    Researcher,
+    Writer,
+    Ops,
+    Triage,
+    Concierge,
+}
+
+impl RoleIcon {
+    pub const ALL: &[RoleIcon] = &[
+        Self::Lead,
+        Self::Builder,
+        Self::Designer,
+        Self::Reviewer,
+        Self::Researcher,
+        Self::Writer,
+        Self::Ops,
+        Self::Triage,
+        Self::Concierge,
+    ];
+
+    /// The single role-to-shape rule shared by desktop windows and Android.
+    pub fn for_role(role: &str) -> Option<Self> {
+        match role {
+            "lead" => Some(Self::Lead),
+            "builder" => Some(Self::Builder),
+            "designer" => Some(Self::Designer),
+            "reviewer" => Some(Self::Reviewer),
+            "researcher" => Some(Self::Researcher),
+            "writer" => Some(Self::Writer),
+            "ops" => Some(Self::Ops),
+            "triage" => Some(Self::Triage),
+            "concierge" => Some(Self::Concierge),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lead => "bot-star",
+            Self::Builder => "bot-hammer",
+            Self::Designer => "bot-palette",
+            Self::Reviewer => "bot-check",
+            Self::Researcher => "bot-search",
+            Self::Writer => "bot-pencil",
+            Self::Ops => "bot-refresh",
+            Self::Triage => "bot-flag",
+            Self::Concierge => "bot-sparkles",
+        }
+    }
+
+    /// Whether the shape is filled (`true`) or stroked at width 2 (`false`).
+    pub fn filled(self) -> bool {
+        matches!(
+            self,
+            Self::Lead | Self::Designer | Self::Writer | Self::Triage | Self::Concierge
+        )
+    }
+
+    /// The Tabler SVG on a 24×24 viewBox, in `currentColor`.
+    pub fn svg(self) -> &'static str {
+        match self {
+            Self::Lead => include_str!("../icons/tabler/filled/star.svg"),
+            Self::Builder => Icon::Hammer.svg(),
+            Self::Designer => include_str!("../icons/tabler/filled/palette.svg"),
+            Self::Reviewer => Icon::Check.svg(),
+            Self::Researcher => Icon::Search.svg(),
+            Self::Writer => include_str!("../icons/tabler/filled/pencil.svg"),
+            Self::Ops => Icon::Refresh.svg(),
+            Self::Triage => include_str!("../icons/tabler/filled/flag.svg"),
+            Self::Concierge => include_str!("../icons/tabler/filled/sparkles.svg"),
+        }
+    }
+
+    /// The SVG path `d` strings in a 24×24 viewBox, skipping Tabler's empty
+    /// bounding-box path.
+    pub fn paths(self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        let mut rest = self.svg();
+        while let Some(start) = rest.find("<path") {
+            rest = &rest[start + 5..];
+            let Some(end) = rest.find('>') else {
+                break;
+            };
+            let tag = &rest[..end];
+            rest = &rest[end + 1..];
+            if tag.contains("stroke=\"none\"") && tag.contains("fill=\"none\"") {
+                continue;
+            }
+            if let Some(d_start) = tag.find("d=\"") {
+                let after = &tag[d_start + 3..];
+                if let Some(d_end) = after.find('"') {
+                    out.push(&after[..d_end]);
+                }
+            }
+        }
+        out
+    }
+}
+
 /// The mark of `agent` as an SVG; a command agent, which may be any program,
 /// has none.
 pub fn agent_svg(agent: Agent) -> Option<&'static str> {
@@ -212,6 +321,50 @@ mod tests {
             }
             // Android draws the same shapes, and can do no filters.
             assert!(!svg.contains("filter"), "{agent:?}");
+        }
+    }
+
+    #[test]
+    fn every_bot_role_maps_to_a_distinct_tabler_shape_with_valid_paths() {
+        let roles = tsumugi_model::bot::roles();
+        assert_eq!(roles.len(), RoleIcon::ALL.len());
+        let mut seen = std::collections::HashSet::new();
+        for role in roles {
+            let icon = RoleIcon::for_role(role.id)
+                .unwrap_or_else(|| panic!("role {} has no icon", role.id));
+            assert!(seen.insert(icon.svg()), "duplicate svg for {}", role.id);
+            let svg = icon.svg();
+            assert!(svg.contains("viewBox=\"0 0 24 24\""), "{}", role.id);
+            if icon.filled() {
+                assert!(svg.contains("fill=\"currentColor\""), "{}", role.id);
+            } else {
+                assert!(svg.contains("fill=\"none\""), "{}", role.id);
+                assert!(svg.contains("stroke=\"currentColor\""), "{}", role.id);
+                assert!(svg.contains("stroke-width=\"2\""), "{}", role.id);
+            }
+            let paths = icon.paths();
+            assert!(!paths.is_empty(), "{}", role.id);
+            for path in &paths {
+                assert_ne!(*path, "M0 0h24v24H0z", "{}", role.id);
+                assert!(path.starts_with('M'), "{}: {path}", role.id);
+            }
+        }
+        assert_eq!(RoleIcon::for_role(""), None);
+        assert_eq!(RoleIcon::for_role("unknown"), None);
+        for (role_id, expected_icon, expected_filled) in [
+            ("lead", RoleIcon::Lead, true),
+            ("builder", RoleIcon::Builder, false),
+            ("designer", RoleIcon::Designer, true),
+            ("reviewer", RoleIcon::Reviewer, false),
+            ("researcher", RoleIcon::Researcher, false),
+            ("writer", RoleIcon::Writer, true),
+            ("ops", RoleIcon::Ops, false),
+            ("triage", RoleIcon::Triage, true),
+            ("concierge", RoleIcon::Concierge, true),
+        ] {
+            let icon = RoleIcon::for_role(role_id).unwrap();
+            assert_eq!(icon, expected_icon, "{role_id}");
+            assert_eq!(icon.filled(), expected_filled, "{role_id}");
         }
     }
 }

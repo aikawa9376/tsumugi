@@ -107,12 +107,36 @@ pub struct Bot {
     pub home: PathBuf,
 }
 
-/// A theme hue and its fallback RGB values when no theme is available.
+/// A bot picture's fixed RGB colour for light and dark themes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PictureColour {
     pub slot: &'static str,
     pub light: u32,
     pub dark: u32,
+}
+
+/// Tile background opacity (36/255), shared by desktop and Android.
+pub const PICTURE_TILE_ALPHA: u8 = 36;
+/// Tile corner radius as a fraction of the tile side (1/5), shared by desktop and Android.
+pub const PICTURE_CORNER_RATIO: f32 = 0.2;
+/// Role icon box as a fraction of the tile side, shared by desktop and Android.
+pub const PICTURE_ICON_RATIO: f32 = 0.72;
+
+impl PictureColour {
+    /// The packed 24-bit RGB value for a dark or light theme.
+    pub fn hex(self, dark: bool) -> u32 {
+        if dark { self.dark } else { self.light }
+    }
+
+    /// The `(r, g, b)` channels for a dark or light theme.
+    pub fn rgb(self, dark: bool) -> (u8, u8, u8) {
+        let colour = self.hex(dark);
+        (
+            ((colour >> 16) & 0xff) as u8,
+            ((colour >> 8) & 0xff) as u8,
+            (colour & 0xff) as u8,
+        )
+    }
 }
 
 const PALETTE: [PictureColour; 6] = [
@@ -532,6 +556,18 @@ mod tests {
             .collect();
         assert_eq!(symbols.len(), roles().len());
         assert_ne!(colour, automatic_picture("b2", None, "旧名").colour);
+        assert_eq!(PICTURE_TILE_ALPHA, 36);
+        assert_eq!(PICTURE_CORNER_RATIO, 0.2);
+        assert_eq!(PICTURE_ICON_RATIO, 0.72);
+        let sample = PictureColour {
+            slot: "issue",
+            light: 0x80651c,
+            dark: 0xd1bb7b,
+        };
+        assert_eq!(sample.hex(false), 0x80651c);
+        assert_eq!(sample.hex(true), 0xd1bb7b);
+        assert_eq!(sample.rgb(false), (0x80, 0x65, 0x1c));
+        assert_eq!(sample.rgb(true), (0xd1, 0xbb, 0x7b));
     }
 
     #[test]
