@@ -232,6 +232,17 @@ pub fn focused_environment(state: &crate::state::ViewState) -> EnvironmentId {
     }
 }
 
+/// Where the prompt looks for files and commands without changing the
+/// worktree shown by the tree and details.
+pub fn prompt_place(state: &crate::state::ViewState) -> Option<std::borrow::Cow<'_, Place>> {
+    if let Some(place) = &state.content.place {
+        return Some(std::borrow::Cow::Borrowed(place));
+    }
+    (state.content.active().is_none() && !state.config.scratch.as_os_str().is_empty()).then(|| {
+        std::borrow::Cow::Owned(Place::at(&state.hosts.environment, &state.config.scratch))
+    })
+}
+
 /// The agent the prompt of `tab` goes to; see [`Drafts::agent_of`].
 pub fn agent_of(state: &crate::state::ViewState, tab: Option<&Tab>) -> Agent {
     state

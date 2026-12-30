@@ -789,10 +789,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .past_sight(environment)
             .or(shown_part.past.take()),
         pick: state.picker.sight_in(environment),
-        place: state
-            .content
-            .place
-            .as_ref()
+        place: content::prompt_place(state)
             .filter(|p| p.environment == *environment)
             .map(|p| HostPath::local(&p.worktree)),
         // A Neovim a window hides behind its document's viewer is shown all

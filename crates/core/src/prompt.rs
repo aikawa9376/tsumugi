@@ -379,7 +379,8 @@ pub(crate) fn offer(state: &mut ViewState) -> Vec<Effect> {
         return Vec::new();
     }
     let work = state.hosts.work(&crate::content::shown_environment(state));
-    let place = state.content.place.as_ref();
+    let root_place = crate::content::prompt_place(state);
+    let place = root_place.as_deref();
     let files = match (work, place) {
         (Some(work), Some(p)) => work
             .place
@@ -416,7 +417,7 @@ pub(crate) fn offer(state: &mut ViewState) -> Vec<Effect> {
 pub(crate) fn commands_sight(state: &ViewState) -> Option<CommandsSight> {
     let tab = state.content.active();
     let tree = tree::listed(state.hosts.work(state.hosts.environment_of(tab)));
-    let dir = commands_dir(tree, tab, state.content.place.as_ref())?;
+    let dir = commands_dir(tree, tab, crate::content::prompt_place(state).as_deref())?;
     let agent = crate::content::agent_of(state, tab);
     let home = crate::content::home_of(state, tab);
     Some(CommandsSight { agent, home, dir })

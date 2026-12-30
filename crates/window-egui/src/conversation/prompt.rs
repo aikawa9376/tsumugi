@@ -314,14 +314,10 @@ impl Editor {
                     ..
                 },
             ) => Some(tsumugi_core::tree::Place::at(env, worktree.clone())),
-            None => Some(tsumugi_core::tree::Place::at(
-                env,
-                state.view.config.scratch.clone(),
-            )),
+            None => {
+                tsumugi_core::content::prompt_place(&state.view).map(std::borrow::Cow::into_owned)
+            }
             _ => None,
-        };
-        let Some(place) = place else {
-            return false;
         };
         let agent = tsumugi_core::content::agent_of(&state.view, tab);
         let field = egui::Id::unique(("prompt", pane));
@@ -347,9 +343,11 @@ impl Editor {
                     draw.out.push(Msg::Recall { back: false, agent })
                 }
             });
-            self.menu
-                .refresh(&self.text, hosts.work(env), &place, agent, state.revision);
-            self.menu.show(ui, &mut self.text, field, draw.theme);
+            if let Some(place) = place {
+                self.menu
+                    .refresh(&self.text, hosts.work(env), &place, agent, state.revision);
+                self.menu.show(ui, &mut self.text, field, draw.theme);
+            }
         }
         let response = ui.add_enabled(
             !busy,
