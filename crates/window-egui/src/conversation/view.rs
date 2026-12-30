@@ -2480,7 +2480,7 @@ mod chip_tests {
     #[test]
     fn markdown_spacing_reserves_code_padding_and_copy_control() {
         assert_eq!(markdown_spacing(Style::Code, false), (36., 22.));
-        assert_eq!(markdown_spacing(Style::Heading, false), (14., 9.));
+        assert_eq!(markdown_spacing(Style::Heading, false), (BODY * 1.4, 16.));
         assert_eq!(markdown_spacing(Style::Code, true), (36., 22.));
     }
 

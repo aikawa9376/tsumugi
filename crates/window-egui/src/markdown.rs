@@ -1162,3 +1162,47 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod markdown_rendering {
+    use super::*;
+
+    #[test]
+    fn inline_styles_and_fences_survive_both_readers() {
+        let source = "*one* ~~two~~\n\n```DiFF extra\n+a\n-b\n```";
+        let blocks = parse(source);
+        let Kind::Prose(line) = &blocks[0].kind else { panic!() };
+        assert!(line.spans[0].italic && line.spans[1].strike);
+        let Kind::Code(_, syntax) = &blocks[1].kind else { panic!() };
+        assert_eq!(syntax.language.as_deref(), Some("diff"));
+        assert_eq!(syntax.tokens[0].kind, TokenKind::Added);
+        assert_eq!(syntax.tokens[1].kind, TokenKind::Removed);
+        let doc = document::parse(source);
+        assert!(doc.spans[0].italic && doc.spans[1].strike);
+        assert_eq!(doc.languages[&1], "diff");
+    }
+
+    #[test]
+    fn long_blocks_skip_the_lexer() {
+        let syntax = Syntax::new(&"+a\n".repeat(2001), Some("diff".into()));
+        assert!(syntax.tokens.is_empty());
+    }
+
+    #[test]
+    fn alerts_are_recognised_in_both_readers() {
+        for name in ["NOTE","TIP","IMPORTANT","WARNING","CAUTION"] {
+            let source = format!("> [!{name}]\n> body");
+            let alert = parse(&source)[0].alert.unwrap();
+            assert_eq!(alert.title().to_uppercase(), name);
+            assert_eq!(document::parse(&source).alerts[&0], alert);
+        }
+    }
+
+    #[test]
+    fn properties_belong_only_to_files() {
+        let source = "---\ntags: [a, b]\n---\ntext";
+        assert!(matches!(file(source, |_| None).blocks[0].kind, Kind::Properties(_)));
+        assert!(matches!(parse(source)[0].kind, Kind::Rule));
+        assert!(document::parse(source).text.contains("tags"));
+    }
+}
