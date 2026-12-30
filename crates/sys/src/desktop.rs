@@ -179,17 +179,6 @@ pub fn open_command(args: &[OsString]) -> Option<Command> {
     Some(command)
 }
 
-/// A desktop notification with literal summary and escaped body markup.
-pub fn notification_command(name: &str, why: &str) -> Command {
-    let body = why
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    let mut command = Command::new("notify-send");
-    command.args(["--app-name=Tsumugi", "--icon=tsumugi", "--", name, &body]);
-    command
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,22 +261,6 @@ mod tests {
         );
         let url = "https://example.com/?q=$(touch%20/tmp/unwanted)";
         assert_eq!(args(&open_command(&[url.into()]).unwrap()), [url]);
-    }
-
-    #[test]
-    fn notification_text_stays_literal_and_markup_is_escaped() {
-        let command = notification_command("-dangerous", "<b>日本語</b> & waiting");
-        assert_eq!(command.get_program(), "notify-send");
-        assert_eq!(
-            args(&command),
-            [
-                "--app-name=Tsumugi",
-                "--icon=tsumugi",
-                "--",
-                "-dangerous",
-                "&lt;b&gt;日本語&lt;/b&gt; &amp; waiting"
-            ]
-        );
     }
 
     #[test]

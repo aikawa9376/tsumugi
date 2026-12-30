@@ -31,7 +31,7 @@ impl Alerts {
         }
         Ok(())
     }
-    pub fn show(&mut self, ctx: &egui::Context, state: &State) {
+    pub fn send(&mut self, ctx: &egui::Context, state: &State) {
         if self.pending.is_empty() {
             return;
         }

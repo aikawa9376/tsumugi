@@ -34,21 +34,43 @@ pub fn notify_waiting(_: &str, _: &str) -> impl std::future::Future<Output = ()>
     std::future::ready(())
 }
 
-/// Use the notification daemon of the Linux desktop session.
+/// Ask the notification daemon of the Linux desktop session over its bus, so
+/// that no other program needs to be installed for it.
 #[cfg(target_os = "linux")]
 pub fn notify_waiting(name: &str, why: &str) -> impl std::future::Future<Output = ()> + use<> {
-    let mut command =
-        tokio::process::Command::from(tsumugi_sys::desktop::notification_command(name, why));
-    command
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+    let (name, why) = (name.to_owned(), markup(why));
     async move {
-        match command.status().await {
-            Ok(status) if status.success() => {}
-            result => tracing::warn!(?result, "desktop notification could not be delivered"),
+        if let Err(error) = notify(&name, &why).await {
+            tracing::warn!(%error, "desktop notification could not be delivered");
         }
     }
+}
+
+/// `text` as a notification's body, which a daemon may read as markup.
+#[cfg(target_os = "linux")]
+fn markup(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+#[cfg(target_os = "linux")]
+async fn notify(name: &str, body: &str) -> zbus::Result<()> {
+    use std::collections::HashMap;
+    let bus = zbus::Connection::session().await?;
+    let hints = HashMap::<&str, zbus::zvariant::Value<'_>>::new();
+    let actions = Vec::<&str>::new();
+    bus.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        &(
+            "Tsumugi", 0_u32, "tsumugi", name, body, actions, hints, -1_i32,
+        ),
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -79,6 +101,15 @@ pub fn open_numbers(_: &Path) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_notification_s_body_is_not_read_as_markup() {
+        assert_eq!(
+            markup("<b>日本語</b> & waiting"),
+            "&lt;b&gt;日本語&lt;/b&gt; &amp; waiting"
+        );
+    }
 
     #[test]
     fn a_notification_s_words_cannot_break_out_of_the_script() {

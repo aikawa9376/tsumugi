@@ -231,6 +231,10 @@ impl Part for Stage {
         }
         None
     }
+    /// A window out of sight is the one that has to tell.
+    fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
+        self.alerts.send(ctx, draw.state);
+    }
     fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         attachments::receive(ctx, draw);
@@ -241,7 +245,6 @@ impl Part for Stage {
             layout.save(&path("layout.json"));
         }
         crate::terminal::panel(ctx, draw);
-        self.alerts.show(ctx, draw.state);
         self.plus = ctx
             .data(|d| d.get_temp(attachments::anchor()))
             .or_else(|| ctx.pointer_latest_pos());
