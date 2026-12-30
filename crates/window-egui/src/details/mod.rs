@@ -18,6 +18,7 @@ use tsumugi_model::{github::Listing as GhListing, time::now_ms, usage::Severity}
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
 mod extras;
+mod log;
 mod machine;
 mod panels;
 pub(crate) mod rows;
@@ -313,11 +314,7 @@ impl Stage {
                                 }
                             }
                             Listing::Log(log) => {
-                                for (i, c) in log.iter().enumerate() {
-                                    let line =
-                                        rows::commit(draw, &c.short, &c.subject, c.when.clone());
-                                    rows::click(ui, draw, i, line, selected, follow)
-                                }
+                                log::show(ui, draw, log.iter().enumerate(), selected, follow);
                             }
                             Listing::Diff(lines) if lines.is_empty() => {
                                 ui.label(

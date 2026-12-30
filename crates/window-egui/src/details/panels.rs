@@ -622,8 +622,8 @@ pub(super) fn revision_description(
                 ui.label(
                     RichText::new(&revision.short)
                         .monospace()
-                        .size(11.)
-                        .color(theme.var("--text-2")),
+                        .size(12.)
+                        .color(theme.var("--run")),
                 )
                 .on_hover_text(&revision.id);
             });

@@ -325,16 +325,6 @@ pub fn file(draw: &Draw<'_>, change: &Change) -> Line {
     }
 }
 
-pub fn commit(draw: &Draw<'_>, short: &str, subject: &str, when: String) -> Line {
-    Line {
-        icon: Some((Icon::GitCommit, draw.theme.var("--run"))),
-        name: subject.into(),
-        tag: when,
-        badge: Some(short.into()),
-        ..Line::default()
-    }
-}
-
 fn status(status: Status) -> (Icon, &'static str) {
     match status {
         Status::Pending => (Icon::Circle, "--text-3"),
@@ -354,7 +344,7 @@ fn standing(standing: Standing) -> (Icon, &'static str) {
     }
 }
 
-/// A row the panel draws as a card, a file or a commit and not as a link.
+/// A card or file outside the link sections and revision log.
 fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
     let ink = |name: &str| draw.theme.var(name);
     let quiet = ink("--text-3");
@@ -376,7 +366,6 @@ fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
     Some(match entry {
         Entry::Changed(change) => file(draw, change),
         Entry::Compared(compared) => file(draw, &compared.change),
-        Entry::Commit(c) => commit(draw, &c.short, &c.subject, c.when.clone()),
         Entry::Branch(b) => Line {
             icon: Some((Icon::GitBranch, ink("--coord"))),
             name: match &b.base {
@@ -641,6 +630,17 @@ pub fn part(
             }
             _ => break,
         }
+    }
+    if part.placed.component == d::Component::Log {
+        let commits = part
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(local, entry)| match entry {
+                Entry::Commit(commit) => Some((part.at + local, commit)),
+                _ => None,
+            });
+        super::log::show(ui, draw, commits, selected, follow);
     }
 }
 
