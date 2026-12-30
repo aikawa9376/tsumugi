@@ -136,15 +136,70 @@ pub fn to_right<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
+use crate::tokens::{radius, space};
+
+fn settings_card(theme: &Theme) -> egui::Frame {
+    egui::Frame::NONE
+        .fill(theme.var("--panel"))
+        .stroke((1., theme.var("--line")))
+        .corner_radius(radius::LG)
+}
+
+// Sections are emitted by several independent controls. Reserve the background
+// before the first one and fill it once the next heading gives us the bottom.
+#[derive(Clone, Copy)]
+struct Group {
+    background: egui::layers::ShapeIdx,
+    area: egui::Rect,
+}
+
+fn start_group(ui: &Ui) {
+    let group = Group {
+        background: ui.painter().add(egui::Shape::Noop),
+        area: ui.available_rect_before_wrap(),
+    };
+    let id = ui.unique_id();
+    ui.ctx().data_mut(|data| data.insert_temp(id, group));
+}
+
+fn finish_group(ui: &Ui, theme: &Theme) -> bool {
+    let id = ui.unique_id();
+    let Some(group) = ui.ctx().data_mut(|data| {
+        let group = data.get_temp::<Group>(id);
+        data.remove::<Group>(id);
+        group
+    }) else {
+        return false;
+    };
+    let rect = group.area.with_max_y(ui.min_rect().bottom());
+    if rect.height() > space::XS {
+        ui.painter().set(
+            group.background,
+            settings_card(theme).paint(rect.shrink(1.)),
+        );
+    }
+    true
+}
+
+pub fn settings_groups(ui: &mut Ui, theme: &Theme, rows: impl FnOnce(&mut Ui)) {
+    start_group(ui);
+    rows(ui);
+    finish_group(ui, theme);
+}
+
 /// The heading of what follows in a sheet or page.
 pub fn section(ui: &mut Ui, theme: &Theme, title: &str) {
-    ui.add_space(12.);
+    let grouped = finish_group(ui, theme);
+    ui.add_space(space::LG);
     ui.label(
         RichText::new(title)
             .font(theme::bold(13.))
             .color(theme.var("--text")),
     );
-    ui.add_space(2.);
+    ui.add_space(space::XS);
+    if grouped {
+        start_group(ui);
+    }
 }
 
 /// Quiet words that explain what they stand under.
@@ -165,9 +220,24 @@ pub fn row<R>(
     says: &str,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> R {
+    let group = ui.ctx().data(|data| data.get_temp::<Group>(ui.unique_id()));
+    if let Some(group) = group
+        && ui.min_rect().bottom() > group.area.top()
+    {
+        let y = ui.cursor().top() - ui.spacing().item_spacing.y * 0.5;
+        ui.painter().hline(
+            group.area.shrink(space::XL).x_range(),
+            y,
+            (1., theme.var("--divider")),
+        );
+    }
     egui::Frame::NONE
-        .fill(theme.var("--panel"))
-        .inner_margin(egui::Margin::symmetric(16, 12))
+        .fill(if group.is_some() {
+            Color32::TRANSPARENT
+        } else {
+            theme.var("--panel")
+        })
+        .inner_margin(egui::Margin::symmetric(space::XL as i8, space::LG as i8))
         .show(ui, |ui| {
             let width = ui.available_width();
             let narrow = ui.ctx().content_rect().width() <= 760. || width < 496.;
@@ -897,6 +967,14 @@ impl Timing {
 mod tests {
     use super::*;
 
+    #[test]
+    fn settings_card_uses_the_panel_and_a_thin_outline() {
+        let theme = Theme::apply(&egui::Context::default(), &tsumugi_term::Palette::default());
+        let frame = settings_card(&theme);
+        assert_eq!(frame.fill, theme.var("--panel"));
+        assert_eq!(frame.stroke, egui::Stroke::new(1., theme.var("--line")));
+        assert_eq!(frame.corner_radius, egui::CornerRadius::same(10));
+    }
     #[test]
     fn sheet_width_includes_the_border_and_keeps_room_outside() {
         let sheet = Sheet::new("test", "Test");
