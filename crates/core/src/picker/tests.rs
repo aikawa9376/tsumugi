@@ -2086,8 +2086,9 @@ fn two_projects() -> Scenario {
             tsumugi_protocol::testing::snapshot()
                 .listed(
                     tsumugi_protocol::testing::listed()
-                        .worktree(worktree("/one", "/one", "first"))
-                        .worktree(worktree("/two", "/two", "second"))
+                        .found("/one", Some(worktree("/one", "/one", "first")))
+                        .found("/two", Some(worktree("/two", "/two", "second")))
+                        .worktree(worktree("/two-extra", "/two", "other"))
                         .session(session("a").cwd("/one"))
                         .session(session("b").cwd("/two")),
                 )
@@ -2118,9 +2119,17 @@ fn choosing_a_project_or_its_worktree_reveals_the_project_and_changes_tabs() {
         (":second", nav::Item::Worktree(here(), "/two".into())),
     ] {
         let run = two_projects()
+            .send(Msg::PickerClose)
+            .send(show_in(session_tab("b"), "/two"))
+            .send(show_in(session_tab("a"), "/one"))
+            .send(Msg::PickerOpen)
             .with_state(|state| state.tree.folds.set(&project, false))
-            .send(Msg::PickerQuery(query.into()))
-            .send(key("Enter"));
+            .send(Msg::PickerQuery(query.into()));
+        let at = names(&run)
+            .iter()
+            .position(|n| n == query.trim_start_matches(':'))
+            .unwrap();
+        let run = on_row(run, at).send(key("Enter"));
         assert!(run.state().picker.open.is_none());
         assert!(run.state().overlays.new_task.is_none());
         assert_eq!(run.state().tree.selected.as_ref(), Some(&row));
@@ -2129,6 +2138,12 @@ fn choosing_a_project_or_its_worktree_reveals_the_project_and_changes_tabs() {
             assert_eq!(run.state().details.shown.project.as_deref(), Some("p2"));
         }
         assert!(run.state().tree.folds.is_open(&project));
+        assert!(
+            run.state()
+                .content
+                .windows
+                .shows_anywhere(&session_tab("b"))
+        );
         assert!(
             !run.state()
                 .content
@@ -2154,11 +2169,21 @@ fn project_scope_keeps_only_the_five_sources_of_the_current_project() {
         &run.state().hosts,
         &run.state().tree,
     );
-    assert!(
-        matches!(rows.as_slice(),[Choice::Session(s),Choice::Bot(b),Choice::Worktree(w),Choice::Resource(r),Choice::File(f)]
- if s.id=="a" && b.project=="Alpha" && w.name=="first" && r.resource.project==PathBuf::from("/alpha") && f.path=="a.rs"),
-        "{rows:?}"
-    );
+    let [
+        Choice::Session(s),
+        Choice::Bot(b),
+        Choice::Worktree(w),
+        Choice::Resource(r),
+        Choice::File(f),
+    ] = rows.as_slice()
+    else {
+        panic!("unexpected project rows {rows:?}");
+    };
+    assert_eq!(s.id, "a");
+    assert_eq!(b.project, "Alpha");
+    assert_eq!(w.name, "first");
+    assert_eq!(r.resource.project, PathBuf::from("/alpha"));
+    assert_eq!(f.path, "a.rs");
 }
 
 #[test]
@@ -2180,4 +2205,29 @@ fn clicking_a_folder_selects_or_toggles_it_without_choosing_it() {
     let run = run.send(click(true));
     assert!(!picker(&run).filer.is_expanded(&row));
     assert_eq!(picker(&run).filer.cursor(), Some(&row));
+}
+
+#[test]
+fn project_file_watch_includes_other_checkouts_but_not_other_projects() {
+    let run = on_a_project_of_two_worktrees(Msg::PickerOpen).send(Msg::PickerQuery("&".into()));
+    assert_eq!(
+        asked(&run).flatten().unwrap().files,
+        BTreeSet::from([PathBuf::from("/r"), PathBuf::from("/tasks/t1/r")])
+    );
+    let run = two_projects().send(Msg::PickerQuery("&".into()));
+    assert_eq!(
+        asked(&run).flatten().unwrap().files,
+        BTreeSet::from([PathBuf::from("/one")])
+    );
+}
+
+#[test]
+fn a_project_scope_outside_named_projects_stays_in_the_workspace() {
+    let run = scoped("")
+        .tell(resources(&[
+            ("/r", "https://own", Some("Own")),
+            ("/else", "https://else", Some("Other")),
+        ]))
+        .send(Msg::PickerQuery("&".into()));
+    assert_eq!(names(&run), ["a-name", "main", "Own"]);
 }
