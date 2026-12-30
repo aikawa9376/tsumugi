@@ -418,7 +418,9 @@ fn drawn_at(
         let [left, top, w, h] = p.dst;
         (left..left + w).contains(&x) && (top..top + h).contains(&y)
     })?;
-    tsumugi_core::console::picture::target(tab, p.shows, p.size, p.dst[1], work, rows)
+    tsumugi_core::console::picture::target(tab, p.shows, p.size, p.dst[1], work, rows, |copies| {
+        tsumugi_term::picture::closest(&p.url, copies)
+    })
 }
 
 /// The cell, by column and row, at `x` and `y` pixels from the grid's top left.

@@ -172,6 +172,10 @@ agent's interface is answered by switching back to the console.
 A [session's code](sessions.md#a-sessions-code) in what is said links to that
 session, and a [local issue's number](local-issues.md) to that issue.
 
+Clicking a picture an agent drew in its console opens the file it was made from:
+the one named right above it, else the newest of the session's images that looks
+the same. When neither is found it opens as the agent drew it.
+
 On desktop and phone, open a thumbnail to enlarge a picture. When a file is
 replaced, every message that names it shows the new picture in the thumbnail
 and when enlarged. Thumbnails
@@ -194,6 +198,8 @@ transcript are restored when the conversation is reopened.
 - `only_managed_user_images_become_previews`
 - `assistant_markdown_previews_local_images_once`
 - `conversation_thumbnails_replace_broken_local_images`
+- `a_picture_with_no_file_named_above_it_opens_the_image_that_looks_the_same`
+- `a_picture_made_smaller_finds_the_copy_of_its_original`, whatever filter made it smaller
 - `the_images_a_call_returned_are_kept_by_its_message`
 - `a_picture_a_call_returned_belongs_to_the_call`, for Codex, Antigravity, OpenCode and Pi
 - `an_image_a_call_looked_at_is_shown_once`

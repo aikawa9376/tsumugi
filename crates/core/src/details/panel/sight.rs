@@ -121,7 +121,8 @@ pub(crate) fn sight(details: &Details) -> Sight {
         all_ports: shown.open
             && (status(details) || shown.project.is_some())
             && shows(details, Component::Ports),
-        overview: reads_entries && !status(details),
+        // A picture drawn in its console opens the file it was made from.
+        overview: (reads_entries && !status(details)) || !shown.drawn.is_empty(),
         turn_snapshots: shown.open && shown.session.is_some() && has(Component::TurnSnapshots),
         repositories,
         usage: shown.usage.clone().filter(|_| {
