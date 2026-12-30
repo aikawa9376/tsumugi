@@ -649,7 +649,8 @@ available Home Chat.
 
 Only new messages with automatic replies enabled can receive the bot's
 designated final answer. If the Home Chat exits or goes to sleep, Slack
-can still receive its saved reply without waking the chat. Long answers
+can still receive its saved reply without waking the chat. Switching to a
+new Home Chat just after an answer also preserves the pending reply. Long answers
 arrive in order in the same thread.
 If delivery stops partway through, Tsumugi leaves the partial answer in
 place and does not resend it. Messages arriving together wait their turn
