@@ -1,3 +1,4 @@
+use crate::tokens::{height, space};
 use crate::{
     emoji, pane_router,
     pictures::Portrait,
@@ -17,8 +18,9 @@ use tsumugi_core::{
 };
 use tsumugi_window_shared::browser::retention;
 
-use crate::tokens::{height, space};
 const HEIGHT: f32 = height::TAB_BAR - 2. * space::XS;
+
+/// Conversations and tools stand apart in the strip.
 fn gap(left: bool, right: bool) -> f32 {
     if left == right {
         space::XS

@@ -1,6 +1,7 @@
 //! What every sheet and settings page is built of, so that they look alike:
 //! the frame, sections, rows, fields, choices, buttons, and the state of a
 //! change sent to the host.
+use crate::tokens::{radius, space};
 use crate::{client::State, sidebar::Draw, theme, theme::Theme};
 use eframe::egui::{self, Color32, FontId, Response, RichText, Sense, Ui, vec2};
 use std::{hash::Hash, sync::mpsc};
@@ -135,8 +136,6 @@ pub fn to_right<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     })
     .inner
 }
-
-use crate::tokens::{radius, space};
 
 fn settings_card(theme: &Theme) -> egui::Frame {
     egui::Frame::NONE

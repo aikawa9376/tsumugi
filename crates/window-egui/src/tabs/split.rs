@@ -1,3 +1,4 @@
+use crate::tokens::{height, space};
 use crate::{pane_router::Router, sidebar::Draw};
 use eframe::egui::{self, CursorIcon, Rect, Sense, UiBuilder, pos2, vec2};
 use tsumugi_core::{
@@ -5,7 +6,6 @@ use tsumugi_core::{
     msg::Msg,
 };
 
-use crate::tokens::{height, space};
 fn split_rect(rect: Rect) -> (Rect, Rect) {
     let y = (rect.top() + height::WIN_BAR).min(rect.bottom());
     (rect.with_max_y(y), rect.with_min_y(y))

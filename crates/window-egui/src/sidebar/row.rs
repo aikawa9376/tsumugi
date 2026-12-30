@@ -2,6 +2,10 @@ use super::{
     Draw, filter,
     summary::{self, Count},
 };
+use crate::tokens::{
+    height::{CARD, ENV_HEADING, LINE},
+    radius, space,
+};
 use crate::{chrome, emoji, machines::ui as machine_ui, pictures::Portrait, theme};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, pos2, vec2};
 use std::time::{Duration, Instant};
@@ -84,12 +88,7 @@ pub struct TreeBulk<'a> {
     pub press: &'a mut IssuePress,
 }
 
-use crate::tokens::{
-    height::{CARD, ENV_HEADING, LINE},
-    radius, space,
-};
 const PROJECT: f32 = 36.;
-
 const PAD: f32 = 8.;
 const SLOT: f32 = 16.;
 const INDENT: f32 = 14.;

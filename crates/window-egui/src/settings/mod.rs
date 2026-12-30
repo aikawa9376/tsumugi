@@ -1,5 +1,6 @@
 //! The settings (#542): a window of its own with the pages at the left, each
 //! change kept as it is made.
+use crate::tokens::{height, radius, space};
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui::{self, Align2, FontId, Rect, RichText, Sense, Ui, pos2, vec2};
 use tsumugi_core::{effect::Effect, icons::Icon, msg::Msg};
@@ -505,7 +506,6 @@ fn heading(ui: &mut Ui, draw: &Draw<'_>, text: &str) {
 fn bar(ui: &mut Ui, draw: &mut Draw<'_>, title: &str) -> bool {
     let theme = draw.theme;
     let width = ui.available_width();
-    use crate::tokens::{height, radius, space};
     let (rect, r) = ui.allocate_exact_size(vec2(width, height::LINE), Sense::click_and_drag());
     if r.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);

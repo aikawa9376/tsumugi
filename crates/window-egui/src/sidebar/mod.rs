@@ -4,6 +4,7 @@ mod row;
 mod summary;
 mod tree;
 
+use crate::tokens::space;
 use crate::{client::State, forms::parts, issues::bulk::Bulk, pictures::Pictures, theme::Theme};
 use eframe::egui::{self, Rect, Sense, vec2};
 use row::{IssuePress, Row, Target, TreeBulk};
@@ -45,7 +46,6 @@ pub(crate) fn working_dot(ui: &egui::Ui, center: egui::Pos2, color: egui::Color3
     ui.painter().circle_filled(center, 3.5, ink);
 }
 
-use crate::tokens::space;
 #[derive(Default)]
 struct List {
     rows: Vec<(f32, Row)>,

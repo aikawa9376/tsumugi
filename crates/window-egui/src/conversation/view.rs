@@ -1,5 +1,6 @@
 use super::document::{self, Point, Style};
 use super::rows;
+use crate::tokens::{height, radius, space};
 use crate::{
     diagrams::{self, Kind as DiagramKind, Picture as DiagramPicture, State as DiagramState},
     emoji::{self, Emoji},
@@ -102,10 +103,10 @@ pub(super) fn prefix(before: usize, index: usize) -> f32 {
     }
 }
 
-/// The size of what is written, as the other window has it.
-use crate::tokens::{height, radius, space};
 const PAD: f32 = space::BASE + space::XS;
 const COPY_HEIGHT: f32 = 26.;
+
+/// The room above and below a block.
 fn markdown_spacing(style: Style, list: bool) -> (f32, f32) {
     if style == Style::Code {
         return (COPY_HEIGHT + PAD, PAD + space::LG);
@@ -119,6 +120,8 @@ fn markdown_spacing(style: Style, list: bool) -> (f32, f32) {
         if list { space::MD } else { 9. },
     )
 }
+
+/// The size of what is written, as the other window has it.
 const BODY: f32 = 16.;
 
 pub fn whole(before: usize, n: usize) -> Option<usize> {
@@ -2471,14 +2474,15 @@ impl View {
 
 #[cfg(test)]
 mod chip_tests {
+    use super::*;
+    use eframe::egui::{Color32, Context, FontId, RawInput};
+
     #[test]
     fn markdown_spacing_reserves_code_padding_and_copy_control() {
         assert_eq!(markdown_spacing(Style::Code, false), (36., 22.));
         assert_eq!(markdown_spacing(Style::Heading, false), (14., 9.));
         assert_eq!(markdown_spacing(Style::Code, true), (36., 22.));
     }
-    use super::*;
-    use eframe::egui::{Color32, Context, FontId, RawInput};
 
     #[test]
     fn a_chip_that_wraps_to_the_next_row_leaves_nothing_at_the_end_of_the_first() {
