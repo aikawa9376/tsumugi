@@ -227,3 +227,15 @@ fn file_selection_leaves_a_gap_inside_the_hit_target() {
 fn review_row_heights_match_the_design_system() {
     assert_eq!((LINE_H, FOLD_H, FILE_H), (22., 26., 32.));
 }
+
+#[test]
+fn a_long_diff_in_a_narrow_details_panel_takes_more_than_one_row() {
+    egui::__run_test_ui(|ui| {
+        ui.set_width(224.);
+        let theme = crate::theme::Theme::apply(ui.ctx(), &tsumugi_term::Palette::default());
+        let line = diff_line(DiffKind::Added, &"long line ".repeat(10));
+        let top = ui.cursor().top();
+        plain_line(ui, &line, &theme);
+        assert!(ui.cursor().top() - top >= LINE_H * 2.);
+    });
+}
