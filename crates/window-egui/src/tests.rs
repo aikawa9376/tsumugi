@@ -231,3 +231,12 @@ fn unavailable_file_dialog_and_browser_explain_the_platform() {
     assert!(matches!(&out[..],[Msg::Notice(text)] if text.contains("macOS")));
     assert!(platform::DIALOG.contains("macOS"));
 }
+
+#[test]
+fn a_modifier_pressed_alone_is_no_input_but_a_key_pressed_with_one_is() {
+    for key in [Key::ControlLeft, Key::ShiftRight, Key::CapsLock] {
+        assert!(input::modifier(&press(key)));
+    }
+    assert!(!input::modifier(&press(Key::Escape)));
+    assert!(!input::modifier(&Event::Text("a".into())));
+}

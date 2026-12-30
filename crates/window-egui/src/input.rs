@@ -46,6 +46,33 @@ impl Input {
     }
 }
 
+/// Whether `event` is a modifier or a lock key of its own. It is no input to
+/// the core: a keyboard's custom Escape key taps Control before each Escape,
+/// and two of them are still a pair.
+pub fn modifier(event: &Event) -> bool {
+    use Key::{
+        AltLeft, AltRight, CapsLock, ControlLeft, ControlRight, NumLock, ScrollLock, ShiftLeft,
+        ShiftRight, SuperLeft, SuperRight,
+    };
+    matches!(
+        event,
+        Event::Key {
+            key: AltLeft
+                | AltRight
+                | CapsLock
+                | ControlLeft
+                | ControlRight
+                | NumLock
+                | ScrollLock
+                | ShiftLeft
+                | ShiftRight
+                | SuperLeft
+                | SuperRight,
+            ..
+        }
+    )
+}
+
 pub fn key(key: Key, m: Modifiers) -> tsumugi_model::Key {
     let name = match key {
         Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {

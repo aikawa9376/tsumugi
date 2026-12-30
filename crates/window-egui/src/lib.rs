@@ -98,6 +98,10 @@ impl eframe::App for App {
             terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
         }
         raw.events.retain(|event| {
+            // Only a page has a use for one pressed alone.
+            if input::modifier(event) && !browser::has_keys(&self.state.view) {
+                return true;
+            }
             if self.sidebar.asking() && self.sidebar.input(&self.state, event) {
                 return false;
             }
