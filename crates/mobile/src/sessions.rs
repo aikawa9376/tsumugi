@@ -1005,9 +1005,14 @@ pub(crate) fn detail_standing(session: &Session) -> [bool; 3] {
     ]
 }
 
-pub(crate) fn editable_ids(work:&WorkSnapshot,id:&str,supported:bool)->Vec<Option<u64>>{
-    find(work,id).filter(|s| supported && s.lists_queue() && !matches!(s.agent,Agent::Claude|Agent::Generic))
-        .and_then(|s|transcript(work,s)).map(|read| read.queued_ids.clone()).unwrap_or_default()
+pub(crate) fn editable_ids(work: &WorkSnapshot, id: &str, supported: bool) -> Vec<Option<u64>> {
+    find(work, id)
+        .filter(|s| {
+            supported && s.lists_queue() && !matches!(s.agent, Agent::Claude | Agent::Generic)
+        })
+        .and_then(|s| transcript(work, s))
+        .map(|read| read.queued_ids.clone())
+        .unwrap_or_default()
 }
 
 pub(crate) fn detail(
@@ -2077,8 +2082,15 @@ mod tests {
                 },
             );
             assert!(!detail(&work, "a", true).unwrap().offers_side_chat);
-            assert!(editable_ids(&work,"a",false).is_empty());
-            assert_eq!(editable_ids(&work,"a",true),if agent==Agent::Claude {vec![]} else {vec![Some(42)]});
+            assert!(editable_ids(&work, "a", false).is_empty());
+            assert_eq!(
+                editable_ids(&work, "a", true),
+                if agent == Agent::Claude {
+                    vec![]
+                } else {
+                    vec![Some(42)]
+                }
+            );
             work.tree.listed.as_mut().unwrap().sessions[0].started_as = Some("bot".into());
             let old = detail(&work, "a", false).unwrap();
             assert!(!old.offers_side_chat);

@@ -297,26 +297,77 @@ impl Phone {
 pub struct QueuedEdit {
     work: Mutex<Option<link::Work>>,
     session: String,
-    item:u64,
+    item: u64,
 }
 
 #[uniffi::export]
 impl Phone {
-    pub fn hold_queued(&self,watch:Arc<WorkWatch>,generation:String,session:String,agent:String,item:u64)->Result<Arc<QueuedEdit>,PhoneError>{
-        let current=||watch.route_for(&generation,&session,&agent,None);
-        let route=current().ok_or_else(||failed("The session or connection changed"))?;
-        let work=self.runtime.block_on(link::hold_queued(&route.remote,&route.identity,session.clone(),item,||current().is_some_and(|live|Arc::ptr_eq(&live,&route)))).map_err(failed)?;
-        Ok(Arc::new(QueuedEdit{work:Mutex::new(Some(work)),session,item}))
+    pub fn hold_queued(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        agent: String,
+        item: u64,
+    ) -> Result<Arc<QueuedEdit>, PhoneError> {
+        let current = || watch.route_for(&generation, &session, &agent, None);
+        let route = current().ok_or_else(|| failed("The session or connection changed"))?;
+        let work = self
+            .runtime
+            .block_on(link::hold_queued(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                item,
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
+            .map_err(failed)?;
+        Ok(Arc::new(QueuedEdit {
+            work: Mutex::new(Some(work)),
+            session,
+            item,
+        }))
     }
 
-    pub fn finish_queued(&self, edit:Arc<QueuedEdit>,text:Option<String>)->Result<(),PhoneError>{
-        let work=edit.work.lock().unwrap_or_else(|e|e.into_inner()).take().ok_or_else(||failed("This edit has ended"))?;
-        self.runtime.block_on(link::finish_queued(work,edit.session.clone(),edit.item,text)).map_err(failed)
+    pub fn finish_queued(
+        &self,
+        edit: Arc<QueuedEdit>,
+        text: Option<String>,
+    ) -> Result<(), PhoneError> {
+        let work = edit
+            .work
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or_else(|| failed("This edit has ended"))?;
+        self.runtime
+            .block_on(link::finish_queued(
+                work,
+                edit.session.clone(),
+                edit.item,
+                text,
+            ))
+            .map_err(failed)
     }
 
-    pub fn cancel_queued(&self,watch:Arc<WorkWatch>,generation:String,session:String,agent:String,item:u64)->Result<(),PhoneError>{
-        let current=||watch.route_for(&generation,&session,&agent,None);
-        let route=current().ok_or_else(||failed("The session or connection changed"))?;
-        self.runtime.block_on(link::cancel_queued(&route.remote,&route.identity,session.clone(),item,||current().is_some_and(|live|Arc::ptr_eq(&live,&route)))).map_err(failed)
+    pub fn cancel_queued(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        agent: String,
+        item: u64,
+    ) -> Result<(), PhoneError> {
+        let current = || watch.route_for(&generation, &session, &agent, None);
+        let route = current().ok_or_else(|| failed("The session or connection changed"))?;
+        self.runtime
+            .block_on(link::cancel_queued(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                item,
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
+            .map_err(failed)
     }
 }

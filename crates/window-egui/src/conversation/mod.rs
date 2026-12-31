@@ -100,13 +100,23 @@ pub fn leave(area: content::Area, event: &egui::Event) -> bool {
 pub fn holds(area: content::Area, editing: bool) -> bool {
     editing || area == content::Area::Prompt
 }
-pub fn queue_input(ctx:&egui::Context, events:&mut Vec<egui::Event>)->bool{
-    let Some(id)=ctx.data(|d|d.get_temp::<egui::Id>(egui::Id::unique("queue field"))) else{return false;};
-    if !ctx.memory(|m|m.has_focus(id)){return false;}
-    events.retain(|event|{
-        if let egui::Event::Key {key:key @ (Key::Escape|Key::Enter),pressed:true,modifiers,..}=event
-            && !modifiers.shift {
-            ctx.data_mut(|d|d.insert_temp(id.with("finish"),*key==Key::Enter));
+pub fn queue_input(ctx: &egui::Context, events: &mut Vec<egui::Event>) -> bool {
+    let Some(id) = ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("queue field"))) else {
+        return false;
+    };
+    if !ctx.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    events.retain(|event| {
+        if let egui::Event::Key {
+            key: key @ (Key::Escape | Key::Enter),
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+            && !modifiers.shift
+        {
+            ctx.data_mut(|d| d.insert_temp(id.with("finish"), *key == Key::Enter));
             return false;
         }
         true
@@ -474,8 +484,8 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
         let mut ui = bottom.new_child(egui::UiBuilder::new().id_salt("queue").max_rect(room));
         ui.shrink_clip_rect(above);
         editor.queue(&mut ui, draw, tab, queue);
-    } else if let Some(tab)=tab {
-        editor.finish_queue(ui.ctx(),draw.state,tab,true);
+    } else if let Some(tab) = tab {
+        editor.finish_queue(ui.ctx(), draw.state, tab, true);
     }
     let inside = below
         .shrink2(egui::vec2(space::LG, space::BASE))

@@ -773,9 +773,17 @@ fn compaction_opens_in_full_without_a_second_expansion() {
 
 #[test]
 fn refused_queued_edit_preserves_the_latest_text_in_the_draft() {
-    use tsumugi_core::{content::Tab,msg::Msg};
-    let tab=Tab::Session(Default::default(),"a".into());
-    let messages=super::prompt::edited(tab.clone(),"new".into(),tsumugi_protocol::Answer::Failed{text:"already sent".into()});
-    assert!(matches!(&messages[..],[Msg::Notice(_),Msg::AppendQueued(target,text)] if target==&tab && text=="new"));
-    assert!(super::prompt::edited(tab,"new".into(),tsumugi_protocol::Answer::Done).is_empty());
+    use tsumugi_core::{content::Tab, msg::Msg};
+    let tab = Tab::Session(Default::default(), "a".into());
+    let messages = super::prompt::edited(
+        tab.clone(),
+        "new".into(),
+        tsumugi_protocol::Answer::Failed {
+            text: "already sent".into(),
+        },
+    );
+    assert!(
+        matches!(&messages[..],[Msg::Notice(_),Msg::AppendQueued(target,text)] if target==&tab && text=="new")
+    );
+    assert!(super::prompt::edited(tab, "new".into(), tsumugi_protocol::Answer::Done).is_empty());
 }

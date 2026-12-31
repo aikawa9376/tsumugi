@@ -155,9 +155,7 @@ impl Part for Stage {
                     out.push(Msg::ShellClosed { environment, id });
                 }
             }
-            Effect::AppendQueued(tab, text) => {
-                state.editors.append_queued(&tab, &text)
-            }
+            Effect::AppendQueued(tab, text) => state.editors.append_queued(&tab, &text),
             Effect::TakeQueued(tab, item) => {
                 let tsumugi_core::content::Tab::Session(env, session) = tab.clone() else {
                     return None;

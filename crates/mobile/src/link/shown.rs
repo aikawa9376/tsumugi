@@ -338,13 +338,11 @@ impl Shown {
     /// An absent detail after a change clears a session no longer listed.
     pub fn take_detail(&mut self) -> Option<Option<SessionDetail>> {
         std::mem::take(&mut self.detail_changed).then(|| {
-            self.session
-                .as_deref()
-                .and_then(|id| {
-                    let mut detail=sessions::detail(&self.work,id,self.side_chat_supported)?;
-                    detail.editable_ids=sessions::editable_ids(&self.work,id,self.take_queued);
-                    Some(detail)
-                })
+            self.session.as_deref().and_then(|id| {
+                let mut detail = sessions::detail(&self.work, id, self.side_chat_supported)?;
+                detail.editable_ids = sessions::editable_ids(&self.work, id, self.take_queued);
+                Some(detail)
+            })
         })
     }
 }

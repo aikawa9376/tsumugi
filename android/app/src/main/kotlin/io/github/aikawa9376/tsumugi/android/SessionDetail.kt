@@ -215,7 +215,8 @@ internal fun SessionPane(
     }
     val page = DetailPage.at(pager.currentPage, canReview)
     val conversation = page == DetailPage.Conversation
-    BoxWithConstraints(modifier) {
+    val queueEditor = remember(selection, screen.generation) { QueueEditor() }
+    BoxWithConstraints(modifier.finishQueueOutside(queueEditor)) {
         if (session == null) {
             WorkspaceEmpty(
                 R.drawable.ic_message,
@@ -335,6 +336,9 @@ internal fun SessionPane(
                     QueuePanel(
                         queued = queued,
                         queuedIds = detail?.queuedIds.orEmpty(),
+                        editableIds = detail?.editableIds.orEmpty(),
+                        selection = selection,
+                        editor = queueEditor,
                         onSideChat = { sideChat(it) },
                         words = remember(session.agentKey) { queuePanel(session.agentKey) },
                         send = screen.queueSends[selection],
