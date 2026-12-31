@@ -912,6 +912,36 @@ mod tests {
     }
 
     #[test]
+    fn queued_edit_refuses_side_chat_and_rolls_back_a_failed_save() {
+        let dir=tempfile::tempdir().unwrap();
+        let mut q=queues(dir.path(), &["one","two"]);
+        let ids=q.ids("a");
+        q.hold("a",ids[1],1).unwrap();
+        assert!(q.for_side_chat("a",ids[0]).is_err());
+        assert!(q.withdraw("a",ids[0]).is_ok());
+        q.path=dir.path().into();
+        assert!(q.edit("a",ids[1],1,"edited".into()).is_err());
+        assert_eq!(q.listed("a"),["two"]);
+        assert!(q.held.is_empty());
+        assert_eq!(Queues::open(dir.path()).listed("a"),["two"]);
+    }
+
+    #[tokio::test]
+    async fn dropping_the_edit_connection_unblocks_the_head(){
+        let dir=tempfile::tempdir().unwrap();
+        let env=crate::environment::Environment::at("personal",dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            with(|q|q.push("a",Agent::Codex,prompt("one"))).unwrap();
+            let item=listed("a").1[0];
+            let mut edits=Edits::default();
+            edits.apply(tsumugi_protocol::Ask::HoldQueued{session:"a".into(),item}).unwrap();
+            assert!(with(|q|q.take_head("a")).unwrap().is_empty());
+            drop(edits);
+            assert_eq!(texts(with(|q|q.take_head("a")).unwrap()),["one"]);
+        }).await;
+    }
+
+    #[test]
     fn queued_edit_blocks_at_its_position_and_persists_with_images() {
         let dir = tempfile::tempdir().unwrap();
         let mut q = queues(dir.path(), &["one", "two", "three"]);

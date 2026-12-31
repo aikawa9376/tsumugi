@@ -8,6 +8,19 @@ import org.junit.Test
 
 class QueuedMessagesTest {
     @Test
+    fun leaving_a_queued_row_twice_saves_only_the_last_text_once() {
+        val editor = QueueEditor()
+        val saved = mutableListOf<String>()
+        editor.item = 42uL
+        editor.save = { saved.add(it) }
+        editor.text = "new"
+        editor.finish()
+        editor.finish()
+        assertEquals(listOf("new"), saved)
+        assertNull(editor.item)
+    }
+
+    @Test
     fun editing_preserves_the_live_draft_and_its_images() {
         val key = SessionKey("machine", "a")
         val one = DraftImage("image/png", byteArrayOf(1))
