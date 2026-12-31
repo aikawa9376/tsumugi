@@ -606,19 +606,37 @@ fn issue_picker_prefers_the_form_project_and_searches_all_states() {
         project: Some(if number == 12 { "p1" } else { "other" }.into()),
         title: format!("Fix {number}"),
         hidden: number == 14,
-        state: if number == 15 { LocalIssueState::Done } else { LocalIssueState::Open },
+        state: if number == 15 {
+            LocalIssueState::Done
+        } else {
+            LocalIssueState::Open
+        },
         ..crate::testing::open_issue(&number.to_string(), "/elsewhere")
     };
     let issues = (12..=15).map(issue).collect::<Vec<_>>();
-    let numbers = |q| matching_issues(&issues, Some("p1"), None, q).iter().map(|i| i.number).collect::<Vec<_>>();
+    let numbers = |q| {
+        matching_issues(&issues, Some("p1"), None, q)
+            .iter()
+            .map(|i| i.number)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(numbers(""), [12, 13]);
     assert_eq!(numbers("#14"), [14]);
     assert_eq!(numbers("15"), [15]);
     assert_eq!(numbers("fIX"), [12, 13, 15, 14]);
 
-    let run = perform(new_task().event(tsumugi_protocol::testing::snapshot().with(|w| w.tree.local_issues = issues)), Action::AttachIssue);
-    let Some(crate::picker::Picking::Go(p)) = &run.state().picker.open else { panic!() };
-    assert_eq!(p.purpose, crate::picker::Purpose::AttachIssue(Input::NewTask));
+    let run = perform(
+        new_task()
+            .event(tsumugi_protocol::testing::snapshot().with(|w| w.tree.local_issues = issues)),
+        Action::AttachIssue,
+    );
+    let Some(crate::picker::Picking::Go(p)) = &run.state().picker.open else {
+        panic!()
+    };
+    assert_eq!(
+        p.purpose,
+        crate::picker::Purpose::AttachIssue(Input::NewTask)
+    );
     assert!(matches!(asks(&run.send(Msg::PickerChoose(0))).as_slice(),
         [Effect::InsertIssue(Input::NewTask, word)] if word == "#12"));
 }

@@ -85,6 +85,7 @@ pub enum Effect {
     /// Open the `+` menu of `0` at its button, telling where with
     /// [`crate::msg::Msg::MenuOpen`].
     OpenAttachMenu(crate::attach::Input),
+    InsertIssue(crate::attach::Input, String),
     /// Attach these to the prompt written for `tab`, as a pasted image is
     /// once kept.
     PromptAttach {

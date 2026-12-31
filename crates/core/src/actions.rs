@@ -184,6 +184,7 @@ pub enum Action {
     AttachFile,
     AttachBrowse,
     AttachLink,
+    AttachIssue,
     PromptTakeSuggestion,
     HistoryPrev,
     HistoryNext,
@@ -781,6 +782,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::AttachLink, "attach.link", "open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
         .icon(Icon::Link)
         .row("Link or path…", Start),
+    S::new(A::AttachIssue, "attach.issue", "insert a local issue reference in the open form or prompt").icon(Icon::FileText).row("Issue…", Start),
     S::new(A::PromptTakeSuggestion, "prompt.take_suggestion", "on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim").says("Take the suggested prompt"),
     S::new(A::HistoryPrev, "prompt.history_prev", "put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works").says("Previous prompt"),
     S::new(A::HistoryNext, "prompt.history_next", "put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does").says("Next prompt"),
@@ -1252,6 +1254,7 @@ mod tests {
             AttachFile,
             AttachBrowse,
             AttachLink,
+            AttachIssue,
             PromptTakeSuggestion,
             HistoryPrev,
             HistoryNext,
