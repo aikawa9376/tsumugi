@@ -50,10 +50,12 @@ internal fun SubagentCard(agent: SubagentEntry, now: Long, onOpen: () -> Unit) {
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = colors.surface,
-        border = if (agent.running) BorderStroke(1.5.dp, palette.content) else BorderStroke(1.dp, colors.outlineVariant),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, if (agent.tone.toStatusTone() == StatusTone.Error) {
+            palette.content.copy(alpha = 0.6f)
+        } else colors.outlineVariant),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(TsumugiSpacing.lg), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
             SubagentHeader(agent, now)
             subagentPreview(agent)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

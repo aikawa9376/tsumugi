@@ -1,5 +1,6 @@
 use crate::tokens::{height, radius, space};
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
+use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, CornerRadius, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
 use tsumugi_core::{
@@ -42,6 +43,43 @@ impl History {
     }
 }
 
+struct QueuedEdit {
+    item: u64,
+    field: egui::Id,
+    text: String,
+    changed: bool,
+    rect: egui::Rect,
+}
+
+pub(super) fn edited(tab: Tab, text: String, answer: Answer) -> Vec<Msg> {
+    match failure(answer) {
+        Some(why) => vec![Msg::Notice(why), Msg::AppendQueued(tab, text)],
+        None => vec![],
+    }
+}
+
+/// Where in `whole` the character `short` of its one-line form stands, whose
+/// runs of white space are single spaces.
+pub(super) fn unshortened(whole: &str, short: usize) -> usize {
+    let mut seen = 0;
+    let mut gap = false;
+    for (at, c) in whole.chars().enumerate() {
+        if c.is_whitespace() {
+            gap = seen > 0;
+            if gap && seen == short {
+                return at;
+            }
+            continue;
+        }
+        seen += usize::from(std::mem::take(&mut gap));
+        if seen >= short {
+            return at;
+        }
+        seen += 1;
+    }
+    whole.trim_end().chars().count()
+}
+
 enum Action {
     Submit,
     Reply(String, u64),
@@ -61,11 +99,13 @@ pub struct Editor {
     /// The core asked for what is written, to send it.
     pub sending: bool,
     pub start_writing: bool,
+    pub pending_keys: Vec<tsumugi_core::effect::Effect>,
     pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
     /// Whether what waits for the session is listed, or only counted.
     queue_open: bool,
+    queued_edit: Option<QueuedEdit>,
     /// How tall the band of the queue was drawn.
     band: f32,
 }
@@ -401,7 +441,13 @@ impl Editor {
                 for effect in &self.completion {
                     field.effect(effect);
                 }
+                for key in self.pending_keys.drain(..) {
+                    field.effect(&key);
+                }
             }
+        }
+        if self.plain {
+            self.pending_keys.clear();
         }
         if self.start_writing
             && let Some(field) = &self.field
@@ -508,6 +554,97 @@ impl Editor {
         });
         send
     }
+    pub(super) fn check_queue_focus(&mut self, ctx: &egui::Context, state: &State, tab: &Tab) {
+        if let Some(edit) = &self.queued_edit
+            && (!ctx.memory(|m| m.has_focus(edit.field))
+                || ctx.input(|i| {
+                    i.pointer.any_pressed()
+                        && i.pointer
+                            .interact_pos()
+                            .is_some_and(|p| !edit.rect.contains(p))
+                }))
+        {
+            self.finish_queue(ctx, state, tab, true);
+        }
+    }
+
+    pub(super) fn finish_queue(
+        &mut self,
+        ctx: &egui::Context,
+        state: &State,
+        tab: &Tab,
+        save: bool,
+    ) {
+        let Some(QueuedEdit {
+            item,
+            field,
+            text,
+            changed,
+            ..
+        }) = self.queued_edit.take()
+        else {
+            return;
+        };
+        ctx.memory_mut(|m| m.surrender_focus(field));
+        let Tab::Session(env, session) = tab else {
+            return;
+        };
+        if !changed {
+            return;
+        }
+        let session = session.clone();
+        let tab = tab.clone();
+        if save {
+            state.ask_in(
+                env,
+                Ask::EditQueued {
+                    session,
+                    item,
+                    text: text.clone(),
+                },
+                move |answer| edited(tab, text, answer),
+            );
+        } else {
+            state.ask_in(env, Ask::ReleaseQueued { session, item }, |_| vec![]);
+        }
+    }
+
+    fn queued_field(&mut self, ui: &mut Ui, state: &State, tab: &Tab, item: u64) {
+        let Some(edit) = self.queued_edit.as_mut() else {
+            return;
+        };
+        let field = edit.field;
+        let r = ui.add(
+            TextEdit::multiline(&mut edit.text)
+                .id(field)
+                .desired_rows(1)
+                .desired_width(f32::INFINITY)
+                .font(egui::FontId::proportional(12.))
+                .frame(egui::Frame::NONE),
+        );
+        edit.rect = r.rect;
+        if r.changed()
+            && !edit.changed
+            && let Tab::Session(env, session) = tab
+        {
+            edit.changed = true;
+            state.ask_in(
+                env,
+                Ask::HoldQueued {
+                    session: session.clone(),
+                    item,
+                },
+                |answer| failure(answer).map(Msg::Notice).into_iter().collect(),
+            );
+        }
+        if let Some(save) = ui
+            .ctx()
+            .data_mut(|d| d.remove_temp::<bool>(field.with("finish")))
+        {
+            self.finish_queue(ui.ctx(), state, tab, save);
+        }
+    }
+
     /// How tall the band of the queue is; as folded until it was drawn.
     pub fn band_height(&self) -> f32 {
         if self.band > 0. { self.band } else { BAND }
@@ -561,6 +698,14 @@ impl Editor {
                 self.queue_open = !open;
             }
         });
+        if !self.queue_open
+            || self
+                .queued_edit
+                .as_ref()
+                .is_some_and(|e| !queue.take_ids.contains(&Some(e.item)))
+        {
+            self.finish_queue(ui.ctx(), draw.state, tab, true);
+        }
         if self.queue_open {
             egui::ScrollArea::vertical()
                 .id_salt("queued")
@@ -568,16 +713,41 @@ impl Editor {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = space::SM;
                     for (at, line) in queue.queued.iter().enumerate() {
+                        let take = queue.take_ids.get(at).copied().flatten();
                         let item = queue.side_chats.get(at).copied().flatten();
                         let row = vec2(
                             ui.available_width(),
-                            if item.is_some() {
+                            if item.is_some() || take.is_some() {
                                 height::FACT + space::SM
                             } else {
                                 height::FACT
                             },
                         );
                         ui.allocate_ui_with_layout(row, end, |ui| {
+                            if let Some(id) = take {
+                                let (icon, label) = (Icon::X, "Cancel queued message");
+                                let (rect, button) =
+                                    ui.allocate_exact_size(vec2(22., 22.), egui::Sense::click());
+                                if ready && button.hovered() {
+                                    ui.painter().rect_filled(rect, 4., theme.var("--select"));
+                                }
+                                let mark =
+                                    egui::Rect::from_center_size(rect.center(), vec2(14., 14.));
+                                draw.pictures.icon(
+                                    ui,
+                                    icon,
+                                    mark,
+                                    if ready {
+                                        theme.var("--text-2")
+                                    } else {
+                                        theme.quiet
+                                    },
+                                );
+                                crate::a11y::button(&button, label);
+                                if ready && button.on_hover_text(label).clicked() {
+                                    draw.out.push(Msg::TakeQueued(tab.clone(), id));
+                                }
+                            }
                             if let Some(item) = item
                                 && parts::compact(ui, theme, "Side chat", ready).clicked()
                             {
@@ -585,8 +755,49 @@ impl Editor {
                             }
                             let start = egui::Layout::left_to_right(egui::Align::Center);
                             ui.with_layout(start, |ui| {
-                                let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-                                ui.add(said(&line, "--text").truncate());
+                                if let Some(id) = take
+                                    && self.queued_edit.as_ref().is_some_and(|e| e.item == id)
+                                {
+                                    self.queued_field(ui, draw.state, tab, id);
+                                    return;
+                                }
+                                let short = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                                let label = said(&short, "--text").truncate();
+                                if let Some(id) = take.filter(|_| ready) {
+                                    let r = ui
+                                        .add(label.sense(egui::Sense::click()))
+                                        .on_hover_cursor(egui::CursorIcon::Text);
+                                    if r.clicked() {
+                                        self.finish_queue(ui.ctx(), draw.state, tab, true);
+                                        let field = egui::Id::unique(("queued", tab, id));
+                                        ui.ctx().data_mut(|d| {
+                                            d.insert_temp(egui::Id::unique("queue field"), field)
+                                        });
+                                        let pressed =
+                                            r.interact_pointer_pos().unwrap_or(r.rect.min);
+                                        let galley = ui.painter().layout_no_wrap(
+                                            short.clone(),
+                                            egui::FontId::proportional(12.),
+                                            theme.var("--text"),
+                                        );
+                                        let at = galley.cursor_from_pos(pressed - r.rect.min);
+                                        let at = CCursor::new(unshortened(line, at.index.0));
+                                        let mut caret = egui::text_edit::TextEditState::default();
+                                        caret.cursor.set_char_range(Some(CCursorRange::one(at)));
+                                        caret.store(ui.ctx(), field);
+                                        ui.ctx().memory_mut(|m| m.request_focus(field));
+                                        self.queued_edit = Some(QueuedEdit {
+                                            field,
+                                            item: id,
+                                            text: line.clone(),
+                                            changed: false,
+                                            rect: r.rect,
+                                        });
+                                        ui.ctx().request_repaint();
+                                    }
+                                } else {
+                                    ui.add(label);
+                                }
                             });
                         });
                     }

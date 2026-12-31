@@ -63,6 +63,7 @@ pub(super) fn keep_waiting(queues: &mut Sends, hosts: &Hosts) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueCard {
     pub queued: Vec<String>,
+    pub take_ids: Vec<Option<u64>>,
     pub side_chats: Vec<Option<u64>>,
     pub send_now: bool,
     pub note: String,
@@ -99,6 +100,11 @@ pub fn card(hosts: &Hosts, readings: &Readings, view: &PromptView, tab: &Tab) ->
     let words = queue_words(Some(session.agent));
     Some(QueueCard {
         queued: queued.to_vec(),
+        take_ids: if can_take(hosts, tab, session.agent) {
+            read.queued_ids.clone()
+        } else {
+            Vec::new()
+        },
         side_chats: if offers_side_chat(hosts, tab) {
             read.queued_ids.clone()
         } else {
@@ -165,6 +171,37 @@ pub(crate) fn answered(state: &mut ViewState, tab: Tab, failed: Option<String>) 
         queues.failed.insert(tab, (first, why));
     }
     Vec::new()
+}
+
+fn can_take(hosts: &Hosts, tab: &Tab, agent: Agent) -> bool {
+    !matches!(agent, Agent::Claude | Agent::Generic)
+        && matches!(hosts.get(tab.environment()).map(|h| &h.link),
+            Some(crate::host::Link::Ready { version }) if *version >= tsumugi_protocol::TAKE_QUEUED)
+}
+
+pub(super) fn take(state: &mut ViewState, tab: Tab, item: u64) -> Vec<Effect> {
+    let hosts = &state.hosts;
+    let Some((session, read)) = waiting(hosts, hosts.whole(tab.environment()), &tab) else {
+        return vec![];
+    };
+    if !can_take(hosts, &tab, session.agent)
+        || !read.queued_ids.contains(&Some(item))
+        || side_chat_busy(&state.prompt, &tab)
+    {
+        return vec![];
+    }
+    state.prompt.queues.failed.remove(&tab);
+    state.prompt.queues.sending.insert(tab.clone(), None);
+    vec![Effect::TakeQueued(tab, item)]
+}
+
+/// Text to append to a draft when the host returns a queued message.
+pub fn edit_suffix(draft: &str, text: &str) -> String {
+    if draft.is_empty() || text.is_empty() {
+        text.to_owned()
+    } else {
+        format!("\n\n{text}")
+    }
 }
 
 pub fn offers_side_chat(hosts: &Hosts, tab: &Tab) -> bool {

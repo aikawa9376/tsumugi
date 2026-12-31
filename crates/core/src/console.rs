@@ -486,6 +486,12 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             // session that has gone back to work.
             return match area {
                 _ if passing => vec![Effect::PaneKey(key)],
+                Area::Prompt if !probe.inserting && key == Key::new("p").ctrl() => {
+                    vec![Effect::PerformKey(Action::HistoryPrev, key)]
+                }
+                Area::Prompt if !probe.inserting && key == Key::new("n").ctrl() => {
+                    vec![Effect::PerformKey(Action::HistoryNext, key)]
+                }
                 Area::Prompt => vec![Effect::PromptKey(key)],
                 _ => Vec::new(),
             };

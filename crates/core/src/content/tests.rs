@@ -840,7 +840,7 @@ fn a_draft_takes_the_options_chosen_with_nothing_open() {
     );
     assert!(run.state().content.drafts.next.is_empty());
     assert_eq!(run.state().content.focus, Area::Prompt);
-    assert!(run.last_effects().contains(&Effect::StartWriting));
+    assert!(!run.last_effects().contains(&Effect::StartWriting));
     assert_eq!(run.state().content.place, place("/w"));
 }
 
@@ -2836,7 +2836,7 @@ fn window_splits_start_a_new_draft_in_either_direction() {
             Some(Tab::Draft { .. })
         ));
         assert_eq!(run.state().content.focus, Area::Prompt);
-        assert!(run.last_effects().contains(&Effect::StartWriting));
+        assert!(!run.last_effects().contains(&Effect::StartWriting));
     }
 }
 

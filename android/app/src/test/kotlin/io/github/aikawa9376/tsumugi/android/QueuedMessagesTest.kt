@@ -8,6 +8,37 @@ import org.junit.Test
 
 class QueuedMessagesTest {
     @Test
+    fun a_tap_on_a_shortened_line_finds_the_same_letter_in_the_whole_message() {
+        val whole = "  直す\n\nthe  line"
+        for ((short, at) in listOf(0 to 2, 1 to 3, 2 to 4, 3 to 6, 7 to 11, 11 to 15, 99 to 15)) {
+            assertEquals(at, unshortened(whole, short))
+        }
+    }
+
+    @Test
+    fun leaving_a_queued_row_twice_saves_only_the_last_text_once() {
+        val editor = QueueEditor()
+        val saved = mutableListOf<String>()
+        editor.item = 42uL
+        editor.save = { saved.add(it) }
+        editor.text = "new"
+        editor.finish()
+        editor.finish()
+        assertEquals(listOf("new"), saved)
+        assertNull(editor.item)
+    }
+
+    @Test
+    fun editing_preserves_the_live_draft_and_its_images() {
+        val key = SessionKey("machine", "a")
+        val one = DraftImage("image/png", byteArrayOf(1))
+
+        val drafts = Drafts().edit(key, "draft").attach(key, one).append(key, "next")
+        assertEquals("draft\n\nnext", drafts[key].text)
+        assertEquals(listOf(one), drafts[key].images)
+    }
+
+    @Test
     fun success_removes_the_entry_and_only_obsolete_failures_are_swept() {
         val key = SessionKey("machine", "a")
         val sending = QueueSends().sending(key)

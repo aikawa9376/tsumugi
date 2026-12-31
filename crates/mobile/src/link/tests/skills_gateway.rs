@@ -128,3 +128,12 @@ fn skill_updates_need_version_101_advertised_and_negotiated() {
     assert!(!skills::updates_supported(&host, SKILLS));
     assert!(skills::updates_supported(&host, updates));
 }
+
+#[test]
+fn taking_a_queued_message_requires_explicit_support() {
+    let new = tsumugi_protocol::TAKE_QUEUED;
+    let old = tsumugi_protocol::SKILL_UPDATES;
+    assert!(!actions::can_take_queued(new, &[old]));
+    assert!(!actions::can_take_queued(old, &[new]));
+    assert!(actions::can_take_queued(new, &[new]));
+}

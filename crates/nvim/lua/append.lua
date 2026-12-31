@@ -7,13 +7,8 @@ elseif vim.api.nvim_get_current_buf() ~= b then
   vim.api.nvim_win_set_buf(0, b)
 end
 local cur = vim.api.nvim_buf_get_lines(b, 0, -1, false)
-return require("tsumugi.prompt").edit(function()
-  if #cur == 1 and cur[1] == "" then
-    vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
-    local n = vim.api.nvim_buf_line_count(b)
-    vim.api.nvim_win_set_cursor(0, { n, #vim.api.nvim_buf_get_lines(b, n - 1, n, false)[1] })
-  else
-    -- Lines added below the cursor leave it where it is, in what is written.
-    vim.api.nvim_buf_set_lines(b, -1, -1, false, lines)
-  end
-end)
+local prompt = require("tsumugi.prompt")
+if #cur == 1 and cur[1] == "" then
+  return prompt.replace(lines)
+end
+return prompt.edit(vim.api.nvim_buf_set_lines, b, -1, -1, false, lines)

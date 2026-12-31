@@ -13,6 +13,13 @@ prompt to edit; with no suggestion nothing comes. An agent whose input Tsumugi
 cannot take back, such as Codex, gets the Tab alone. On a prompt holding text
 or images, Tab is Neovim's.
 
+The prompt starts in Normal mode and returns to it when focus leaves.
+An insertion key focuses the prompt and starts editing at the position
+that key selects. Clicking places the cursor on the displayed text.
+Browsing history keeps the current mode, and each replacement can be
+undone in one step. Press Escape twice in quick succession to return
+to the sidebar. A later Escape starts a new pair.
+
 Opening a session or draft and cycling through windows land on the prompt.
 Each window has one stop. Move up to operate the console and down to
 return. Clicking a session's live console selects its window with the keys
