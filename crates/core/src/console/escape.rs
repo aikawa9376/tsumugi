@@ -65,3 +65,12 @@ pub(super) fn press(state: &mut ViewState, key: &Key, probe: &Probe) -> Option<V
     }
     None
 }
+
+impl super::ConsoleView {
+    /// The window supplies the interval between key presses.
+    pub fn expire_escape(&mut self, elapsed: std::time::Duration) {
+        if elapsed > std::time::Duration::from_millis(600) {
+            self.escaped_from = None;
+        }
+    }
+}

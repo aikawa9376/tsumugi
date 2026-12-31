@@ -38,6 +38,8 @@ enum Command {
     Commands(Vec<Candidate>),
     Root(Option<std::path::PathBuf>),
     Write,
+    StopWriting,
+    Click(usize, usize),
 }
 
 enum Update {
@@ -132,6 +134,9 @@ impl Field {
     fn tell(&self, command: Command) {
         let _ = self.send.send(command);
     }
+    pub fn stop_writing(&self) {
+        self.tell(Command::StopWriting);
+    }
     pub fn replace(&self, text: &str) {
         self.tell(Command::Replace(text.to_owned()));
     }
@@ -217,6 +222,18 @@ impl Field {
             ui.label(err);
         }
         let cell = vec2(size.cell_width as f32, size.cell_height as f32);
+        if response.clicked()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let offset = pos - rect.min;
+            let col = (offset.x / cell.x) as usize;
+            let row = (offset.y / cell.y) as usize;
+            self.stop_writing();
+            self.tell(Command::Click(
+                col.min(size.cols.saturating_sub(1) as usize),
+                row.min(rows.saturating_sub(1)),
+            ));
+        }
         let cell_at =
             |row: usize, col: usize| rect.min + vec2(col as f32 * cell.x, row as f32 * cell.y);
         if focused && let Some((row, col)) = frame.screen.caret {
@@ -398,11 +415,14 @@ async fn ask(nvim: &Embedded, command: Command) {
         Command::Text(text, true) => nvim.paste(&text).await,
         Command::Text(text, false) => nvim.type_text(&text).await,
         Command::Resize(cols, rows) => nvim.resize(cols, rows).await,
-        Command::Replace(text) => match nvim.take_text().await {
-            Ok(_) => nvim.put_back(&text).await,
+        Command::Replace(text) => nvim.replace_text(&text).await,
+        Command::StopWriting => nvim.stop_writing().await,
+        Command::Click(col, row) => nvim.click(col, row).await,
+        Command::Consume(text) => match nvim.consume_text(&text).await {
+            Ok(true) => nvim.stop_writing().await,
+            Ok(false) => Ok(()),
             Err(err) => Err(err),
         },
-        Command::Consume(text) => nvim.consume_text(&text).await.map(|_| ()),
         Command::Append(lines) => nvim.append(&lines).await,
         Command::Candidates(list) => nvim.set_candidates(&list).await,
         Command::Commands(list) => nvim.set_commands(&list).await,

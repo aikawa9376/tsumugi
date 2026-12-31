@@ -769,3 +769,14 @@ fn compaction_opens_in_full_without_a_second_expansion() {
     assert!(!more);
     assert!(full.text.contains("line"));
 }
+
+#[test]
+fn the_first_insert_key_waits_for_the_field_and_is_cancelled_on_leave() {
+    let editors = super::Editors::default();
+    let view = tsumugi_core::state::ViewState::default();
+    let key = tsumugi_core::effect::Effect::PromptKey(tsumugi_model::Key::new("i"));
+    assert!(editors.effect(&view, &key));
+    assert_eq!(editors.editor(None).pending_keys, [key]);
+    editors.stop(None);
+    assert!(editors.editor(None).pending_keys.is_empty());
+}

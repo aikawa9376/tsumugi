@@ -920,3 +920,23 @@ fn another_environment_s_tab_has_its_commands_asked_of_and_offered_from_that_env
         .tell_from(there(), commands("/r/b", &["compact"]));
     assert_eq!(commands_offered(&offered), [vec!["compact".to_string()]]);
 }
+
+#[test]
+fn history_replays_every_step_in_order_when_the_host_answers() {
+    let run = Scenario::new()
+        .event(listing())
+        .send(Msg::ShowSession(here(), "a".into()))
+        .send(recall(true))
+        .send(recall(true))
+        .send(recall(false));
+    assert!(run.last_effects().is_empty());
+    let run = run.tell(history(1, &["first", "second"]));
+    assert_eq!(
+        recalled(&run),
+        [true, true, false].map(|back| Effect::PromptRecall {
+            tab: Some(session_tab("a")),
+            back,
+            sent: vec!["first".into(), "second".into()]
+        })
+    );
+}
