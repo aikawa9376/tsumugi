@@ -237,8 +237,19 @@ fn a_long_diff_in_a_narrow_details_panel_takes_more_than_one_row() {
         ui.set_width(224.);
         let line = diff_line(DiffKind::Added, &"long line ".repeat(10));
         let top = ui.cursor().top();
-        plain_line(ui, &line, &theme);
+        plain_line(ui, line, &theme);
         assert!(ui.cursor().top() - top >= LINE_H * 2.);
     });
     output.drop_without_applying_deltas();
+}
+
+#[test]
+fn structural_lines_drop_terminal_colours_before_wrap_positions_are_measured() {
+    let text = "\x1b[1m\x1b[93m東京\x1b[39m\x1b[0m";
+    let mut line = diff_line(DiffKind::Difft, text);
+    render::prepare_line(&mut line);
+    assert_eq!(line.text, "東京");
+    let mut literal = diff_line(DiffKind::Added, text);
+    render::prepare_line(&mut literal);
+    assert_eq!(literal.text, text);
 }

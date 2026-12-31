@@ -91,7 +91,11 @@ impl TreeCard {
         let folded = card.open() == toggled.contains(&tree.id);
         TreeCard {
             label: card.progress.label(),
-            current: card.progress.current.clone(),
+            current: card
+                .progress
+                .current
+                .as_ref()
+                .map(|step| step.title.clone()),
             expandable: !card.steps.is_empty(),
             open: card.open(),
             key: tree_key(&tree.id),
@@ -385,7 +389,7 @@ fn list(
             standing: node.standing,
             word: node.standing.word(),
             label: display.progress.label(),
-            current: display.progress.current,
+            current: display.progress.current.map(|step| step.title),
             open: display.open,
             progress: node.progress,
             session: node.session.clone(),

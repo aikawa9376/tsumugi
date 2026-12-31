@@ -211,7 +211,10 @@ fn choosing_a_directory_or_the_scratch_row_starts_a_draft_there_to_write_in() {
             "{want}"
         );
         assert_eq!(run.state().content.focus, Area::Prompt, "{want}");
-        assert!(run.last_effects().contains(&Effect::StartWriting), "{want}");
+        assert!(
+            !run.last_effects().contains(&Effect::StartWriting),
+            "{want}"
+        );
     }
 }
 
@@ -331,7 +334,7 @@ fn enter_in_the_tree_starts_a_draft_in_the_directory_under_the_cursor() {
 fn a_directory_clicked_in_the_tree_starts_a_draft_there() {
     let run = in_tree().send(Msg::PickerDir("/Users/me/src".into()));
     assert_eq!(run.state().picker.open, None);
-    assert!(run.last_effects().contains(&Effect::StartWriting));
+    assert!(!run.last_effects().contains(&Effect::StartWriting));
 }
 
 /// The terminal `run` last asked to start, by where and what it runs.

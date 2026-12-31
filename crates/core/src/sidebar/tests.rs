@@ -1105,3 +1105,30 @@ fn a_restarted_hosts_first_listing_replaces_tabs_tree_and_agents() {
     assert!(state.tree.narrowed(&here()).find("new").is_some());
     assert!(agents(&state.sidebar).iter().any(|r| r.key == key("new")));
 }
+
+#[test]
+fn closing_agents_in_a_row_selects_the_next_then_previous_sibling_then_parent() {
+    let parent = SessionId::new();
+    let family = |ids: &[&str]| {
+        listing(
+            std::iter::once(session("parent").delegation(parent))
+                .chain(ids.iter().map(|id| session(id).parent(parent))),
+        )
+    };
+    let mut run = Scenario::new().event(family(&["a", "b", "c"]));
+    let mut view = view(&run);
+    let mut ids = ["a", "b", "c"];
+    ids.sort_by_key(|id| view.rows().iter().position(|r| r.key == key(id)).unwrap());
+    let [a, b, c] = ids;
+    view.selected = Some(key(a));
+    run = run.event(family(&[b, c]));
+    view.rebuild(&run.state().hosts);
+    assert_eq!(view.selected, Some(key(b)));
+    view.selected = Some(key(c));
+    run = run.event(family(&[b]));
+    view.rebuild(&run.state().hosts);
+    assert_eq!(view.selected, Some(key(b)));
+    run = run.event(family(&[]));
+    view.rebuild(&run.state().hosts);
+    assert_eq!(view.selected, Some(key("parent")));
+}

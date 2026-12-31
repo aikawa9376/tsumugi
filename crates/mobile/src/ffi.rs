@@ -338,6 +338,7 @@ mod voice_input;
 mod watch;
 mod widget;
 
+pub use replies::QueuedEdit;
 pub use routes::DisplayRoute;
 use routes::*;
 pub use watch::WorkWatch;

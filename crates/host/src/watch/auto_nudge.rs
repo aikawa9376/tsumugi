@@ -1,6 +1,27 @@
 use crate::delegation::app::{root, with_store};
-use std::sync::atomic::{AtomicBool, Ordering};
-use tsumugi_model::{Session, State, timeline::Status};
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
+use tsumugi_model::{AutoNudge, Session, State, timeline::Status};
+
+/// How long what was read of the sessions stands: the watch looks every
+/// other second, and an idle time is counted in minutes.
+const LOOK_EVERY_MS: u64 = 30_000;
+
+type Shown = Vec<(String, Option<AutoNudge>)>;
+/// When the sessions were last looked at, and what was shown of them.
+static LOOKED: Mutex<Option<(u64, Shown)>> = Mutex::new(None);
+
+fn standing(now: u64) -> Option<Shown> {
+    let looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let (at, shown) = looked.as_ref()?;
+    (now.saturating_sub(*at) < LOOK_EVERY_MS).then(|| shown.clone())
+}
+
+fn keep(looked: Option<(u64, Shown)>) {
+    *LOOKED.lock().unwrap_or_else(PoisonError::into_inner) = looked;
+}
 
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Guards {
@@ -12,7 +33,8 @@ pub(crate) struct Guards {
 }
 impl Guards {
     pub fn allows(self, state: &State, work: impl IntoIterator<Item = Status>) -> bool {
-        *state == State::Idle
+        // A turn that ended out of the user's sight stays done, not idle.
+        matches!(state, State::Idle | State::Done)
             && !self.asleep
             && !self.reply
             && !self.running
@@ -92,12 +114,22 @@ pub(crate) async fn set(
     })
     .await
     .map_err(|e| e.message)?;
+    keep(None);
     CHECK.store(true, Ordering::Release);
     Ok(())
 }
 
 pub(super) async fn tick(sessions: &mut [Session], now: u64) -> Vec<String> {
     if !CHECK.swap(false, Ordering::AcqRel) {
+        return Vec::new();
+    }
+    if let Some(shown) = standing(now) {
+        CHECK.store(true, Ordering::Release);
+        for (id, display) in shown {
+            if let Some(session) = sessions.iter_mut().find(|s| s.id == id) {
+                session.auto_nudge = display;
+            }
+        }
         return Vec::new();
     }
     let listed = sessions.to_vec();
@@ -117,6 +149,8 @@ pub(super) async fn tick(sessions: &mut [Session], now: u64) -> Vec<String> {
             return Vec::new();
         }
     };
+    let shown = changes.iter().filter(|(_, d)| d.is_some()).cloned();
+    keep(Some((now, shown.collect())));
     let mut attention = Vec::new();
     for (id, display) in changes {
         if let Some(session) = sessions.iter_mut().find(|s| s.id == id) {

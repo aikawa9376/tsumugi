@@ -11,7 +11,6 @@ fn auto_nudge_requires_continuous_idle_and_actionable_work_without_competing_wak
         State::Awaiting,
         State::Waiting(Wait::Permission),
         State::Failed,
-        State::Done,
     ] {
         assert!(!ready.allows(&state, [Status::Pending]));
     }
@@ -43,6 +42,7 @@ fn auto_nudge_requires_continuous_idle_and_actionable_work_without_competing_wak
     assert!(!ready.allows(&State::Idle, [Status::Blocked, Status::Completed]));
     for status in [Status::Pending, Status::InProgress] {
         assert!(ready.allows(&State::Idle, [status]));
+        assert!(ready.allows(&State::Done, [status]));
     }
 }
 

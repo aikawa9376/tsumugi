@@ -262,6 +262,8 @@ pub const BOT_DRAWING: Version = Version(99);
 pub const SESSION_CONSOLE_INPUT: Version = Version(100);
 /// Checking and replacing a GitHub skill.
 pub const SKILL_UPDATES: Version = Version(101);
+/// Taking a single waiting message back from the host.
+pub const TAKE_QUEUED: Version = Version(102);
 pub const AUTO_NUDGE: Version = Version(103);
 
 /// An older host ignores the request to end and may reopen the chat.
@@ -340,6 +342,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_DRAWING,
     SESSION_CONSOLE_INPUT,
     SKILL_UPDATES,
+    TAKE_QUEUED,
     AUTO_NUDGE,
 ];
 

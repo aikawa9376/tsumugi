@@ -2,6 +2,8 @@
 
 Clicking Tree or Agents or pressing Tab gives that panel the sidebar and the keys.
 Each keeps its query, cursor, scroll position and folds. Find searches the active panel.
+When the egui window reopens, it remembers which groups were folded in the
+full tree and in Agents.
 
 Tree keeps the view by directory; Agents shows sessions across connected
 machines independently of the tree's folds. Sessions can be opened with

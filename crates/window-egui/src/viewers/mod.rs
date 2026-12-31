@@ -315,6 +315,26 @@ fn markdown_size(zoom: Zoom) -> f32 {
 fn log_offset(error: Option<usize>, stride: f32, height: f32) -> f32 {
     error.map_or(f32::MAX, |at| (at as f32 * stride - height / 2.).max(0.))
 }
+
+fn viewer_scroll(offset: Option<f32>, mut scroll: f32) -> (ScrollArea, impl FnOnce(&mut Ui)) {
+    let mut area = ScrollArea::both().auto_shrink([false, false]);
+    if let Some(y) = offset {
+        if y == f32::MAX {
+            // An unbounded offset loses the row heights during layout. Apply
+            // the jump after measurement, when egui can clamp it to the end.
+            area = area.animated(false);
+            scroll = -f32::MAX;
+        } else {
+            area = area.vertical_scroll_offset(y);
+        }
+    }
+    (area, move |ui: &mut Ui| {
+        if scroll != 0. {
+            ui.scroll_with_delta(egui::vec2(0., scroll))
+        }
+    })
+}
+
 fn drawn_key() -> egui::Id {
     egui::Id::unique("console picture opened")
 }
@@ -1030,7 +1050,6 @@ impl pane_router::Pane for Pane {
             );
         }
 
-        let mut area = ScrollArea::both().auto_shrink([false, false]);
         let row_h = 20.;
         let stride = row_h + ui.spacing().item_spacing.y;
         if let Some(at) = page.start.take() {
@@ -1042,15 +1061,8 @@ impl pane_router::Pane for Pane {
         if let Some(line_idx) = page.pending_scroll_line.take() {
             offset = Some((line_idx as f32 * stride - height * 0.35).max(0.));
         }
-        if let Some(y) = offset {
-            area = area.vertical_scroll_offset(y)
-        }
+        let (area, go) = viewer_scroll(offset, scroll);
         let room = ui.available_size();
-        let go = |ui: &mut Ui| {
-            if scroll != 0. {
-                ui.scroll_with_delta(egui::vec2(0., scroll))
-            }
-        };
 
         if let Some(e) = &page.error {
             ui.vertical(|ui| {

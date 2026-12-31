@@ -16,6 +16,7 @@ fn an_embedded_editor_uses_its_own_runtime_and_accepts_japanese() {
             )
             .await
             .unwrap();
+            editor.input("i").await.unwrap();
             editor.type_text("つむぎの入力テスト").await.unwrap();
             assert_eq!(editor.text().await.unwrap(), "つむぎの入力テスト");
             editor.quit().await.unwrap();

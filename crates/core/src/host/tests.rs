@@ -597,6 +597,24 @@ fn a_failure_a_host_repeats_is_said_once_until_its_work_comes_again() {
 }
 
 #[test]
+fn a_host_that_answers_again_takes_its_failure_off_the_status_line() {
+    use tsumugi_protocol::Told;
+
+    let lost = || {
+        Scenario::new().event(Event::Told(Told::Failure {
+            text: "cannot reach the work host".into(),
+        }))
+    };
+    let back = || Event::Welcome {
+        version: tsumugi_protocol::SPOKEN[0],
+    };
+    let line = |run: &Scenario| run.state().chrome.status.line.clone();
+    assert_eq!(line(&lost().event(back())), None);
+    let other = lost().send(Msg::Status(Some("Saved".into()))).event(back());
+    assert_eq!(line(&other).as_deref(), Some("Saved"));
+}
+
+#[test]
 fn a_host_s_failure_is_named_after_its_environment_while_several_are_shown() {
     use tsumugi_protocol::Told;
 

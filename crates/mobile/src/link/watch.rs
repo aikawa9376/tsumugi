@@ -213,6 +213,7 @@ pub(super) async fn watch_patches(
         notifications_only,
         reply_dismiss_supported: work.version >= tsumugi_protocol::REPLY_WAIT_DISMISS
             && speaks.contains(&tsumugi_protocol::REPLY_WAIT_DISMISS),
+        take_queued: actions::can_take_queued(work.version, speaks),
         side_chat_supported: work.version >= tsumugi_protocol::BOT_SIDE_CHAT
             && speaks.contains(&tsumugi_protocol::BOT_SIDE_CHAT),
         auto_nudge_supported: work.version >= tsumugi_protocol::AUTO_NUDGE

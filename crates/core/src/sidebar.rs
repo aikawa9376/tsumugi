@@ -14,7 +14,7 @@ pub enum Panel {
     Agents,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Identity {
     Session(String),
     Parent(String),
@@ -156,11 +156,6 @@ impl Sidebar {
             return;
         }
         self.built = Some(from);
-        let mut old_parent = self
-            .selected
-            .as_ref()
-            .and_then(|key| self.all.iter().find(|r| &r.key == key))
-            .and_then(|r| r.parent.clone());
         let projects = projects::Projects::of(hosts);
         let mut owners = BTreeMap::new();
         let mut nodes = BTreeMap::new();
@@ -309,7 +304,7 @@ impl Sidebar {
                 }
             }
         }
-        self.rows.clear();
+        let before = std::mem::take(&mut self.rows);
         let mut hidden = None;
         for row in &self.all {
             // A heading stands a level above the sessions it heads.
@@ -329,25 +324,43 @@ impl Sidebar {
             }
             self.rows.push(row);
         }
-        let mut selected = self.selected.clone();
-        while let Some(key) = selected.as_ref() {
-            // What Find left out gives way to a match, not to its heading,
-            // so that the key that opens a row does.
-            if !filter.is_empty()
-                && matches!(key.identity, Identity::Project(_))
-                && selected != self.selected
-            {
-                selected = None;
-                break;
-            }
+        let selected = self.selected.as_ref().and_then(|key| {
             if self.rows.iter().any(|r| &r.key == key) {
-                break;
+                return Some(key.clone());
             }
-            selected = match self.all.iter().find(|r| &r.key == key) {
-                Some(row) => row.parent.clone(),
-                None => old_parent.take(),
-            };
-        }
+            let at = before.iter().position(|r| &r.key == key)?;
+            let parent = &before[at].parent;
+            let visible: BTreeSet<_> = self
+                .rows
+                .iter()
+                .filter(|row| filter.is_empty() || row.heading.is_none())
+                .map(|row| &row.key)
+                .collect();
+            let mut nearby = before[at + 1..].iter().chain(before[..at].iter().rev());
+            nearby
+                .clone()
+                .find(|row| &row.parent == parent && visible.contains(&row.key))
+                .map(|row| &row.key)
+                .or_else(|| {
+                    // Folding a whole family can hide the immediate parent too.
+                    let mut ancestor = parent.as_ref()?;
+                    for row in before[..at].iter().rev() {
+                        if &row.key == ancestor {
+                            if visible.contains(ancestor) {
+                                return Some(ancestor);
+                            }
+                            ancestor = row.parent.as_ref()?;
+                        }
+                    }
+                    None
+                })
+                .or_else(|| {
+                    nearby
+                        .find(|row| visible.contains(&row.key))
+                        .map(|row| &row.key)
+                })
+                .cloned()
+        });
         self.selected = selected.or_else(|| {
             let first = self.rows.iter().find(|r| r.heading.is_none());
             first.or(self.rows.first()).map(|r| r.key.clone())
