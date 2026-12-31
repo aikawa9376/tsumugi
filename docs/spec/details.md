@@ -630,12 +630,12 @@ has its timeline settled to match: its summary becomes the note of each tree
 settled, a success completes every task not completed, and a failure blocks
 the tasks in progress and leaves those not started.
 
-The Timeline shows unfinished trees first. Completed trees share a folded
+The Timeline shows this session’s unfinished trees first, followed by any work below it. Completed trees share a folded
 group with a count. Open it to review recent work and show more for older
 trees. Even folded, a card shows the current or blocked step when there is one.
 
-Each tree is a card: its title, its status, a bar split into what is
-completed, in progress, blocked and not started, the share completed, how
+Each tree is a card: its title, its status, a bar showing the share
+completed, how
 many of its leaf tasks are completed and how long it has taken, until it was
 completed or until now. Under the card are its tasks, each step under the
 task it is a step of, each with its status, a bar and its share. The newest
@@ -649,7 +649,7 @@ The timeline follows what the agent records while it is shown.
 
 ### Below the session
 
-A session that opened sessions, or queued tasks, shows above its own trees a
+A session that opened sessions, or queued tasks, shows a separately labelled
 rollup of the work below it, so that the user need not open each one to see how
 it stands. It lists the sessions it opened and the tasks it queued, each with
 the sessions and tasks below it in turn: a task queued by a bot's Home Chat is
@@ -683,7 +683,7 @@ session's its name. How a node stands is one of:
 - done: it ended well, or its agent recorded all its tasks completed
 - failed: it failed, was cancelled or was closed unfinished
 
-A card that is running, blocked or awaiting the user is marked so that it
+A card that is blocked or awaiting the user is marked so that it
 stands out from the rest. Running, blocked and awaiting cards start unfolded,
 and the others start folded. Only cards with content can unfold. Each shows progress
 and the current step as on the session's own timeline. Unfold it to see its

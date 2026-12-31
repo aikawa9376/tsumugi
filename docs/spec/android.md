@@ -169,7 +169,7 @@ Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
 recorded. As in the [window](details.md#the-timeline), each tree has one
-card with its progress and current step. Tap a step for details or open
+card with its progress. A current step appears once, in the visible list or on the folded card. Tap a step for details or open
 the completed group to review finished trees.
 
 Icon buttons beside the workers switch between the session's pages, and so
@@ -191,13 +191,13 @@ Tap a subagent to read and select its prompt, recent
 steps and report when available. If its title changed, the sheet also shows
 its original description.
 
-A session that opened sessions or queued tasks shows on its timeline page, above
-its own trees, how the work below it stands, as the window's Timeline does
+A session that opened sessions or queued tasks shows on its timeline page, after
+its own unfinished trees and before subagents and completed trees, how the work below it stands, as the window's Timeline does
 ([below the session](details.md#below-the-session)). A summary shows the overall
 progress and counts by standing when several nodes are present. Each card
 names its standing, shows its progress, elapsed time and number of descendants,
-and has an arrow only when it can reveal steps or children. Running, blocked
-and awaiting cards stand out and start unfolded. Other cards start folded.
+and has an arrow only when it can reveal steps or children. Blocked
+and awaiting cards stand out. Both start unfolded, as do running cards. Other cards start folded.
 Tapping a card's title opens the
 session it stands for, as tapping a worker does, or
 [the summary](sessions.md#an-ended-session) of one that ended, and a waiting

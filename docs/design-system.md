@@ -158,6 +158,14 @@ Bot portraits never alter surrounding row height. Fix layout overlaps by adjusti
 
 ---
 
+### 5.4 Timeline & Progress Hierarchy (PC & Android)
+
+Lead with unfinished trees without a heading. Keep the headings for Below this session and Subagents (Android) even when first. Fold Completed (N) last. Divide adjacent sections only.
+
+Emphasize the session’s own work with bold desktop titles and status borders on Android. Use quieter surfaces for descendants and history. Reserve strong descendant accents for blocked work and requests for input. Use flat rounded status bars on the track color without gaps or end dots, with a neutral summary above the counts. Android uses 4 dp for active trees and 3 dp elsewhere.
+
+Use static circular step marks (14 px desktop, 16 dp Android). Pending has eight dashes, working starts with a fixed arc and dot and gains a clockwise pie from noon as progress arrives, completed has a reversed check and blocked has an exclamation ring.
+
 ## 6. Anti-Patterns (Reject in Review)
 
 - `0px` / `0dp` gaps where badges, headings, comments or stacked rows visually touch.
