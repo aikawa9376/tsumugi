@@ -1037,7 +1037,7 @@ fn bulk_issues_click_and_dismiss_return_to_the_list_keys() {
     let sheet = LocalIssues {
         place: place.clone(),
         selected: None,
-        leader: false,
+
         attached: Vec::new(),
         editing: None,
         edit_attached: Vec::new(),

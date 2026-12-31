@@ -155,6 +155,7 @@ pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>,
                                             draw.out.push(Msg::DraftOptions {
                                                 tab: tab.cloned(),
                                                 options: tsumugi_core::content::DraftOptions {
+                                                    permissions: options_now.permissions.clone(),
                                                     preset: Some(preset.name.clone()),
                                                     profile: Some(
                                                         preset

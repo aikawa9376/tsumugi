@@ -252,6 +252,7 @@ fn instructions(context: &Context, caller: &Session) -> Result<String> {
         scratch,
         settings.delegation.ask_opener,
     );
+    let told = settings.session_guidance(told);
     Ok(if settings.rename_sessions && !caller.name_given {
         format!(
             "{told}\n\n{}",

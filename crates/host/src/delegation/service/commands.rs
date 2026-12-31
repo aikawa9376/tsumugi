@@ -1695,8 +1695,7 @@ pub(super) fn with_tier(
         return Err(Error::new(
             Code::Invalid,
             format!(
-                "preset `{}` names profile `{profile}`, which is not defined; the user fixes it under [[presets]] in settings.toml",
-                tier
+                "preset `{tier}` names profile `{profile}`, which is not defined in settings.toml"
             ),
         ));
     }
@@ -1712,7 +1711,7 @@ pub(super) fn with_tier(
 /// `error` said as the tier it came from, when the start named one.
 fn tiered_error(tier: Option<&str>, error: String) -> String {
     match tier {
-        Some(tier) => format!("preset `{}`: {error}", tier),
+        Some(tier) => format!("preset `{tier}`: {error}"),
         None => error,
     }
 }
@@ -2015,7 +2014,7 @@ pub(super) async fn start_passing(
     if let Some(tier) = tier
         && let Err(error) = context.call(move |db| db.record_tier(id, tier)).await
     {
-        tracing::warn!(%error,"cannot record worker tier");
+        tracing::warn!(%error,"cannot record preset");
     }
     if let Some(moved) = &moved {
         crate::usage_guard::record_move(
@@ -2224,7 +2223,7 @@ async fn start_attempts(
         ("profile", start.profile.is_some()),
         ("model", start.model.is_some()),
         ("effort", start.effort.is_some()),
-        ("tier", start.preset.is_some()),
+        ("preset", start.preset.is_some()),
         ("resume", start.resume.is_some()),
     ]
     .into_iter()

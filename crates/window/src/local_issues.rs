@@ -2,14 +2,13 @@
 use dioxus::prelude::*;
 use tsumugi_core::attach::{Input, with_references};
 use tsumugi_core::msg::Msg;
-use tsumugi_core::settings::{Discretion, Tier};
 use tsumugi_core::tree::Place;
 use tsumugi_model::{
     EnvironmentId, LocalIssue, LocalIssueState, NewLocalIssue, Priority, SessionId,
     markdown_issue_references,
 };
 use tsumugi_protocol::{Answer, Ask};
-use tsumugi_window_shared::issues::{priority_label, profile_called, tier_line};
+use tsumugi_window_shared::issues::priority_label;
 
 use crate::bridge::AppCtx;
 use crate::components::{Button, Dialog, Hue};
@@ -139,7 +138,7 @@ pub(crate) fn LocalIssues() -> Element {
     let sheet = app.overlays.read().local_issues.clone();
     rsx! {
         if let Some(sheet) = sheet {
-            IssueSheet { key: "{sheet.place.environment}:{sheet.place.worktree.display()}:{sheet.selected:?}:{sheet.leader}", place: sheet.place, selected: sheet.selected, leader: sheet.leader, attached: sheet.attached }
+            IssueSheet { key: "{sheet.place.environment}:{sheet.place.worktree.display()}:{sheet.selected:?}", place: sheet.place, selected: sheet.selected, attached: sheet.attached }
         }
     }
 }
@@ -148,7 +147,6 @@ pub(crate) fn LocalIssues() -> Element {
 fn IssueSheet(
     place: Place,
     selected: Option<String>,
-    leader: bool,
     attached: Vec<std::path::PathBuf>,
 ) -> Element {
     let app = use_context::<AppCtx>();
@@ -267,13 +265,6 @@ fn IssueSheet(
         });
     });
     let close = move || app.dispatch(Msg::LocalIssuesClose);
-    if leader {
-        return rsx! {
-            Dialog { kind: "sheet-dialog", icon: Icon::ListTree, hue: Hue::Issue, title: "Let the leader handle it · {name}", escapes: true, onclose: move |_| close(),
-                LeaderHandOver { environment: place.environment.clone(), issues }
-            }
-        };
-    }
     let clear_or_close = move || {
         let mut selection = selection;
         if selection.peek().is_empty() {
@@ -686,131 +677,5 @@ fn StartForm(
                 if retry { "Retry" } else { "▸ Start" }
             }
         }
-    }
-}
-
-/// The confirmation before issues go to a leader: which issues, how many
-/// workers at once, what each tier runs and what the leader may decide.
-#[component]
-fn LeaderHandOver(environment: tsumugi_model::EnvironmentId, issues: Vec<LocalIssue>) -> Element {
-    let app = use_context::<AppCtx>();
-    let settings = app.config.read().settings.clone();
-    let open: Vec<LocalIssue> = issues
-        .into_iter()
-        .filter(|issue| issue.state == LocalIssueState::Open && !issue.hidden)
-        .collect();
-    let mut chosen = use_signal({
-        let ids: Vec<String> = open.iter().map(|issue| issue.id.clone()).collect();
-        move || ids
-    });
-    let mut workers = use_signal(|| settings.leader.max_workers.to_string());
-    let mut busy = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
-    let discretion = &settings.leader.discretion;
-    let decides = discretion.listed(Discretion::Decide);
-    let asks = discretion.listed(Discretion::Ask);
-    let ready = !busy() && !chosen().is_empty() && workers().parse::<u32>().is_ok_and(|n| n > 0);
-    let hand_over = move |_| {
-        if busy() {
-            return;
-        }
-        busy.set(true);
-        error.set(None);
-        let ask = Ask::StartLeader {
-            issues: chosen(),
-            max_workers: workers().parse().ok(),
-        };
-        let answer = app.ask_in(&environment, ask);
-        spawn(async move {
-            match answer.await {
-                Answer::Done => app.dispatch(Msg::LocalIssuesClose),
-                Answer::Failed { text } | Answer::Unconfirmed { text } => error.set(Some(text)),
-                _ => error.set(Some("The work host did not confirm the leader".into())),
-            }
-            busy.set(false);
-        });
-    };
-    rsx! {
-        div { class: "sheet-body",
-            p { class: "adding-note", "The leader carries these issues through itself and asks you only for what is outside its discretion." }
-            section { class: "sheet-part",
-            h3 { class: "sheet-heading", "Issues" }
-            if open.is_empty() { p { class: "adding-note", "No open issues to hand over." } }
-            for issue in open {
-                label { key: "{issue.id}", class: "form-check leader-issue",
-                    input {
-                        r#type: "checkbox",
-                        checked: chosen().contains(&issue.id),
-                        disabled: busy(),
-                        onchange: {
-                            let id = issue.id.clone();
-                            move |event| {
-                                let mut now = chosen();
-                                now.retain(|held| *held != id);
-                                if event.checked() { now.push(id.clone()); }
-                                chosen.set(now);
-                            }
-                        },
-                    }
-                    span { class: "leader-issue-text",
-                        "{issue.title}"
-                        span { class: "local-issue-directory", "{issue.dir.display()}" }
-                    }
-                }
-            }
-            }
-            section { class: "sheet-part",
-            h3 { class: "sheet-heading", "Workers" }
-            div { class: "leader-workers",
-            label { r#for: "leader-workers", "At most at once" }
-            input { id: "leader-workers", class: "form-field", r#type: "number", min: "1", max: "32",
-                value: "{workers}", disabled: busy(), oninput: move |e| workers.set(e.value()) }
-            }
-            ul { class: "sheet-list",
-                for tier in Tier::ALL {
-                    li { key: "{tier.name()}", "{tier.name()}: {tier_line(tier, &settings)}" }
-                }
-            }
-            p { class: "adding-note",
-                "Leader: {profile_called(settings.leader.profile.as_ref(), &settings)}"
-                if !settings.leader.model.is_empty() { ", {settings.leader.model}" }
-            }
-            }
-            section { class: "sheet-part",
-            h3 { class: "sheet-heading", "It decides" }
-            ul { class: "sheet-list", for act in decides { li { key: "{act.label()}", "{act.label()}" } } }
-            h3 { class: "sheet-heading", "It asks you first" }
-            ul { class: "sheet-list", for act in asks { li { key: "{act.label()}", "{act.label()}" } } }
-            p { class: "adding-note", "Change these under Settings → Leader." }
-            }
-            if let Some(text) = error() { p { class: "adding-error", role: "alert", "{text}" } }
-            div { class: "form-actions",
-                Button { onclick: move |_| app.dispatch(Msg::LocalIssuesClose), "Cancel" }
-                Button { kind: "primary", disabled: !ready, onclick: hand_over,
-                    if busy() { "Starting…" } else { "Start the leader" }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tsumugi_core::settings::Settings;
-
-    #[test]
-    fn the_confirmation_says_what_each_tier_runs_and_which_are_not_defined() {
-        let settings = Settings::parse(
-            "[worker_tiers.light]\nprofile = 'k3m9x2qa'\nmodel = 'gpt-5'\n[worker_tiers.standard]\nmodel = 'sonnet'\n[[profiles]]\nid = 'k3m9x2qa'\nname = 'Review'\nagent = 'codex'\n",
-        )
-        .unwrap();
-        // A profile goes by its name, never its id.
-        assert_eq!(tier_line(Tier::Light, &settings), "Review, gpt-5");
-        assert_eq!(
-            tier_line(Tier::Standard, &settings),
-            "default profile, sonnet"
-        );
-        assert_eq!(tier_line(Tier::Heavy, &settings), "not defined");
     }
 }

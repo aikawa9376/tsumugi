@@ -24,6 +24,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         now.delegation.ask_opener,
         |s, on| s.delegation.ask_opener = on,
     );
+    section(ui, theme, "Power");
     cx.toggle(
         ui,
         "Keep the work machine awake",

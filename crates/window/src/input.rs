@@ -473,7 +473,7 @@ fn form_open(app: AppCtx) -> bool {
         || overlays
             .local_issues
             .as_ref()
-            .is_some_and(|l| l.selected.is_none() && !l.leader)
+            .is_some_and(|l| l.selected.is_none())
 }
 
 #[cfg(target_os = "linux")]

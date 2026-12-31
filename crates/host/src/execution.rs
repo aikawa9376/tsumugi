@@ -451,6 +451,7 @@ pub(crate) fn resolve_with(
             scratch,
             settings.delegation.ask_opener,
         );
+        told = settings.session_guidance(told);
         if settings.rename_sessions && !request.name_given {
             told = format!(
                 "{told}\n\n{}",

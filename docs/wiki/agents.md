@@ -1,6 +1,6 @@
 # エージェントの連携
 
-[wiki トップ](README.md) ／ 仕様：[opening-sessions](../spec/opening-sessions.md)・[local-issues](../spec/local-issues.md)・[leader-mode](../spec/leader-mode.md)・[gate](../spec/gate.md)・[schedules](../spec/schedules.md)・[resources](../spec/resources.md)・[skills](../spec/skills.md)・[bots](../spec/bots.md)
+[wiki トップ](README.md) ／ 仕様：[opening-sessions](../spec/opening-sessions.md)・[local-issues](../spec/local-issues.md)・[gate](../spec/gate.md)・[schedules](../spec/schedules.md)・[resources](../spec/resources.md)・[skills](../spec/skills.md)・[bots](../spec/bots.md)
 
 Tsumugi が起動したセッションは、MCP サーバー `tsumugi` を通して Tsumugi の機能を道具として使えます。別のセッションを開く、ほかのセッションと話す、進み具合を記録する、issue を扱う、チェックを頼む、などです。このページの多くは **エージェントに日本語で頼めば使ってくれる** 機能です。あなたが直接操作する方法もあわせて書いています。
 
@@ -35,7 +35,7 @@ Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI や Antigravity �
 | 開いた / 開かれた関係を見る | サイドバーの Agents、エージェントボード（`Ctrl+q a`） |
 | ボットとして始めてもらう | 「レビュアーのボットとして」と頼む（`start_session` の `bot`。[ボット](bots.md#エージェントからボットを使う)） |
 | この機能を止める | `settings.toml` の `[delegation] enabled = false` |
-| 困ったときの開いた側への相談を止める | Settings の **Leader** ページ、または `settings.toml` の `[delegation] ask_opener = false` |
+| 困ったときの開いた側への相談を止める | Settings の **General** ページ、または `settings.toml` の `[delegation] ask_opener = false` |
 
 監督つきで開かれたセッション（ワーカー）は、終わるか続けられなくなったときに結果・要約・変更ファイルを `report_done` で報告します。報告せずに止まった場合も、開いた側に伝わります。ワーカーがあなたを待って止まったときの通知には、開いている質問と選択肢、または構造化された質問がないとき（権限確認のダイアログなど）は画面の末尾の行が添えられます（権限ダイアログはこれまでどおりあなたがコンソールで答えます）。コマンドセッションや接続失敗・プロトコル不一致などでワーカーが Tsumugi の MCP を使えないまま止まったときは、通知に `mcp: unavailable` と理由が添えられるので、`report_done` や `ask_opener` が届かない原因が分かります。ターンが終わってもシェルやサブエージェントが何分も動き続けているワーカーは、それも開いた側に伝えられるので、終わらない作業のせいで報告が届かないことはありません。監督する側も、メッセージ以上の権限は持ちません。
 
@@ -108,38 +108,6 @@ tsumugi issue cancel|retry|close|done|reopen|delete <番号>
 ```
 
 エージェントは issue の作成・閲覧・並べ替え・クローズ・done にする・再オープン・キャンセルができます。見える範囲は[自分のプロジェクトの issue](projects.md#エージェントにタスクを始めてもらう)です。done は「やりきった」、クローズは「やめた・不要になった」です。開始・リトライ・削除はあなたの操作です。ただし、監督するセッションが issue を指名してワーカーを開くときと、あなたがプロジェクトのタスクの開始を頼んだとき（`start_local_issue`、`start_task`）は、それが開始の操作になります。
-
-## リーダーモード
-
-open なローカル issue をまとめてリーダー役のセッションに任せると、ワーカーの起動・見守り・マージ・片付けまでを進めてくれます。リーダーはあなたが決めた裁量の範囲で自分で判断し、判断できないことだけを聞いてきます。
-
-### 任せ方
-
-1. `Mod+p` → `>leader` で **Let the leader handle it…** を実行する。
-2. Issues シートが開き、次の内容を確認する。
-   - 任せる issue
-   - 同時に働かせるワーカー数（既定 2）
-   - ワーカーのティア（`light` / `standard` / `heavy`）ごとのプロファイルとモデル
-   - リーダー自身のプロファイルとモデル
-   - 自分で決めてよい操作と、先に聞く操作
-3. 確認するとリーダーが動き始めます。確認するまで何も始まりません。
-
-これらの既定値は Settings の **Leader** ページ、または `settings.toml` の `[leader]`、`[leader.discretion]`、`[worker_tiers.*]` で変えられます。
-
-### 既定の裁量
-
-| リーダーが自分で決める | 先にあなたに聞く |
-| --- | --- |
-| ワーカーの開始・再開・終了 | メインに未コミット変更があるときのマージ |
-| メインがきれいなときの main へのマージ | push |
-| 終わった worktree の削除 | 強制操作（force push、変更の破棄など） |
-| マージ済み issue を done にする | 未マージのブランチの削除、設計の判断 |
-
-### 見守る
-
-- サイドバーの Agents で、リーダーの下にワーカーがまとまって表示されます。
-- リーダーの詳細パネルには、各ワーカーの状況と最後の発言が、あなた待ちのものを先頭に並びます。
-- リーダーがあなたに書く報告や質問は `language`（例：`ja`）の言語です。空ならロケールの言語になります。
 
 ## セントラルゲート
 

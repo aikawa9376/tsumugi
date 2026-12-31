@@ -208,7 +208,7 @@ fn once_deleted_a_profile_s_folder_kept_is_shown_by_its_path() {
 #[test]
 fn an_id_an_earlier_tsumugi_made_from_a_name_stays_the_key_it_is_referred_by() {
     let mut s = Settings::parse(
-        "profile = \"codex-copy\"\n[leader]\nprofile = \"codex-copy\"\n[[profiles]]\nid = \"codex-copy\"\nname = \"Claude Code\"\nagent = \"claude\"\n",
+        "profile = \"codex-copy\"\n[[presets]]\nname='review'\nprofile = \"codex-copy\"\n[[profiles]]\nid = \"codex-copy\"\nname = \"Claude Code\"\nagent = \"claude\"\n",
     )
     .unwrap();
     add_profile(&mut s, "Codex", Agent::Codex).unwrap();
@@ -216,7 +216,7 @@ fn an_id_an_earlier_tsumugi_made_from_a_name_stays_the_key_it_is_referred_by() {
     rename_profile(&mut s, &id("codex-copy"), "Claude").unwrap();
     let s = written_and_read(&s);
     assert_eq!(s.profile, id("codex-copy"));
-    assert_eq!(s.leader.profile, Some(id("codex-copy")));
+    assert_eq!(s.presets[0].profile, Some(id("codex-copy")));
     assert_eq!(s.profiles[0].id, id("codex-copy"));
     assert_eq!(s.profiles[0].name, "Claude");
     assert_ne!(duplicated, id("codex-copy"));

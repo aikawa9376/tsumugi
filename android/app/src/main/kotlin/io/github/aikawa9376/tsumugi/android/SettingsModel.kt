@@ -351,7 +351,6 @@ internal fun cheapSuggestionGenerator(profiles: List<MachineAgentProfile>): Mach
     return if (claude != null) MachineModelTarget(claude.id, "haiku", "") else MachineModelTarget(null, "", "")
 }
 
-/** Matches desktop PresetsPane `edited_tier`: a tier with no profile, model or effort is undefined. */
 internal fun normalizeWorkerTier(profile: String?, model: String, effort: String = ""): MachineModelTarget? {
     val cleanProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
     val cleanModel = model.trim()
@@ -400,4 +399,3 @@ internal fun validateDraft(draft: MachineSettings): String? {
     }
     return null
 }
-

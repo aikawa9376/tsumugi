@@ -684,7 +684,7 @@ code by then is shown itself.
 
 **Summarize with AI** asks the work host for a few lines on what the session
 did, how it came out, what is left and what to do next, written in the
-[language](leader-mode.md#language) set for you, or that of the work machine's
+[language](settings.md#general-and-agent-presets) set for you, or that of the work machine's
 locale when none is set, from the same record and nothing else. The host runs
 the model that [corrects dictation](settings.md#voice-input) once, within a
 minute, and keeps what it wrote in memory, so asking again for the same session

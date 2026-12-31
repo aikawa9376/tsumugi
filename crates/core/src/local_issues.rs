@@ -13,12 +13,7 @@ use crate::tree::{
 use crate::update::step;
 
 pub(crate) fn open(state: &mut ViewState) -> Vec<Effect> {
-    show(state, false)
-}
-
-/// The sheet on its hand-over to a leader.
-pub(crate) fn open_for_leader(state: &mut ViewState) -> Vec<Effect> {
-    show(state, true)
+    show(state)
 }
 
 /// Whether `action`, offered on an issue's row, does anything to one standing
@@ -86,7 +81,6 @@ pub(crate) fn show_issue(
     state.overlays.local_issues = Some(crate::overlay::LocalIssues {
         place: Place::at(&environment, issue.dir.clone()),
         selected: Some(id),
-        leader: false,
         attached: Vec::new(),
         editing: None,
         edit_attached: Vec::new(),
@@ -144,14 +138,13 @@ pub(crate) fn back(state: &mut ViewState) -> Vec<Effect> {
     Vec::new()
 }
 
-fn show(state: &mut ViewState, leader: bool) -> Vec<Effect> {
+fn show(state: &mut ViewState) -> Vec<Effect> {
     let place = chosen_place(state);
     crate::form_drafts::show_issues(
         state,
         crate::overlay::LocalIssues {
             place,
             selected: None,
-            leader,
             attached: Vec::new(),
             editing: None,
             edit_attached: Vec::new(),

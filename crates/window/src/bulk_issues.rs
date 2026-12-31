@@ -39,9 +39,7 @@ impl ListFocus {
         match self {
             Self::Tree if in_tree => Some("document.getElementById('tsumugi-keys')?.focus();"),
             Self::Sheet(place)
-                if sheet.is_some_and(|sheet| {
-                    sheet.place == *place && sheet.selected.is_none() && !sheet.leader
-                }) =>
+                if sheet.is_some_and(|sheet| sheet.place == *place && sheet.selected.is_none()) =>
             {
                 Some(
                     "(document.getElementById('local-issue-list-keys') ?? document.getElementById('local-issue-title'))?.focus();",

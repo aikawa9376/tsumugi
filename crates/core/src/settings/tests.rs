@@ -523,8 +523,6 @@ fn settings_written_read_back_the_same() {
             }],
         },
         language: "ja".into(),
-        leader: Default::default(),
-        worker_tiers: Default::default(),
         presets: vec![AgentPreset {
             name: "review".into(),
             skill: Some("review".into()),

@@ -728,7 +728,6 @@ pub(crate) fn perform(
         Action::SessionPick => step(state, Msg::PickerOpen),
         Action::WorkspaceAdd => step(state, Msg::PickerAddOpen),
         Action::LocalIssues => crate::local_issues::open(state),
-        Action::LocalIssuesLeader => crate::local_issues::open_for_leader(state),
         Action::SavedCommands => step(state, Msg::CommandsOpen),
         // On a project's row, its Resources or one of them, the resource is
         // the project's own.

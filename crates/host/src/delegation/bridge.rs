@@ -168,7 +168,11 @@ fn tools() -> Vec<Value> {
     };
     let tool = |name: &str, description: &str, schema: schemars::Schema| {
         // Only this summary adds where a task's leader and workers save by default.
-        let input = compact_schema(schema, name == "create_local_issue");
+        let mut input = compact_schema(schema, name == "create_local_issue");
+        if name == "start_session" {
+            input["properties"]["tier"] =
+                json!({"type":"string","description":"Alias for preset. Supply only one."});
+        }
         json!({"name": name, "description": description, "inputSchema": input})
     };
     vec![
@@ -1708,6 +1712,8 @@ mod tests {
         let properties = |name: &str| {
             &all.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"]
         };
+        assert!(properties("start_session")["preset"].is_object());
+        assert!(properties("start_session")["tier"].is_object());
         assert!(properties("browser_full_screenshot")["format"].is_object());
         assert_eq!(properties("merge_worktree")["changes"]["default"], "refuse");
         assert_eq!(properties("start_task")["priority"]["default"], "normal");

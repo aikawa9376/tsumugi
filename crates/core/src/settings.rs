@@ -407,18 +407,8 @@ pub struct Settings {
     pub gate: GateSettings,
     /// How repositories and project tasks deliver work, by default merging.
     pub finish: FinishSettings,
-    /// The language a leader speaks to the user in, as a tag such as `ja` or
-    /// `en`; empty for the language of the environment's locale. What the user
-    /// does not read — prompts to sessions, commit messages, code — stays
-    /// English whatever this says.
+    /// Output language for summaries, AI actions and sessions. Leave empty for the environment locale.
     pub language: String,
-    /// Leader mode: the session that supervises the others, how many workers it
-    /// keeps at work and how far its discretion goes.
-    #[serde(skip)]
-    pub leader: LeaderSettings,
-    /// The tiers a leader starts its workers by, each one a profile and a model.
-    #[serde(skip)]
-    pub worker_tiers: WorkerTiers,
     /// Named configurations for new sessions.
     pub presets: Vec<AgentPreset>,
     /// The prompts suggested to the Android app, and the agent asked for more
@@ -576,8 +566,6 @@ impl Default for Settings {
             gate: GateSettings::default(),
             finish: FinishSettings::default(),
             language: String::new(),
-            leader: LeaderSettings::default(),
-            worker_tiers: WorkerTiers::default(),
             presets: vec![],
             suggestions: SuggestionsSettings::default(),
             voice_input: VoiceInputSettings::default(),
@@ -839,18 +827,6 @@ impl Settings {
         }
         self.neovim.command = words(self.neovim.command);
         self.language = self.language.trim().to_string();
-        self.leader.max_workers = self.leader.max_workers.max(1);
-        self.leader.model = self.leader.model.trim().to_string();
-        for tier in [
-            &mut self.worker_tiers.light,
-            &mut self.worker_tiers.standard,
-            &mut self.worker_tiers.heavy,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            tier.model = tier.model.trim().to_string();
-        }
         self.suggestions.normalise();
         self.voice_input.normalise();
         self.governor.usage_guard.normalise();
@@ -952,22 +928,19 @@ impl Settings {
     fn from_file(file: earlier::File) -> Result<Self, toml::de::Error> {
         let (profiles, mut rest) = file.split().map_err(serde::de::Error::custom)?;
         rest.remove("leader");
-        let tiers: WorkerTiers = rest
-            .remove("worker_tiers")
-            .map(|v| v.try_into())
-            .transpose()?
-            .unwrap_or_default();
+        let legacy = rest.remove("worker_tiers");
         let mut settings = Settings::deserialize(rest)?;
-        for tier in Tier::ALL {
-            if let Ok(old) = tiers.resolve(tier) {
-                settings.presets.push(AgentPreset {
-                    name: tier.name().into(),
-                    profile: old.profile.clone(),
-                    model: old.model.clone(),
-                    effort: old.effort.clone(),
-                    fallbacks: old.fallbacks.clone(),
-                    ..Default::default()
-                });
+        if let Some(value) = legacy {
+            let mut tiers: toml::Table = value.try_into()?;
+            for name in ["light", "standard", "heavy"] {
+                if let Some(value) = tiers.remove(name) {
+                    let mut preset: AgentPreset = value.try_into()?;
+                    preset.name = name.into();
+                    settings.presets.push(preset);
+                }
+            }
+            if !tiers.is_empty() {
+                return Err(serde::de::Error::custom("unknown worker tier"));
             }
         }
         let mut names = std::collections::HashSet::new();
@@ -981,18 +954,6 @@ impl Settings {
                 return Err(serde::de::Error::custom(
                     "presets need unique nonempty names and single-line descriptions",
                 ));
-            }
-            let old = WorkerTier {
-                profile: preset.profile.clone(),
-                model: preset.model.clone(),
-                effort: preset.effort.clone(),
-                fallbacks: preset.fallbacks.clone(),
-            };
-            match preset.name.as_str() {
-                "light" => settings.worker_tiers.light = Some(old),
-                "standard" => settings.worker_tiers.standard = Some(old),
-                "heavy" => settings.worker_tiers.heavy = Some(old),
-                _ => {}
             }
         }
         Ok(Settings {
@@ -1015,8 +976,8 @@ mod ai_actions;
 mod earlier;
 mod finish;
 mod governor;
-mod leader;
 mod lessons;
+mod presets;
 mod suggestions;
 mod voice_input;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
@@ -1024,11 +985,10 @@ pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
 pub use governor::{
     AgentUsageGuard, BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
 };
-pub use leader::{
-    Act, AgentPreset, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier,
-    WorkerTierFallback, WorkerTiers, language, language_instructions, language_name,
-};
 pub use lessons::LessonsSettings;
+pub use presets::{
+    AgentPreset, WorkerTierFallback, language, language_instructions, language_name,
+};
 pub use suggestions::{Suggester, SuggestionsSettings};
 pub use tsumugi_model::usage::GuardAction;
 pub use voice_input::{Refiner, VoiceInputSettings};

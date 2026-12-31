@@ -49,7 +49,6 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
     if matches!(
         &ask,
         Ask::StartSession(_)
-            | Ask::StartLeader { .. }
             | Ask::StartTerminal(_)
             | Ask::OpenLogin { .. }
             | Ask::Clone { .. }
@@ -118,10 +117,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             after,
             expected_after,
         } => crate::local_issues::order_saved(watched, id, priority, after, expected_after).await,
-        Ask::StartLeader {
-            issues,
-            max_workers,
-        } => crate::leader::start(watched, issues, max_workers).await,
+        Ask::StartLeader { .. } => {
+            Err("Leader mode has been retired. Start a bot or a session instead.".into())
+        }
         Ask::StartLocalIssue { id } => crate::local_issues::start_saved(watched, id).await,
         Ask::StartLocalIssueAs {
             id,

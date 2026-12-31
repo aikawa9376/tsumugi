@@ -18,7 +18,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -1649,7 +1648,7 @@ private fun GeneralSettingsPage(
                 onCheckedChange = { on -> onEdit { it.copy(general = it.general.copy(askOpener = on)) } },
             )
         }
-        item { HorizontalDivider() }
+        item { SectionHeading("Power") }
         item {
             SettingsToggleRow(
                 title = "Keep the work machine awake",

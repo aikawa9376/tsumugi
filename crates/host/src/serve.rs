@@ -386,7 +386,7 @@ impl Served {
                             asked,
                             answer: Answer::Failed {
                                 text:
-                                    "The negotiated work protocol does not support mobile settings"
+                                    "Update both the client and the work host to edit settings with presets"
                                         .into(),
                             },
                         }));
@@ -858,6 +858,9 @@ fn mobile_settings_refused(
         return false;
     }
     match ask {
+        Ask::SaveSettings { .. } | Ask::SaveSettingsChecked { .. } => {
+            negotiated < Some(tsumugi_protocol::PRESETS)
+        }
         Ask::ReadMobileSettings | Ask::PatchMobileSettings { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => mobile_settings_refused(ask, negotiated, advertised),
@@ -1252,7 +1255,14 @@ fn mobile_settings_rejects_old_peers_and_checks_every_stamped_ask() {
         expected_revision: "missing".into(),
         patch: Box::new(MobileSettingsPatch::default()),
     };
-    for ask in [Ask::ReadMobileSettings, patch.clone(), wrap(wrap(patch))] {
+    for ask in [
+        Ask::SaveSettings {
+            text: String::new(),
+        },
+        Ask::ReadMobileSettings,
+        patch.clone(),
+        wrap(wrap(patch)),
+    ] {
         assert!(mobile_settings_refused(&ask, None, false));
         assert!(mobile_settings_refused(&ask, Some(CATCH_UP), true));
         assert!(mobile_settings_refused(&ask, Some(TASK_OVERLAPS), false));

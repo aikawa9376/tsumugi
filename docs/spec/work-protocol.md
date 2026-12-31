@@ -542,8 +542,9 @@ omits it keeps the earlier behaviour.
 Work protocol 55 adds `Ask::ReadMobileSettings` and `Ask::PatchMobileSettings`.
 Machine settings require negotiated version 104 (PRESETS) and explicit
 advertisement of mobile settings. Older clients receive the unsupported
-answer. General carries language and opener consultation. A presets patch
+answer for mobile settings and desktop settings writes. General carries language and opener consultation. A presets patch
 replaces the ordered array of named targets, including their fallbacks.
+A new session can name a preset. Legacy StartLeader requests are refused.
 
 `Ask::ReadMobileSettings` answers `Answer::MobileSettings` with curated
 work-machine settings, startable profiles with their discovered models, an
@@ -782,7 +783,7 @@ fields an older peer leaves out and ignores:
   opened with, so an effort cleared on the phone is cleared on the host
 
 The host refuses an effort the provider says the chosen model does not take,
-in a worker tier and in a profile's options, and writes nothing. An effort for
+in a preset and in a profile's options, and writes nothing. An effort for
 a model the provider has not listed, or a profile it has not answered for, is
 not refused.
 
@@ -790,7 +791,7 @@ not refused.
 
 - a snapshot or patch written before 68 reads with no efforts, and every new field round-trips
 - the phone offers and sends efforts only to a host that advertised version 68 itself
-- a worker tier's effort is shown, saved, and refused for a model that does not take it
+- a preset's effort is shown, saved, and refused for a model that does not take it
 - a Claude profile's effort set from the phone is saved, cleared by an empty one, and kept by a patch that names none
 - saving a bot from the phone sends its effort, and clearing it is sent as a clearing
 

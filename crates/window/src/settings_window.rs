@@ -35,7 +35,6 @@ use crate::zoom::LEVELS;
 mod about;
 mod agents;
 mod details;
-mod leader;
 mod machines;
 mod mcp;
 mod neovim;
@@ -138,7 +137,6 @@ enum Pane {
     Agents,
     Programs,
     Mcp,
-    Leader,
     Suggestions,
     Skills,
     Keys,
@@ -150,12 +148,11 @@ enum Pane {
 impl Pane {
     /// The panes of the machine edited, in the order the sidebar lists them
     /// under its name.
-    const MACHINE: [Pane; 7] = [
+    const MACHINE: [Pane; 6] = [
         Pane::General,
         Pane::Agents,
         Pane::Programs,
         Pane::Mcp,
-        Pane::Leader,
         Pane::Suggestions,
         Pane::Skills,
     ];
@@ -182,7 +179,6 @@ impl Pane {
                 | Pane::Agents
                 | Pane::Programs
                 | Pane::Mcp
-                | Pane::Leader
                 | Pane::Suggestions
                 | Pane::Skills
         )
@@ -219,7 +215,6 @@ impl Pane {
             Pane::Agents => "Agents",
             Pane::Programs => "Programs",
             Pane::Mcp => "MCP servers",
-            Pane::Leader => "Leader",
             Pane::Suggestions => "Prompt suggestions",
             Pane::Skills => "Skills",
             Pane::Keys => "Keys",
@@ -245,7 +240,6 @@ impl Pane {
             Pane::Agents => Icon::Message,
             Pane::Programs => Icon::Terminal2,
             Pane::Mcp => Icon::Server,
-            Pane::Leader => Icon::UsersGroup,
             Pane::Suggestions => Icon::MessageQuestion,
             Pane::Skills => Icon::Book,
             Pane::Keys => Icon::Keyboard,
@@ -519,7 +513,6 @@ fn SettingsWindow(agents: AgentsWork, hosts: Signal<Hosts>) -> Element {
                                 ),
                             }
                         },
-                        Pane::Leader => rsx! { leader::LeaderPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Suggestions => rsx! { suggestions::SuggestionsPane { now: now(), catalog: catalog.clone(), change } },
                         Pane::Skills => rsx! { skills::SkillsPane { supported: skills_supported } },
                         Pane::Keys => rsx! { KeysPane {} },

@@ -204,9 +204,7 @@ pub enum Ask {
         tries: Vec<tsumugi_model::TryAs>,
     },
     QueueLocalIssue(tsumugi_model::NewLocalIssue),
-    /// Hand the open issues of `issues`, by id, to a leader session, which
-    /// carries them through itself; `max_workers` limits its workers for this
-    /// run in place of the setting.
+    /// Reserved for earlier clients. The host refuses this request.
     StartLeader {
         issues: Vec<String>,
         max_workers: Option<u32>,

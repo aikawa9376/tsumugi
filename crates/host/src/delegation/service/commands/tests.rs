@@ -2327,6 +2327,29 @@ fn preset_and_tier_apply_the_same_role_and_reject_duplicates() {
     );
 }
 
+#[tokio::test]
+async fn models_lists_presets_without_role_instructions() {
+    let (_state, mut context, _, _) = conversation_watch("pick");
+    with_settings(
+        &mut context,
+        "[[presets]]\nname='review'\ndescription='Code review'\nprompt='Private role'",
+    );
+    let id = Settings::default().profile;
+    context.models.lock().unwrap().configure(
+        vec![tsumugi_model::Asked {
+            profile: id.clone(),
+            agent: tsumugi_model::Agent::Claude,
+            home: None,
+            through: "x".into(),
+        }],
+        id,
+    );
+    let rows = super::super::serve::models_view(&context).unwrap();
+    assert_eq!(
+        rows[0]["presets"],
+        json!([{"name":"review","description":"Code review"}])
+    );
+}
 fn tiered(tier: &str) -> protocol::Start {
     serde_json::from_value(json!({"prompt": "go", "tier": tier})).unwrap()
 }

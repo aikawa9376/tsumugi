@@ -99,7 +99,7 @@ fn the_attach_actions_are_for_a_form_open_before_the_prompt() {
         state.overlays.local_issues = Some(crate::overlay::LocalIssues {
             place: crate::tree::Place::at(&here(), "/w"),
             selected: None,
-            leader: false,
+
             attached: Vec::new(),
             editing: None,
             edit_attached: Vec::new(),
@@ -304,7 +304,7 @@ fn editing_issue(editing: Option<&str>) -> Scenario {
             state.overlays.local_issues = Some(crate::overlay::LocalIssues {
                 place: crate::tree::Place::at(&here(), "/w"),
                 selected: None,
-                leader: false,
+
                 attached: Vec::new(),
                 editing: None,
                 edit_attached: Vec::new(),

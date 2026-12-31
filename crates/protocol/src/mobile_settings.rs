@@ -112,14 +112,14 @@ pub struct MobileUsageGuardSettings {
 }
 
 /// A profile and model pair used for prompt suggestions, correcting dictation,
-/// the leader, and worker tiers.
+/// and presets.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileModelTarget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileId>,
     #[serde(default)]
     pub model: String,
-    /// The reasoning effort a worker tier runs at; empty for the profile's
+    /// The reasoning effort a preset runs at; empty for the profile's
     /// own. The suggestions generator keeps none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub effort: String,

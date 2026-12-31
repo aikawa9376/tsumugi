@@ -70,7 +70,7 @@ pub fn asking(state: &ViewState) -> Option<Input> {
     if overlays.new_task.is_some() {
         return Some(Input::NewTask);
     }
-    if let Some(sheet) = overlays.local_issues.as_ref().filter(|l| !l.leader) {
+    if let Some(sheet) = overlays.local_issues.as_ref() {
         if sheet.editing.is_some() {
             return Some(Input::IssueEdit);
         }

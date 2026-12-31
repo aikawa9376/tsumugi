@@ -146,7 +146,7 @@ impl From<MobileUsageGuardSettings> for MachineUsageGuard {
 pub struct MachineModelTarget {
     pub profile: Option<String>,
     pub model: String,
-    /// The effort a worker tier runs at; empty for the profile's own.
+    /// The effort a preset runs at; empty for the profile's own.
     pub effort: String,
 }
 

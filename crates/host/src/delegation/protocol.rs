@@ -753,7 +753,7 @@ pub struct Start {
     /// A model the agent lists (see `models`); its default when omitted.
     #[serde(default)]
     pub model: Option<String>,
-    /// The reasoning effort to run at, one the model lists (see `models`); the profile's own when omitted. An agent with no effort option ignores it. Beside `preset` it replaces the tier's own.
+    /// The reasoning effort to run at, one the model lists (see `models`); the profile's own when omitted. An agent with no effort option ignores it. Beside `preset` it replaces the preset's own.
     #[serde(default)]
     pub effort: Option<String>,
     /// A preset listed by models. Replaces agent, profile and model. The legacy alias tier is also accepted.

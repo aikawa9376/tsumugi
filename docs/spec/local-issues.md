@@ -218,8 +218,7 @@ A session can start an issue as attempts too, as it works an issue
 names each attempt's profile and model, and opens every attempt as a session
 beside it, supervised by it when it asks, so it hears from each when its work
 is done and can read and compare them for the user. Choosing one to merge
-stays where merging is decided, with the user or within a leader's
-discretion ([leader mode](leader-mode.md)).
+stays with the user.
 
 ## From the command line
 

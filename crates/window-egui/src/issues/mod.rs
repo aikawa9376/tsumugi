@@ -5,7 +5,6 @@ mod card;
 pub(crate) use card::Overview;
 mod edit;
 mod held;
-mod leader;
 mod list;
 pub(crate) mod schedules;
 mod start;
@@ -101,7 +100,7 @@ struct Listed<'a> {
 /// What the open sheet holds; dropped when it closes or is opened on
 /// something else.
 struct Issues {
-    target: (EnvironmentId, std::path::PathBuf, Option<String>, bool),
+    target: (EnvironmentId, std::path::PathBuf, Option<String>),
     editing: bool,
     /// A field is to give the keys back to the list.
     blur: bool,
@@ -110,7 +109,6 @@ struct Issues {
     new: edit::New,
     edit: Option<edit::Edit>,
     cards: HashMap<String, card::Card>,
-    leader: leader::Leader,
     bulk: Option<bulk::Bulk>,
     schedules: schedules::Editor,
 }
@@ -126,7 +124,6 @@ impl Issues {
             new: edit::New::open(view, sheet),
             edit: None,
             cards: HashMap::new(),
-            leader: leader::Leader::default(),
             bulk: None,
             schedules: schedules::Editor::default(),
         }
@@ -143,7 +140,7 @@ impl Issues {
             }
             return matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
         }
-        let listing = sheet.selected.is_none() && !sheet.leader;
+        let listing = sheet.selected.is_none();
         if listing && pressed(egui::Key::Escape) && !self.list.selection.is_empty() {
             self.list.selection.clear();
             return true;
@@ -180,11 +177,7 @@ impl Issues {
         }
         self.editing = false;
         let name = state.name(env);
-        let title = if sheet.leader {
-            format!("Let the leader handle it · {name}")
-        } else {
-            format!("Local Issues · {name}")
-        };
+        let title = format!("Local Issues · {name}");
         let closed = parts::Sheet::new("local-issues", &title).width(720.).show(
             ctx,
             draw,
@@ -215,10 +208,7 @@ impl Issues {
             all: listed_issues(state.view.hosts.work(env)),
         };
         self.change.pending.status(ui, draw.theme);
-        if sheet.leader {
-            self.leader
-                .show(ui, draw, &listed, &mut self.change, &mut self.editing);
-        } else if let Some(id) = &sheet.selected {
+        if let Some(id) = &sheet.selected {
             if !sheet.trail.is_empty()
                 && parts::button(ui, draw.theme, parts::Weight::Plain, "← Back", true)
             {
@@ -268,12 +258,11 @@ impl Issues {
     }
 }
 
-fn target(sheet: &LocalIssues) -> (EnvironmentId, std::path::PathBuf, Option<String>, bool) {
+fn target(sheet: &LocalIssues) -> (EnvironmentId, std::path::PathBuf, Option<String>) {
     (
         sheet.place.environment.clone(),
         sheet.place.worktree.clone(),
         sheet.selected.clone(),
-        sheet.leader,
     )
 }
 

@@ -266,6 +266,21 @@ class SettingsModelTest {
     }
 
     @Test
+    fun general_and_named_presets_survive_a_saved_snapshot() {
+        val target = MachineModelTarget("claude", "opus", "high")
+        val other = MachineModelTarget("codex", "", "")
+        val preset = MachinePreset("review", "Review", target, listOf(target, other), "audit", "Check")
+        val loaded = MachineSettingsState().beginRead(sourceA, 1uL).loaded(sampleSnapshot(), sourceA, 1uL)
+        val edited = loaded.edit { it.copy(general = it.general.copy(language = "ja", askOpener = false),
+            presets = listOf(preset.copy(fallbacks = preset.fallbacks.reordered(1, 0)))) }
+        val saved = sampleSnapshot().copy(settings = edited.draft!!)
+        assertEquals("ja", saved.settings.general.language)
+        assertFalse(saved.settings.general.askOpener)
+        assertEquals(other, saved.settings.presets.single().fallbacks.first())
+        assertTrue(edited.edit { it.copy(presets = emptyList()) }.draft!!.presets.isEmpty())
+    }
+
+    @Test
     fun validation_and_helpers_match_desktop_rules() {
         val valid = sampleSettings()
         assertNull(validateDraft(valid))

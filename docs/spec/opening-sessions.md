@@ -129,7 +129,7 @@ schemas that retain field guidance and the same argument constraints.
   ([clearing worktrees](resource-limits.md#clearing-away-worktrees));
   **`merge_worktree`** merges a finished worktree's branch into the main
   checkout, or with `check` reads how that stands
-  ([integrating a finished branch](leader-mode.md#integrating-a-finished-branch)).
+  ([integrating a finished branch](#integrating-a-finished-branch)).
   After merging it removes the worktree and merged branch when safe unless
   asked to keep them with `remove: false`.
 - **`open_pull_request`** hands off a worktree's committed change as a draft
@@ -650,6 +650,40 @@ The identity a session acts as comes from its environment. It keeps sessions
 from being mistaken for one another; it does not protect against programs that
 run as the same user and set out to impersonate a session.
 
+## Integrating a finished branch
+
+Where you opt a repository into finishing by pull request, the session has
+the gate run if one is set, hands off the finished branch with
+[`open_pull_request`](opening-sessions.md#opening-a-draft-pull-request), and
+reports its link. The opt-in authorizes the push for that draft. The user's
+confirmation governs subsequent GitHub writes
+([writing on GitHub](tree.md#writing-on-a-pull-request-or-an-issue)).
+
+### Finishing by merging
+
+An agent merges a finished branch with `tsumugi worktree merge`, or the
+`merge_worktree` tool, and does not use `git merge` in the main checkout. It
+makes the merge the window makes ([merging a worktree into
+main](tree.md#merging-a-worktree-into-main)), by the worktree's directory
+(`--dir`) or its branch (`--branch`):
+
+- `--check` only reads how the merge stands, as JSON: the branch and the one it
+  merges into, the commits it brings, the files that would conflict, the
+  uncommitted files in the main checkout and in the worktree, and the issue it
+  would close. Nothing is changed.
+- Without a choice, the merge is refused while the main checkout has
+  uncommitted changes. `--stash` or `--commit` is the choice the window asks the
+  user for; a leader makes it only where its discretion lets it merge over
+  uncommitted changes, and asks the user otherwise.
+- A merge that would conflict touches nothing and exits with 3 naming the files.
+  `--resolve` then brings the main checkout's branch into the worktree's branch
+  and starts a session there to resolve the conflicts.
+- `--close-issue` marks done the local issue the worktree's session was started for,
+  and `--remove` deletes the worktree and its merged branch as a
+  [cleanup](resource-limits.md#clearing-away-worktrees) does, which keeps a
+  worktree with changes or a session in it.
+- `--message` sets the merge commit's message.
+
 ## Tests
 
 - session and client schemas omit redundant metadata and preserve argument names and meaningful defaults
@@ -671,7 +705,7 @@ run as the same user and set out to impersonate a session.
   before
 - an effort chosen for a start is applied under the agent's own name and
   refused when the provider says the model does not take it
-- a tier, a task's worker launch and a bot start at their effort unless the
+- a preset, a task's worker launch and a bot start at their effort unless the
   start names one
 - the phone saving a Claude profile's other options keeps its effort
 - `pull_request_comments` accepts exactly a GitHub pull request URL or a

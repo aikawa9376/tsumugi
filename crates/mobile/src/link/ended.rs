@@ -101,11 +101,14 @@ pub(crate) async fn resume(
     launch(remote, identity, Launch::Resume(code), still_current).await
 }
 
-pub(crate) enum Launch { Resume(SessionCode), New(Box<SessionStart>) }
+pub(crate) enum Launch {
+    Resume(SessionCode),
+    New(Box<SessionStart>),
+}
 pub(crate) async fn launch(
     remote: &Remote,
     identity: &RemoteInfo,
-    requested:Launch,
+    requested: Launch,
     still_current: impl FnOnce() -> bool,
 ) -> ResumeOutcome {
     let started = async {

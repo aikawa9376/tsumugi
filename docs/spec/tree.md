@@ -569,7 +569,7 @@ worktree is offered for deleting as above, with the loss told, its branch going
 with it.
 
 The same merge is made from the command line and by agents; see
-[merging a finished branch](leader-mode.md#integrating-a-finished-branch).
+[merging a finished branch](opening-sessions.md#integrating-a-finished-branch).
 
 ## Cleaning up worktrees
 

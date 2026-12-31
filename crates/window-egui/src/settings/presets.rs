@@ -1,7 +1,7 @@
 //! Named session launches.
 use super::widgets::Cx;
 use crate::forms::parts::section;
-use tsumugi_core::settings::{Act, Discretion, Settings, Tier, WorkerTierFallback};
+use eframe::egui::Ui;
 use tsumugi_core::{
     icons::Icon,
     settings::{AgentPreset, Settings, WorkerTierFallback},
@@ -258,4 +258,20 @@ fn adding_presets_after_removal_keeps_names_unique() {
     reorder(&mut s.presets, 0, None);
     add_preset(&mut s);
     assert_ne!(s.presets[0].name, s.presets[1].name);
+    s.language = "ja".into();
+    s.delegation.ask_opener = false;
+    s.presets[0].description = "Review".into();
+    for id in ["claude", "codex"] {
+        edit_fallbacks(&mut s, 0, |list| {
+            list.push(WorkerTierFallback {
+                profile: id.parse().unwrap(),
+                model: String::new(),
+                effort: String::new(),
+            })
+        });
+    }
+    edit_fallbacks(&mut s, 0, |list| reorder(list, 1, Some(0)));
+    let saved = Settings::parse(&toml::to_string(&s).unwrap()).unwrap();
+    assert_eq!(saved.presets[0].fallbacks[0].profile.as_str(), "codex");
+    assert_eq!(saved, s);
 }
