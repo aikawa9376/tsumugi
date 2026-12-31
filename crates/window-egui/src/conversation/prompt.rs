@@ -362,7 +362,9 @@ impl Editor {
         };
         let agent = tsumugi_core::content::agent_of(&state.view, tab);
         let field = egui::Id::unique(("prompt", pane));
-        if let Some(word) = self.issue.take() {super::insert_issue(ui.ctx(),field,&mut self.text,&word);}
+        if let Some(word) = self.issue.take() {
+            super::insert_issue(ui.ctx(), field, &mut self.text, &word);
+        }
         if state.view.content.focus == Area::Prompt
             && state.view.content.windows.focused_window() == pane.map(|(id, _)| id)
             && !busy
@@ -440,7 +442,12 @@ impl Editor {
                 palette.clone(),
             );
             if let Some(field) = &self.field {
-                if let Some(word) = self.issue.take() {field.effect(&tsumugi_core::effect::Effect::InsertIssue(tsumugi_core::attach::Input::Prompt,word));}
+                if let Some(word) = self.issue.take() {
+                    field.effect(&tsumugi_core::effect::Effect::InsertIssue(
+                        tsumugi_core::attach::Input::Prompt,
+                        word,
+                    ));
+                }
                 for effect in &self.completion {
                     field.effect(effect);
                 }

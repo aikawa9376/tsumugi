@@ -222,7 +222,9 @@ impl Ui {
                 if let Some(nv) = nvim {
                     spawn(async move {
                         if let Ok(before) = nv.before_paste().await {
-                            let _ = nv.paste(&tsumugi_core::attach::issue_text(before, &word)).await;
+                            let _ = nv
+                                .paste(&tsumugi_core::attach::issue_text(before, &word))
+                                .await;
                         }
                     });
                 }

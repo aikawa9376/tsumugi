@@ -409,7 +409,10 @@ fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Dr
         Align2::RIGHT_CENTER,
         &row.badge,
         FontId::proportional(12.),
-        match row.mark { Mark::Issue(state) => theme.tone(tsumugi_core::tone::local_issue_state(state)), _ => theme.quiet },
+        match row.mark {
+            Mark::Issue(state) => theme.tone(tsumugi_core::tone::local_issue_state(state)),
+            _ => theme.quiet,
+        },
     );
     let mut job = LayoutJob::default();
     let mut say = |text: &str, ink: Color32, font: FontId| {
@@ -424,9 +427,16 @@ fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Dr
         Mark::Directory | Mark::Clone | Mark::File => FontId::monospace(13.),
         _ => FontId::proportional(13.),
     };
-    if matches!(row.mark,Mark::Issue(_)) && let Some(number) = &row.place { say(number,theme.quiet,FontId::monospace(13.)); say("  ",ink,FontId::proportional(12.)); }
+    if matches!(row.mark, Mark::Issue(_))
+        && let Some(number) = &row.place
+    {
+        say(number, theme.quiet, FontId::monospace(13.));
+        say("  ", ink, FontId::proportional(12.));
+    }
     say(&crate::emoji::plain(&row.name), ink, font);
-    if !matches!(row.mark,Mark::Issue(_)) && let Some(place) = &row.place {
+    if !matches!(row.mark, Mark::Issue(_))
+        && let Some(place) = &row.place
+    {
         say("  ", ink, FontId::proportional(12.));
         say(place, theme.quiet, FontId::proportional(12.));
     }

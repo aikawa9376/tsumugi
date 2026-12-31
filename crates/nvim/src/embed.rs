@@ -476,7 +476,11 @@ impl Embedded {
     }
 
     pub async fn before_paste(&self) -> Result<Option<char>, Error> {
-        Ok(self.exec_string("return require('tsumugi.prompt').before_paste()").await?.chars().next())
+        Ok(self
+            .exec_string("return require('tsumugi.prompt').before_paste()")
+            .await?
+            .chars()
+            .next())
     }
 
     /// Put text into the prompt as text, whatever mode it is in.

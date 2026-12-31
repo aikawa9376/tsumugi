@@ -2,12 +2,13 @@ use eframe::egui::{self, Key, Modifiers, Ui};
 use tsumugi_core::{complete, tree};
 use tsumugi_model::Agent;
 
-
 pub fn token(text: &str) -> Option<(&str, &str)> {
     let at = text.trim_end_matches(|c: char| !c.is_whitespace()).len();
     let (before, word) = text.split_at(at);
-    (word.strip_prefix('#').is_some_and(|q| !q.contains('#')) || word.starts_with('@') || before.is_empty() && word.starts_with(['/', '$']))
-        .then_some((before, word))
+    (word.strip_prefix('#').is_some_and(|q| !q.contains('#'))
+        || word.starts_with('@')
+        || before.is_empty() && word.starts_with(['/', '$']))
+    .then_some((before, word))
 }
 #[derive(Default)]
 pub struct Menu {
@@ -40,9 +41,13 @@ impl Menu {
         let Some((_, word)) = token(text) else { return };
         if let Some(needle) = word.strip_prefix('#') {
             let term = needle.to_lowercase();
-            (self.words, self.titles) = complete::issues(state).into_iter()
-                .filter(|(number,title)| number.starts_with(word) || title.to_lowercase().contains(&term))
-                .take(8).unzip();
+            (self.words, self.titles) = complete::issues(state)
+                .into_iter()
+                .filter(|(number, title)| {
+                    number.starts_with(word) || title.to_lowercase().contains(&term)
+                })
+                .take(8)
+                .unzip();
         } else if let Some(needle) = word.strip_prefix('@') {
             let files = work
                 .and_then(|w| w.place.of(&place.worktree))
@@ -109,7 +114,13 @@ impl Menu {
                 popup(theme).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.;
                     for (i, word) in self.words.iter().enumerate() {
-                        if suggestion(ui, theme, word, self.titles.get(i).map_or("",String::as_str), i == self.at) {
+                        if suggestion(
+                            ui,
+                            theme,
+                            word,
+                            self.titles.get(i).map_or("", String::as_str),
+                            i == self.at,
+                        ) {
                             self.at = i;
                             pick = true;
                         }

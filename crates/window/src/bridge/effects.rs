@@ -99,7 +99,9 @@ impl AppCtx {
                 ));
             }
             Effect::Notice(text) => self.notice(text),
-            Effect::InsertIssue(input, _) if input != tsumugi_core::attach::Input::Prompt => self.notice("Issue insertion in forms requires the egui window".into()),
+            Effect::InsertIssue(input, _) if input != tsumugi_core::attach::Input::Prompt => {
+                self.notice("Issue insertion in forms requires the egui window".into())
+            }
             Effect::MakeEntry {
                 environment,
                 worktree,

@@ -263,9 +263,20 @@ pub struct Editors {
     next: std::cell::RefCell<prompt::Editor>,
 }
 impl Editors {
-    pub fn form_issue(&self, input: tsumugi_core::attach::Input, field: &egui::Response, text: &mut String) -> bool {
-        let Some((_,word)) = self.form_issue.borrow_mut().take_if(|(target,_)| *target == input) else { return false };
-        insert_issue(&field.ctx,field.id,text,&word);
+    pub fn form_issue(
+        &self,
+        input: tsumugi_core::attach::Input,
+        field: &egui::Response,
+        text: &mut String,
+    ) -> bool {
+        let Some((_, word)) = self
+            .form_issue
+            .borrow_mut()
+            .take_if(|(target, _)| *target == input)
+        else {
+            return false;
+        };
+        insert_issue(&field.ctx, field.id, text, &word);
         true
     }
     pub(crate) fn key_pressed(&mut self, view: &mut ViewState) {
@@ -383,9 +394,13 @@ impl Editors {
         if let Effect::InsertIssue(input, word) = effect {
             if *input == tsumugi_core::attach::Input::Prompt {
                 let mut editor = self.editor(view.content.active());
-                if let Some(field) = &editor.field {return field.effect(effect);}
+                if let Some(field) = &editor.field {
+                    return field.effect(effect);
+                }
                 editor.issue = Some(word.clone());
-            } else { self.form_issue.replace(Some((*input,word.clone()))); }
+            } else {
+                self.form_issue.replace(Some((*input, word.clone())));
+            }
             return true;
         }
         if let Effect::PromptShow(tab) = effect {
@@ -404,7 +419,10 @@ impl Editors {
         }
         if matches!(
             effect,
-            Effect::PromptRoot(_) | Effect::PromptCommands(_) | Effect::PromptOffer(_) | Effect::PromptIssues(_)
+            Effect::PromptRoot(_)
+                | Effect::PromptCommands(_)
+                | Effect::PromptOffer(_)
+                | Effect::PromptIssues(_)
         ) {
             let tab = view.content.active();
             if matches!(tab, None | Some(Tab::Session(..) | Tab::Draft { .. })) {
@@ -781,15 +799,19 @@ fn github_template_and_acknowledgement_belong_to_their_tab() {
 
 fn insert_issue(ctx: &egui::Context, id: egui::Id, text: &mut String, word: &str) {
     use egui::text::{CCursor, CCursorRange};
-    let mut state = egui::TextEdit::load_state(ctx,id).unwrap_or_default();
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
     let end = text.chars().count();
-    let [a,b] = state.cursor.char_range().unwrap_or_else(|| CCursorRange::one(CCursor::new(end))).sorted_cursors();
-    let byte = |n| text.char_indices().nth(n).map_or(text.len(), |(i,_)| i);
+    let [a, b] = state
+        .cursor
+        .char_range()
+        .unwrap_or_else(|| CCursorRange::one(CCursor::new(end)))
+        .sorted_cursors();
+    let byte = |n| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
     let range = byte(a.index.0)..byte(b.index.0);
     let added = tsumugi_core::attach::issue_text(text[..range.start].chars().next_back(), word);
     text.replace_range(range, &added);
     let cursor = CCursor::new(a.index.0.min(end) + added.chars().count());
     state.cursor.set_char_range(Some(CCursorRange::one(cursor)));
-    state.store(ctx,id);
+    state.store(ctx, id);
     ctx.memory_mut(|m| m.request_focus(id));
 }

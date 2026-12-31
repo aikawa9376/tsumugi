@@ -165,10 +165,16 @@ impl Field {
                 Some(keys) => Command::Key(keys),
                 None => return true,
             },
-            Effect::InsertIssue(tsumugi_core::attach::Input::Prompt, word) => Command::Insert(word.clone()),
+            Effect::InsertIssue(tsumugi_core::attach::Input::Prompt, word) => {
+                Command::Insert(word.clone())
+            }
             Effect::PromptText { text, pasted } => Command::Text(text.clone(), *pasted),
             Effect::PromptOffer(offers) => Command::Candidates(offered(offers)),
-            Effect::PromptIssues(rows) => Command::Issues(rows.iter().map(|(number,title)| Candidate::new(number.clone(), title.clone())).collect()),
+            Effect::PromptIssues(rows) => Command::Issues(
+                rows.iter()
+                    .map(|(number, title)| Candidate::new(number.clone(), title.clone()))
+                    .collect(),
+            ),
             Effect::PromptCommands(list) => Command::Commands(offered_commands(list)),
             Effect::PromptRoot(root) => Command::Root(root.clone()),
             Effect::StartWriting => Command::Write,
@@ -417,7 +423,10 @@ async fn ask(nvim: &Embedded, command: Command) {
         Command::Press(keys) => nvim.press(&keys).await,
         Command::Key(keys) => nvim.input(&keys).await,
         Command::Insert(word) => match nvim.before_paste().await {
-            Ok(before) => nvim.paste(&tsumugi_core::attach::issue_text(before, &word)).await,
+            Ok(before) => {
+                nvim.paste(&tsumugi_core::attach::issue_text(before, &word))
+                    .await
+            }
             Err(error) => Err(error),
         },
         Command::Text(text, true) => nvim.paste(&text).await,

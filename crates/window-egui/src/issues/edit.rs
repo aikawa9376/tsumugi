@@ -97,7 +97,13 @@ impl New {
                 title.scroll_to_me(None);
             }
             let body = parts::field(ui, theme, editing, "Description", &mut self.body, 5);
-            if draw.state.editors.form_issue(Input::LocalIssue, &body, &mut self.body) || title.changed() || body.changed() {
+            if draw
+                .state
+                .editors
+                .form_issue(Input::LocalIssue, &body, &mut self.body)
+                || title.changed()
+                || body.changed()
+            {
                 self.keep(draw.out);
             }
             let id = "new-issue-priority";
@@ -167,7 +173,9 @@ impl Edit {
         ui.add_enabled_ui(!change.busy(), |ui| {
             parts::field(ui, theme, editing, "Title", &mut self.title, 1);
             let body = parts::field(ui, theme, editing, "Description", &mut self.body, 5);
-            draw.state.editors.form_issue(Input::IssueEdit, &body, &mut self.body);
+            draw.state
+                .editors
+                .form_issue(Input::IssueEdit, &body, &mut self.body);
             parts::attachments(ui, draw, Input::IssueEdit);
         });
         ui.horizontal(|ui| {

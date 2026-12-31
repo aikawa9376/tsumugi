@@ -62,7 +62,7 @@ pub struct PromptView {
     /// What the running Neovim was last offered after `@`, and the
     /// worktree it walks paths from; nothing while none runs.
     offered: Option<(Vec<Offer>, Option<PathBuf>)>,
-    issues: Option<Vec<(String,String)>>,
+    issues: Option<Vec<(String, String)>>,
     /// What the running Neovim was last offered after `/`; nothing while
     /// none runs.
     commands: Option<Vec<Command>>,
