@@ -6,7 +6,7 @@ use std::os::unix::io::{AsRawFd, RawFd};
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
-use sctk::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
+use sctk::data_device_manager::data_device::{DataDevice, DataDeviceData, DataDeviceHandler};
 use sctk::data_device_manager::data_offer::{DataOfferError, DataOfferHandler, DragOffer};
 use sctk::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler};
 use sctk::data_device_manager::{DataDeviceManagerState, WritePipe};
@@ -37,6 +37,7 @@ use sctk::reexports::protocols::wp::primary_selection::zv1::client::{
 };
 use wayland_backend::client::ObjectId;
 
+use crate::files::{self, Drag, Dropped, Listener};
 use crate::mime::{ALLOWED_MIME_TYPES, MimeType, normalize_to_lf};
 
 pub struct State {
@@ -52,7 +53,8 @@ pub struct State {
     /// The latest seat which got an event.
     latest_seat: Option<ObjectId>,
 
-    loop_handle: LoopHandle<'static, Self>,
+    drags: HashMap<ObjectId, Listener>,
+    pub(crate) loop_handle: LoopHandle<'static, Self>,
     queue_handle: QueueHandle<Self>,
 
     primary_sources: Vec<PrimarySelectionSource>,
@@ -98,6 +100,7 @@ impl State {
             data_device_manager_state,
             data_sources: Vec::new(),
             latest_seat: None,
+            drags: HashMap::new(),
             loop_handle,
             exit: false,
             seat_state,
@@ -393,18 +396,42 @@ impl DataDeviceHandler for State {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlDataDevice,
-        _: f64,
-        _: f64,
-        _: &WlSurface,
+        device: &WlDataDevice,
+        x: f64,
+        y: f64,
+        surface: &WlSurface,
     ) {
+        let Some(notify) = files::listener(surface.id().as_ptr() as usize) else { return };
+        let Some(offer) = device.data::<DataDeviceData>().and_then(DataDeviceData::drag_offer) else { return };
+        if offer.with_mime_types(|types| types.iter().any(|mime| mime == files::MIME)) {
+            offer.set_actions(DndAction::Copy, DndAction::Copy);
+            offer.accept_mime_type(offer.serial, Some(files::MIME.into()));
+            notify(Drag::Over { x, y });
+            self.drags.insert(device.id(), notify);
+        }
     }
 
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        if let Some(notify) = self.drags.remove(&device.id()) {
+            notify(Drag::Left);
+        }
+    }
 
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, x: f64, y: f64) {
+        if let Some(notify) = self.drags.get(&device.id()) {
+            notify(Drag::Over { x, y });
+        }
+    }
 
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        let offer = device.data::<DataDeviceData>().and_then(DataDeviceData::drag_offer).map(Dropped);
+        if let Some(notify) = self.drags.remove(&device.id()) {
+            notify(Drag::Left);
+            if let Some(offer) = offer {
+                offer.read(&self.loop_handle, notify);
+            }
+        }
+    }
 
     // The selection is finished and ready to be used.
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
@@ -577,7 +604,7 @@ impl Drop for ClipboardSeatState {
     }
 }
 
-fn set_non_blocking(raw_fd: RawFd) -> std::io::Result<()> {
+pub(crate) fn set_non_blocking(raw_fd: RawFd) -> std::io::Result<()> {
     let flags = unsafe { libc::fcntl(raw_fd, libc::F_GETFL) };
 
     if flags < 0 {

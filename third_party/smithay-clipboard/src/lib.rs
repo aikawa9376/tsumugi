@@ -12,6 +12,8 @@ use sctk::reexports::calloop::channel::{self, Sender};
 use sctk::reexports::client::Connection;
 use sctk::reexports::client::backend::Backend;
 
+mod files;
+pub use files::{Drag, FileListener, listen_for_files};
 mod mime;
 mod state;
 mod worker;
