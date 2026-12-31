@@ -237,7 +237,7 @@ fn a_long_diff_in_a_narrow_details_panel_takes_more_than_one_row() {
         ui.set_width(224.);
         let line = diff_line(DiffKind::Added, &"long line ".repeat(10));
         let top = ui.cursor().top();
-        plain_line(ui, &line, &theme);
+        plain_line(ui, line, &theme);
         assert!(ui.cursor().top() - top >= LINE_H * 2.);
     });
     output.drop_without_applying_deltas();
