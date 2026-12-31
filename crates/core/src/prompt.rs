@@ -62,6 +62,7 @@ pub struct PromptView {
     /// What the running Neovim was last offered after `@`, and the
     /// worktree it walks paths from; nothing while none runs.
     offered: Option<(Vec<Offer>, Option<PathBuf>)>,
+    issues: Option<Vec<(String, String)>>,
     /// What the running Neovim was last offered after `/`; nothing while
     /// none runs.
     commands: Option<Vec<Command>>,
@@ -106,6 +107,7 @@ impl Default for PromptView {
             recall: None,
             asked: 0,
             offered: None,
+            issues: None,
             commands: None,
             committing: None,
             pulling: None,
@@ -381,6 +383,7 @@ pub(crate) fn follow_shown(state: &mut ViewState) -> Vec<Effect> {
         return Vec::new();
     }
     view.shown_for = now.clone();
+    view.issues = None;
     vec![Effect::PromptShow(now)]
 }
 
@@ -390,6 +393,7 @@ pub(crate) fn follow_shown(state: &mut ViewState) -> Vec<Effect> {
 pub(crate) fn offer(state: &mut ViewState) -> Vec<Effect> {
     if !state.console.prompt_runs {
         state.prompt.offered = None;
+        state.prompt.issues = None;
         return Vec::new();
     }
     let work = state.hosts.work(&crate::content::shown_environment(state));
@@ -415,6 +419,11 @@ pub(crate) fn offer(state: &mut ViewState) -> Vec<Effect> {
         None => (None, None),
     };
     let mut effects = Vec::new();
+    let issues = crate::complete::issues(state);
+    if state.prompt.issues.as_ref() != Some(&issues) {
+        state.prompt.issues = Some(issues.clone());
+        effects.push(Effect::PromptIssues(issues));
+    }
     if was_offers.as_ref() != Some(&offers) {
         effects.push(Effect::PromptOffer(offers.clone()));
     }

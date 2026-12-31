@@ -371,6 +371,7 @@ pub(crate) fn perform(
         Action::AttachFile => crate::attach::file(state),
         Action::AttachBrowse => crate::attach::browse(state),
         Action::AttachLink => crate::attach::link(state),
+        Action::AttachIssue => crate::attach::issue(state),
         Action::HistoryPrev | Action::HistoryNext => {
             let agent = content::agent_of(state, thing.as_ref());
             let back = action == Action::HistoryPrev;

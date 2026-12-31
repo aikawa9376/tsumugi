@@ -344,5 +344,51 @@ fn form(state: &ViewState) -> Option<Input> {
     asking(state).filter(|i| *i != Input::Prompt)
 }
 
+pub(crate) fn issue(state: &mut ViewState) -> Vec<Effect> {
+    match asking(state) {
+        Some(input) => crate::picker::open(state, crate::picker::Purpose::AttachIssue(input)),
+        None => nothing_takes(),
+    }
+}
+
+pub fn issue_text(before: Option<char>, word: &str) -> String {
+    if before.is_some_and(|c| !c.is_whitespace() && !"([{<「『（【〈《“‘\"'、。・：/".contains(c))
+    {
+        format!(" {word} ")
+    } else {
+        format!("{word} ")
+    }
+}
+
+pub fn matching_issues<'a>(
+    issues: &'a [tsumugi_model::LocalIssue],
+    project: Option<&str>,
+    directory: Option<&Path>,
+    query: &str,
+) -> Vec<&'a tsumugi_model::LocalIssue> {
+    use tsumugi_model::LocalIssueState::{Closed, Done};
+    let term = query.trim().to_lowercase();
+    let finished = |i: &tsumugi_model::LocalIssue| i.hidden || matches!(i.state, Done | Closed);
+    let mut found: Vec<_> = issues
+        .iter()
+        .filter(|i| {
+            if term.is_empty() {
+                return !finished(i);
+            }
+            i.title.to_lowercase().contains(&term)
+                || (i.number != 0 && i.number.to_string().contains(term.trim_start_matches('#')))
+        })
+        .collect();
+    found.sort_by_key(|i| {
+        let here = project.is_some() && i.project.as_deref() == project
+            || directory == Some(i.dir.as_path());
+        (
+            if finished(i) { 2 } else { u8::from(!here) },
+            std::cmp::Reverse(i.number),
+        )
+    });
+    found
+}
+
 #[cfg(test)]
 mod tests;

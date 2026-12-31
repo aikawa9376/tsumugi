@@ -788,9 +788,14 @@ async fn a_command_is_served_in_place_of_the_slash_that_starts_it() {
 }
 
 #[tokio::test]
-async fn the_language_server_asks_to_be_asked_after_an_at_sign_a_slash_or_a_dollar() {
+async fn the_language_server_asks_to_be_asked_after_each_prompt_trigger() {
     let (e, _rx) = start().await;
-    let triggers = Value::from(vec![Value::from("@"), Value::from("/"), Value::from("$")]);
+    let triggers = Value::from(vec![
+        Value::from("@"),
+        Value::from("/"),
+        Value::from("$"),
+        Value::from("#"),
+    ]);
     assert!(
             e.settles(
                 "luaeval('vim.lsp.get_clients({ name = \"tsumugi\", bufnr = vim.g.tsumugi_buf })[1].server_capabilities.completionProvider.triggerCharacters')",

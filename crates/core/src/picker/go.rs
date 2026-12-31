@@ -36,6 +36,7 @@ pub enum Purpose {
     /// Attach the file to what is written; only the files of the worktree
     /// shown and the project's resources are offered.
     Attach(crate::attach::Input),
+    AttachIssue(crate::attach::Input),
 }
 
 impl Purpose {
@@ -119,6 +120,11 @@ impl GoPicker {
     /// a directory offers only directories, whatever the scopes say.
     pub fn aim(&self) -> Aim<'_> {
         match self.purpose {
+            Purpose::AttachIssue(_) => Aim {
+                scope: 0,
+                sources: &[],
+                query: &self.list.query,
+            },
             _ if self.purpose.directories_only() => scopes::directories_only(&self.list.query),
             _ => scopes::resolve(&self.scopes, self.scope, &self.list.query),
         }
@@ -137,6 +143,9 @@ impl GoPicker {
 
     /// Step to the next scope, or the previous, going round.
     pub fn step_scope(&mut self, delta: isize) {
+        if self.scopes.is_empty() {
+            return;
+        }
         let at = crate::cursor::wrap(self.aim().scope, delta, self.scopes.len());
         self.set_scope(at);
     }
@@ -153,6 +162,9 @@ impl GoPicker {
     }
 
     pub fn toggle_mode(&mut self) {
+        if matches!(self.purpose, Purpose::AttachIssue(_)) {
+            return;
+        }
         self.mode = match self.mode {
             Mode::List => Mode::Tree,
             Mode::Tree => Mode::List,

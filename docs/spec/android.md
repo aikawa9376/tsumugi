@@ -397,6 +397,10 @@ session. If the work machine returns an empty history, you can recall your
 messages from the selected conversation. Choosing a command or message puts it
 in the draft and returns you to the input field to edit or send it.
 
+Choose **Issue** from **+** to search the issues already on the phone by
+number or title. Picking one inserts its reference at the cursor or replaces
+the selected words, keeping the rest of the draft.
+
 The **+** menu also opens the photo picker or camera, and **Choose file**,
 which opens the system's document picker for any file. The photo picker takes
 several photos at once, up to the four a draft holds. A picked image goes

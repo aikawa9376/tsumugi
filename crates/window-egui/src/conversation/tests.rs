@@ -207,6 +207,9 @@ fn completion_keeps_the_words_before_a_mention() {
     );
     assert_eq!(super::complete::token("/review"), Some(("", "/review")));
     assert_eq!(super::complete::token("email@host"), None);
+    assert_eq!(super::complete::token("see #12"), Some(("see ", "#12")));
+    assert_eq!(super::complete::token("# "), None);
+    assert_eq!(super::complete::token("##"), None);
 }
 
 #[test]
@@ -806,4 +809,22 @@ fn a_press_on_a_shortened_line_finds_the_same_letter_in_the_whole_message() {
     for (short, at) in [(0, 2), (1, 3), (2, 4), (3, 6), (7, 11), (11, 15), (99, 15)] {
         assert_eq!(super::prompt::unshortened(whole, short), at, "{short}");
     }
+}
+
+#[test]
+fn inserting_an_issue_replaces_the_plain_fields_unicode_selection() {
+    use eframe::egui::{
+        self,
+        text::{CCursor, CCursorRange},
+    };
+    let ctx = egui::Context::default();
+    let id = egui::Id::unique("issue field");
+    let mut state = egui::text_edit::TextEditState::default();
+    state
+        .cursor
+        .set_char_range(Some(CCursorRange::two(CCursor::new(3), CCursor::new(1))));
+    state.store(&ctx, id);
+    let mut text = "前ab後".to_owned();
+    super::insert_issue(&ctx, id, &mut text, "#12");
+    assert_eq!(text, "前 #12 後");
 }

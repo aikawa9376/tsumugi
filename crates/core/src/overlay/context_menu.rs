@@ -380,6 +380,7 @@ pub fn entries(
             Action::AttachFile,
             Action::AttachBrowse,
             Action::AttachLink,
+            Action::AttachIssue,
         ]
         .map(offer)
         .to_vec(),

@@ -91,6 +91,11 @@ pub fn picker_for_choice(
         keys.iter().map(|(k, d)| Hint::new(*k, d)).collect()
     };
     let hints: Vec<Option<Hint>> = match open {
+        Picking::Go(p) if matches!(p.purpose, Purpose::AttachIssue(_)) => vec![
+            moving(keymap, "move"),
+            bound(keymap, &over, &Action::OverlayChoose, "insert"),
+            close(),
+        ],
         Picking::Go(p) => {
             let adding = p.purpose == Purpose::Add;
             let choose = match p.purpose {
@@ -99,6 +104,7 @@ pub fn picker_for_choice(
                 Purpose::Shell => "shell",
                 Purpose::Neovim => "Neovim",
                 Purpose::Attach(_) => "attach",
+                Purpose::AttachIssue(_) => "insert",
             };
             // A file to attach opens nothing where it is.
             let attaching = matches!(p.purpose, Purpose::Attach(_));

@@ -85,6 +85,7 @@ pub enum Effect {
     /// Open the `+` menu of `0` at its button, telling where with
     /// [`crate::msg::Msg::MenuOpen`].
     OpenAttachMenu(crate::attach::Input),
+    InsertIssue(crate::attach::Input, String),
     /// Attach these to the prompt written for `tab`, as a pasted image is
     /// once kept.
     PromptAttach {
@@ -607,6 +608,7 @@ pub enum Effect {
     StartDraft(Box<Start>),
     /// Offer these after `@` in the prompt.
     PromptOffer(Vec<crate::complete::Offer>),
+    PromptIssues(Vec<(String, String)>),
     /// Walk a path after `@` in the prompt from this worktree, or from
     /// nowhere.
     PromptRoot(Option<PathBuf>),

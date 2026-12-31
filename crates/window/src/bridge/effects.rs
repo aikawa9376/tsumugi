@@ -99,6 +99,9 @@ impl AppCtx {
                 ));
             }
             Effect::Notice(text) => self.notice(text),
+            Effect::InsertIssue(input, _) if input != tsumugi_core::attach::Input::Prompt => {
+                self.notice("Issue insertion in forms requires the egui window".into())
+            }
             Effect::MakeEntry {
                 environment,
                 worktree,
@@ -408,6 +411,8 @@ impl AppCtx {
             | Effect::FilterFocus(_)
             | Effect::BoardSearch(_)
             | Effect::PromptOffer(_)
+            | Effect::InsertIssue(..)
+            | Effect::PromptIssues(_)
             | Effect::PromptCommands(_)
             | Effect::Palette(_)
             | Effect::PromptRoot(_)

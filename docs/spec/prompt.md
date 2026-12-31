@@ -205,6 +205,11 @@ project's resources; a link, or a path the picker does not offer, is typed
 into a field of its own. The New Task and Local Issues forms have the same
 `+`, and the same keys open it from their fields.
 
+The `+` menu in the prompt, New Task and Local Issues lets you search local
+issues by number or title and insert a reference at the cursor. In Normal
+mode it goes after the character under the cursor. In the prompt, typing
+`#` followed by part of a number or title also offers issue references.
+
 The `+` also offers **Choose file from computer…** (`attach.browse`), which
 opens the operating system's own file chooser, the desktop portal's on Linux,
 and takes several files at once. What is chosen is attached as files dropped
