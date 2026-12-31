@@ -11,10 +11,10 @@ class QueuedMessagesTest {
     fun editing_preserves_the_live_draft_and_its_images() {
         val key = SessionKey("machine", "a")
         val one = DraftImage("image/png", byteArrayOf(1))
-        val two = DraftImage("image/png", byteArrayOf(2))
-        val drafts = Drafts().edit(key, "draft").attach(key, one).fromQueue(key, "next", listOf(two))
+
+        val drafts = Drafts().edit(key, "draft").attach(key, one).append(key, "next")
         assertEquals("draft\n\nnext", drafts[key].text)
-        assertEquals(listOf(one, two), drafts[key].images)
+        assertEquals(listOf(one), drafts[key].images)
     }
 
     @Test

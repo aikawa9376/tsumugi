@@ -286,7 +286,7 @@ fn taking_a_queued_message_requires_support_and_excludes_other_actions() {
         })
     };
     assert_eq!(card_of(&run()).unwrap().take_ids[1], Some(42));
-    let take = Msg::TakeQueued(tab.clone(), 42, true);
+    let take = Msg::TakeQueued(tab.clone(), 42);
     for other in [
         Msg::SideChat(tab.clone(), Some(42)),
         Msg::SendQueuedNow(tab.clone()),
