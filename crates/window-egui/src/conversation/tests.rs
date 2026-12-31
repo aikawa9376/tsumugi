@@ -806,3 +806,16 @@ fn a_press_on_a_shortened_line_finds_the_same_letter_in_the_whole_message() {
         assert_eq!(super::prompt::unshortened(whole, short), at, "{short}");
     }
 }
+
+#[test]
+fn inserting_an_issue_replaces_the_plain_fields_unicode_selection() {
+    use eframe::egui::{self, text::{CCursor, CCursorRange}};
+    let ctx = egui::Context::default();
+    let id = egui::Id::unique("issue field");
+    let mut state = egui::text_edit::TextEditState::default();
+    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(3), CCursor::new(1))));
+    state.store(&ctx, id);
+    let mut text = "前ab後".to_owned();
+    super::insert_issue(&ctx, id, &mut text, "#12");
+    assert_eq!(text, "前 #12 後");
+}
