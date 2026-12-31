@@ -22,8 +22,8 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
         None => format!("Session {}", sheet.code),
     };
     let room = ctx.content_rect().size();
-    let modal = egui::Modal::new(egui::Id::unique("ended"))
-        .frame(super::sheets::frame(draw.theme))
+    let modal = crate::forms::parts::modal(draw.theme, "ended")
+        .frame(crate::forms::parts::modal_frame(draw.theme).inner_margin(16))
         .show(ctx, |ui| {
             ui.set_width((room.x - 80.).min(820.));
             ui.label(RichText::new(&title).font(theme::bold(16.)));

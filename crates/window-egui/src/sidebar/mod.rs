@@ -4,8 +4,14 @@ mod row;
 mod summary;
 mod tree;
 
-use crate::tokens::space;
-use crate::{client::State, forms::parts, issues::bulk::Bulk, pictures::Pictures, theme::Theme};
+use crate::tokens::{radius, space};
+use crate::{
+    client::State,
+    forms::parts::{self, Weight},
+    issues::bulk::Bulk,
+    pictures::Pictures,
+    theme::Theme,
+};
 use eframe::egui::{self, Rect, Sense, vec2};
 use row::{IssuePress, Row, Target, TreeBulk};
 use std::collections::HashSet;
@@ -566,85 +572,64 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
         return;
     };
     let (icon, title, body, button) = ask.dialog();
-    let response = egui::Modal::new(egui::Id::unique("confirm"))
-        .frame(
-            egui::Frame::popup(&ctx.global_style())
-                .fill(theme.var("--raised"))
-                .inner_margin(16.),
-        )
-        .show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 64.).clamp(160., 388.));
-            ui.spacing_mut().item_spacing.y = 10.;
-            ui.horizontal(|ui| {
-                let (mark, _) = ui.allocate_exact_size(vec2(18., 18.), Sense::hover());
-                draw.pictures.icon(ui, icon, mark, theme.var("--text-3"));
-                ui.label(egui::RichText::new(&title).font(crate::theme::bold(16.)));
-            });
-            ui.label(
-                egui::RichText::new(body)
-                    .size(12.)
-                    .line_height(Some(18.))
-                    .color(theme.var("--text-2")),
+    let (tile, ink) = if ask.destroys() {
+        (theme.var("--fail-tint"), theme.var("--fail"))
+    } else {
+        (theme.var("--select"), theme.var("--text-2"))
+    };
+    let room = ctx.content_rect().size();
+    let response = parts::modal(theme, "confirm").show(ctx, |ui| {
+        ui.set_width((room.x - 64.).clamp(280., 420.));
+        ui.spacing_mut().item_spacing = vec2(space::BASE, 0.);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = space::LG;
+            let (rect, _) = ui.allocate_exact_size(vec2(28., 28.), Sense::hover());
+            ui.painter().rect_filled(rect, radius::MD, tile);
+            let mark = Rect::from_center_size(rect.center(), vec2(15., 15.));
+            draw.pictures.icon(ui, icon, mark, ink);
+            ui.add(
+                egui::Label::new(egui::RichText::new(&title).font(crate::theme::bold(16.))).wrap(),
             );
-            if let Some((label, mut on)) = ask.option() {
-                ui.horizontal(|ui| {
-                    if crate::forms::parts::check(ui, &mut on, label).changed() {
-                        out.push(Msg::ConfirmToggle);
-                    }
-                    crate::theme::keycap(ui, "b", theme);
-                });
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for (label, action, yes) in [
-                    (button, Action::OverlayChoose, true),
-                    ("Cancel", Action::OverlayClose, false),
-                ] {
-                    let (ink, fill) = if !yes {
-                        (theme.var("--text"), theme.var("--select"))
-                    } else if ask.destroys() {
-                        (theme.var("--on-accent"), theme.var("--fail"))
-                    } else {
-                        (theme.var("--on-accent"), theme.accent)
-                    };
-                    let lay = |text: String, font| ui.painter().layout_no_wrap(text, font, ink);
-                    let word = if yes {
-                        crate::theme::bold(13.)
-                    } else {
-                        egui::FontId::proportional(13.)
-                    };
-                    let word = lay(label.to_owned(), word);
-                    let keys = view.chrome.keymap.keys_for(Context::Confirm, &action);
-                    let keys = keys.map(|keys| {
-                        ui.painter().layout_no_wrap(
-                            keys,
-                            egui::FontId::monospace(10.),
-                            theme.var("--text"),
-                        )
-                    });
-                    let cap = keys.as_ref().map_or(0., |k| k.size().x + 10.);
-                    let lead = if keys.is_some() { cap + 6. } else { 0. };
-                    let (rect, response) = ui
-                        .allocate_exact_size(vec2(24. + lead + word.size().x, 32.), Sense::click());
-                    crate::a11y::button(&response, label);
-                    let painter = ui.painter();
-                    painter.rect_filled(rect, 6., fill);
-                    if response.hovered() || response.has_focus() {
-                        let edge = (1., ink.gamma_multiply(0.6));
-                        painter.rect_stroke(rect, 6., edge, egui::StrokeKind::Inside);
-                    }
-                    let left = rect.left_center() + vec2(12., 0.);
-                    if let Some(keys) = keys {
-                        let cap = Rect::from_center_size(left + vec2(cap / 2., 0.), vec2(cap, 20.));
-                        painter.rect_filled(cap, 4., theme.var("--raised"));
-                        painter.galley(cap.center() - keys.size() / 2., keys, theme.var("--text"));
-                    }
-                    painter.galley(left + vec2(lead, -word.size().y / 2.), word, ink);
-                    if response.clicked() {
-                        out.push(Msg::ConfirmAnswer(yes));
-                    }
-                }
-            });
         });
+        ui.add_space(space::BASE);
+        egui::ScrollArea::vertical()
+            .max_height((room.y * 0.45).max(120.))
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(body)
+                        .size(13.)
+                        .line_height(Some(19.5))
+                        .color(theme.var("--text-2")),
+                );
+            });
+        if let Some((label, mut on)) = ask.option() {
+            ui.add_space(space::LG);
+            ui.horizontal(|ui| {
+                if parts::check(ui, &mut on, label).changed() {
+                    out.push(Msg::ConfirmToggle);
+                }
+                parts::key_chip(ui, theme, "b");
+            });
+        }
+        ui.add_space(space::XL);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let yes = if ask.destroys() {
+                Weight::Danger
+            } else {
+                Weight::Primary
+            };
+            for (label, action, weight, answer) in [
+                (button, Action::OverlayChoose, yes, true),
+                ("Cancel", Action::OverlayClose, Weight::Plain, false),
+            ] {
+                let key = view.chrome.keymap.keys_for(Context::Confirm, &action);
+                if parts::button_with_key(ui, theme, weight, label, key.as_deref()) {
+                    out.push(Msg::ConfirmAnswer(answer));
+                }
+            }
+        });
+    });
     crate::a11y::alert_dialog(&response.response, &title);
     if response.should_close() {
         out.push(Msg::ConfirmAnswer(false));

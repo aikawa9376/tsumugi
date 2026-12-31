@@ -146,6 +146,8 @@ Bot portraits never alter surrounding row height. Fix layout overlaps by adjusti
 - **Conversation & prompt:** User turns use a **`2.5px --line-strong` left vertical bar** + `16px` indent (no bubble box). The prompt dock sits **flush at the bottom** under `1px --divider` with an inline footer.
 - **Header & status bar:** Top header `34px` with quiet waiting indicator (`bell` + `--wait` text, no filled pill). Bottom status bar `26px` with bold colored monospace mode text (no pill) and flat monospace key hints (no beveled keycap boxes).
 - **Settings:** Group related settings rows inside `--panel` cards (`1px --line`, `10px` radius) divided internally by `1px --divider`.
+- **Dialogs (`forms/parts.rs: modal`, `modal_frame`):** `--raised`, `1px --line-strong`, `10px` radius and the `--shadow` drop over a `--scrim` backdrop. A confirmation leads with a `28px` tile (`6px` radius) holding a `15px` icon: `--fail` on `--fail-tint` where it destroys something, else `--text-2` on `--select`.
+- **Buttons (`forms/parts.rs: button`):** `Danger` and `Primary` write in their own color, bold, on its tint under a `1px` edge of the same color, never on a solid fill. The key that presses one follows its words in a flat `18px` chip of the button's own ink (`button_with_key`).
 
 ### 5.3 Android Surfaces & Navigation (`android/`)
 
@@ -187,6 +189,9 @@ has an exclamation ring.
 - Standalone Android controls smaller than `48.dp` touch target.
 - Raw Unicode triangles (`▾`/`▸`) instead of vector chevrons, or `chars().count() * N` text width guesses.
 - Numeric counters, percentages, line numbers or clocks without `tnum`.
+- Destructive buttons filled with solid `--fail`, or dark keycap boxes inside a button.
+- `Icon::PlayerStop` alone in a confirmation: its outline reads as a missing glyph (`□`).
+- `egui::Frame::popup` for a modal.
 - Continuous repaints or polling when unfocused, off-screen or zero sessions are working.
 
 ---

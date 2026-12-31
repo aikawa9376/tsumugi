@@ -1,6 +1,10 @@
 //! A page under its toolbar, and what lies over it.
 use super::{Pool, chromium::Link, notes, toolbar};
-use crate::sidebar::Draw;
+use crate::{
+    forms::parts::{self, Weight},
+    sidebar::Draw,
+    theme::Theme,
+};
 use eframe::egui::{self, Align2, Area, Key, Order, Rect, TextEdit, Ui, vec2};
 use std::sync::mpsc;
 use tsumugi_cef::{Ask, PageId, Reply, Surface};
@@ -87,7 +91,7 @@ pub(super) fn sheet(
         draw.out
             .push(Msg::Focus(tsumugi_core::content::Area::Console));
     }
-    over(ui.ctx(), &mut sheet.page, rect, link);
+    over(ui.ctx(), draw.theme, &mut sheet.page, rect, link);
     notes::card(pool, id, ui, rect, draw);
     ui.advance_cursor_after_rect(room);
 }
@@ -122,7 +126,7 @@ pub(super) fn popups(pool: &mut Pool, ctx: &egui::Context, draw: &mut Draw<'_>) 
                     pool.keys = Some(page.name);
                 }
                 ui.advance_cursor_after_rect(rect);
-                over(ctx, page, rect, &link);
+                over(ctx, draw.theme, page, rect, &link);
             });
         if !open {
             link.ask(&Ask::Close { page: page.name });
@@ -133,7 +137,7 @@ pub(super) fn popups(pool: &mut Pool, ctx: &egui::Context, draw: &mut Draw<'_>) 
 }
 
 /// The menu and the dialog of a page.
-fn over(ctx: &egui::Context, page: &mut super::Page, rect: Rect, link: &Link) {
+fn over(ctx: &egui::Context, theme: &Theme, page: &mut super::Page, rect: Rect, link: &Link) {
     if let Some(menu) = &page.menu {
         let mut chosen = None;
         let at = rect.min + vec2(menu.at[0] as f32, menu.at[1] as f32);
@@ -173,7 +177,7 @@ fn over(ctx: &egui::Context, page: &mut super::Page, rect: Rect, link: &Link) {
         return;
     };
     let mut answer = None;
-    egui::Modal::new(egui::Id::unique(("page-dialog", page.name))).show(ctx, |ui| {
+    parts::modal(theme, ("page-dialog", page.name)).show(ctx, |ui| {
         ui.set_width(380.);
         ui.weak(&dialog.origin);
         ui.label(&dialog.message);
@@ -185,10 +189,10 @@ fn over(ctx: &egui::Context, page: &mut super::Page, rect: Rect, link: &Link) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let (enter, escape) =
                 ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-            if ui.button("OK").clicked() || enter {
+            if parts::button(ui, theme, Weight::Primary, "OK", true) || enter {
                 answer = Some(true);
             }
-            if !dialog.alert && ui.button("Cancel").clicked() || escape {
+            if !dialog.alert && parts::button(ui, theme, Weight::Plain, "Cancel", true) || escape {
                 answer = Some(false);
             }
         });

@@ -198,13 +198,13 @@ impl Ask {
     pub fn dialog(&self) -> (Icon, String, String, &'static str) {
         match self {
             Self::EndTerminal(_, _, name) => (
-                Icon::PlayerStop,
+                Icon::Terminal2,
                 format!("End {name}?"),
                 "Any command still running in this terminal will stop.".into(),
                 "End",
             ),
             Self::EndNeovim(..) => (
-                Icon::PlayerStop,
+                Icon::Power,
                 "End Neovim?".into(),
                 "Unsaved changes may be lost.".into(),
                 "End",
@@ -218,10 +218,15 @@ impl Ask {
                     Heading::Files => unreachable!("files cannot be ended together"),
                 };
                 let targets = counted(tabs.len(), noun).expect("only nonempty groups ask");
-                (Icon::PlayerStop, format!("{verb} {targets}?"), warning.into(), button)
+                let icon = match heading {
+                    Heading::Browser => Icon::X,
+                    Heading::Terminals => Icon::Terminal2,
+                    _ => Icon::Power,
+                };
+                (icon, format!("{verb} {targets}?"), warning.into(), button)
             }
             Self::Stop(_, s) => (
-                Icon::PlayerStop,
+                Icon::Power,
                 format!("End {}?", s.name),
                 "The agent exits where it runs. Its conversation remains in the provider's history.".into(),
                 "End",
@@ -278,7 +283,7 @@ impl Ask {
                 terminals,
                 ..
             } => (
-                Icon::PlayerStop,
+                Icon::Power,
                 format!("Stop {name}?"),
                 format!("Ending its {} stops the task; its folder and worktrees stay. Conversations remain in the provider's history.", running(sessions, terminals)),
                 "End and stop",
@@ -594,6 +599,22 @@ mod tests {
     fn restarting_the_daemon_is_asked_as_a_loss_as_killing_a_process_is() {
         assert!(Ask::RestartDaemon(EnvironmentId::default()).destroys());
         assert!(!Ask::Stop(EnvironmentId::default(), Session::default()).destroys());
+    }
+
+    #[test]
+    fn what_ends_is_asked_with_its_own_icon() {
+        let here = EnvironmentId::default();
+        for (ask, icon) in [
+            (
+                Ask::EndTerminal(here.clone(), 7, "shell".into()),
+                Icon::Terminal2,
+            ),
+            (Ask::EndNeovim(here.clone(), 7), Icon::Power),
+            (Ask::Stop(here, Session::default()), Icon::Power),
+            (removing(vec![], vec![7]), Icon::SquareMinus),
+        ] {
+            assert_eq!(ask.dialog().0, icon, "{ask:?}");
+        }
     }
 
     fn removing(sessions: Vec<Session>, terminals: Vec<u128>) -> Ask {

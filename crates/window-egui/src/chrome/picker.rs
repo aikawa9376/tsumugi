@@ -107,13 +107,15 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
         return;
     };
     let room = ctx.content_rect().size();
-    let response = egui::Modal::new(egui::Id::unique("picker"))
-        .frame(super::sheets::frame(draw.theme).inner_margin(egui::Margin {
-            left: 8,
-            right: 8,
-            top: 16,
-            bottom: 8,
-        }))
+    let response = crate::forms::parts::modal(draw.theme, "picker")
+        .frame(
+            crate::forms::parts::modal_frame(draw.theme).inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 16,
+                bottom: 8,
+            }),
+        )
         .show(ctx, |ui| {
             let limit = if matches!(picking, Picking::CatchUp(_)) {
                 740.

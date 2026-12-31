@@ -104,8 +104,8 @@ impl Part for Stage {
             return;
         };
         let room = ctx.content_rect().size() * 0.85;
-        let modal = egui::Modal::new(egui::Id::unique("lightbox"))
-            .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(18.))
+        let modal = parts::modal(draw.theme, "lightbox")
+            .frame(parts::modal_frame(draw.theme).inner_margin(18))
             .show(ctx, |ui| {
                 ui.set_width(room.x);
                 ui.horizontal(|ui| {

@@ -129,6 +129,7 @@ icons! {
     Pointer => "pointer",
     PlayerStop => "player-stop",
     Plus => "plus",
+    Power => "power",
     Refresh => "refresh",
     Restore => "restore",
     RotateClockwise => "rotate-clockwise",
