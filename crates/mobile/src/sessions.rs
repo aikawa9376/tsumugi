@@ -2070,6 +2070,8 @@ mod tests {
                 },
             );
             assert!(!detail(&work, "a", true).unwrap().offers_side_chat);
+            assert!(editable_ids(&work,"a",false).is_empty());
+            assert_eq!(editable_ids(&work,"a",true),if agent==Agent::Claude {vec![]} else {vec![Some(42)]});
             work.tree.listed.as_mut().unwrap().sessions[0].started_as = Some("bot".into());
             let old = detail(&work, "a", false).unwrap();
             assert!(!old.offers_side_chat);
