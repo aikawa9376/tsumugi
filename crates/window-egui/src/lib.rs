@@ -97,7 +97,9 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "linux")]
-        if let Some(drops) = &mut self.drops { drops.input(ctx, raw); }
+        if let Some(drops) = &mut self.drops {
+            drops.input(ctx, raw);
+        }
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
         if conversation::queue_input(ctx, &mut raw.events) {
