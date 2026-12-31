@@ -1,6 +1,14 @@
 package io.github.aikawa9376.tsumugi.android
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
+import io.github.aikawa9376.tsumugi.core.CurrentStep as StepInfo
 import androidx.compose.foundation.clickable
 import io.github.aikawa9376.tsumugi.core.SubagentEntry
 import io.github.aikawa9376.tsumugi.core.TimelineCards
@@ -396,8 +404,27 @@ internal fun timelineNeedsClock(
     subagents: List<SubagentEntry>,
 ): Boolean = active && (
     subagents.any { it.running && it.endedMs == null } ||
-        rollup?.cards?.any { standsOut(it.standing) && it.endedMs == null } == true
+        rollup?.cards?.any { needsClock(it.standing) && it.endedMs == null } == true
 )
+
+internal enum class TimelineSection { Active, Below, Subagents, Completed }
+
+internal fun timelineSections(active: Boolean, below: Boolean, agents: Boolean, completed: Boolean) = buildList {
+    if (active) add(TimelineSection.Active)
+    if (below) add(TimelineSection.Below)
+    if (agents) add(TimelineSection.Subagents)
+    if (completed) add(TimelineSection.Completed)
+}
+
+internal fun showCurrentStep(expanded: Boolean, hasSteps: Boolean) = !expanded || !hasSteps
+
+@Composable
+private fun TimelineHeading(divided: Boolean, content: @Composable () -> Unit) {
+    Column {
+        if (divided) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(if (divided) Modifier.padding(top = TsumugiSpacing.xs) else Modifier) { content() }
+    }
+}
 
 @Composable
 private fun TimelineContent(
@@ -414,7 +441,11 @@ private fun TimelineContent(
     var history by rememberSaveable { mutableStateOf(false) }
     var all by rememberSaveable { mutableStateOf(false) }
     val recent = tasks?.recent ?: 0u
-    if (own.isEmpty() && completed.isEmpty() && rollup == null && subagents.isEmpty()) {
+    val sections = timelineSections(
+        own.isNotEmpty(), rollup != null && (rollup.cards.isNotEmpty() || rollup.cut > 0u),
+        subagents.isNotEmpty(), completed.isNotEmpty(),
+    )
+    if (sections.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             WorkspaceEmpty(R.drawable.ic_timeline_event, if (loading) "Loading timeline…" else "No tasks recorded")
         }
@@ -436,57 +467,71 @@ private fun TimelineContent(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(TsumugiSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.lg),
     ) {
-        if (subagents.isNotEmpty()) {
-            item(key = "subagents") { Text("Subagents", style = MaterialTheme.typography.titleSmall) }
-            items(orderedSubagents(subagents), key = { "subagent:${it.call}" }) { agent ->
-                SubagentCard(agent, now) { selectedCall = agent.call }
-            }
-        }
-        if (rollup != null) {
-            if (rollup.showSummary) item(key = "rollup-summary") { RollupSummaryBar(rollup.summary, rollup.overall) }
-            items(rollupItems(rollup, chosen), key = { it.key }) { item ->
-                when (item) {
-                    is RollupItem.Card -> RollupCardView(
-                        item,
-                        now,
-                        onToggle = { chosen = HashMap(chosen).apply { put(item.card.key, !item.unfolded) } },
-                        onOpen = onOpen,
-                    )
-                    is RollupItem.More -> RollupMoreRow(item)
+        sections.forEachIndexed { index, section ->
+            when (section) {
+                TimelineSection.Active -> items(own, key = { "tree:${it.top.id}" }) { TimelineCard(it) }
+                TimelineSection.Below -> {
+                    val below = requireNotNull(rollup)
+                    item(key = "below") {
+                        TimelineHeading(index > 0) {
+                            Text("Below this session", style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (below.showSummary) item(key = "rollup-summary") { RollupSummaryBar(below.summary, below.overall) }
+                    items(rollupItems(below, chosen), key = { it.key }) { item ->
+                        when (item) {
+                            is RollupItem.Card -> RollupCardView(
+                                item,
+                                now,
+                                onToggle = { chosen = HashMap(chosen).apply { put(item.card.key, !item.unfolded) } },
+                                onOpen = onOpen,
+                            )
+                            is RollupItem.More -> RollupMoreRow(item)
+                        }
+                    }
                 }
-            }
-        }
-        if (rollup != null || subagents.isNotEmpty()) {
-            if (own.isNotEmpty() || completed.isNotEmpty()) {
-                item(key = "own-timeline") {
-                    Text(
-                        "This session",
-                        Modifier.padding(top = 6.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                TimelineSection.Subagents -> {
+                    item(key = "subagents") {
+                        TimelineHeading(index > 0) {
+                            Text("Subagents", style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items(orderedSubagents(subagents), key = { "subagent:${it.call}" }) { agent ->
+                        SubagentCard(agent, now) { selectedCall = agent.call }
+                    }
                 }
-            }
-        }
-        items(own, key = { "tree:${it.top.id}" }) { TimelineCard(it) }
-        if (completed.isNotEmpty()) {
-            item(key = "completed") {
-                Text(
-                    "${if (history) "▾" else "▸"} Completed (${completed.size})",
-                    Modifier.fillMaxWidth().clickable {
-                        history = !history
-                        all = false
-                    }.padding(vertical = 12.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-            }
-            val page = completedPage(completed, history, if (all) UInt.MAX_VALUE else recent)
-            items(page, key = { "tree:${it.top.id}" }) { TimelineCard(it) }
-            if (history && page.size < completed.size) item(key = "more") {
-                Text("Show all", Modifier.fillMaxWidth().clickable { all = true }.padding(vertical = 12.dp))
+                TimelineSection.Completed -> {
+                    item(key = "completed") {
+                        val colors = MaterialTheme.colorScheme
+                        TimelineHeading(index > 0) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    history = !history
+                                    all = false
+                                }.heightIn(min = TsumugiSpacing.touchTarget),
+                                horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                WorkspaceIcon(R.drawable.ic_chevron_down,
+                                    Modifier.size(TsumugiSpacing.xl).rotate(if (history) 0f else -90f),
+                                    tint = colors.onSurfaceVariant)
+                                Text("Completed (${completed.size})", style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    val page = completedPage(completed, history, if (all) UInt.MAX_VALUE else recent)
+                    items(page, key = { "tree:${it.top.id}" }) { TimelineCard(it) }
+                    if (history && page.size < completed.size) item(key = "more") {
+                        Text("Show all", Modifier.fillMaxWidth().clickable { all = true }
+                            .heightIn(min = TsumugiSpacing.touchTarget).padding(vertical = TsumugiSpacing.lg))
+                    }
+                }
             }
         }
     }
@@ -503,17 +548,31 @@ private fun TimelineCard(tree: TimelineTree) {
     val hasSteps = tree.steps.isNotEmpty()
     var expanded by rememberSaveable(tree.open, hasSteps) { mutableStateOf(tree.open && hasSteps) }
     val colors = MaterialTheme.colorScheme
+    val palette = LocalStatusColors.current
+    val done = task.status == "completed"
+    val face = if (done) colors.surfaceContainerLow else colors.surface
+    val ink = when (task.status) {
+        "in progress" -> palette.working.content
+        "blocked" -> palette.error.content
+        "completed" -> palette.done.content.copy(alpha = 0.7f)
+        else -> colors.onSurfaceVariant
+    }
+    val border = when (task.status) {
+        "in progress", "blocked" -> BorderStroke(1.5.dp, ink)
+        "completed" -> BorderStroke(1.dp, colors.outlineVariant)
+        else -> BorderStroke(1.dp, colors.outline)
+    }
     Surface(
         onClick = { expanded = !expanded },
         modifier = Modifier.fillMaxWidth().semantics {
             stateDescription = if (expanded) "Expanded" else "Collapsed"
         },
         shape = MaterialTheme.shapes.medium,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        color = face,
+        border = border,
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(if (done) TsumugiSpacing.lg else TsumugiSpacing.cardInset), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
                 Text(
                     task.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                     maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -522,24 +581,21 @@ private fun TimelineCard(tree: TimelineTree) {
                     WorkspaceIcon(R.drawable.ic_chevron_down, Modifier.size(18.dp).rotate(if (expanded) 180f else 0f))
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
                 Box(Modifier.weight(1f)) {
                     StatusBadge(task.status.replaceFirstChar(Char::uppercaseChar), timelineTaskTone(task.status))
                 }
-                Text(tree.progressLabel, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                Text(tree.progressLabel, style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
             }
-            LinearProgressIndicator(
-                progress = { (task.percent / 100.0).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            tree.current?.let { CurrentStep(it) }
+            TimelineBar((task.percent / 100.0).toFloat(), ink, if (done) 3.dp else 4.dp)
+            if (showCurrentStep(expanded, hasSteps)) tree.current?.let { CurrentStep(it, face) }
             if (expanded) {
-                TimelineSteps(tree.steps)
+                TimelineSteps(tree.steps, face)
                 if (!hasSteps) TaskHistory(task)
                 else {
                     var details by rememberSaveable { mutableStateOf(false) }
-                    Text("Task details", Modifier.clickable { details = !details }.padding(vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                    Text("Task details", Modifier.clickable { details = !details }.heightIn(min = TsumugiSpacing.compactRow).padding(vertical = TsumugiSpacing.lg),
+                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     if (details) TaskHistory(task)
                 }
             }
@@ -548,25 +604,40 @@ private fun TimelineCard(tree: TimelineTree) {
 }
 
 @Composable
-internal fun CurrentStep(text: String) {
-    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+internal fun TimelineBar(fraction: Float, ink: Color, height: Dp = 3.dp, modifier: Modifier = Modifier) {
+    LinearProgressIndicator(
+        progress = { fraction.coerceIn(0f, 1f) },
+        modifier = modifier.fillMaxWidth().height(height).clip(CircleShape),
+        color = ink,
+        trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
 }
 
 @Composable
-internal fun TimelineSteps(steps: List<TimelineTask>) {
+internal fun CurrentStep(step: StepInfo, face: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md), verticalAlignment = Alignment.CenterVertically) {
+        StepGlyph(step.status, step.percent.toFloat(), face)
+        Text(step.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+internal fun TimelineSteps(steps: List<TimelineTask>, face: Color) {
     for (step in steps) key(step.id) {
         var details by rememberSaveable { mutableStateOf(false) }
         val tone = timelineTaskTone(step.status)
         val prominent = tone == StatusTone.Working || tone == StatusTone.Error
-        val color = if (prominent) LocalStatusColors.current.of(tone).content else MaterialTheme.colorScheme.onSurfaceVariant
         val text = if (prominent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
         Row(
             Modifier.fillMaxWidth().clickable { details = !details }
-                .padding(start = (step.depth.coerceAtMost(4u).toInt() * 12).dp, top = 6.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = TsumugiSpacing.lg * step.depth.coerceAtMost(4u).toInt(), top = TsumugiSpacing.sm, bottom = TsumugiSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StepGlyph(step.status, color, Modifier.semantics { stateDescription = step.status })
+            StepGlyph(step.status, step.percent.toFloat(), face)
             Text(step.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = text,
                 fontWeight = if (prominent) FontWeight.SemiBold else FontWeight.Normal)
@@ -576,30 +647,49 @@ internal fun TimelineSteps(steps: List<TimelineTask>) {
     }
 }
 
-/**
- * A step's mark drawn at one size: the font's ◐ stands larger than its ○ and ●,
- * so the marks are drawn rather than typed.
- */
 @Composable
-internal fun StepGlyph(status: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(modifier.size(10.dp)) {
-        val stroke = 1.5.dp.toPx()
+internal fun StepGlyph(status: String, percent: Float, face: Color) {
+    val palette = LocalStatusColors.current
+    val ink = when (status) {
+        "completed" -> palette.done.content.copy(alpha = 0.85f)
+        "in progress" -> palette.working.content
+        "blocked" -> palette.error.content
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    }
+    androidx.compose.foundation.Canvas(Modifier.size(TsumugiSpacing.xl).semantics { stateDescription = status }) {
+        val stroke = 1.6.dp.toPx()
         val radius = (size.minDimension - stroke) / 2
-        val ring = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+        val round = StrokeCap.Round
+        fun arc(start: Float, sweep: Float, width: Float) {
+            val inset = width / 2
+            drawArc(ink, start, sweep, false, Offset(inset, inset), Size(size.width - width, size.height - width),
+                style = Stroke(width, cap = round))
+        }
         when (status) {
-            "completed" -> drawCircle(color, size.minDimension / 2)
-            "in progress" -> {
-                drawCircle(color, radius, style = ring)
-                drawArc(color, 90f, 180f, useCenter = true)
+            "completed" -> {
+                drawCircle(ink, 7.5.dp.toPx())
+                val bend = center + Offset(-1.dp.toPx(), 2.5.dp.toPx())
+                drawLine(face, center - Offset(3.5.dp.toPx(), 0f), bend, 1.8.dp.toPx(), round)
+                drawLine(face, bend, center + Offset(3.5.dp.toPx(), -2.5.dp.toPx()), 1.8.dp.toPx(), round)
+            }
+            "in progress" -> if (percent <= 0f) {
+                drawCircle(ink.copy(alpha = 0.22f), radius, style = Stroke(stroke))
+                arc(-90f, 135f, 1.8.dp.toPx())
+                drawCircle(ink, 1.8.dp.toPx())
+            } else {
+                val width = 1.5.dp.toPx()
+                drawCircle(ink.copy(alpha = 0.9f), (size.minDimension - width) / 2, style = Stroke(width))
+                val inset = width + 2.dp.toPx()
+                drawArc(ink, -90f, (percent * 3.6f).coerceIn(30f, 360f), true, Offset(inset, inset),
+                    Size(size.width - 2 * inset, size.height - 2 * inset))
             }
             "blocked" -> {
-                val inset = stroke
-                drawLine(color, androidx.compose.ui.geometry.Offset(inset, inset),
-                    androidx.compose.ui.geometry.Offset(size.width - inset, size.height - inset), stroke)
-                drawLine(color, androidx.compose.ui.geometry.Offset(size.width - inset, inset),
-                    androidx.compose.ui.geometry.Offset(inset, size.height - inset), stroke)
+                drawCircle(ink.copy(alpha = 0.14f), radius)
+                drawCircle(ink, radius, style = Stroke(stroke))
+                drawLine(ink, center - Offset(0f, 3.5.dp.toPx()), center + Offset(0f, 0.5.dp.toPx()), stroke, round)
+                drawCircle(ink, 1.dp.toPx(), center + Offset(0f, 3.5.dp.toPx()))
             }
-            else -> drawCircle(color, radius, style = ring)
+            else -> repeat(8) { arc(-90f + it * 45f, 25f, stroke) }
         }
     }
 }
