@@ -299,7 +299,14 @@ impl Editors {
             let suffix = tsumugi_core::prompt::queue::edit_suffix(&editor.text, text);
             editor.text.push_str(&suffix);
             if let Some(field) = &editor.field {
-                field.append(suffix.strip_prefix('\n').unwrap_or(&suffix).split('\n').map(Into::into).collect());
+                field.append(
+                    suffix
+                        .strip_prefix('\n')
+                        .unwrap_or(&suffix)
+                        .split('\n')
+                        .map(Into::into)
+                        .collect(),
+                );
             }
         }
     }

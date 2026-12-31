@@ -693,7 +693,23 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait: Option<u64>,
     },
-    TakeQueued { session: String, item: u64 },
+    HoldQueued {
+        session: String,
+        item: u64,
+    },
+    EditQueued {
+        session: String,
+        item: u64,
+        text: String,
+    },
+    ReleaseQueued {
+        session: String,
+        item: u64,
+    },
+    TakeQueued {
+        session: String,
+        item: u64,
+    },
     /// Send now what the user typed that waits in the queue of `session`,
     /// whose agent is `agent`, as the agent's own key for it does: the agent
     /// leaves what it is doing and takes every queued message in, and none
@@ -1404,7 +1420,10 @@ pub struct BotLatestReply {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
-    QueuedTaken { text: String, images: Vec<PathBuf> },
+    QueuedTaken {
+        text: String,
+        images: Vec<PathBuf>,
+    },
     /// A run without a base64 PNG or an error is still drawing.
     BotDrawing {
         profiles: Vec<(String, String)>,

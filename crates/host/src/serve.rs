@@ -196,6 +196,7 @@ impl Served {
         let mut bot_connector_login = false;
         let mut skills = false;
         let mut take_queued = false;
+        let mut edits = crate::queue::Edits::default();
         let mut mcp_servers = false;
         let mut oauth = false;
         let mut review_resume = false;
@@ -436,7 +437,8 @@ impl Served {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
                             answer: Answer::Failed {
-                                text: "The negotiated work protocol cannot remove queued messages".into(),
+                                text: "The negotiated work protocol cannot remove queued messages"
+                                    .into(),
                             },
                         }));
                         continue;
@@ -494,6 +496,14 @@ impl Served {
                         continue;
                     }
                     match *ask {
+                        ask @ (Ask::HoldQueued { .. }
+                        | Ask::EditQueued { .. }
+                        | Ask::ReleaseQueued { .. }) => {
+                            let answer = edits
+                                .apply(ask)
+                                .unwrap_or_else(|text| Answer::Failed { text });
+                            let _ = out.send(encode(&Event::Answer { asked, answer }));
+                        }
                         Ask::PhoneLogin(request) => {
                             let service = self.phone_login.clone();
                             let out = out.clone();
@@ -661,7 +671,8 @@ impl Served {
                             advertised_readiness && hello.supports_mobile_readiness(version);
                         bot_connector_login = advertised_connector_login
                             && hello.supports_bot_connector_login(version);
-                        take_queued = advertised_take && version >= tsumugi_protocol::TAKE_QUEUED
+                        take_queued = advertised_take
+                            && version >= tsumugi_protocol::TAKE_QUEUED
                             && hello.speaks.contains(&tsumugi_protocol::TAKE_QUEUED);
                         skills = advertised_skills && hello.supports_skills(version);
                         oauth = advertised_oauth && hello.supports_mcp_oauth(version);
@@ -947,8 +958,13 @@ fn bot_connector_login_refused(
 
 fn takes_queued(ask: &Ask) -> bool {
     match ask {
-        Ask::TakeQueued { .. } => true,
-        Ask::Apply { request, .. } => matches!(&**request, Request::Ask { ask, .. } if takes_queued(ask)),
+        Ask::HoldQueued { .. }
+        | Ask::EditQueued { .. }
+        | Ask::ReleaseQueued { .. }
+        | Ask::TakeQueued { .. } => true,
+        Ask::Apply { request, .. } => {
+            matches!(&**request, Request::Ask { ask, .. } if takes_queued(ask))
+        }
         _ => false,
     }
 }

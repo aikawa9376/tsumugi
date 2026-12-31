@@ -156,7 +156,7 @@ mod tests {
         }
         let queue = QueueCard {
             take_ids: vec![],
-        side_chats: vec![Some(12)],
+            side_chats: vec![Some(12)],
             queued: vec!["first one".into(), "second one".into()],
             send_now,
             note: "Taken in later.".into(),

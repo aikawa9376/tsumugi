@@ -278,14 +278,30 @@ fn sending_now_and_starting_a_side_chat_exclude_each_other() {
 fn taking_a_queued_message_requires_support_and_excludes_other_actions() {
     let tab = session_tab("a");
     assert!(card_of(&bot()).unwrap().take_ids.is_empty());
-    let run = || bot().with_state(|s| s.hosts.own_mut().link = crate::host::Link::Ready { version: tsumugi_protocol::TAKE_QUEUED });
+    let run = || {
+        bot().with_state(|s| {
+            s.hosts.own_mut().link = crate::host::Link::Ready {
+                version: tsumugi_protocol::TAKE_QUEUED,
+            }
+        })
+    };
     assert_eq!(card_of(&run()).unwrap().take_ids[1], Some(42));
     let take = Msg::TakeQueued(tab.clone(), 42, true);
-    for other in [Msg::SideChat(tab.clone(), Some(42)), Msg::SendQueuedNow(tab.clone()), take.clone()] {
+    for other in [
+        Msg::SideChat(tab.clone(), Some(42)),
+        Msg::SendQueuedNow(tab.clone()),
+        take.clone(),
+    ] {
         let busy = run().send(take.clone());
         assert!(!busy.last_effects().is_empty());
         assert!(busy.send(other.clone()).last_effects().is_empty());
-        assert!(run().send(other).send(take.clone()).last_effects().is_empty());
+        assert!(
+            run()
+                .send(other)
+                .send(take.clone())
+                .last_effects()
+                .is_empty()
+        );
     }
 }
 

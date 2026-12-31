@@ -2613,13 +2613,22 @@ mod tests {
 
     #[test]
     fn taking_a_queued_message_round_trips() {
-        let ask = crate::Ask::TakeQueued { session: "a".into(), item: 42 };
+        let ask = crate::Ask::TakeQueued {
+            session: "a".into(),
+            item: 42,
+        };
         assert!(ask.mutates());
         round_trips(ask);
-        let hold = crate::Ask::HoldQueued { session:"a".into(),item:42 };
+        let hold = crate::Ask::HoldQueued {
+            session: "a".into(),
+            item: 42,
+        };
         assert!(!hold.mutates());
         round_trips(hold);
-        round_trips(crate::Answer::QueuedTaken { text: "draft".into(), images: vec!["a.png".into()] });
+        round_trips(crate::Answer::QueuedTaken {
+            text: "draft".into(),
+            images: vec!["a.png".into()],
+        });
     }
 
     #[test]
