@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,11 +48,11 @@ internal sealed interface RollupItem {
 /** Whether a card is unfolded: as the user left it, else as its standing starts it. */
 internal fun isUnfolded(card: RollupCard, chosen: Map<String, Boolean>): Boolean = chosen[card.key] ?: card.open
 
-/** Whether a card calls for a look: it runs, is blocked or awaits the user. */
-internal fun standsOut(standing: RollupStanding): Boolean = when (standing) {
-    RollupStanding.RUNNING, RollupStanding.AWAITING_USER, RollupStanding.BLOCKED -> true
-    RollupStanding.WAITING, RollupStanding.DONE, RollupStanding.FAILED -> false
-}
+internal fun standsOut(standing: RollupStanding): Boolean =
+    standing == RollupStanding.AWAITING_USER || standing == RollupStanding.BLOCKED
+
+internal fun needsClock(standing: RollupStanding): Boolean =
+    standing == RollupStanding.RUNNING || standing == RollupStanding.AWAITING_USER || standing == RollupStanding.BLOCKED
 
 /** The colour of a task's status as its agent recorded it: the timeline sends words, not a tone. */
 internal fun timelineTaskTone(status: String): StatusTone = when (status) {
@@ -124,19 +123,19 @@ internal fun RollupSummaryBar(summary: RollupSummary, overall: UInt?, modifier: 
     if (counts.isEmpty() && overall == null) return
     Column(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
     ) {
         if (overall != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Completed", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Progress", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(overallText(overall), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
-            LinearProgressIndicator(progress = { overallFraction(overall) }, modifier = Modifier.fillMaxWidth())
+            TimelineBar(overallFraction(overall), MaterialTheme.colorScheme.onSurfaceVariant)
         }
         FlowRow(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.sm),
         ) {
             for (row in counts) StatusBadge("${row.label} ${row.count}", row.tone.toStatusTone())
         }
@@ -169,26 +168,30 @@ internal fun RollupCardView(
         modifier = Modifier.padding(start = (card.depth.toInt().coerceAtMost(4) * 12).dp).fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         // What stands out does so by its edge: a fill of the state's colour would cover the page.
-        color = colors.surface,
+        color = colors.surfaceContainerLow,
         contentColor = colors.onSurface,
-        border = BorderStroke(if (prominent) 1.5.dp else 1.dp, if (prominent) palette.content else colors.outlineVariant),
+        border = when {
+            prominent -> BorderStroke(1.5.dp, palette.content)
+            card.standing == RollupStanding.FAILED -> BorderStroke(1.dp, palette.content.copy(alpha = 0.6f))
+            else -> BorderStroke(1.dp, colors.outlineVariant)
+        },
     ) {
-        Column(Modifier.padding(start = 12.dp, top = 6.dp, end = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(start = TsumugiSpacing.lg, top = TsumugiSpacing.sm, end = TsumugiSpacing.xs, bottom = TsumugiSpacing.lg), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     card.title,
-                    Modifier.weight(1f).heightIn(min = 40.dp).let {
+                    Modifier.weight(1f).heightIn(min = TsumugiSpacing.compactRow).let {
                         if (target == null) it else it.clickable(
                             role = Role.Button,
                             onClickLabel = if (target is CatchUpDestination.Ended) "Show what the session did" else "Open the session",
                         ) { onOpen(target) }
-                    }.padding(vertical = 8.dp),
+                    }.padding(vertical = TsumugiSpacing.md),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (card.expandable) Box(
-                    Modifier.size(48.dp).clickable(
+                    Modifier.size(TsumugiSpacing.touchTarget).clickable(
                         role = Role.Button,
                         onClickLabel = if (item.unfolded) "Fold" else "Unfold",
                         onClick = onToggle,
@@ -199,9 +202,9 @@ internal fun RollupCardView(
                 }
             }
             Row(
-                Modifier.padding(end = 8.dp),
+                Modifier.padding(end = TsumugiSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
             ) {
                 Box(Modifier.weight(1f)) {
                     StatusBadge(
@@ -218,14 +221,11 @@ internal fun RollupCardView(
                 }
             }
             card.percent?.let {
-                LinearProgressIndicator(
-                    progress = { (it / 100.0).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-                    color = palette.content,
-                    trackColor = colors.surfaceContainerHigh,
-                )
+                TimelineBar(it.toFloat() / 100f, palette.content, modifier = Modifier.padding(end = TsumugiSpacing.md))
             }
-            card.current?.let { CurrentStep(it) }
+            if (showCurrentStep(item.unfolded, card.steps.isNotEmpty())) {
+                card.current?.let { CurrentStep(it, colors.surfaceContainerLow) }
+            }
             val facts = listOfNotNull(
                 if (card.task) "Task" else "Session",
                 card.code,
@@ -234,13 +234,13 @@ internal fun RollupCardView(
             )
             Text(
                 facts.joinToString(" · "),
-                Modifier.padding(end = 8.dp),
+                Modifier.padding(end = TsumugiSpacing.md),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
             if (item.unfolded && card.steps.isNotEmpty()) {
-                Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TimelineSteps(card.steps)
+                Column(Modifier.padding(end = TsumugiSpacing.md), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
+                    TimelineSteps(card.steps, colors.surfaceContainerLow)
                 }
             }
         }
