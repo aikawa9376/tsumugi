@@ -797,6 +797,39 @@ mod tests {
     }
 
     #[test]
+    fn queued_edit_blocks_at_its_position_and_persists_with_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one","two","three"]);
+        let id = q.ids("a")[1];
+        q.waiting.get_mut("a").unwrap().prompts[1].images.push("x.png".into());
+        q.hold("a",id,1).unwrap();
+        assert!(q.hold("a",id,2).is_err());
+        assert!(q.withdraw("a",id).is_err());
+        assert_eq!(texts(q.take_batch("a").unwrap()),["one"]);
+        assert!(q.take_head("a").unwrap().is_empty());
+        assert!(q.edit("a",id,2,"wrong".into()).is_err());
+        q.edit("a",id,1,"new".into()).unwrap();
+        let mut loaded = Queues::open(dir.path());
+        let batch = loaded.take_batch("a").unwrap();
+        assert_eq!(batch[0].images,[PathBuf::from("x.png")]);
+        assert_eq!(texts(batch),["new","three"]);
+        assert!(loaded.hold("a",id,1).unwrap_err().contains("already sent"));
+    }
+
+    #[test]
+    fn queued_edit_disconnect_and_empty_save_unblock_delivery() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one","two","three"]);
+        let ids = q.ids("a");
+        q.hold("a",ids[0],1).unwrap();
+        q.hold("a",ids[1],2).unwrap();
+        q.disconnect(1);
+        assert_eq!(texts(q.take_batch("a").unwrap()),["one"]);
+        q.edit("a",ids[1],2,String::new()).unwrap();
+        assert_eq!(texts(q.take_batch("a").unwrap()),["three"]);
+    }
+
+    #[test]
     fn taking_one_queued_prompt_survives_reload_and_excludes_delivery() {
         let dir = tempfile::tempdir().unwrap();
         let mut q = queues(dir.path(), &["one", "two", "three"]);
