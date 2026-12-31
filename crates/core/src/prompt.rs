@@ -284,6 +284,8 @@ pub(crate) fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             number,
         } => github_write::written(state, environment, repository, listing, number),
         Msg::PromptRetained => send::retained(state),
+        Msg::TakeQueued(tab, item, edit) => queue::take(state, tab, item, edit),
+        Msg::AppendQueued(tab, text, images) => vec![Effect::AppendQueued(tab, text, images)],
         Msg::SendQueuedNow(tab) => queue::send_now(state, tab),
         Msg::QueuedNowAnswered { tab, failed } => queue::answered(state, tab, failed),
         Msg::ComposeLapsed(asked) => send::lapsed(state, asked),

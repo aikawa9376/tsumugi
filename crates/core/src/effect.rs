@@ -556,6 +556,8 @@ pub enum Effect {
     KeepImageFiles(Vec<PathBuf>),
     /// Run `action`, which `key` ran, where the keys are now.
     PerformKey(Action, Key),
+    TakeQueued(Tab, u64, bool),
+    AppendQueued(Tab, String, Vec<PathBuf>),
     SideChat(Tab, Option<u64>),
     /// Ask the host of `tab` to send what waits for its session now, and
     /// tell the update with [`crate::msg::Msg::QueuedNowAnswered`].

@@ -155,6 +155,27 @@ impl Part for Stage {
                     out.push(Msg::ShellClosed { environment, id });
                 }
             }
+            Effect::AppendQueued(tab, text, images) => state.editors.append_queued(&tab, &text, images),
+            Effect::TakeQueued(tab, item, edit) => {
+                let tsumugi_core::content::Tab::Session(env, session) = tab.clone() else { return None; };
+                let finish = move |answer| {
+                    let mut messages = vec![Msg::QueuedNowAnswered { tab: tab.clone(), failed: None }];
+                    match answer {
+                        Answer::QueuedTaken { text, images } => {
+                            if edit {
+                                messages.push(Msg::AppendQueued(tab, text, images));
+                            }
+                        }
+                        other => messages.push(Msg::Notice(tsumugi_window_shared::link::refusal(other))),
+                    }
+                    messages
+                };
+                if state.connected_in(&env) {
+                    state.ask_in(&env, Ask::TakeQueued { session, item }, finish);
+                } else {
+                    out.extend(finish(Answer::Failed { text: "Host unavailable".into() }));
+                }
+            }
             Effect::SideChat(tab, item) => state.editors.side(state, tab, item, out),
             Effect::SendQueuedNow {
                 tab,

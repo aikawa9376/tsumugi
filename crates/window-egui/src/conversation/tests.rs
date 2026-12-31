@@ -641,6 +641,7 @@ fn a_press_beside_the_field_has_the_prompt_take_what_is_typed() {
 fn a_queue_is_counted_until_it_is_opened() {
     let queue = tsumugi_core::prompt::queue::QueueCard {
         queued: (0..30).map(|n| format!("message {n}\nand more")).collect(),
+        take_ids: vec![],
         side_chats: vec![],
         send_now: true,
         note: "Taken in later.".into(),

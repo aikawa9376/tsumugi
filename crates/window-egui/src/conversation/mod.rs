@@ -292,6 +292,17 @@ impl Editors {
             field.append(text.lines().map(Into::into).collect());
         }
     }
+    pub fn append_queued(&self, tab: &Tab, text: &str, images: Vec<std::path::PathBuf>) {
+        let mut editor = self.editor(Some(tab));
+        editor.attach(images);
+        if !text.is_empty() {
+            let suffix = tsumugi_core::prompt::queue::edit_suffix(&editor.text, text);
+            editor.text.push_str(&suffix);
+            if let Some(field) = &editor.field {
+                field.append(suffix.strip_prefix('\n').unwrap_or(&suffix).split('\n').map(Into::into).collect());
+            }
+        }
+    }
     pub fn empty(&self, tab: &Tab) -> bool {
         self.tabs
             .borrow()
