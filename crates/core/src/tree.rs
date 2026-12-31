@@ -152,6 +152,13 @@ pub enum Key {
 }
 
 impl TreeView {
+    pub fn full_folds(&self) -> &Folds {
+        if self.active_only() {
+            &self.other_folds
+        } else {
+            &self.folds
+        }
+    }
     /// The tree of `environment` narrowed to what the filter holds, empty for
     /// an environment the rows hold nothing of.
     pub fn narrowed(&self, environment: &EnvironmentId) -> &Tree {

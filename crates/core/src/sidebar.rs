@@ -14,7 +14,7 @@ pub enum Panel {
     Agents,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Identity {
     Session(String),
     Parent(String),
