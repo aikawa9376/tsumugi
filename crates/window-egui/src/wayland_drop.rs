@@ -411,3 +411,37 @@ mod tests {
         assert_eq!(paths(b"file:///tmp/a+b"), [PathBuf::from("/tmp/a+b")]);
     }
 }
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+
+    #[test]
+    fn drop_uses_surface_coordinates_and_clears_hover() {
+        let ctx = egui::Context::default();
+        let (tx, changes) = mpsc::channel();
+        let mut receiver = Receiver {
+            _listener: smithay_clipboard::listen_for_files(42, |_| {}),
+            changes,
+            hover: None,
+        };
+        tx.send(Drag::Over { x: 20., y: 30. }).unwrap();
+        let mut raw = egui::RawInput::default();
+        receiver.input(&ctx, &mut raw);
+        assert_eq!(raw.hovered_files.len(), 1);
+        tx.send(Drag::Left).unwrap();
+        tx.send(Drag::Dropped {
+            x: 80.,
+            y: 120.,
+            uris: b"file:///tmp/a".to_vec(),
+        })
+        .unwrap();
+        let mut raw = egui::RawInput::default();
+        receiver.input(&ctx, &mut raw);
+        assert!(raw.hovered_files.is_empty());
+        assert_eq!(raw.dropped_files[0].path(), Path::new("/tmp/a"));
+        assert!(
+            matches!(raw.events.last(), Some(egui::Event::PointerMoved(p)) if *p == egui::pos2(80., 120.))
+        );
+    }
+}
