@@ -158,7 +158,16 @@ fn start_group(ui: &Ui) {
         area: ui.available_rect_before_wrap(),
     };
     let id = ui.unique_id();
-    ui.ctx().data_mut(|data| data.insert_temp(id, group));
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(id, group);
+        data.insert_temp(open_group(), group);
+    });
+}
+
+/// Where the card being drawn is kept for its rows, which may be drawn in a
+/// `Ui` of their own.
+fn open_group() -> egui::Id {
+    egui::Id::unique("open-settings-group")
 }
 
 fn finish_group(ui: &Ui, theme: &Theme) -> bool {
@@ -166,6 +175,9 @@ fn finish_group(ui: &Ui, theme: &Theme) -> bool {
     let Some(group) = ui.ctx().data_mut(|data| {
         let group = data.get_temp::<Group>(id);
         data.remove::<Group>(id);
+        if group.is_some() {
+            data.remove::<Group>(open_group());
+        }
         group
     }) else {
         return false;
@@ -184,6 +196,14 @@ pub fn settings_groups(ui: &mut Ui, theme: &Theme, rows: impl FnOnce(&mut Ui)) {
     start_group(ui);
     rows(ui);
     finish_group(ui, theme);
+}
+
+/// Ends the card of settings drawn so far; what follows is on one of its own.
+pub fn next_card(ui: &mut Ui, theme: &Theme) {
+    if finish_group(ui, theme) {
+        ui.add_space(space::LG);
+        start_group(ui);
+    }
 }
 
 /// The heading of what follows in a sheet or page.
@@ -219,7 +239,7 @@ pub fn row<R>(
     says: &str,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let group = ui.ctx().data(|data| data.get_temp::<Group>(ui.unique_id()));
+    let group = ui.ctx().data(|data| data.get_temp::<Group>(open_group()));
     if let Some(group) = group
         && ui.min_rect().bottom() > group.area.top()
     {

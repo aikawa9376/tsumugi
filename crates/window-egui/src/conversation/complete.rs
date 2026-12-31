@@ -113,17 +113,14 @@ impl Menu {
             .show(ui.ctx(), |ui| {
                 popup(theme).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.;
-                    for (i, word) in self.words.iter().enumerate() {
-                        if suggestion(
-                            ui,
-                            theme,
-                            word,
-                            self.titles.get(i).map_or("", String::as_str),
-                            i == self.at,
-                        ) {
-                            self.at = i;
-                            pick = true;
-                        }
+                    let title = |i| self.titles.get(i).map_or("", String::as_str);
+                    let words = self.words.iter().enumerate();
+                    let rows: Vec<_> = words
+                        .map(|(i, word)| (word.as_str(), title(i), i == self.at))
+                        .collect();
+                    if let Some(i) = suggestions(ui, theme, &rows) {
+                        self.at = i;
+                        pick = true;
                     }
                 });
             });
@@ -164,40 +161,54 @@ pub(super) fn option(ui: &mut Ui, theme: &crate::theme::Theme, name: &str, on: b
     r.clicked()
 }
 
-pub(super) fn suggestion(
+/// Each word with what it is, in two columns, and whether it is the one
+/// chosen: which was clicked.
+pub(super) fn suggestions(
     ui: &mut Ui,
     theme: &crate::theme::Theme,
-    word: &str,
-    detail: &str,
-    on: bool,
-) -> bool {
+    rows: &[(&str, &str, bool)],
+) -> Option<usize> {
+    const DETAIL: f32 = 420.;
     let ink = theme.var("--text");
     let quiet = theme.var("--text-3");
-    let name = ui
-        .painter()
-        .layout_no_wrap(word.to_owned(), egui::FontId::monospace(13.), ink);
-    let note =
-        ui.painter()
-            .layout_no_wrap(detail.to_owned(), egui::FontId::proportional(12.), quiet);
-    let width = (name.size().x + note.size().x + 34.).max(ui.min_rect().width());
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(width, 30.), egui::Sense::click());
-    crate::a11y::toggle(&r, on, word);
-    if on || r.hovered() {
-        ui.painter().rect_filled(rect, 0, theme.var("--select"));
+    let drawn: Vec<_> = rows
+        .iter()
+        .map(|(word, detail, _)| {
+            let painter = ui.painter();
+            let word = (*word).to_owned();
+            let name = painter.layout_no_wrap(word, egui::FontId::monospace(13.), ink);
+            let mut note = egui::text::LayoutJob::simple_singleline(
+                (*detail).to_owned(),
+                egui::FontId::proportional(12.),
+                quiet,
+            );
+            note.wrap = egui::text::TextWrapping::truncate_at_width(DETAIL);
+            (name, painter.layout_job(note))
+        })
+        .collect();
+    let widest = |sizes: &mut dyn Iterator<Item = f32>| sizes.fold(0., f32::max);
+    let names = widest(&mut drawn.iter().map(|(name, _)| name.size().x));
+    let notes = widest(&mut drawn.iter().map(|(_, note)| note.size().x));
+    let gap = if notes > 0. { 12. } else { 0. };
+    let mut clicked = None;
+    for (i, ((name, note), (word, _, on))) in drawn.into_iter().zip(rows).enumerate() {
+        let size = egui::vec2(names + gap + notes + 24., 30.);
+        let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
+        crate::a11y::toggle(&r, *on, word);
+        if *on || r.hovered() {
+            ui.painter().rect_filled(rect, 0, theme.var("--select"));
+        }
+        if *on {
+            ui.painter()
+                .rect_filled(rect.with_max_x(rect.left() + 2.), 0, theme.accent);
+        }
+        let at = |x: f32, high: f32| rect.left_center() + egui::vec2(12. + x, -high / 2.);
+        let (name_at, note_at) = (at(0., name.size().y), at(names + gap, note.size().y));
+        ui.painter().galley(name_at, name, ink);
+        ui.painter().galley(note_at, note, quiet);
+        if r.clicked() {
+            clicked = Some(i);
+        }
     }
-    if on {
-        ui.painter()
-            .rect_filled(rect.with_max_x(rect.left() + 2.), 0, theme.accent);
-    }
-    ui.painter().galley(
-        rect.left_center() + egui::vec2(12., -name.size().y / 2.),
-        name,
-        ink,
-    );
-    ui.painter().galley(
-        rect.right_center() - egui::vec2(12. + note.size().x, note.size().y / 2.),
-        note,
-        quiet,
-    );
-    r.clicked()
+    clicked
 }

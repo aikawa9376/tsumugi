@@ -265,15 +265,14 @@ impl Field {
                 .show(ui.ctx(), |ui| {
                     super::complete::popup(draw.theme).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.;
-                        for (i, item) in popup.items.iter().enumerate().skip(first).take(8) {
-                            super::complete::suggestion(
-                                ui,
-                                draw.theme,
-                                &item.word,
-                                &item.menu,
-                                popup.selected == Some(i),
-                            );
-                        }
+                        let items = popup.items.iter().enumerate().skip(first).take(8);
+                        let rows: Vec<_> = items
+                            .map(|(i, item)| {
+                                let on = popup.selected == Some(i);
+                                (item.word.as_str(), item.menu.as_str(), on)
+                            })
+                            .collect();
+                        super::complete::suggestions(ui, draw.theme, &rows);
                     });
                 });
         }

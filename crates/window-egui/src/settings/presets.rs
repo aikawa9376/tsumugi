@@ -1,11 +1,8 @@
 //! Named session launches.
 use super::widgets::Cx;
-use crate::forms::parts::section;
+use crate::forms::parts::{Weight, button, next_card, row, section};
 use eframe::egui::Ui;
-use tsumugi_core::{
-    icons::Icon,
-    settings::{AgentPreset, Settings, WorkerTierFallback},
-};
+use tsumugi_core::settings::{AgentPreset, Settings, WorkerTierFallback};
 use tsumugi_model::{
     Agent, ProfileModels,
     profile::{AgentProfile, ProfileId},
@@ -24,12 +21,16 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     let default = now.profile_of(now.default_agent()).id.clone();
 
     section(ui, theme, "Agent presets");
-    if cx.icon_button(ui, Icon::Plus, "Add preset", true) {
+    let says = "Named ways to start a session, chosen in a draft and by agents.";
+    if row(ui, theme, "New preset", says, |ui| {
+        button(ui, theme, Weight::Plain, "Add preset", true)
+    }) {
         cx.changes.push(Box::new(add_preset));
     }
     for (i, p) in now.presets.iter().enumerate() {
+        next_card(ui, theme);
         ui.push_id(i, |ui| {
-            if let Some(to) = cx.order(ui, &p.name, "preset", i, now.presets.len()) {
+            if let Some(to) = cx.order(ui, &p.name, &p.description, i, now.presets.len()) {
                 cx.changes
                     .push(Box::new(move |s| reorder(&mut s.presets, i, to)));
             }
@@ -74,7 +75,7 @@ fn preset_rows(
     cx.text(
         ui,
         "Name",
-        "Unique across projects",
+        "What a session is started by.",
         name,
         1,
         "review",
@@ -91,7 +92,7 @@ fn preset_rows(
     cx.text(
         ui,
         "Description",
-        "Shown in pickers",
+        "Shown where a preset is chosen.",
         &current.description,
         1,
         "",
@@ -104,7 +105,7 @@ fn preset_rows(
     cx.text(
         ui,
         "Skill",
-        "Suggested at launch",
+        "A skill the session is told to use.",
         current.skill.as_deref().unwrap_or_default(),
         1,
         "",
@@ -117,7 +118,7 @@ fn preset_rows(
     cx.text(
         ui,
         "Role prompt",
-        "Before the first message",
+        "Told to the session before the first message.",
         &current.prompt,
         3,
         "",
@@ -130,7 +131,7 @@ fn preset_rows(
     let tasks = "Leave empty for the default profile.";
     cx.choice(
         ui,
-        &format!("{name} profile"),
+        "Profile",
         tasks,
         current
             .profile
@@ -149,7 +150,7 @@ fn preset_rows(
     let (listed, profile) = (catalog.to_vec(), effective.clone());
     cx.model(
         ui,
-        &format!("{name} model"),
+        "Model",
         "",
         "Default",
         &current.model,
@@ -167,7 +168,7 @@ fn preset_rows(
     if !efforts.is_empty() {
         cx.choice(
             ui,
-            &format!("{name} effort"),
+            "Effort",
             "",
             current.effort.clone(),
             efforts,
@@ -183,7 +184,7 @@ fn preset_rows(
         let id = &fallback.profile;
         let offered = profiles.iter().find(|p| p.id == *id);
         let named = offered.map_or_else(|| id.to_string(), tsumugi_core::profiles::offered_as);
-        let says = format!("{name} fallback {}", index + 1);
+        let says = format!("Fallback {}", index + 1);
         ui.push_id(index, |ui| {
             if let Some(to) = cx.order(ui, &named, &says, index, count) {
                 cx.changes.push(Box::new(move |s| {
@@ -230,7 +231,7 @@ fn preset_rows(
     add.retain(|(id, _)| !current.fallbacks.iter().any(|f| f.profile.as_str() == id));
     cx.choice(
         ui,
-        &format!("Add {name} fallback"),
+        "Add a fallback",
         "Tried before the usage guard's profiles.",
         String::new(),
         add,
