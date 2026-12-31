@@ -141,10 +141,11 @@ end)
 
 describe("issue references", function()
   it("matches numbers and titles without completing Markdown headings or other triggers", function()
-    local from = { issues = { c("#12", "Fix input"), c("#23", "Old", "search") } }
+    local from = { issues = { c("#12", "Fix input"), c("#23", "Old") } }
     eq(nil, offer.at("# ", from))
+    eq(nil, offer.at("##", from))
     eq(nil, offer.at("a#12", from))
-    eq({ "#12 " }, words(offer.at("#", from)))
+    eq({ "#12 ", "#23 " }, words(offer.at("#", from)))
     eq({ "#23 " }, words(offer.at("#23", from)))
     local offered = offer.at("see #INP", from)
     eq(5, offered.start)

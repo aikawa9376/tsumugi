@@ -207,6 +207,9 @@ fn completion_keeps_the_words_before_a_mention() {
     );
     assert_eq!(super::complete::token("/review"), Some(("", "/review")));
     assert_eq!(super::complete::token("email@host"), None);
+    assert_eq!(super::complete::token("see #12"), Some(("see ", "#12")));
+    assert_eq!(super::complete::token("# "), None);
+    assert_eq!(super::complete::token("##"), None);
 }
 
 #[test]

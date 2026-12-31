@@ -66,7 +66,7 @@ describe("the language server", function()
   it("asks to be asked after an at sign, a slash or a dollar, by bytes", function()
     local _, request = client()
     local caps = request("initialize", {}).result.capabilities
-    eq({ "@", "/", "$" }, caps.completionProvider.triggerCharacters)
+    eq({ "@", "/", "$", "#" }, caps.completionProvider.triggerCharacters)
     eq("utf-8", caps.positionEncoding)
   end)
 

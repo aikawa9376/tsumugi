@@ -940,3 +940,15 @@ fn history_replays_every_step_in_order_when_the_host_answers() {
         })
     );
 }
+
+#[test]
+fn inline_issues_are_offered_once_per_change() {
+    let shown = Scenario::new().event(listing().with(|work| {
+        work.tree.local_issues = vec![tsumugi_model::LocalIssue {
+            number: 12, title: "Title".into(),
+            ..crate::testing::open_issue("id", "/r/a")
+        }];
+    })).send(Msg::ShowSession(here(), "a".into())).send(Msg::PromptRuns(true));
+    assert!(shown.last_effects().iter().any(|e| matches!(e, Effect::PromptIssues(rows) if rows == &[("#12".to_string(), "Title".to_string())])));
+    assert!(!shown.send(Msg::ConsoleTyped).last_effects().iter().any(|e| matches!(e, Effect::PromptIssues(_))));
+}
