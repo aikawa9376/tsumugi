@@ -420,7 +420,7 @@ takes them in. **Send now** sends every one of them at once; it cannot send
 one alone, and is not offered for an agent that cannot be interrupted. A work
 machine too old to do it says so.
 
-The panel also offers **Edit** and **Cancel** for individual messages
+The panel also offers in-place editing and cancellation for individual messages
 when the work machine [keeps the queue and supports removal](queued-messages.md).
 While a bot works, you can start a separate chat with the same bot from
 the input field’s **+** menu or with one message from the work machine’s
