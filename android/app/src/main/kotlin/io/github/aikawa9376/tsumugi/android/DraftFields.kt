@@ -96,7 +96,7 @@ internal class ComposerInput(val field: TextFieldState, canSend: (String) -> Boo
 internal fun TextFieldState.insertIssue(issue: IssueEntry) {
     edit {
         val start = selection.min
-        val before = if (start == 0) null else this[start - 1]
+        val before = if (start == 0) null else charAt(start - 1)
         val space = before != null && !before.isWhitespace() && before !in "([{<「『（【〈《“‘\"'、。・：/"
         val word = if (issue.number == 0uL) issue.title else "#${issue.number}"
         val added = if (space) " $word " else "$word "
