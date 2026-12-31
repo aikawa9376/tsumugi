@@ -32,6 +32,8 @@ internal fun testSession(
     agentKey = agentKey,
     state = state,
     workingSinceMs = null,
+    canAutoNudge = false,
+    autoNudge = null,
     wait = wait,
     prompt = prompt,
     lastUser = null,

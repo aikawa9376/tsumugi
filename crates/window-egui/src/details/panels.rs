@@ -405,6 +405,7 @@ pub(super) fn session_head(
             rows::fact_with_note(ui, draw, f.label, &f.value, f.note.as_deref());
         }
     }
+    super::auto_nudge::show(ui, draw, &shown.environment, s);
     if let Some(w) = work.as_deref()
         && let Some(bot) = tsumugi_model::bot::running_as(&w.tree.projects, &w.tree.local_issues, s)
     {

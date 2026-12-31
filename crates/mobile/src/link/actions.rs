@@ -241,6 +241,36 @@ pub async fn send_permission(
     }
 }
 
+pub(crate) async fn set_auto_nudge(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: Ask,
+    still_current: impl FnOnce() -> bool,
+) -> Result<(), String> {
+    let applied = async {
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        if work.version < tsumugi_protocol::AUTO_NUDGE
+            || !hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE)
+        {
+            return Err(not_sent("Update the work host to use Auto-nudge"));
+        }
+        check_current(still_current)?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied.map(settled).unwrap_or_else(|outcome| outcome) {
+        Outcome::Sent => Ok(()),
+        Outcome::Refused { why } | Outcome::NotSent { why } => Err(why),
+        Outcome::Unknown { .. } => Err("The work host did not confirm Auto-nudge".into()),
+    }
+}
+
 pub(crate) async fn dismiss_reply_wait(
     remote: &Remote,
     identity: &RemoteInfo,

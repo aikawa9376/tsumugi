@@ -54,7 +54,7 @@ use actions::keep_image;
 use actions::{answer, history_reply, history_request, permission_answer, submit};
 pub(crate) use actions::{
     change_bot, change_project, check_files, direct_ask, dismiss_reply_wait, keep_files,
-    prompt_history, read_pull_feedback, send_pull_feedback,
+    prompt_history, read_pull_feedback, send_pull_feedback, set_auto_nudge,
 };
 pub use actions::{
     open_bot, phone_login, picture, send_answer, send_permission, send_prompt, send_queued_now,

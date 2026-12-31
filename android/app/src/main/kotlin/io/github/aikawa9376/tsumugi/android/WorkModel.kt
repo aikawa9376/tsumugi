@@ -1919,6 +1919,21 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         files = files.map { PromptFile(it.name, it.bytes) },
     )
 
+    fun setAutoNudge(session: String, enabled: Boolean, onFailure: (String) -> Unit) {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) {
+            onFailure("The work machine is disconnected")
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.setSessionAutoNudge(watch, generation, session, enabled, 10u, 3u) }
+            }
+            result.onFailure { onFailure(it.message ?: "Could not change Auto-nudge") }
+        }
+    }
+
     fun dismissReplyWait(session: String, onFailure: (String) -> Unit) {
         val watch = watching
         val generation = state.value.generation

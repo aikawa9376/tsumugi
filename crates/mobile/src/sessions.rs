@@ -264,6 +264,8 @@ pub enum Prompt {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SessionEntry {
+    pub can_auto_nudge: bool,
+    pub auto_nudge: Option<SessionAutoNudge>,
     pub working_since_ms: Option<u64>,
     pub session: String,
     pub name: String,
@@ -360,6 +362,12 @@ fn work_start(session: &Session) -> Option<u64> {
 #[uniffi::export]
 pub fn elapsed_work(since_ms: u64, now_ms: u64) -> String {
     tsumugi_model::work_elapsed(since_ms, now_ms)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionAutoNudge {
+    pub consecutive_nudges: u32,
+    pub max_nudges: u32,
 }
 
 impl SessionEntry {
@@ -480,6 +488,11 @@ pub(crate) fn sessions_with_questions(
                 agent: session.agent.label().into(),
                 agent_key: session.agent.key().into(),
                 working_since_ms: work_start(session),
+                can_auto_nudge: false,
+                auto_nudge: session.auto_nudge.map(|a| SessionAutoNudge {
+                    consecutive_nudges: a.consecutive_nudges,
+                    max_nudges: a.max_nudges,
+                }),
                 state: status_word(&session.state, session.rest).into(),
                 wait,
                 prompt: prompt(
@@ -589,6 +602,8 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 agent: agent.map_or("", Agent::label).into(),
                 agent_key: agent.map_or("", Agent::key).into(),
                 working_since_ms: None,
+                can_auto_nudge: false,
+                auto_nudge: None,
                 state: status_word(&entry.state, entry.rest).into(),
                 wait,
                 prompt: prompt(
@@ -1409,6 +1424,24 @@ mod tests {
         assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
         assert_eq!(bots[1].role, None);
         assert_eq!(bots[2].role, None);
+    }
+
+    #[test]
+    fn auto_nudge_count_and_limit_follow_the_session() {
+        let mut s = session("task").build();
+        s.auto_nudge = Some(tsumugi_model::AutoNudge {
+            consecutive_nudges: 1,
+            max_nudges: 3,
+        });
+        let work = snapshot().listed(listed().sessions([s])).build();
+        let entries = sessions(&work);
+        assert_eq!(
+            entries[0].auto_nudge,
+            Some(SessionAutoNudge {
+                consecutive_nudges: 1,
+                max_nudges: 3
+            })
+        );
     }
 
     #[test]
