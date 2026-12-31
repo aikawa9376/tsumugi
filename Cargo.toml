@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["third_party/felis-render-wgpu"]
+exclude = ["third_party/felis-render-wgpu", "third_party/smithay-clipboard"]
 default-members = ["crates/tsumugi"]
 
 [workspace.package]
@@ -90,3 +90,6 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+[patch.crates-io]
+smithay-clipboard = { path = "third_party/smithay-clipboard" }
