@@ -1,5 +1,6 @@
 use crate::tokens::{height, radius, space};
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
+use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, CornerRadius, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use std::{path::PathBuf, sync::mpsc};
 use tsumugi_core::{
@@ -57,6 +58,28 @@ pub(super) fn edited(tab: Tab, text: String, answer: Answer) -> Vec<Msg> {
     }
 }
 
+/// Where in `whole` the character `short` of its one-line form stands, whose
+/// runs of white space are single spaces.
+pub(super) fn unshortened(whole: &str, short: usize) -> usize {
+    let mut seen = 0;
+    let mut gap = false;
+    for (at, c) in whole.chars().enumerate() {
+        if c.is_whitespace() {
+            gap = seen > 0;
+            if gap && seen == short {
+                return at;
+            }
+            continue;
+        }
+        seen += usize::from(std::mem::take(&mut gap));
+        if seen >= short {
+            return at;
+        }
+        seen += 1;
+    }
+    whole.trim_end().chars().count()
+}
+
 enum Action {
     Submit,
     Reply(String, u64),
@@ -76,6 +99,7 @@ pub struct Editor {
     /// The core asked for what is written, to send it.
     pub sending: bool,
     pub start_writing: bool,
+    pub pending_keys: Vec<tsumugi_core::effect::Effect>,
     pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
@@ -417,7 +441,13 @@ impl Editor {
                 for effect in &self.completion {
                     field.effect(effect);
                 }
+                for key in self.pending_keys.drain(..) {
+                    field.effect(&key);
+                }
             }
+        }
+        if self.plain {
+            self.pending_keys.clear();
         }
         if self.start_writing
             && let Some(field) = &self.field
@@ -743,6 +773,18 @@ impl Editor {
                                         ui.ctx().data_mut(|d| {
                                             d.insert_temp(egui::Id::unique("queue field"), field)
                                         });
+                                        let pressed =
+                                            r.interact_pointer_pos().unwrap_or(r.rect.min);
+                                        let galley = ui.painter().layout_no_wrap(
+                                            short.clone(),
+                                            egui::FontId::proportional(12.),
+                                            theme.var("--text"),
+                                        );
+                                        let at = galley.cursor_from_pos(pressed - r.rect.min);
+                                        let at = CCursor::new(unshortened(line, at.index));
+                                        let mut caret = egui::text_edit::TextEditState::default();
+                                        caret.cursor.set_char_range(Some(CCursorRange::one(at)));
+                                        caret.store(ui.ctx(), field);
                                         ui.ctx().memory_mut(|m| m.request_focus(field));
                                         self.queued_edit = Some(QueuedEdit {
                                             field,

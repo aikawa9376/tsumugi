@@ -650,3 +650,28 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
         out.push(Msg::ConfirmAnswer(false));
     }
 }
+
+pub fn folds(view: &ViewState) -> serde_json::Result<String> {
+    let agents: Vec<_> = view
+        .sidebar
+        .collapsed
+        .iter()
+        .map(|key| (key.environment.to_string(), &key.identity))
+        .collect();
+    serde_json::to_string(&(view.tree.full_folds().choices(), agents))
+}
+
+pub fn restore_folds(view: &mut ViewState, saved: &str) {
+    use tsumugi_core::sidebar::{Identity, NodeKey};
+    let Ok((tree, agents)) = serde_json::from_str::<(_, Vec<(String, Identity)>)>(saved) else {
+        return;
+    };
+    view.tree.folds.restore_choices(tree);
+    view.sidebar.collapsed = agents
+        .into_iter()
+        .map(|(env, identity)| NodeKey {
+            environment: EnvironmentId::new(env),
+            identity,
+        })
+        .collect();
+}

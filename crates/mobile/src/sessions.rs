@@ -898,11 +898,28 @@ pub struct TimelineCards {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CurrentStep {
+    pub status: String,
+    pub title: String,
+    pub percent: u8,
+}
+
+impl From<tsumugi_model::timeline::display::CurrentStep> for CurrentStep {
+    fn from(step: tsumugi_model::timeline::display::CurrentStep) -> Self {
+        Self {
+            status: step.status.word().into(),
+            title: step.title,
+            percent: step.percent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TimelineTree {
     pub top: TimelineTask,
     pub steps: Vec<TimelineTask>,
     pub progress_label: String,
-    pub current: Option<String>,
+    pub current: Option<CurrentStep>,
     pub open: bool,
 }
 
@@ -934,7 +951,7 @@ fn timeline_cards(timeline: &Timeline) -> TimelineCards {
             steps: steps(timeline, &card.steps),
             open: card.open(),
             progress_label: card.progress.label(),
-            current: card.progress.current,
+            current: card.progress.current.map(Into::into),
         }
     };
     TimelineCards {

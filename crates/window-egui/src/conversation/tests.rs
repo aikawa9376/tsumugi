@@ -787,3 +787,22 @@ fn refused_queued_edit_preserves_the_latest_text_in_the_draft() {
     );
     assert!(super::prompt::edited(tab, "new".into(), tsumugi_protocol::Answer::Done).is_empty());
 }
+
+#[test]
+fn the_first_insert_key_waits_for_the_field_and_is_cancelled_on_leave() {
+    let editors = super::Editors::default();
+    let view = tsumugi_core::state::ViewState::default();
+    let key = tsumugi_core::effect::Effect::PromptKey(tsumugi_model::Key::new("i"));
+    assert!(editors.effect(&view, &key));
+    assert_eq!(editors.editor(None).pending_keys, [key]);
+    editors.stop(None);
+    assert!(editors.editor(None).pending_keys.is_empty());
+}
+
+#[test]
+fn a_press_on_a_shortened_line_finds_the_same_letter_in_the_whole_message() {
+    let whole = "  直す\n\nthe  line";
+    for (short, at) in [(0, 2), (1, 3), (2, 4), (3, 6), (7, 11), (11, 15), (99, 15)] {
+        assert_eq!(super::prompt::unshortened(whole, short), at, "{short}");
+    }
+}

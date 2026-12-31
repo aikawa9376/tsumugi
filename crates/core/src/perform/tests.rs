@@ -161,9 +161,7 @@ fn the_prompt_s_actions_do_nothing_where_no_prompt_is_shown() {
 
 #[test]
 fn writing_moves_to_the_prompt_and_starts_neovim_writing_unless_it_already_inserts() {
-    let run = showing(Area::Console)
-        .send(Msg::PromptRuns(true))
-        .send(perform(Action::PromptWrite, Some("i"), with_pane()));
+    let run = showing(Area::Console).send(perform(Action::PromptWrite, Some("i"), with_pane()));
     assert_eq!(run.state().content.focus, Area::Prompt);
     assert!(
         run.last_effects()
@@ -184,7 +182,7 @@ fn writing_moves_to_the_prompt_and_starts_neovim_writing_unless_it_already_inser
 }
 
 #[test]
-fn stepping_through_the_prompts_sent_asks_the_host_and_starts_writing() {
+fn stepping_through_the_prompts_sent_asks_the_host_without_changing_mode() {
     let run = showing(Area::Console)
         .send(Msg::PromptRuns(true))
         .send(perform(Action::HistoryPrev, Some("Up"), with_pane()));
@@ -200,12 +198,12 @@ fn stepping_through_the_prompts_sent_asks_the_host_and_starts_writing() {
             ..
         }
     )));
-    assert_eq!(effects.last(), Some(&Effect::StartWriting));
+    assert!(!effects.contains(&Effect::StartWriting));
     // Asked from the prompt's Neovim, with no key of the window's.
     let run = showing(Area::Prompt)
         .send(Msg::PromptRuns(true))
         .send(perform(Action::HistoryPrev, None, with_pane()));
-    assert_eq!(run.last_effects().last(), Some(&Effect::StartWriting));
+    assert!(!run.last_effects().contains(&Effect::StartWriting));
 }
 
 #[test]
@@ -228,15 +226,18 @@ fn tab_in_the_prompt_is_handed_to_the_window_with_what_decides_where_it_goes() {
 }
 
 #[test]
-fn closing_a_shell_s_row_selects_the_row_above_and_ends_the_shell() {
+fn closing_a_shell_keeps_its_row_selected_until_it_leaves() {
     // Ending a session on a shell's row ends that shell, not the session shown.
     for action in [Action::TerminalStop, Action::SessionStop] {
         let run = showing(Area::Sidebar).send(Msg::TreeSelect(Some(Item::Terminal(here(), 7))));
-        let above = nav::row_above(run.state().tree.rows(), &Item::Terminal(here(), 7));
         let run = run.send(perform(action.clone(), None, Probe::default()));
         assert!(run.state().overlays.confirm.is_some());
         let run = run.send(Msg::ConfirmAnswer(true));
-        assert_eq!(run.state().tree.selected, above, "{action:?}");
+        assert_eq!(
+            run.state().tree.selected,
+            Some(Item::Terminal(here(), 7)),
+            "{action:?}"
+        );
         assert_eq!(run.state().overlays.confirm, None, "{action:?}");
         assert_eq!(
             run.last_effects().last(),

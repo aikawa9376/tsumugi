@@ -4,7 +4,7 @@ use tokio::sync::mpsc;
 
 use super::*;
 
-async fn start() -> (Embedded, mpsc::UnboundedReceiver<Event>) {
+async fn normal() -> (Embedded, mpsc::UnboundedReceiver<Event>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let e = Embedded::spawn(&crate::program(), &["--clean"], 30, 4, move |ev| {
         let _ = tx.send(ev);
@@ -12,6 +12,13 @@ async fn start() -> (Embedded, mpsc::UnboundedReceiver<Event>) {
     .await
     .expect("nvim on PATH");
     attached(&e).await;
+    (e, rx)
+}
+
+async fn start() -> (Embedded, mpsc::UnboundedReceiver<Event>) {
+    let (e, mut rx) = normal().await;
+    e.input("i").await.unwrap();
+    until(&mut rx, || e.state().mode().starts_with("insert")).await;
     (e, rx)
 }
 
@@ -279,6 +286,7 @@ async fn writing_starts_after_the_text_whatever_the_user_mapped_its_keys_to() {
             "#,
     )
     .await;
+    e.input("i").await.unwrap();
     e.input("one<CR>two<Esc>k0").await.unwrap();
     until(&mut rx, || e.state().mode() == "normal").await;
     e.start_writing().await.unwrap();
@@ -319,9 +327,10 @@ async fn typed_text_is_drawn_and_can_be_taken() {
 }
 
 #[tokio::test]
-async fn the_prompt_starts_in_insert_mode_without_a_status_line() {
-    let (e, mut rx) = start().await;
-    wait(&mut rx, |_| e.state().mode().starts_with("insert")).await;
+async fn the_prompt_starts_in_normal_mode_without_a_status_line() {
+    let (e, mut rx) = normal().await;
+    until(&mut rx, || e.state().mode() == "normal").await;
+    assert!(e.settles("mode()", Value::from("n")).await);
     let s = e.state().screen();
     assert_eq!(s.rows, 4);
     assert!(s.text().iter().all(|l| l.is_empty()), "{:?}", s.text());
@@ -537,6 +546,7 @@ async fn taking_the_text_puts_the_cursor_back_at_the_start() {
     )
     .await
     .expect("nvim on PATH");
+    e.input("i").await.unwrap();
     e.type_text("Hello").await.unwrap();
     wait(&mut rx, |_| {
         e.state().screen().cursor.is_some_and(|c| c.col == 5)
@@ -905,6 +915,7 @@ async fn a_configuration_can_give_the_prompt_s_keys_to_something_else() {
             "#,
     )
     .await;
+    e.input("i").await.unwrap();
     e.input("<C-p>").await.unwrap();
     assert!(e.settles("get(g:, 'mine', 0)", Value::from(1)).await);
     e.input("<C-s>").await.unwrap();
@@ -921,6 +932,7 @@ async fn a_configuration_can_leave_completing_to_a_plugin_of_its_own() {
     e.set_candidates(&[Candidate::new("auth/web", "session")])
         .await
         .unwrap();
+    e.input("i").await.unwrap();
     e.input("@au").await.unwrap();
     wait(&mut rx, |_| e.state().screen().text()[0] == "@au").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1192,4 +1204,33 @@ async fn nothing_is_taken_without_a_visual_selection() {
     e.type_text("hello").await.unwrap();
     assert_eq!(e.selection(false).await.unwrap(), None);
     assert_eq!(e.take_text().await.unwrap(), "hello");
+}
+
+#[tokio::test]
+async fn history_replacement_is_one_undo_and_lands_on_the_last_character() {
+    let (e, mut rx) = normal().await;
+    e.replace_text("original").await.unwrap();
+    e.replace_text("one\n日本").await.unwrap();
+    assert_eq!(e.cursor().await.unwrap(), (2, 3));
+    e.input("u").await.unwrap();
+    until(&mut rx, || e.state().screen().text()[0] == "original").await;
+    assert_eq!(e.text().await.unwrap(), "original");
+}
+
+#[tokio::test]
+async fn history_replacement_keeps_insert_at_the_end() {
+    let (e, mut rx) = start().await;
+    e.replace_text("日本").await.unwrap();
+    e.input("!").await.unwrap();
+    until(&mut rx, || e.state().screen().text()[0] == "日本!").await;
+}
+
+#[tokio::test]
+async fn clicking_a_visible_cell_uses_the_scrolled_view() {
+    let (e, mut rx) = normal().await;
+    e.replace_text("1\n2\n3\n4\n5\n六abc").await.unwrap();
+    until(&mut rx, || e.state().screen().text()[3] == "六abc").await;
+    e.click(2, 3).await.unwrap();
+    assert!(e.settles("col('.')", Value::from(4)).await);
+    assert_eq!(e.cursor().await.unwrap(), (6, 3));
 }

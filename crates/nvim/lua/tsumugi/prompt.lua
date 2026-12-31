@@ -43,6 +43,25 @@ function M.empty(b)
   end
 end
 
+function M.replace(lines)
+  local b = buffer()
+  if vim.api.nvim_get_current_buf() ~= b then
+    vim.api.nvim_win_set_buf(0, b)
+  end
+  return M.edit(function()
+    if vim.fn.pumvisible() == 1 then
+      vim.fn.complete(1, {})
+    end
+    vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
+    local last = lines[#lines] or ""
+    local col = #last
+    if col > 0 and vim.fn.mode():sub(1, 1) ~= "i" then
+      col = vim.fn.byteidx(last, vim.fn.strchars(last, 1) - 1)
+    end
+    vim.api.nvim_win_set_cursor(0, { math.max(1, #lines), col })
+  end)
+end
+
 function M.consume(text)
   local b = buffer()
   if table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), "\n") ~= text then
@@ -207,7 +226,6 @@ local function apply(chan)
     { callback = view }
   )
   report()
-  vim.cmd("startinsert")
 end
 
 --- Set the prompt up for the window on `chan`, once startup has finished.

@@ -8,6 +8,14 @@ import org.junit.Test
 
 class QueuedMessagesTest {
     @Test
+    fun a_tap_on_a_shortened_line_finds_the_same_letter_in_the_whole_message() {
+        val whole = "  直す\n\nthe  line"
+        for ((short, at) in listOf(0 to 2, 1 to 3, 2 to 4, 3 to 6, 7 to 11, 11 to 15, 99 to 15)) {
+            assertEquals(at, unshortened(whole, short))
+        }
+    }
+
+    @Test
     fun leaving_a_queued_row_twice_saves_only_the_last_text_once() {
         val editor = QueueEditor()
         val saved = mutableListOf<String>()

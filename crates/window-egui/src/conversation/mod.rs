@@ -256,10 +256,43 @@ impl crate::pane_router::Pane for Pane {
 }
 #[derive(Default)]
 pub struct Editors {
+    last_key: Option<std::time::Instant>,
+    focused: Option<(Option<WindowId>, Option<Tab>)>,
     tabs: std::cell::RefCell<HashMap<Tab, prompt::Editor>>,
     next: std::cell::RefCell<prompt::Editor>,
 }
 impl Editors {
+    pub(crate) fn key_pressed(&mut self, view: &mut ViewState) {
+        let now = std::time::Instant::now();
+        if let Some(last) = self.last_key.replace(now) {
+            view.console.expire_escape(now.duration_since(last));
+        }
+    }
+
+    pub(crate) fn focus_changed(&mut self, view: &mut ViewState) {
+        let content = &view.content;
+        let focused = (content.focus == content::Area::Prompt && !view.floating.focused)
+            .then(|| (content.windows.focused_window(), content.active()));
+        if self.focused.as_ref().map(|(id, tab)| (*id, tab.as_ref())) == focused {
+            return;
+        }
+        if let Some((_, tab)) = self.focused.take() {
+            self.stop(tab.as_ref());
+            view.prompt.mode = ("normal", "NORMAL");
+        }
+        self.focused = focused.map(|(id, tab)| (id, tab.cloned()));
+    }
+
+    fn stop(&self, tab: Option<&Tab>) {
+        if let Some(mut editor) = self.existing(tab) {
+            editor.pending_keys.clear();
+            editor.start_writing = false;
+            if let Some(field) = &editor.field {
+                field.stop_writing();
+            }
+        }
+    }
+
     fn editor(&self, tab: Option<&Tab>) -> std::cell::RefMut<'_, prompt::Editor> {
         match tab {
             None => self.next.borrow_mut(),
@@ -376,6 +409,14 @@ impl Editors {
             self.start(view.content.active());
             return true;
         }
+        if matches!(effect, Effect::PromptKey(_)) {
+            let mut editor = self.editor(view.content.active());
+            if let Some(field) = &editor.field {
+                return field.effect(effect);
+            }
+            editor.pending_keys.push(effect.clone());
+            return true;
+        }
         let Some(mut editor) = self.existing(view.content.active()) else {
             return false;
         };
@@ -425,9 +466,7 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
     let state = &client.view;
     let env = state.hosts.environment_of(tab);
     for (target, back, sent) in client.recalls.take() {
-        if let Some(mut editor) = client.editors.existing(Some(&target)) {
-            editor.recall(back, sent)
-        }
+        client.editors.editor(Some(&target)).recall(back, sent);
     }
     let mut editor = client.editors.editor(tab);
     let settings = state.hosts.settings(env, &state.config.settings);
