@@ -407,6 +407,9 @@ impl Editor {
                 }
             }
         }
+        if self.plain {
+            self.pending_keys.clear();
+        }
         if self.start_writing
             && let Some(field) = &self.field
         {
