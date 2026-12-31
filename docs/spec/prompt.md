@@ -167,7 +167,9 @@ takes the keys, as it does for text, so Ctrl+Enter sends it.
 Image files dragged onto the focused window's console or prompt are attached
 as pasted images are, a copy of each in the order dropped, wherever a
 pasted image would be; other files dropped there are attached as files
-([attaching](#attaching-screenshots-files-and-links)). Attachments
+([attaching](#attaching-screenshots-files-and-links)). They are taken also
+while the sidebar or the details have the keys, and the prompt takes the keys
+then. Attachments
 show previews and can be selected and removed with the mouse or keyboard.
 While images are attached, the text area fits its actual screen lines, up to
 the configured maximum, without reserving the minimum text rows. Attachments

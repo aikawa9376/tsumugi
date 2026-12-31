@@ -842,6 +842,15 @@ fn image_files_dropped_for_a_session_are_kept_for_its_prompt_as_a_pasted_image_i
         "{:?}",
         run.last_effects()
     );
+    for area in [Area::Sidebar, Area::Details] {
+        let run = window().send_all([Msg::Focus(area), dropped(&["/a.png"])]);
+        assert_eq!(run.state().content.focus, Area::Prompt, "{area:?}");
+        assert!(
+            run.last_effects()
+                .ends_with(&[Effect::KeepImageFiles(vec!["/a.png".into()])]),
+            "{area:?}"
+        );
+    }
     for (why, run) in [
         (
             "passing every key",
