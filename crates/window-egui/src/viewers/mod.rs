@@ -1199,6 +1199,14 @@ impl pane_router::Pane for Pane {
                                 .color(draw.theme.var("--text-2")),
                         );
                     }
+                    if cfg!(target_os = "linux") && page.preview_failed {
+                        ui.label(
+                            RichText::new("This video's format cannot play here")
+                                .size(12.)
+                                .color(draw.theme.var("--text-3")),
+                        );
+                        ui.add_space(4.);
+                    }
                     if let Tab::Viewer(env, path) = tab {
                         let open_r =
                             parts::compact(ui, draw.theme, "Open in external player", true);
