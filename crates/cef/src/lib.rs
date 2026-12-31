@@ -105,7 +105,7 @@ pub enum Ask {
         page: PageId,
         scale: i32,
     },
-    /// Draw a page `size` device pixels large. `parent` is zero on Wayland.
+    /// Draw a page `size` device pixels large. Zero `parent` requests pixels.
     Open {
         page: PageId,
         parent: u64,

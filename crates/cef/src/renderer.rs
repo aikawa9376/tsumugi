@@ -8,6 +8,7 @@ use cef::*;
 
 /// The scripts of a page, given to the process with the page.
 pub const SCRIPTS: &str = "scripts";
+pub const WINDOWLESS: &str = "windowless";
 /// To the window: what a script posted.
 pub const MESSAGE: &str = "message";
 pub const PASTE: &str = "paste";
@@ -28,6 +29,7 @@ const PREPARE: &str = "(post => {
 
 thread_local! {
     static PASTES: RefCell<HashMap<String,V8Value>> = RefCell::default();
+    static OFFSCREEN: RefCell<std::collections::HashSet<i32>> = RefCell::default();
     /// The scripts of each page of this process that has some.
     static PAGES: RefCell<HashMap<i32, Vec<String>>> = RefCell::default();
     /// The `JSON.stringify` of the document in each main frame, by the frame:
@@ -141,6 +143,11 @@ wrap_render_process_handler! {
             browser: Option<&mut Browser>,
             extra_info: Option<&mut DictionaryValue>,
         ) {
+            if let (Some(browser), Some(info)) = (browser.as_ref(), extra_info.as_ref())
+                && info.bool(Some(&CefString::from(WINDOWLESS))) != 0
+            {
+                OFFSCREEN.with_borrow_mut(|ids| ids.insert(browser.identifier()));
+            }
             let scripts = extra_info.and_then(|info| info.list(Some(&CefString::from(SCRIPTS))));
             if let (Some(browser), Some(scripts)) = (browser, scripts) {
                 let scripts = (0..scripts.size())
@@ -152,6 +159,7 @@ wrap_render_process_handler! {
 
         fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
+                OFFSCREEN.with_borrow_mut(|ids| ids.remove(&browser.identifier()));
                 PAGES.with_borrow_mut(|pages| pages.remove(&browser.identifier()));
             }
         }
@@ -165,7 +173,8 @@ wrap_render_process_handler! {
             let (Some(browser), Some(frame), Some(context)) = (browser, frame, context) else {
                 return;
             };
-            if crate::wayland()
+            let windowless = OFFSCREEN.with_borrow(|ids| ids.contains(&browser.identifier()));
+            if windowless
                 && let Some(install) = eval(context, include_str!("paste.js"))
                 && let Some(reply) = v8_value_create_function(
                     Some(&CefString::from(PASTE)),
@@ -177,7 +186,7 @@ wrap_render_process_handler! {
             }
             // Subframes and OAuth popups can copy, but they must not gain
             // the main document's IPC or the window's other scripts.
-            if crate::wayland()
+            if windowless
                 && let Some(install) = eval(context, include_str!("clipboard.js"))
                 && let Some(copy) = v8_value_create_function(
                     Some(&CefString::from(COPY)),
