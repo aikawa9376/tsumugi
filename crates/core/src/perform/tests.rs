@@ -161,9 +161,7 @@ fn the_prompt_s_actions_do_nothing_where_no_prompt_is_shown() {
 
 #[test]
 fn writing_moves_to_the_prompt_and_starts_neovim_writing_unless_it_already_inserts() {
-    let run = showing(Area::Console)
-        .send(Msg::PromptRuns(true))
-        .send(perform(Action::PromptWrite, Some("i"), with_pane()));
+    let run = showing(Area::Console).send(perform(Action::PromptWrite, Some("i"), with_pane()));
     assert_eq!(run.state().content.focus, Area::Prompt);
     assert!(
         run.last_effects()
@@ -184,7 +182,7 @@ fn writing_moves_to_the_prompt_and_starts_neovim_writing_unless_it_already_inser
 }
 
 #[test]
-fn stepping_through_the_prompts_sent_asks_the_host_and_starts_writing() {
+fn stepping_through_the_prompts_sent_asks_the_host_without_changing_mode() {
     let run = showing(Area::Console)
         .send(Msg::PromptRuns(true))
         .send(perform(Action::HistoryPrev, Some("Up"), with_pane()));
@@ -200,12 +198,12 @@ fn stepping_through_the_prompts_sent_asks_the_host_and_starts_writing() {
             ..
         }
     )));
-    assert_eq!(effects.last(), Some(&Effect::StartWriting));
+    assert!(!effects.contains(&Effect::StartWriting));
     // Asked from the prompt's Neovim, with no key of the window's.
     let run = showing(Area::Prompt)
         .send(Msg::PromptRuns(true))
         .send(perform(Action::HistoryPrev, None, with_pane()));
-    assert_eq!(run.last_effects().last(), Some(&Effect::StartWriting));
+    assert!(!run.last_effects().contains(&Effect::StartWriting));
 }
 
 #[test]
