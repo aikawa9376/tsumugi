@@ -125,7 +125,7 @@ mod tests {
         .await
         .unwrap();
         editor.set_commands(&commands(&list)).await.unwrap();
-        editor.input("/mo").await.unwrap();
+        editor.input("i/mo").await.unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
                 if editor
