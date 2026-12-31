@@ -1,5 +1,5 @@
 use crate::{forms::parts, sidebar::Draw};
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{self, RichText, Ui};
 use tsumugi_core::{host::Link, msg::Msg};
 use tsumugi_model::{EnvironmentId, Session};
 use tsumugi_protocol::Ask;
@@ -32,19 +32,24 @@ pub(super) fn show(ui: &mut Ui, draw: &Draw<'_>, environment: &EnvironmentId, s:
         return;
     }
     let mut enabled = s.auto_nudge.is_some();
-    let label = s.auto_nudge.map_or_else(
-        || "Auto-nudge".to_string(),
-        |a| format!("Auto-nudge · {}/{}", a.consecutive_nudges, a.max_nudges),
-    );
-    ui.horizontal(|ui| {
-        ui.set_min_height(crate::tokens::height::FACT);
-        ui.add_space(8.);
-        ui.label(
-            RichText::new(&label)
-                .size(12.)
-                .color(draw.theme.var("--text-3")),
-        );
-        if parts::switch(ui, draw.theme, &label, &mut enabled) {
+    super::rows::fact_row(ui, draw, "Auto-nudge", |ui| {
+        let size = egui::vec2(ui.available_width(), crate::tokens::height::FACT);
+        let row = egui::Layout::left_to_right(egui::Align::Center);
+        if ui
+            .allocate_ui_with_layout(size, row, |ui| {
+                let changed = parts::switch(ui, draw.theme, "Auto-nudge", &mut enabled);
+                if let Some(a) = s.auto_nudge {
+                    ui.add_space(8.);
+                    ui.label(
+                        RichText::new(format!("{}/{}", a.consecutive_nudges, a.max_nudges))
+                            .size(12.)
+                            .color(draw.theme.var("--text-3")),
+                    );
+                }
+                changed
+            })
+            .inner
+        {
             draw.state.ask_in(
                 environment,
                 Ask::SetSessionAutoNudge {

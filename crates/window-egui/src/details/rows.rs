@@ -189,19 +189,7 @@ pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
 /// A value to read with an optional hover tooltip and click-to-copy control.
 pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note: Option<&str>) {
     let theme = draw.theme;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
-        let label = egui::RichText::new(key)
-            .size(12.)
-            .line_height(Some(crate::tokens::height::FACT))
-            .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
-            ui.set_width(KEY);
-            ui.set_min_height(crate::tokens::height::FACT);
-            ui.add(egui::Label::new(label).truncate());
-        });
-        ui.add_space(8.);
+    fact_row(ui, draw, key, |ui| {
         let value_text = egui::RichText::new(value)
             .line_height(Some(crate::tokens::height::FACT))
             .size(13.)
@@ -210,6 +198,25 @@ pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note
         if let Some(note) = note {
             r.on_hover_text(note);
         }
+    });
+}
+
+/// A row of the facts: its name, and what `value` draws in the values' column.
+pub(super) fn fact_row(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: impl FnOnce(&mut Ui)) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space(8.);
+        let label = egui::RichText::new(key)
+            .size(12.)
+            .line_height(Some(crate::tokens::height::FACT))
+            .color(draw.theme.var("--text-3"));
+        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
+            ui.set_width(KEY);
+            ui.set_min_height(crate::tokens::height::FACT);
+            ui.add(egui::Label::new(label).truncate());
+        });
+        ui.add_space(8.);
+        value(ui);
     });
 }
 
@@ -226,19 +233,7 @@ pub fn fact_badge(
 ) -> bool {
     let theme = draw.theme;
     let mut dismissed = false;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
-        let label = egui::RichText::new(key)
-            .size(12.)
-            .line_height(Some(crate::tokens::height::FACT))
-            .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
-            ui.set_width(KEY);
-            ui.set_min_height(crate::tokens::height::FACT);
-            ui.add(egui::Label::new(label).truncate());
-        });
-        ui.add_space(8.);
+    fact_row(ui, draw, key, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
             super::panels::state_badge(ui, theme, value, tone);
