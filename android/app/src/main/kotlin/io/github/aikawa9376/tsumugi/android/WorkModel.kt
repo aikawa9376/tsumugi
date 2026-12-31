@@ -722,6 +722,26 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     internal val endedActions = EndedActions(::readEnded, ::resumeEnded, ::summarizeEnded)
 
     internal val machineSettingsActions = MachineSettingsActions(
+        start = { source, dir, prompt, agent, profile, preset ->
+            val watch = watching
+            if (watch == null || state.value.settingsSource(source.machine) != source) {
+                "The work machine is disconnected"
+            } else {
+                when (val result = withContext(Dispatchers.IO) {
+                    phone.startSession(watch, source.generation, dir, prompt, agent, profile, preset)
+                }) {
+                    is ResumeOutcome.Resumed -> {
+                        if (watching === watch && state.value.settingsSource(source.machine) == source) {
+                            state.update { it.showSession(result.session) }
+                            selectSession()
+                        }
+                        "Session started"
+                    }
+                    is ResumeOutcome.Failed -> result.why
+                    is ResumeOutcome.Unknown -> "The session may have started. ${result.why}"
+                }
+            }
+        },
         refresh = ::refreshMachineSettings,
         edit = ::editMachineSettings,
         save = ::saveMachineSettings,

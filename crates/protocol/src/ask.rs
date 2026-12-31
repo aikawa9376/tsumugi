@@ -1233,6 +1233,8 @@ pub enum GitOp {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request_comments_draft: Option<crate::PullRequestCommentsDraftClaim>,
     pub agent: Agent,
     /// The profile it starts from, which has to start `agent`; `agent`'s

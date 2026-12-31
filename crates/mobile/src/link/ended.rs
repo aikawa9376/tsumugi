@@ -93,12 +93,28 @@ pub(crate) async fn resume(
     code: &str,
     still_current: impl FnOnce() -> bool,
 ) -> ResumeOutcome {
+    let Ok(code) = code.parse() else {
+        return ResumeOutcome::Failed {
+            why: "This is not the code of a session".into(),
+        };
+    };
+    launch(remote, identity, Launch::Resume(code), still_current).await
+}
+
+pub(crate) enum Launch { Resume(SessionCode), New(Box<SessionStart>) }
+pub(crate) async fn launch(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    requested:Launch,
+    still_current: impl FnOnce() -> bool,
+) -> ResumeOutcome {
     let started = async {
-        let code: SessionCode = code
-            .parse()
-            .map_err(|_| not_sent("This is not the code of a session"))?;
         let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
-        let start = resume_start(&mut work, &hello, code).await?;
+        let start = match requested {
+            Launch::Resume(code) => resume_start(&mut work, &hello, code).await?,
+            Launch::New(start) if work.version >= tsumugi_protocol::PRESETS => *start,
+            Launch::New(_) => return Err(not_sent("Update the work host to start a new session")),
+        };
         check_current(still_current)?;
         let request = Request::Ask {
             asked: 1,

@@ -705,6 +705,7 @@ fn a_scratch_send_moves_the_prompt_once_with_the_chosen_options() {
     state.view.config.scratch = "/scratch".into();
     let env = state.view.hosts.environment.clone();
     let options = DraftOptions {
+        preset: None,
         profile: Some("codex".parse().unwrap()),
         model: Some("chosen".into()),
         effort: Some("high".into()),

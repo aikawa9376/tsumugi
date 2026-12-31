@@ -334,6 +334,7 @@ data class MachineSettingsState(
 }
 
 internal class MachineSettingsActions(
+    val start: suspend (SettingsSource, String, String, String, String?, String?) -> String,
     val refresh: (String, Boolean) -> Unit,
     val edit: (String, (MachineSettings) -> MachineSettings) -> Unit,
     val save: (String) -> Unit,

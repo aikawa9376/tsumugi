@@ -941,7 +941,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                     .await
                     .answer(crate::remote::active())
             }
-            _ => run(&args, &cwd, input).await,
+            _ => run(Some(watched), &args, &cwd, input).await,
         }),
         Ask::PhoneLogin(_) => Err("phone login requires a paired connection".into()),
         Ask::LoginStanding { profile, after } => {
@@ -1218,9 +1218,16 @@ pub(crate) async fn type_prompt(
 
 /// The command `tsumugi <args>` run as in `cwd` with `input` on its standard
 /// input: what it wrote, and its exit status.
-async fn run(args: &[String], cwd: &std::path::Path, input: Option<String>) -> Answer {
+async fn run(
+    watched: Option<&Watched>,
+    args: &[String],
+    cwd: &std::path::Path,
+    input: Option<String>,
+) -> Answer {
     let output = match args.split_first() {
-        Some((command, rest)) if command == "session" => crate::start::run(rest, cwd, input).await,
+        Some((command, rest)) if command == "session" => {
+            crate::start::run(watched, rest, cwd, input).await
+        }
         Some((command, rest)) if command == "ports" => crate::ports::run(rest, cwd).await,
         Some((command, rest)) if command == "terminal" => crate::terminals::run(rest, cwd).await,
         _ => crate::command::Output {
@@ -1266,10 +1273,21 @@ async fn start_session(watched: &Watched, mut start: SessionStart) -> Result<Ans
 
 async fn start_session_inner(
     watched: &Watched,
-    start: SessionStart,
+    mut start: SessionStart,
     feedback_draft: bool,
 ) -> Result<Answer, String> {
     let settings = settings::current();
+    if let Some(name) = &start.preset {
+        if start.profile.is_some() || start.model.is_some() || start.resume.is_some() {
+            return Err("Choose a preset or a direct launch".into());
+        }
+        let p = crate::start::resolve_preset(watched, &settings, name, start.effort.take()).await?;
+        start.profile = p.profile.clone();
+        start.agent = crate::programs::starting(&settings, None, start.profile.as_ref())?.agent();
+        start.model = (!p.model.is_empty()).then_some(p.model.clone());
+        start.effort = (!p.effort.is_empty()).then_some(p.effort.clone());
+        start.prompt = p.instructions(&start.prompt);
+    }
     let verb = if start.resume.is_some() && start.fork {
         "fork"
     } else if start.resume.is_some() {
@@ -1739,7 +1757,7 @@ mod tests {
                 stdout,
                 stderr,
                 code,
-            } = run(&args, cwd, None).await
+            } = run(None, &args, cwd, None).await
             else {
                 panic!("{args:?} ran nothing");
             };

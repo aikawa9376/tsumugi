@@ -417,6 +417,7 @@ impl Ui {
             let environment = environment.clone();
             let start = SessionStart {
                 agent: taken.agent,
+                preset: None,
                 profile: Some(profile),
                 name: name.clone(),
                 name_given,

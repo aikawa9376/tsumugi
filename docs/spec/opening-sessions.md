@@ -586,6 +586,7 @@ The same start is available as a command. The instance's work host runs it,
 started when none runs, so it works with the window closed:
 
 ```console
+$ tsumugi session start --preset reviewer -- "Check the pending changes"
 $ tsumugi session start --dir ~/src/api --worktree -- "Find why the login test is flaky"
 find-login-test
 ```

@@ -651,6 +651,7 @@ pub(crate) fn choose_profile(
         tab,
         DraftOptions {
             profile: Some(profile.id.clone()),
+            preset: None,
             ..options
         },
     );

@@ -1140,6 +1140,7 @@ Under **Work machine**, Settings covers the work host's categories:
   [Agent sign-in](#agent-sign-in). Changes apply only to new sessions; running
   sessions keep theirs.
 - **Presets** adds, edits and removes named launches and orders their fallbacks.
+  Start a session there with a saved preset or profile, a work directory and a prompt.
 - **General** edits output language, opener consultation, keeping the machine awake,
   auto-naming sessions, scratch folder, picker directories, details panel
   limits and the [usage guard](resource-limits.md#usage-left), whose fallback

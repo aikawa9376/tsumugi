@@ -35,6 +35,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -155,6 +157,8 @@ internal fun SettingsScreen(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             SettingsRoute.Presets -> PresetsSettingsPage(
+                launchSource = source?.takeIf { !state.hasChanges && editable },
+                actions = settingsActions,
                 machineKey = machine.key,
                 draft = draft,
                 externalRevision = state.externalRevision,
@@ -1362,6 +1366,8 @@ private fun AgentEffortField(
 
 @Composable
 private fun PresetsSettingsPage(
+    launchSource: SettingsSource?,
+    actions: MachineSettingsActions,
     machineKey: String,
     draft: MachineSettings?,
     externalRevision: Long,
@@ -1377,6 +1383,41 @@ private fun PresetsSettingsPage(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            val scope = rememberCoroutineScope()
+            var selected by remember(machineKey) { mutableStateOf<String?>(null) }
+            var dir by remember(machineKey) { mutableStateOf("") }
+            var prompt by remember(machineKey) { mutableStateOf("") }
+            var status by remember(machineKey) { mutableStateOf("") }
+            var busy by remember(machineKey) { mutableStateOf(false) }
+            val choices = current.presets.map { editorChoice("preset/${it.name}", "${it.name} · ${it.description}") } +
+                current.profiles.map { editorChoice("profile/${it.id}", "Profile · ${it.name}") }
+            SettingsCard {
+                SectionHeading("New session")
+                EditorDropdown("Launch with", "Default profile", selected, choices, !busy) { selected = it }
+                OutlinedTextField(value = dir, onValueChange = { dir = it }, label = { Text("Absolute work directory") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("First prompt") },
+                    modifier = Modifier.fillMaxWidth())
+                if (launchSource == null) Text("Save changes and connect before starting.")
+                TextButton(enabled = launchSource != null && !busy && dir.isNotBlank() && prompt.isNotBlank(), onClick = {
+                    val source = launchSource ?: return@TextButton
+                    val preset = selected?.takeIf { it.startsWith("preset/") }?.substringAfter('/')
+                    val id = selected?.takeIf { it.startsWith("profile/") }?.substringAfter('/') ?: current.defaultProfile
+                    val profile = current.profiles.find { it.id == id }
+                    busy = true
+                    scope.launch {
+                        try {
+                            status = actions.start(source, dir.trim(), prompt, profile?.agentKey.orEmpty(),
+                                id.takeIf { preset == null }, preset)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Start session") }
+                if (status.isNotBlank()) Text(status)
+            }
+        }
         item {
             TextButton(enabled = editable, onClick = {
                 onEdit { s ->

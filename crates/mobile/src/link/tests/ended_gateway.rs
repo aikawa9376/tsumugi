@@ -253,3 +253,10 @@ async fn resume_requires_80_even_when_the_host_speaks_81() {
     );
     assert!(work.requests.is_empty());
 }
+
+#[tokio::test]
+async fn new_sessions_carry_the_preset_to_the_host(){
+ let start=Box::new(SessionStart{preset:Some("review".into()),prompt:"Review".into(),cwd:HostPath::local("/r"),..Default::default()});
+ let answer=through_gateway_mutations_at(tsumugi_protocol::PRESETS,vec![(Ask::StartSession(start.clone()),Answer::Failed{text:"missing preset".into()})],|remote,identity|async move{ended::launch(&remote,&identity,ended::Launch::New(start),||true).await}).await;
+ assert_eq!(answer,ResumeOutcome::Failed{why:"missing preset".into()});
+}

@@ -189,6 +189,65 @@ impl Phone {
         outcome
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_session(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        dir: String,
+        prompt: String,
+        agent: String,
+        profile: Option<String>,
+        preset: Option<String>,
+    ) -> ResumeOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return ResumeOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let Ok(profile) = profile.map(|v| v.parse()).transpose() else {
+            return ResumeOutcome::Failed {
+                why: "Invalid profile".into(),
+            };
+        };
+        if !std::path::Path::new(&dir).is_absolute()
+            || prompt.trim().is_empty()
+            || (profile.is_some() && preset.is_some())
+        {
+            return ResumeOutcome::Failed {
+                why: "Choose one launch, an absolute directory and a prompt".into(),
+            };
+        }
+        let start = tsumugi_protocol::SessionStart {
+            agent: tsumugi_model::Agent::parse(&agent).unwrap_or_default(),
+            profile,
+            preset,
+            cwd: tsumugi_protocol::HostPath::local(dir),
+            name: prompt
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(48)
+                .collect(),
+            prompt,
+            cols: 120,
+            rows: 40,
+            ..Default::default()
+        };
+        self.runtime.block_on(link::ended::launch(
+            &route.remote,
+            &route.identity,
+            link::ended::Launch::New(Box::new(start)),
+            || {
+                watch
+                    .live_route(&generation)
+                    .is_some_and(|live| Arc::ptr_eq(&live, &route))
+            },
+        ))
+    }
+
     /// Go on with the conversation of the ended session that keeps `code`.
     pub fn resume_ended_session(
         &self,

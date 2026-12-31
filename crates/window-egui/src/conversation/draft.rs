@@ -94,10 +94,14 @@ pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>,
     let settings = view.hosts.settings(environment, &view.config.settings);
     let current = tsumugi_core::content::profile_of(view, tab);
     let offered = profiles::offered(settings);
+    let options_now = tsumugi_core::content::options_of(&view.content, environment, tab);
     let label = offered
         .iter()
         .find(|p| p.id == current)
         .map_or_else(|| current.to_string(), profiles::offered_as);
+    let label = options_now.preset.clone().unwrap_or(label);
+    let presets = settings.presets.clone();
+    let default = settings.profile.clone();
     let theme = draw.theme;
     egui::Frame::NONE
         .fill(theme.var("--panel"))
@@ -135,12 +139,40 @@ pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>,
                                 &label,
                                 field_width,
                                 |ui| {
+                                    for preset in &presets {
+                                        let text = if preset.description.is_empty() {
+                                            preset.name.clone()
+                                        } else {
+                                            format!("{} · {}", preset.name, preset.description)
+                                        };
+                                        if super::complete::option(
+                                            ui,
+                                            theme,
+                                            &text,
+                                            options_now.preset.as_ref() == Some(&preset.name),
+                                        ) {
+                                            ui.close();
+                                            draw.out.push(Msg::DraftOptions {
+                                                tab: tab.cloned(),
+                                                options: tsumugi_core::content::DraftOptions {
+                                                    preset: Some(preset.name.clone()),
+                                                    profile: Some(
+                                                        preset
+                                                            .profile
+                                                            .clone()
+                                                            .unwrap_or_else(|| default.clone()),
+                                                    ),
+                                                    ..Default::default()
+                                                },
+                                            });
+                                        }
+                                    }
                                     for profile in &offered {
                                         if super::complete::option(
                                             ui,
                                             theme,
                                             &profiles::offered_as(profile),
-                                            profile.id == current,
+                                            options_now.preset.is_none() && profile.id == current,
                                         ) {
                                             ui.close();
                                             draw.out.push(Msg::DraftProfile {
@@ -203,25 +235,27 @@ fn options(
         picked
     };
     {
-        let models = models_of(catalog, profile, Some(agent));
-        let efforts = effort_choices(catalog, profile, agent, &model);
-        let list: Vec<_> = std::iter::once((String::new(), named("")))
-            .chain(models.iter().map(|m| (m.id.clone(), m.name.clone())))
-            .collect();
-        let said = models.iter().find(|m| m.id == model);
-        let said = said.map_or_else(|| named(&model), |m| m.name.clone());
-        if let Some(value) = choose(ui, "Model", said, &list) {
-            next.effort = next
-                .effort
-                .take()
-                .map(|e| kept_effort(catalog, profile, agent, &value, &e))
-                .filter(|e| !e.is_empty());
-            next.model = (!value.is_empty()).then_some(value);
-        }
-        if !efforts.is_empty() {
-            let said = named(chosen.effort.as_deref().unwrap_or_default());
-            if let Some(value) = choose(ui, "Effort", said, &efforts) {
-                next.effort = (!value.is_empty()).then_some(value);
+        if chosen.preset.is_none() {
+            let models = models_of(catalog, profile, Some(agent));
+            let efforts = effort_choices(catalog, profile, agent, &model);
+            let list: Vec<_> = std::iter::once((String::new(), named("")))
+                .chain(models.iter().map(|m| (m.id.clone(), m.name.clone())))
+                .collect();
+            let said = models.iter().find(|m| m.id == model);
+            let said = said.map_or_else(|| named(&model), |m| m.name.clone());
+            if let Some(value) = choose(ui, "Model", said, &list) {
+                next.effort = next
+                    .effort
+                    .take()
+                    .map(|e| kept_effort(catalog, profile, agent, &value, &e))
+                    .filter(|e| !e.is_empty());
+                next.model = (!value.is_empty()).then_some(value);
+            }
+            if !efforts.is_empty() {
+                let said = named(chosen.effort.as_deref().unwrap_or_default());
+                if let Some(value) = choose(ui, "Effort", said, &efforts) {
+                    next.effort = (!value.is_empty()).then_some(value);
+                }
             }
         }
         let reads = [
@@ -260,7 +294,8 @@ pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui
     let environment = environment.clone();
     let ask = Box::new(SessionStart {
         agent: start.taken.agent,
-        profile: Some(start.profile),
+        profile: start.options.preset.is_none().then_some(start.profile),
+        preset: start.options.preset,
         name: start.name.clone(),
         name_given: start.name_given,
         cwd: HostPath::local(worktree),
@@ -335,6 +370,7 @@ fn launch(
         return tell(Err("Not connected to the work host".into()));
     };
     let name = start.name.clone();
+    if start.preset.is_some() && !state.view.hosts.get(environment).is_some_and(|host|matches!(&host.link,tsumugi_core::host::Link::Ready{version} if *version>=tsumugi_protocol::PRESETS)){return tell(Err("Update the work host to use presets".into()));}
     let answer = link.ask(Ask::StartSession(Box::new(start)));
     runtime.spawn(async move {
         let started = match answer.await {
