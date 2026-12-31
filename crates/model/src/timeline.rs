@@ -875,7 +875,11 @@ mod tests {
         assert!(!cards.completed[0].open());
         assert_eq!(cards.active.len(), 1);
         assert_eq!(cards.active[0].progress.label(), "1/2 · 50%");
-        assert_eq!(cards.active[0].progress.current.as_deref(), Some("✕ B"));
+        let step = cards.active[0].progress.current.as_ref().unwrap();
+        assert_eq!(
+            (step.status, step.title.as_str(), step.percent),
+            (Status::Blocked, "B", 0)
+        );
     }
 
     fn close(a: f64, b: f64) -> bool {

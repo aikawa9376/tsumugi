@@ -346,7 +346,11 @@ mod tests {
         assert!(card.expandable);
         assert_eq!(card.steps.len(), 1);
         assert_eq!(card.steps[0].id, "check");
-        assert_eq!(card.current.as_deref(), Some("✕ Check"));
+        let step = card.current.as_ref().unwrap();
+        assert_eq!(
+            (step.status.as_str(), step.title.as_str()),
+            ("blocked", "Check")
+        );
         assert_eq!(card.progress_label.as_deref(), Some("1/2 · 50%"));
     }
 

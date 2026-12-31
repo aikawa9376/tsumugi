@@ -336,7 +336,7 @@ fn timeline_worker_step_opens_its_own_history_even_with_an_identical_local_id() 
     let opened = scenario().event(work(read("a", session))).send_all([
         shown(Some("a"), None),
         Msg::DetailsTab(TIMELINE),
-        Msg::DetailsClick(2),
+        Msg::DetailsClick(6),
     ]);
     let detail = opened_task(&opened.state().details, opened.state().hosts.own_work()).unwrap();
     assert_eq!(detail.tree, "Worker");
@@ -344,18 +344,18 @@ fn timeline_worker_step_opens_its_own_history_even_with_an_identical_local_id() 
 }
 
 #[test]
-fn the_rollup_is_listed_above_the_session_s_own_trees() {
+fn the_rollup_is_listed_after_the_session_s_own_trees() {
     assert_eq!(
         below_rows(&rollup_shown()),
         [
+            "tree goal",
+            "a",
+            "b",
+            "c",
             "summary",
             "RUN",
             "OLD",
             "WAIT +",
-            "tree goal",
-            "a",
-            "b",
-            "c"
         ]
     );
     let plain = scenario()
@@ -366,7 +366,13 @@ fn the_rollup_is_listed_above_the_session_s_own_trees() {
 
 #[test]
 fn enter_on_a_node_opens_its_session_and_a_waiting_task_opens_nothing() {
-    let on_run = rollup_shown().send(Msg::DetailsKey(Key::Down));
+    let on_run = rollup_shown().send_all([
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+    ]);
     let opened = on_run.send(Msg::DetailsKey(Key::Open));
     assert_eq!(
         local(&opened),
@@ -375,14 +381,14 @@ fn enter_on_a_node_opens_its_session_and_a_waiting_task_opens_nothing() {
     assert_eq!(
         below_rows(&opened),
         [
+            "tree goal",
+            "a",
+            "b",
+            "c",
             "summary",
             "RUN",
             "OLD",
             "WAIT +",
-            "tree goal",
-            "a",
-            "b",
-            "c"
         ]
     );
     let on_wait = opened.send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(Key::Down)]);
@@ -405,11 +411,15 @@ fn a_card_whose_session_ended_opens_its_summary_by_its_title_and_by_its_key() {
         shown(Some("a"), None),
         Msg::DetailsTab(TIMELINE),
         Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
     ]);
     let summary = [Effect::ShowEnded(here(), "f9vu".parse().unwrap())];
     let by_key = on_run.send(Msg::DetailsKey(Key::Open));
     assert_eq!(local(&by_key), summary);
-    assert_eq!(local(&by_key.send(Msg::DetailsJump(1))), summary);
+    assert_eq!(local(&by_key.send(Msg::DetailsJump(5))), summary);
 }
 
 #[test]
@@ -418,35 +428,43 @@ fn a_node_with_no_session_folds_and_unfolds_from_its_key() {
         Msg::DetailsKey(Key::Down),
         Msg::DetailsKey(Key::Down),
         Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
         Msg::DetailsKey(Key::Open),
     ]);
     assert_eq!(
         below_rows(&on_wait),
         [
+            "tree goal",
+            "a",
+            "b",
+            "c",
             "summary",
             "RUN",
             "OLD",
             "WAIT",
             "2 more finished",
-            "tree goal",
-            "a",
-            "b",
-            "c"
         ]
     );
     let again = on_wait.send(Msg::DetailsKey(Key::Open));
-    assert_eq!(below_rows(&again)[3], "WAIT +");
+    assert_eq!(below_rows(&again)[7], "WAIT +");
 }
 
 #[test]
 fn the_keys_that_fold_fold_a_node_and_the_node_a_row_is_under_and_unfold_a_folded_one() {
-    let folded = rollup_shown().send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(Key::Fold)]);
-    assert_eq!(
-        below_rows(&folded)[..4],
-        ["summary", "RUN +", "WAIT +", "tree goal"]
-    );
+    let folded = rollup_shown().send_all([
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Down),
+        Msg::DetailsKey(Key::Fold),
+    ]);
+    assert_eq!(below_rows(&folded)[4..7], ["summary", "RUN +", "WAIT +"]);
     let unfolded = folded.send(Msg::DetailsKey(Key::Fold));
-    assert_eq!(below_rows(&unfolded)[..3], ["summary", "RUN", "OLD"]);
+    assert_eq!(below_rows(&unfolded)[4..7], ["summary", "RUN", "OLD"]);
     let from_cut = unfolded.send_all([
         Msg::DetailsKey(Key::Down),
         Msg::DetailsKey(Key::Down),
@@ -455,7 +473,7 @@ fn the_keys_that_fold_fold_a_node_and_the_node_a_row_is_under_and_unfold_a_folde
         Msg::DetailsKey(Key::Fold),
     ]);
     assert_eq!(
-        below_rows(&from_cut)[..4],
+        below_rows(&from_cut)[4..8],
         ["summary", "RUN", "OLD", "WAIT +"]
     );
     assert!(selected_key(&from_cut).unwrap().contains("wait"));
@@ -464,27 +482,27 @@ fn the_keys_that_fold_fold_a_node_and_the_node_a_row_is_under_and_unfold_a_folde
 #[test]
 fn a_click_on_a_card_folds_it_and_a_click_on_its_title_shows_its_session() {
     let on_run = rollup_shown();
-    let folded = on_run.send(Msg::DetailsClick(1));
+    let folded = on_run.send(Msg::DetailsClick(5));
     assert_eq!(local(&folded), []);
-    assert_eq!(below_rows(&folded)[..3], ["summary", "RUN +", "WAIT +"]);
-    let jumped = folded.send(Msg::DetailsJump(1));
+    assert_eq!(below_rows(&folded)[4..7], ["summary", "RUN +", "WAIT +"]);
+    let jumped = folded.send(Msg::DetailsJump(5));
     assert_eq!(
         local(&jumped),
         [Effect::ShowSession(here(), "s-run".into())]
     );
-    let waiting = jumped.send(Msg::DetailsJump(2));
+    let waiting = jumped.send(Msg::DetailsJump(6));
     assert_eq!(local(&waiting), []);
-    let summary = waiting.send(Msg::DetailsClick(0));
-    assert_eq!(below_rows(&summary)[..3], ["summary", "RUN +", "WAIT +"]);
+    let summary = waiting.send(Msg::DetailsClick(4));
+    assert_eq!(below_rows(&summary)[4..7], ["summary", "RUN +", "WAIT +"]);
 }
 
 #[test]
 fn what_a_user_folded_stays_while_another_session_is_shown() {
-    let folded = rollup_shown().send(Msg::DetailsClick(1));
+    let folded = rollup_shown().send(Msg::DetailsClick(5));
     let elsewhere = folded
         .send(shown(Some("b"), None))
         .send(shown(Some("a"), None));
-    assert_eq!(below_rows(&elsewhere)[..3], ["summary", "RUN +", "WAIT +"]);
+    assert_eq!(below_rows(&elsewhere)[4..7], ["summary", "RUN +", "WAIT +"]);
 }
 
 #[test]

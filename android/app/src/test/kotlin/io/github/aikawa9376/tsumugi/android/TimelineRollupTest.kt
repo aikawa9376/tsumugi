@@ -146,8 +146,27 @@ class TimelineRollupTest {
     }
 
     @Test
-    fun a_blocked_or_running_or_awaiting_card_stands_out_and_a_finished_or_waiting_one_does_not() {
+    fun only_blocked_and_awaiting_cards_stand_out() {
         assertTrue(standsOut(RollupStanding.BLOCKED))
+        assertTrue(standsOut(RollupStanding.AWAITING_USER))
+        assertFalse(standsOut(RollupStanding.RUNNING))
+        assertFalse(standsOut(RollupStanding.FAILED))
+        assertTrue(timelineNeedsClock(true, rollup(card("run")), emptyList()))
+    }
+
+    @Test
+    fun current_step_is_hidden_only_when_the_list_is_visible() {
+        assertTrue(showCurrentStep(false, true))
+        assertTrue(showCurrentStep(true, false))
+        assertFalse(showCurrentStep(true, true))
+    }
+
+    @Test
+    fun descendants_keep_their_sections_even_without_a_plan() {
+        assertEquals(listOf("Active", "Below", "Subagents", "Completed"),
+            timelineSections(true, true, true, true).map { it.name })
+        assertEquals(listOf("Below", "Subagents"),
+            timelineSections(false, true, true, false).map { it.name })
         assertFalse(standsOut(RollupStanding.DONE))
         assertFalse(standsOut(RollupStanding.WAITING))
     }
