@@ -54,6 +54,8 @@ pub mod theme;
 #[allow(dead_code)]
 mod tokens;
 mod viewers;
+#[cfg(target_os = "linux")]
+mod wayland_drop;
 mod work;
 mod working_mark;
 
