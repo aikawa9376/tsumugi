@@ -114,6 +114,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -1793,6 +1794,57 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val generation = screen.generation ?: return null
         return withContext(Dispatchers.IO) {
             runCatching { phone.picture(watch, generation, key.path, key.whole) }.getOrNull()
+        }
+    }
+
+    internal fun holdQueued(key: SessionKey, item: ULong): (String) -> Unit {
+        val screen = state.value
+        val watch = watching
+        val generation = screen.generation
+        val agent = screen.sessions.firstOrNull { it.session == key.session }?.agentKey
+        val pending = viewModelScope.async(Dispatchers.IO) {
+            runCatching {
+                check(watch != null && generation != null && agent != null &&
+                    screen.machine == key.machine && screen.session == key.session &&
+                    key !in screen.sideChatsStarting && !screen.queueSends[key].sending &&
+                    item in screen.detail?.editableIds.orEmpty()) { "The message is no longer waiting" }
+                phone.holdQueued(watch, generation, key.session, agent, item)
+            }
+        }
+        return { text ->
+            viewModelScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    pending.await().mapCatching { edit ->
+                        try {
+                            phone.finishQueued(edit, text)
+                        } finally {
+                            edit.close()
+                        }
+                    }
+                }
+                result.onFailure { error ->
+                    if (text.isNotEmpty()) draftFields.update(key) { it.append(key, text) }
+                    state.update { it.copy(problem = error.message ?: "Could not save the queued message") }
+                }
+            }
+            Unit
+        }
+    }
+
+    internal fun cancelQueued(key: SessionKey, item: ULong) {
+        val screen = state.value
+        val watch = watching ?: return
+        val generation = screen.generation ?: return
+        val agent = screen.sessions.firstOrNull { it.session == key.session }?.agentKey ?: return
+        if (screen.machine != key.machine || screen.session != key.session || screen.standing != Standing.Live ||
+            key in screen.sideChatsStarting || screen.queueSends[key].sending || item !in screen.detail?.editableIds.orEmpty()
+        ) return
+        state.update { it.copy(queueSends = it.queueSends.sending(key)) }
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                runCatching { phone.cancelQueued(watch, generation, key.session, agent, item) }.exceptionOrNull()
+            }
+            state.update { it.copy(queueSends = it.queueSends.settled(key, null), problem = error?.message ?: it.problem) }
         }
     }
 

@@ -93,7 +93,7 @@ class ComposerPickerTest {
             )),
             timeline = null,
             rollup = null,
-            queued = listOf("still queued"), queuedIds = listOf(null), offersSideChat = false,
+            queued = listOf("still queued"), editableIds = emptyList(), queuedIds = listOf(null), offersSideChat = false,
             model = null, effort = null,
             consumption = null,
             suggestions = emptyList(),

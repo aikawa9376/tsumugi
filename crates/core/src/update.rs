@@ -707,6 +707,8 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         | Msg::GitHubFixRead { .. }
         | Msg::GitHubWritten { .. }
         | Msg::PromptRetained
+        | Msg::TakeQueued(..)
+        | Msg::AppendQueued(..)
         | Msg::SideChat(..)
         | Msg::SideChatAnswered(_)
         | Msg::SendQueuedNow(_)

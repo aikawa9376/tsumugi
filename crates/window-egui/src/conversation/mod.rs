@@ -100,6 +100,30 @@ pub fn leave(area: content::Area, event: &egui::Event) -> bool {
 pub fn holds(area: content::Area, editing: bool) -> bool {
     editing || area == content::Area::Prompt
 }
+pub fn queue_input(ctx: &egui::Context, events: &mut Vec<egui::Event>) -> bool {
+    let Some(id) = ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("queue field"))) else {
+        return false;
+    };
+    if !ctx.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    events.retain(|event| {
+        if let egui::Event::Key {
+            key: key @ (Key::Escape | Key::Enter),
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+            && !modifiers.shift
+        {
+            ctx.data_mut(|d| d.insert_temp(id.with("finish"), *key == Key::Enter));
+            return false;
+        }
+        true
+    });
+    true
+}
+
 fn focus_key() -> egui::Id {
     egui::Id::unique("conversation editor")
 }
@@ -325,6 +349,23 @@ impl Editors {
             field.append(text.lines().map(Into::into).collect());
         }
     }
+    pub fn append_queued(&self, tab: &Tab, text: &str) {
+        let mut editor = self.editor(Some(tab));
+        if !text.is_empty() {
+            let suffix = tsumugi_core::prompt::queue::edit_suffix(&editor.text, text);
+            editor.text.push_str(&suffix);
+            if let Some(field) = &editor.field {
+                field.append(
+                    suffix
+                        .strip_prefix('\n')
+                        .unwrap_or(&suffix)
+                        .split('\n')
+                        .map(Into::into)
+                        .collect(),
+                );
+            }
+        }
+    }
     pub fn empty(&self, tab: &Tab) -> bool {
         self.tabs
             .borrow()
@@ -482,6 +523,8 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
         let mut ui = bottom.new_child(egui::UiBuilder::new().id_salt("queue").max_rect(room));
         ui.shrink_clip_rect(above);
         editor.queue(&mut ui, draw, tab, queue);
+    } else if let Some(tab) = tab {
+        editor.finish_queue(ui.ctx(), draw.state, tab, true);
     }
     let inside = below
         .shrink2(egui::vec2(space::LG, space::BASE))
@@ -597,6 +640,9 @@ pub fn part() -> Box<dyn crate::part::Part> {
 impl crate::part::Part for Delivery {
     fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         self.keeper.work(ctx, draw.state);
+        for (tab, editor) in draw.state.editors.tabs.borrow_mut().iter_mut() {
+            editor.check_queue_focus(ctx, draw.state, tab);
+        }
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match &effect {

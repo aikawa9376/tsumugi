@@ -1,6 +1,31 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +90,64 @@ class QueueSends(private val bySession: Map<SessionKey, QueueSend> = emptyMap())
 }
 
 internal val LocalStartSideChat = compositionLocalOf<(SessionKey, ULong?, (Result<String>) -> Unit) -> Unit> { { _, _, _ -> } }
+internal val LocalHoldQueued = compositionLocalOf<(SessionKey, ULong) -> (String) -> Unit> { { _, _ -> { _ -> } } }
+internal val LocalCancelQueued = compositionLocalOf<(SessionKey, ULong) -> Unit> { { _, _ -> } }
+
+internal class QueueEditor {
+    var item by mutableStateOf<ULong?>(null)
+    var text by mutableStateOf("")
+    /** Where the message was tapped, for the field's first caret. */
+    var caret = 0
+    var save: ((String) -> Unit)? = null
+    var pane: LayoutCoordinates? = null
+    var field: LayoutCoordinates? = null
+
+    fun open(item: ULong, message: String, caret: Int) {
+        finish()
+        text = message
+        this.caret = caret
+        this.item = item
+    }
+
+    fun finish() {
+        val commit = save
+        save = null
+        item = null
+        field = null
+        commit?.invoke(text)
+    }
+}
+
+/** Where in [whole] the character [short] of its one-line form stands, whose runs of white space are single spaces. */
+internal fun unshortened(whole: String, short: Int): Int {
+    var seen = 0
+    var gap = false
+    whole.forEachIndexed { at, c ->
+        if (c.isWhitespace()) {
+            gap = seen > 0
+            if (gap && seen == short) return at
+        } else {
+            if (gap) seen++
+            gap = false
+            if (seen >= short) return at
+            seen++
+        }
+    }
+    return whole.trimEnd().length
+}
+
+internal fun Modifier.finishQueueOutside(editor: QueueEditor) = onGloballyPositioned { editor.pane = it }
+    .pointerInput(editor) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val pane = editor.pane
+            val field = editor.field
+            if (pane != null && field != null && pane.isAttached && field.isAttached &&
+                !pane.localBoundingBoxOf(field).contains(down.position)
+            ) editor.finish()
+        }
+    }
+
 internal val LocalSendQueuedNow = compositionLocalOf<(SessionKey) -> Unit> { {} }
 
 /**
@@ -76,6 +159,9 @@ internal val LocalSendQueuedNow = compositionLocalOf<(SessionKey) -> Unit> { {} 
 internal fun QueuePanel(
     queued: List<String>,
     queuedIds: List<ULong?>,
+    editableIds: List<ULong?>,
+    selection: SessionKey,
+    editor: QueueEditor,
     words: QueuePanelWords,
     send: QueueSend,
     canSend: Boolean,
@@ -83,6 +169,9 @@ internal fun QueuePanel(
     onSideChat: (ULong) -> Unit,
 ) {
     if (queued.isEmpty()) return
+    val hold = LocalHoldQueued.current
+    val cancel = LocalCancelQueued.current
+    DisposableEffect(editor) { onDispose { editor.finish() } }
     var open by rememberSaveable { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(
@@ -110,18 +199,68 @@ internal fun QueuePanel(
                     }
                 }
             }
+            LaunchedEffect(open, editableIds) {
+                if (!open || editor.item !in editableIds) editor.finish()
+            }
             if (open) {
                 queued.forEachIndexed { index, message ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            queuedLine(message),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = IconIndent),
-                        )
-                        queuedIds.getOrNull(index)?.let { id ->
-                            TextButton(onClick = { onSideChat(id) }, enabled = canSend) { Text("Side chat") }
+                    val item = editableIds.getOrNull(index)
+                    key(item ?: index) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val row = Modifier.weight(1f).padding(start = IconIndent)
+                            if (item != null && editor.item == item) {
+                                val focus = remember { FocusRequester() }
+                                var focused by remember { mutableStateOf(false) }
+                                var value by remember { mutableStateOf(TextFieldValue(editor.text, TextRange(editor.caret))) }
+                                BasicTextField(
+                                    value = value,
+                                    onValueChange = { next ->
+                                        value = next
+                                        if (next.text != editor.text && editor.item == item) {
+                                            if (editor.save == null) editor.save = hold(selection, item)
+                                            editor.text = next.text
+                                        }
+                                    },
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { editor.finish() }),
+                                    modifier = row.focusRequester(focus).onGloballyPositioned { editor.field = it }
+                                        .onFocusChanged {
+                                            if (it.isFocused) focused = true
+                                            else if (focused && editor.item == item) editor.finish()
+                                        },
+                                )
+                                LaunchedEffect(Unit) { focus.requestFocus() }
+                            } else {
+                              val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
+                              Text(
+                                queuedLine(message),
+                                onTextLayout = { laid[0] = it },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (item == null || !canSend) row else row.semantics {
+                                    onClick("Edit") {
+                                        editor.open(item, message, message.length)
+                                        true
+                                    }
+                                }.pointerInput(item, message) {
+                                    detectTapGestures { tap ->
+                                        val at = laid[0]?.getOffsetForPosition(tap) ?: 0
+                                        editor.open(item, message, unshortened(message, at))
+                                    }
+                                },
+                              )
+                            }
+                            if (item != null) {
+                                IconButton(onClick = { cancel(selection, item) }, enabled = canSend) {
+                                    WorkspaceIcon(R.drawable.ic_x, description = "Cancel queued message", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            queuedIds.getOrNull(index)?.let { id ->
+                                TextButton(onClick = { onSideChat(id) }, enabled = canSend) { Text("Side chat") }
+                            }
                         }
                     }
                 }

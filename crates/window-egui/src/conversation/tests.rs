@@ -641,6 +641,7 @@ fn a_press_beside_the_field_has_the_prompt_take_what_is_typed() {
 fn a_queue_is_counted_until_it_is_opened() {
     let queue = tsumugi_core::prompt::queue::QueueCard {
         queued: (0..30).map(|n| format!("message {n}\nand more")).collect(),
+        take_ids: vec![],
         side_chats: vec![],
         send_now: true,
         note: "Taken in later.".into(),
@@ -771,6 +772,23 @@ fn compaction_opens_in_full_without_a_second_expansion() {
 }
 
 #[test]
+fn refused_queued_edit_preserves_the_latest_text_in_the_draft() {
+    use tsumugi_core::{content::Tab, msg::Msg};
+    let tab = Tab::Session(Default::default(), "a".into());
+    let messages = super::prompt::edited(
+        tab.clone(),
+        "new".into(),
+        tsumugi_protocol::Answer::Failed {
+            text: "already sent".into(),
+        },
+    );
+    assert!(
+        matches!(&messages[..],[Msg::Notice(_),Msg::AppendQueued(target,text)] if target==&tab && text=="new")
+    );
+    assert!(super::prompt::edited(tab, "new".into(), tsumugi_protocol::Answer::Done).is_empty());
+}
+
+#[test]
 fn the_first_insert_key_waits_for_the_field_and_is_cancelled_on_leave() {
     let editors = super::Editors::default();
     let view = tsumugi_core::state::ViewState::default();
@@ -779,4 +797,12 @@ fn the_first_insert_key_waits_for_the_field_and_is_cancelled_on_leave() {
     assert_eq!(editors.editor(None).pending_keys, [key]);
     editors.stop(None);
     assert!(editors.editor(None).pending_keys.is_empty());
+}
+
+#[test]
+fn a_press_on_a_shortened_line_finds_the_same_letter_in_the_whole_message() {
+    let whole = "  直す\n\nthe  line";
+    for (short, at) in [(0, 2), (1, 3), (2, 4), (3, 6), (7, 11), (11, 15), (99, 15)] {
+        assert_eq!(super::prompt::unshortened(whole, short), at, "{short}");
+    }
 }
