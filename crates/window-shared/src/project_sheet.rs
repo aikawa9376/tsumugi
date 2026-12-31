@@ -22,3 +22,35 @@ pub fn summary(entry: &ProjectSecret, now: u64) -> String {
         kind_label(entry.kind)
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn variable() -> ProjectSecret {
+        ProjectSecret {
+            name: "ZONE".into(),
+            kind: ProjectSecretKind::Variable,
+            description: String::new(),
+            allowed_commands: vec![vec!["deploy".into()]],
+            updated_ms: 1000,
+            set: true,
+            value: Some("west".into()),
+        }
+    }
+
+    #[test]
+    fn rows_show_a_variables_value_and_a_secrets_update_time() {
+        let mut entry = variable();
+        assert_eq!(
+            summary(&entry, 61000),
+            "Variable · west · 1 allowed command"
+        );
+        entry.kind = ProjectSecretKind::Secret;
+        entry.allowed_commands.clear();
+        assert_eq!(
+            summary(&entry, 61000),
+            "Secret · Set · updated 1 min ago · 0 allowed commands"
+        );
+    }
+}

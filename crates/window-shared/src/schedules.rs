@@ -82,3 +82,59 @@ pub fn target_label(schedule: &Schedule, projects: &[tsumugi_model::project::Pro
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_running_sessions_with_codes_are_destinations() {
+        use tsumugi_model::testing::{session, tree};
+        let listed = tree()
+            .session(session("Supervisor").cwd("/r").code("k7f3"))
+            .session(session("Old").cwd("/r"))
+            .session(
+                session("Stopped")
+                    .cwd("/r")
+                    .code("f9vu")
+                    .rest(tsumugi_model::Rest::Exited),
+            )
+            .build();
+        assert_eq!(
+            destinations(&listed),
+            vec![("k7f3".into(), "Supervisor".into())]
+        );
+    }
+
+    #[test]
+    fn bot_schedules_are_offered_only_where_the_work_host_reads_their_target() {
+        let ready = |version| Link::Ready { version };
+        assert!(addresses_bots(Some(&ready(BOT_SCHEDULE))));
+        assert!(!addresses_bots(Some(&ready(
+            tsumugi_protocol::REVIEW_MOBILE
+        ))));
+        assert!(!addresses_bots(None));
+    }
+
+    #[test]
+    fn deleting_a_schedule_asks_first_and_only_one_row_asks_at_a_time() {
+        let mut rows = Rows::default();
+        rows.ask_delete("s1".into());
+        assert!(!rows.changing, "nothing is sent yet");
+        rows.ask_delete("s2".into());
+        assert_eq!(rows.asking.as_deref(), Some("s2"));
+        rows.keep();
+        assert_eq!(rows.asking, None);
+    }
+
+    #[test]
+    fn a_failed_schedule_change_keeps_the_error_with_its_row() {
+        let mut rows = Rows::default();
+        rows.ask_delete("s1".into());
+        assert!(rows.start());
+        rows.finish("s1".into(), Some("no such schedule".into()));
+        assert!(!rows.changing);
+        assert_eq!(rows.asking, None);
+        assert_eq!(rows.failed, Some(("s1".into(), "no such schedule".into())));
+    }
+}
