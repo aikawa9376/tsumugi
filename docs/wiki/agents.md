@@ -51,7 +51,7 @@ Claude Code、Codex、Pi、OpenCode に加えて、Cursor CLI や Antigravity �
 
 ## プリセット
 
-Settings の **Presets** で、起動のしかたに名前を付けておけます。プロファイル・モデル・エフォートに、使うスキルと役割の指示を添えられます。新しいセッションの下書きの **Agent** で選ぶか、`tsumugi session start --preset <名前>` で使います。エージェントが別のセッションを開くときも、`models` に並ぶ名前から選べます。以前のワーカーのティア（`light` / `standard` / `heavy`）は、同じ名前のプリセットとして引き継がれます。
+Settings の **Presets** で、起動のしかたに名前を付けておけます。プロファイル・モデル・エフォートに、使うスキルと役割の指示を添えられます。新しいセッションの下書きの **Agent setup** で選ぶか、`tsumugi session start --preset <名前>` で使います。エージェントが別のセッションを開くときも、`models` に並ぶ名前から選べます。以前のワーカーのティア（`light` / `standard` / `heavy`）は、同じ名前のプリセットとして引き継がれます。
 
 ## タイムライン
 
