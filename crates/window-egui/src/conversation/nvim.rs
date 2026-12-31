@@ -27,6 +27,7 @@ enum Command {
     Key(String),
     Press(String),
     Text(String, bool),
+    Insert(String),
     Resize(u16, u16),
     /// Another text in place of what is written, as a recalled prompt.
     Replace(String),
@@ -163,6 +164,7 @@ impl Field {
                 Some(keys) => Command::Key(keys),
                 None => return true,
             },
+            Effect::InsertIssue(tsumugi_core::attach::Input::Prompt, word) => Command::Insert(word.clone()),
             Effect::PromptText { text, pasted } => Command::Text(text.clone(), *pasted),
             Effect::PromptOffer(offers) => Command::Candidates(offered(offers)),
             Effect::PromptCommands(list) => Command::Commands(offered_commands(list)),
@@ -412,6 +414,10 @@ async fn ask(nvim: &Embedded, command: Command) {
     let _ = match command {
         Command::Press(keys) => nvim.press(&keys).await,
         Command::Key(keys) => nvim.input(&keys).await,
+        Command::Insert(word) => match nvim.before_paste().await {
+            Ok(before) => nvim.paste(&tsumugi_core::attach::issue_text(before, &word)).await,
+            Err(error) => Err(error),
+        },
         Command::Text(text, true) => nvim.paste(&text).await,
         Command::Text(text, false) => nvim.type_text(&text).await,
         Command::Resize(cols, rows) => nvim.resize(cols, rows).await,

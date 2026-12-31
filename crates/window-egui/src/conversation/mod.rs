@@ -256,12 +256,18 @@ impl crate::pane_router::Pane for Pane {
 }
 #[derive(Default)]
 pub struct Editors {
+    form_issue: std::cell::RefCell<Option<(tsumugi_core::attach::Input, String)>>,
     last_key: Option<std::time::Instant>,
     focused: Option<(Option<WindowId>, Option<Tab>)>,
     tabs: std::cell::RefCell<HashMap<Tab, prompt::Editor>>,
     next: std::cell::RefCell<prompt::Editor>,
 }
 impl Editors {
+    pub fn form_issue(&self, input: tsumugi_core::attach::Input, field: &egui::Response, text: &mut String) -> bool {
+        let Some((_,word)) = self.form_issue.borrow_mut().take_if(|(target,_)| *target == input) else { return false };
+        insert_issue(&field.ctx,field.id,text,&word);
+        true
+    }
     pub(crate) fn key_pressed(&mut self, view: &mut ViewState) {
         let now = std::time::Instant::now();
         if let Some(last) = self.last_key.replace(now) {
@@ -374,6 +380,14 @@ impl Editors {
     }
     /// Carries out what the core has for the prompt shown.
     pub fn effect(&self, view: &ViewState, effect: &tsumugi_core::effect::Effect) -> bool {
+        if let Effect::InsertIssue(input, word) = effect {
+            if *input == tsumugi_core::attach::Input::Prompt {
+                let mut editor = self.editor(view.content.active());
+                if let Some(field) = &editor.field {return field.effect(effect);}
+                editor.issue = Some(word.clone());
+            } else { self.form_issue.replace(Some((*input,word.clone()))); }
+            return true;
+        }
         if let Effect::PromptShow(tab) = effect {
             if let Some(draft @ Tab::Draft { .. }) = tab
                 && view.prompt.still_taking(None)
@@ -763,4 +777,19 @@ fn github_template_and_acknowledgement_belong_to_their_tab() {
     editors.github_text(&tab, "next comment");
     editors.github_sent(&tab, "earlier comment");
     assert_eq!(editors.tabs.borrow()[&tab].text, "next comment");
+}
+
+fn insert_issue(ctx: &egui::Context, id: egui::Id, text: &mut String, word: &str) {
+    use egui::text::{CCursor, CCursorRange};
+    let mut state = egui::TextEdit::load_state(ctx,id).unwrap_or_default();
+    let end = text.chars().count();
+    let [a,b] = state.cursor.char_range().unwrap_or_else(|| CCursorRange::one(CCursor::new(end))).sorted_cursors();
+    let byte = |n| text.char_indices().nth(n).map_or(text.len(), |(i,_)| i);
+    let range = byte(a.index.0)..byte(b.index.0);
+    let added = tsumugi_core::attach::issue_text(text[..range.start].chars().next_back(), word);
+    text.replace_range(range, &added);
+    let cursor = CCursor::new(a.index.0.min(end) + added.chars().count());
+    state.cursor.set_char_range(Some(CCursorRange::one(cursor)));
+    state.store(ctx,id);
+    ctx.memory_mut(|m| m.request_focus(id));
 }

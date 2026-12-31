@@ -475,6 +475,10 @@ impl Embedded {
         self.input(&text.replace('<', "<lt>")).await
     }
 
+    pub async fn before_paste(&self) -> Result<Option<char>, Error> {
+        Ok(self.exec_string("return require('tsumugi.prompt').before_paste()").await?.chars().next())
+    }
+
     /// Put text into the prompt as text, whatever mode it is in.
     pub async fn paste(&self, text: &str) -> Result<(), Error> {
         let Some(ticket) = self.input.ticket() else {
