@@ -523,30 +523,14 @@ fn settings_written_read_back_the_same() {
             }],
         },
         language: "ja".into(),
-        leader: LeaderSettings {
-            profile: Some("codex-review".parse().unwrap()),
-            model: "opus".into(),
-            max_workers: 3,
-            discretion: DiscretionSettings {
-                push: Discretion::Decide,
-                ..Default::default()
-            },
-        },
-        worker_tiers: WorkerTiers {
-            light: Some(WorkerTier {
-                fallbacks: Vec::new(),
-                profile: None,
-                model: "haiku".into(),
-                effort: "low".into(),
-            }),
-            heavy: Some(WorkerTier {
-                fallbacks: Vec::new(),
-                profile: Some("codex-review".parse().unwrap()),
-                model: String::new(),
-                effort: String::new(),
-            }),
+        leader: Default::default(),
+        worker_tiers: Default::default(),
+        presets: vec![AgentPreset {
+            name: "review".into(),
+            skill: Some("review".into()),
+            prompt: "Review".into(),
             ..Default::default()
-        },
+        }],
         suggestions: SuggestionsSettings {
             enabled: false,
             generator: Some(Suggester {
@@ -1286,7 +1270,7 @@ fn a_setting_the_file_should_not_hold_is_named_with_those_it_may() {
     let error = |text: &str| Settings::parse(text).unwrap_err().to_string();
     assert_eq!(
         error("nonsense = 1\n"),
-        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `finish`, `language`, `leader`, `worker_tiers`, `suggestions`, `voice_input`, `lessons`\n"
+        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `finish`, `language`, `presets`, `suggestions`, `voice_input`, `lessons`\n"
     );
     assert_eq!(
         error("[delegation]\nnonsense = 1\n"),
@@ -1569,10 +1553,7 @@ fn ordered_fallbacks_round_trip_after_the_legacy_profile() {
             .collect::<Vec<_>>(),
         ["work", "other"]
     );
-    assert_eq!(
-        saved.worker_tiers.light.unwrap().fallbacks[0].model,
-        "sonnet"
-    );
+    assert_eq!(saved.presets[0].fallbacks[0].model, "sonnet");
 }
 
 #[test]
@@ -1652,4 +1633,23 @@ fn scopes_an_earlier_version_started_with_and_wrote_out_follow_the_new_ones() {
     let bots =
         written(r#""sessions", "bots", "directories""#, "@") + &scope("Bots", "%", r#""bots""#);
     assert_eq!(read(&bots), PickerScope::defaults());
+}
+
+#[test]
+fn presets_replace_old_tiers_without_losing_other_settings() {
+    let old = Settings::parse("language='ja'\n[leader]\nmax_workers=5\n[leader.discretion]\npush='decide'\n[worker_tiers.light]\nmodel='small'\n[[worker_tiers.light.fallbacks]]\nprofile='work'\n[worker_tiers.standard]\n[worker_tiers.heavy]").unwrap();
+    assert_eq!(
+        old.presets
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["light", "standard", "heavy"]
+    );
+    assert_eq!(old.presets[0].fallbacks[0].profile.as_str(), "work");
+    let text = toml::to_string_pretty(&old).unwrap();
+    assert!(!text.contains("[leader") && !text.contains("worker_tiers"));
+    assert_eq!(Settings::parse(&text).unwrap(), old);
+    assert_eq!(old.language, "ja");
+    assert!(Settings::parse("[[presets]]\nname='x'\n[[presets]]\nname='x'").is_err());
+    assert!(Settings::parse("[[presets]]\nname=' '").is_err());
 }

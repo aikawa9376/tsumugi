@@ -246,6 +246,21 @@ read as the light or the dark theme by its kind, with the appearance kept to
 that kind, so the look stays as it was; it is dropped the next time the file is
 written.
 
+## General and agent presets
+
+General sets the output language for session summaries, AI actions and session
+guidance. Delegation controls whether workers consult their opener first.
+
+Each `[[presets]]` entry gives a disposable session a unique nonempty `name`
+across projects. It has no memory or home chat. Optional fields are a one-line
+`description`, a `profile` id (defaulting to the usual profile), `model` and
+`effort` (defaulting to that profile's choices), a `skill` name and a role
+`prompt`. Ordered `[[presets.fallbacks]]` entries name a replacement `profile`
+and optional `model` and `effort` for the usage guard.
+
+Old worker tiers become presets with their original names. Saving drops
+retired leader settings.
+
 ## MCP servers
 
 The MCP servers page, below Programs among the work machine's pages, keeps the
@@ -604,7 +619,7 @@ the configuration is enough to bring it back, without restarting Tsumugi.
 ## Tests
 
 - a profile's `effort` is read from and written to its `[profiles.claude]`
-  table, and a worker tier's from its `[worker_tiers.<tier>]` table
+  table, and a preset's from its `[[presets]]` entry
 - a repository's finish choice overrides a project default, including
   an explicit merge in a project finishing by pull request
 - a task takes its own project's default when its repository has no override

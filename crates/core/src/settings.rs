@@ -414,9 +414,13 @@ pub struct Settings {
     pub language: String,
     /// Leader mode: the session that supervises the others, how many workers it
     /// keeps at work and how far its discretion goes.
+    #[serde(skip)]
     pub leader: LeaderSettings,
     /// The tiers a leader starts its workers by, each one a profile and a model.
+    #[serde(skip)]
     pub worker_tiers: WorkerTiers,
+    /// Named configurations for new sessions.
+    pub presets: Vec<AgentPreset>,
     /// The prompts suggested to the Android app, and the agent asked for more
     /// than the agent's own.
     pub suggestions: SuggestionsSettings,
@@ -574,6 +578,7 @@ impl Default for Settings {
             language: String::new(),
             leader: LeaderSettings::default(),
             worker_tiers: WorkerTiers::default(),
+            presets: vec![],
             suggestions: SuggestionsSettings::default(),
             voice_input: VoiceInputSettings::default(),
             lessons: LessonsSettings::default(),
@@ -945,8 +950,51 @@ impl Settings {
 
     /// The settings `file` holds, its profiles checked.
     fn from_file(file: earlier::File) -> Result<Self, toml::de::Error> {
-        let (profiles, rest) = file.split().map_err(serde::de::Error::custom)?;
-        let settings = Settings::deserialize(rest)?;
+        let (profiles, mut rest) = file.split().map_err(serde::de::Error::custom)?;
+        rest.remove("leader");
+        let tiers: WorkerTiers = rest
+            .remove("worker_tiers")
+            .map(|v| v.try_into())
+            .transpose()?
+            .unwrap_or_default();
+        let mut settings = Settings::deserialize(rest)?;
+        for tier in Tier::ALL {
+            if let Ok(old) = tiers.resolve(tier) {
+                settings.presets.push(AgentPreset {
+                    name: tier.name().into(),
+                    profile: old.profile.clone(),
+                    model: old.model.clone(),
+                    effort: old.effort.clone(),
+                    fallbacks: old.fallbacks.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+        let mut names = std::collections::HashSet::new();
+        for preset in &mut settings.presets {
+            preset.name = preset.name.trim().to_owned();
+            preset.model = preset.model.trim().to_owned();
+            if preset.name.is_empty()
+                || !names.insert(preset.name.clone())
+                || preset.description.contains(['\r', '\n'])
+            {
+                return Err(serde::de::Error::custom(
+                    "presets need unique nonempty names and single-line descriptions",
+                ));
+            }
+            let old = WorkerTier {
+                profile: preset.profile.clone(),
+                model: preset.model.clone(),
+                effort: preset.effort.clone(),
+                fallbacks: preset.fallbacks.clone(),
+            };
+            match preset.name.as_str() {
+                "light" => settings.worker_tiers.light = Some(old),
+                "standard" => settings.worker_tiers.standard = Some(old),
+                "heavy" => settings.worker_tiers.heavy = Some(old),
+                _ => {}
+            }
+        }
         Ok(Settings {
             profile: profiles.profile,
             profiles: profiles.profiles,
@@ -977,8 +1025,8 @@ pub use governor::{
     AgentUsageGuard, BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
 };
 pub use leader::{
-    Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTierFallback,
-    WorkerTiers, language, language_instructions, language_name,
+    Act, AgentPreset, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier,
+    WorkerTierFallback, WorkerTiers, language, language_instructions, language_name,
 };
 pub use lessons::LessonsSettings;
 pub use suggestions::{Suggester, SuggestionsSettings};

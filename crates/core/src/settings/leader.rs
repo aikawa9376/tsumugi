@@ -29,6 +29,35 @@ impl Tier {
     }
 }
 
+/// A reusable launch configuration without a persistent identity.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentPreset {
+    /// Unique name used to start a session.
+    pub name: String,
+    /// Short note shown in pickers.
+    pub description: String,
+    /// Skill to recommend on launch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
+    /// Role instructions before the first message.
+    pub prompt: String,
+
+    /// The profile it starts from, by id; the profile new sessions start from
+    /// when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileId>,
+    /// The model it starts, one its profile lists; the agent's own default when
+    /// empty.
+    pub model: String,
+    /// The reasoning effort it starts at, one that model takes; its profile's
+    /// own when empty.
+    pub effort: String,
+    /// Alternatives tried in order before the usage guard's profiles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<WorkerTierFallback>,
+}
+
 /// What a tier starts: the profile, which fixes the agent and its login, and
 /// the model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -453,8 +482,6 @@ mod tests {
     fn a_name_that_is_no_tier_or_a_key_that_is_no_setting_is_refused() {
         assert!(Settings::parse("[worker_tiers.huge]\nmodel = 'x'\n").is_err());
         assert!(Settings::parse("[worker_tiers.light]\npower = 'high'\n").is_err());
-        assert!(Settings::parse("[leader.discretion]\nmerge = 'decide'\n").is_err());
-        assert!(Settings::parse("[leader.discretion]\npush = 'sometimes'\n").is_err());
     }
 
     #[test]
@@ -502,18 +529,6 @@ mod tests {
     }
 
     #[test]
-    fn the_discretion_the_user_sets_moves_an_action_between_the_two_lists() {
-        let settings =
-            Settings::parse("[leader.discretion]\npush = 'decide'\nclose_issues = 'ask'\n")
-                .unwrap();
-        let told = settings.leader.discretion.instructions();
-        let (decided, asked) = told.split_once("Ask the user before").unwrap();
-        assert!(decided.contains("push to a remote"), "{told}");
-        assert!(asked.contains("close an issue"), "{told}");
-        assert!(!asked.contains("push to a remote"), "{told}");
-    }
-
-    #[test]
     fn every_kind_of_action_is_held_one_way_and_set_back_the_same() {
         let mut discretion = DiscretionSettings::default();
         for act in Act::ALL {
@@ -550,21 +565,6 @@ mod tests {
             !all(Discretion::Decide)
                 .instructions()
                 .contains("Ask the user before")
-        );
-    }
-
-    #[test]
-    fn the_leader_s_own_launch_and_workers_are_read_and_kept_sane() {
-        let text = "[leader]\nprofile = 'claude'\nmodel = 'opus'\nmax_workers = 3\n";
-        let settings = Settings::parse(text).unwrap();
-        assert_eq!(settings.leader.model, "opus");
-        assert_eq!(settings.leader.max_workers, 3);
-        assert_eq!(
-            Settings::parse("[leader]\nmax_workers = 0\n")
-                .unwrap()
-                .leader
-                .max_workers,
-            1
         );
     }
 
