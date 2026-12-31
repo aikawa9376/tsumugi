@@ -110,7 +110,7 @@ pub enum Ask {
         page: PageId,
         parent: u64,
         size: [i32; 2],
-        /// The profile's directory, directly under the data directory.
+        /// The profile directory, or an empty path for a fresh memory-only context.
         profile: PathBuf,
         url: String,
         /// Run in the main frame of every document before its own.

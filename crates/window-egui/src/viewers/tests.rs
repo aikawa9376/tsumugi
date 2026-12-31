@@ -126,3 +126,11 @@ fn wheel_over_picture_zooms_in_the_scroll_direction() {
     assert!(matches!(wheel_zoom(-1.), Some(Action::LightboxZoomOut)));
     assert!(wheel_zoom(0.).is_none());
 }
+
+#[test]
+fn html_without_chromium_stays_readable_as_source() {
+    assert_eq!(Format::of(Path::new("INDEX.HTM")), Format::Html);
+    assert!(source_lines(Format::Html, false, false));
+    assert!(!source_lines(Format::Html, false, true));
+    assert!(source_lines(Format::Html, true, true));
+}

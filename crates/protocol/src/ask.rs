@@ -954,6 +954,11 @@ pub enum Ask {
         text: String,
         images: Vec<PathBuf>,
     },
+    ViewerChunk {
+        entry: PathBuf,
+        relative: PathBuf,
+        offset: u64,
+    },
     /// The image file at `path` as a `data:` URL: whole, or as the small copy
     /// a list draws.
     Picture {
@@ -1626,6 +1631,10 @@ pub enum Answer {
     /// A check's job log, as far as it could be read.
     CheckLog {
         log: tsumugi_model::github::CheckLog,
+    },
+    ViewerChunk {
+        total: u64,
+        data: String,
     },
     /// The image asked for, or none when it cannot be read or shown.
     Picture {

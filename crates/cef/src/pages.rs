@@ -259,6 +259,7 @@ fn open(link: &Arc<Link>, ask: Ask) {
         ..Page::default()
     };
     PAGES.with_borrow_mut(|pages| pages.open.insert(own.key(), first));
+    let private = profile.as_os_str().is_empty();
     let kept = PAGES.with_borrow(|pages| pages.profiles.get(&profile).cloned());
     let mut context = kept.or_else(|| {
         let context = request_context_create_context(
@@ -268,7 +269,9 @@ fn open(link: &Arc<Link>, ask: Ask) {
             }),
             None,
         )?;
-        PAGES.with_borrow_mut(|pages| pages.profiles.insert(profile, context.clone()));
+        if !private {
+            PAGES.with_borrow_mut(|pages| pages.profiles.insert(profile, context.clone()));
+        }
         Some(context)
     });
     let mut given = dictionary_value_create();
