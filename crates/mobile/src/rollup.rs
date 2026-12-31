@@ -5,7 +5,7 @@ use tsumugi_model::timeline::rollup::{Kind, Node, Rollup, Standing, Summary};
 
 use tsumugi_core::tone;
 
-use crate::sessions::{TimelineTask, steps};
+use crate::sessions::{CurrentStep, TimelineTask, steps};
 use crate::tone::{MobileStatusTone, capitalized, rollup_word};
 
 /// How a card stands. Its words are in [`RollupCard::word`].
@@ -90,7 +90,7 @@ pub struct RollupCard {
     pub open: bool,
     pub expandable: bool,
     pub progress_label: Option<String>,
-    pub current: Option<String>,
+    pub current: Option<CurrentStep>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -155,7 +155,7 @@ fn push(node: &Node, parent: &str, depth: u32, cards: &mut Vec<RollupCard>) -> u
         open: display.open,
         expandable: display.expandable,
         progress_label: node.progress.map(|_| display.progress.label()),
-        current: display.progress.current,
+        current: display.progress.current.map(Into::into),
     });
     let mut below = node.cut;
     for child in &node.children {
