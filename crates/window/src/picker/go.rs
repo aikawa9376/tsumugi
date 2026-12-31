@@ -38,6 +38,7 @@ pub(super) fn Go(picker: GoPicker) -> Element {
         Purpose::Shell => "Open a shell in a directory",
         Purpose::Neovim => "Open Neovim in a directory",
         Purpose::Attach(_) => "Attach a file of the worktree or a resource",
+        Purpose::AttachIssue(_) => "Insert an issue",
     };
     rsx! {
         Dialog { kind: "picker-dialog", onclose: move |_| app.dispatch(Msg::PickerClose), title: "{title}",
@@ -86,7 +87,7 @@ pub(super) fn Go(picker: GoPicker) -> Element {
                                         if let Some(offer) = &line.bot {
                                             {crate::bot_picture::picture(&offer.environment, &offer.bot, crate::bot_picture::ROW)}
                                         } else {
-                                            PlaceMark { icon: match line.mark { Mark::Scratch => Icon::Notes, Mark::Session => Icon::Message, Mark::Directory => Icon::Folder, Mark::Clone => Icon::FolderDown, Mark::Owner => Icon::BrandGithub, Mark::Help => Icon::InfoCircle, Mark::Worktree => Icon::GitBranch, Mark::NewWorktree => Icon::FolderPlus, Mark::Resource => Icon::Link, Mark::File => Icon::File, Mark::Action => Icon::Keyboard, Mark::Branch => Icon::GitBranch, Mark::Conversation => Icon::Search, Mark::Project => Icon::LayoutDashboard, Mark::Bot => Icon::Message, Mark::BotFile => Icon::FileText, Mark::Pair => Icon::Server }, hue: mark_hue(line.mark) }
+                                            PlaceMark { icon: match line.mark { Mark::Scratch => Icon::Notes, Mark::Session => Icon::Message, Mark::Directory => Icon::Folder, Mark::Clone => Icon::FolderDown, Mark::Owner => Icon::BrandGithub, Mark::Help => Icon::InfoCircle, Mark::Worktree => Icon::GitBranch, Mark::NewWorktree => Icon::FolderPlus, Mark::Issue(_) => Icon::FileText, Mark::Resource => Icon::Link, Mark::File => Icon::File, Mark::Action => Icon::Keyboard, Mark::Branch => Icon::GitBranch, Mark::Conversation => Icon::Search, Mark::Project => Icon::LayoutDashboard, Mark::Bot => Icon::Message, Mark::BotFile => Icon::FileText, Mark::Pair => Icon::Server }, hue: mark_hue(line.mark) }
                                         }
                                         span { class: "list-row-name",
                                             {marked(&query, &line.name)}
@@ -140,7 +141,7 @@ fn mark_hue(mark: Mark) -> Option<Hue> {
         }
         Mark::Project => Some(Hue::Project),
         Mark::Bot => Some(Hue::Bot),
-        Mark::Resource => Some(Hue::Port),
+        Mark::Issue(_) | Mark::Resource => Some(Hue::Port),
         Mark::Scratch
         | Mark::Owner
         | Mark::Help
