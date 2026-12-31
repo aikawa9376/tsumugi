@@ -99,6 +99,7 @@ end
 local function available(before, entries)
   return offer.at(before, {
     candidates = vim.g.tsumugi_candidates,
+    issues = vim.g.tsumugi_issues,
     commands = vim.g.tsumugi_commands,
     root = vim.g.tsumugi_root,
     path_entries = entries,

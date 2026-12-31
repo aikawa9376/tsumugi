@@ -387,7 +387,7 @@ impl Editor {
             });
             if let Some(place) = place {
                 self.menu
-                    .refresh(&self.text, hosts.work(env), &place, agent, state.revision);
+                    .refresh(&self.text, &state.view, &place, agent, state.revision);
                 self.menu.show(ui, &mut self.text, field, draw.theme);
             }
         }

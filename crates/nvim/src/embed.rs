@@ -508,6 +508,10 @@ impl Embedded {
             .await
     }
 
+    pub async fn set_issues(&self, issues: &[Candidate]) -> Result<(), Error> {
+        self.set_var("tsumugi_issues", candidate_list(issues)).await
+    }
+
     /// Replace what `/` in the prompt offers; none offers nothing.
     pub async fn set_commands(&self, commands: &[Candidate]) -> Result<(), Error> {
         self.set_var("tsumugi_commands", candidate_list(commands))

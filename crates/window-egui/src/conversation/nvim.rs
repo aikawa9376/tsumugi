@@ -36,6 +36,7 @@ enum Command {
     /// Lines added after what is written.
     Append(Vec<String>),
     Candidates(Vec<Candidate>),
+    Issues(Vec<Candidate>),
     Commands(Vec<Candidate>),
     Root(Option<std::path::PathBuf>),
     Write,
@@ -167,6 +168,7 @@ impl Field {
             Effect::InsertIssue(tsumugi_core::attach::Input::Prompt, word) => Command::Insert(word.clone()),
             Effect::PromptText { text, pasted } => Command::Text(text.clone(), *pasted),
             Effect::PromptOffer(offers) => Command::Candidates(offered(offers)),
+            Effect::PromptIssues(rows) => Command::Issues(rows.iter().map(|(number,title)| Candidate::new(number.clone(), title.clone())).collect()),
             Effect::PromptCommands(list) => Command::Commands(offered_commands(list)),
             Effect::PromptRoot(root) => Command::Root(root.clone()),
             Effect::StartWriting => Command::Write,
@@ -431,6 +433,7 @@ async fn ask(nvim: &Embedded, command: Command) {
         },
         Command::Append(lines) => nvim.append(&lines).await,
         Command::Candidates(list) => nvim.set_candidates(&list).await,
+        Command::Issues(list) => nvim.set_issues(&list).await,
         Command::Commands(list) => nvim.set_commands(&list).await,
         Command::Root(root) => nvim.set_root(root.as_deref()).await,
         Command::Write => nvim.start_writing().await,

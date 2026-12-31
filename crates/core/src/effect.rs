@@ -608,6 +608,7 @@ pub enum Effect {
     StartDraft(Box<Start>),
     /// Offer these after `@` in the prompt.
     PromptOffer(Vec<crate::complete::Offer>),
+    PromptIssues(Vec<(String, String)>),
     /// Walk a path after `@` in the prompt from this worktree, or from
     /// nowhere.
     PromptRoot(Option<PathBuf>),

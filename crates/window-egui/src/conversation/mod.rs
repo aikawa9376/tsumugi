@@ -404,7 +404,7 @@ impl Editors {
         }
         if matches!(
             effect,
-            Effect::PromptRoot(_) | Effect::PromptCommands(_) | Effect::PromptOffer(_)
+            Effect::PromptRoot(_) | Effect::PromptCommands(_) | Effect::PromptOffer(_) | Effect::PromptIssues(_)
         ) {
             let tab = view.content.active();
             if matches!(tab, None | Some(Tab::Session(..) | Tab::Draft { .. })) {
