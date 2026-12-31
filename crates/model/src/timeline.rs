@@ -1067,6 +1067,16 @@ mod tests {
         }))
         .unwrap();
         assert!(timeline.apply(&at(2, vec![update])).is_empty());
+        let cards = timeline.cards();
+        let step = cards
+            .active
+            .iter()
+            .find_map(|card| card.progress.current.as_ref())
+            .unwrap();
+        assert_eq!(
+            (step.status, step.title.as_str(), step.percent),
+            (Status::InProgress, "STEP", 25)
+        );
         assert_eq!(
             timeline.current().map(|task| task.id.as_str()),
             Some("older")

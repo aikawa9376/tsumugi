@@ -365,6 +365,31 @@ fn the_rollup_is_listed_after_the_session_s_own_trees() {
 }
 
 #[test]
+fn workers_precede_completed_history_without_an_active_plan() {
+    let mut session = rolled();
+    session.timeline = Some(journal(serde_json::json!([
+        {"op":"add","id":"past","title":"Finished","status":"completed"}
+    ])));
+    let page = scenario()
+        .event(work(read("a", session)))
+        .send_all([shown(Some("a"), None), Msg::DetailsTab(TIMELINE)]);
+    let Some(Listing::Entries(entries)) = entries_of(&page) else {
+        panic!("timeline entries")
+    };
+    assert!(matches!(
+        entries.first(),
+        Some(Entry::Below(Below::Summary(_)))
+    ));
+    assert!(matches!(
+        entries.last(),
+        Some(Entry::Completed {
+            count: 1,
+            open: false
+        })
+    ));
+}
+
+#[test]
 fn enter_on_a_node_opens_its_session_and_a_waiting_task_opens_nothing() {
     let on_run = rollup_shown().send_all([
         Msg::DetailsKey(Key::Down),
