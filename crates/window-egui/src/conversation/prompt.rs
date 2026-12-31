@@ -781,7 +781,7 @@ impl Editor {
                                             theme.var("--text"),
                                         );
                                         let at = galley.cursor_from_pos(pressed - r.rect.min);
-                                        let at = CCursor::new(unshortened(line, at.index));
+                                        let at = CCursor::new(unshortened(line, at.index.0));
                                         let mut caret = egui::text_edit::TextEditState::default();
                                         caret.cursor.set_char_range(Some(CCursorRange::one(at)));
                                         caret.store(ui.ctx(), field);
