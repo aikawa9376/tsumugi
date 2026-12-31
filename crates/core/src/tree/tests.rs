@@ -613,6 +613,7 @@ fn the_selection_follows_the_window_unless_moved_by_hand() {
         let run = Scenario::new()
             .event(listing(sessions.clone()))
             .send(show_in(session_tab("a"), "/r"))
+            .send(Msg::Focus(crate::content::Area::Console))
             .send(Msg::TreeSelect(before.clone()))
             .send(show_in(session_tab("b"), "/r"));
         assert_eq!(selected(&run), after, "{before:?}");
@@ -1662,4 +1663,16 @@ fn closing_the_last_terminal_of_three_keeps_the_previous_sibling() {
         .send(Msg::TreeSelect(Some(terminal(ids[2]))))
         .event(list(&ids[..2]));
     assert_eq!(selected(&run), Some(terminal(ids[1])));
+}
+
+#[test]
+fn switching_tabs_while_the_sidebar_has_the_keys_keeps_the_selected_session() {
+    let row = Item::Session(here(), "a".into());
+    let run = Scenario::new()
+        .event(listing([session("a").cwd("/r"), session("b").cwd("/r")]))
+        .send(show_in(session_tab("a"), "/r"))
+        .send(Msg::Focus(crate::content::Area::Sidebar))
+        .send(Msg::TreeSelect(Some(row.clone())))
+        .send(show_in(session_tab("b"), "/r"));
+    assert_eq!(selected(&run), Some(row));
 }
