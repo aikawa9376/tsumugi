@@ -349,15 +349,19 @@ mod tests {
     }
 
     #[test]
-    fn a_cursor_whose_row_left_goes_to_the_nearest_row_above() {
-        let before = [project("p"), session("a"), session("b")];
-        let after = [project("p"), session("b")];
+    fn the_only_child_leaves_the_cursor_on_its_parent() {
+        let before = [project("p"), session("a"), project("q")];
+        let after = [project("p"), project("q")];
         let at = session("a");
-        assert_eq!(cursor(&before, &after, Some(&at)), Some(project("p")));
-        assert_eq!(cursor(&before, &[], Some(&at)), None);
+        let levels = [(session("a"), 1)].into_iter().collect();
+        assert_eq!(
+            cursor(&before, &levels, &after, Some(&at)),
+            Some(project("p"))
+        );
+        assert_eq!(cursor(&before, &levels, &[], Some(&at)), None);
         // One not listed yet, as a session just started, is waited for.
         let ahead = session("new");
-        assert_eq!(cursor(&before, &after, Some(&ahead)), Some(ahead));
+        assert_eq!(cursor(&before, &levels, &after, Some(&ahead)), Some(ahead));
     }
 }
 
