@@ -60,6 +60,8 @@ mod work;
 mod working_mark;
 
 struct App {
+    #[cfg(target_os = "linux")]
+    drops: Option<wayland_drop::Receiver>,
     /// The next text belongs to the key just pressed.
     paired: bool,
     demo: Option<Box<terminal::Demo>>,
@@ -94,6 +96,8 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "linux")]
+        if let Some(drops) = &mut self.drops { drops.input(ctx, raw); }
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
         if self.demo.is_some() || egui::Popup::is_any_open(ctx) {
@@ -428,6 +432,8 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 (state, None)
             };
             Ok(Box::new(App {
+                #[cfg(target_os = "linux")]
+                drops: wayland_drop::Receiver::start(cc),
                 state,
                 demo,
                 paired: false,
