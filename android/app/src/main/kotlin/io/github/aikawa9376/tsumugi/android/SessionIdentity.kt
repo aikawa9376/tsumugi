@@ -228,6 +228,7 @@ private fun SessionDetailsSheet(
             onEditBot?.let { TextButton(onClick = it) { Text("Edit Bot") } }
             ReadinessEntryRow(sessionReadinessPlace(session), beforeOpen = onClose)
             ConsoleEntryRow(onOpenConsole)
+            AutoNudgeRow(session)
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for ((label, value) in sessionFacts(session, liveModel, liveEffort)) {

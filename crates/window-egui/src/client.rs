@@ -427,6 +427,9 @@ impl State {
         let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
             || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
         let mut missing = false;
+        if let Msg::Key { .. } = &msg {
+            self.editors.key_pressed(&mut self.view);
+        }
         if let Msg::Key { probe, .. } | Msg::Perform { probe, .. } = &mut msg {
             probe.inserting = self.view.prompt.mode.0.starts_with("insert");
         }
@@ -445,6 +448,7 @@ impl State {
         let from_host = matches!(msg, Msg::Host { .. });
         let paired = matches!(msg, Msg::AddingPaired);
         let effects = step(&mut self.view, msg);
+        self.editors.focus_changed(&mut self.view);
         let measurement = timing.and_then(|start| start.measure(&self.view, &effects));
         if from_host {
             self.keep_preferences();

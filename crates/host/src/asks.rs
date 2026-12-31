@@ -32,6 +32,7 @@ mod permission;
 mod question;
 mod readiness;
 mod skills;
+mod viewer;
 
 use clone::{clone, cloned};
 use logins::{delete_login, login_standing, open_login, usage_profiles};
@@ -81,6 +82,14 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         ask @ (Ask::ListProjectSecrets { .. }
         | Ask::SaveProjectSecret { .. }
         | Ask::DeleteProjectSecret { .. }) => crate::project_secrets::answer(ask).await,
+        Ask::SetSessionAutoNudge {
+            session,
+            enabled,
+            idle_minutes,
+            max_nudges,
+        } => crate::watch::auto_nudge::set(&session, enabled, idle_minutes, max_nudges)
+            .await
+            .map(|()| Answer::Done),
         Ask::DismissReplyWait { session } => crate::replies::dismiss(watched, &session)
             .await
             .map(|()| Answer::Done),
@@ -462,6 +471,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             images,
             wait,
         } => crate::queue::submit(&session, agent, &text, &images, wait).await,
+        Ask::HoldQueued { .. } | Ask::EditQueued { .. } | Ask::ReleaseQueued { .. } => {
+            Err("Queue editing requires a live connection".into())
+        }
+        Ask::TakeQueued { session, item } => crate::queue::withdraw(&session, item),
         Ask::SendQueuedNow { session, agent } => send_queued_now(&session, agent).await,
         Ask::AnswerQuestion {
             session,
@@ -883,6 +896,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             blocking(move || crate::drafts::consume(&dir, &key, &text, &images))
                 .await
                 .map(|cleared| Answer::DraftConsumed { cleared })
+        }
+        Ask::ViewerChunk {
+            entry,
+            relative,
+            offset,
+        } => {
+            blocking(move || {
+                viewer::read(&entry, &relative, offset)
+                    .ok_or_else(|| "Viewer file unavailable".into())
+            })
+            .await
         }
         Ask::Picture { path, whole } => Ok(picture(path, whole).await),
         Ask::DiffPicture {

@@ -239,7 +239,12 @@ fn tree_switched(state: &mut ViewState, _: &mut Vec<Effect>) {
     let work = state
         .hosts
         .work(state.hosts.environment_of(showing.tab.as_ref()));
-    tree::follow_switch(&mut state.tree, &showing, work);
+    tree::follow_switch(
+        &mut state.tree,
+        &showing,
+        work,
+        state.content.focus == crate::content::Area::Sidebar,
+    );
 }
 
 /// Update unread marks and the order in which session states changed.

@@ -304,6 +304,7 @@ fn the_cursor_follows_a_page_shown_to_its_row_wherever_it_hangs() {
         let run = window(&sessions)
             .send(show_in(session_tab("w"), "/web"))
             .send(Msg::OpenBehind(page.clone()))
+            .send(Msg::Focus(Area::Console))
             .send(Msg::TreeSelect(Some(Item::Session(here(), "w".into()))))
             .send(show(page.clone()));
         assert_eq!(run.state().tree.selected, Some(row.clone()), "{path}");

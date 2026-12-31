@@ -241,6 +241,36 @@ pub async fn send_permission(
     }
 }
 
+pub(crate) async fn set_auto_nudge(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    ask: Ask,
+    still_current: impl FnOnce() -> bool,
+) -> Result<(), String> {
+    let applied = async {
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        if work.version < tsumugi_protocol::AUTO_NUDGE
+            || !hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE)
+        {
+            return Err(not_sent("Update the work host to use Auto-nudge"));
+        }
+        check_current(still_current)?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match applied.map(settled).unwrap_or_else(|outcome| outcome) {
+        Outcome::Sent => Ok(()),
+        Outcome::Refused { why } | Outcome::NotSent { why } => Err(why),
+        Outcome::Unknown { .. } => Err("The work host did not confirm Auto-nudge".into()),
+    }
+}
+
 pub(crate) async fn dismiss_reply_wait(
     remote: &Remote,
     identity: &RemoteInfo,
@@ -805,5 +835,89 @@ pub async fn picture(
         Ok(Answer::Failed { text }) => Err(text),
         Ok(_) => Err("The work machine did not send the picture".into()),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+pub(super) fn can_take_queued(version: Version, speaks: &[Version]) -> bool {
+    version >= tsumugi_protocol::TAKE_QUEUED && speaks.contains(&tsumugi_protocol::TAKE_QUEUED)
+}
+
+async fn queue_answer(work: &mut Work, ask: Ask) -> Result<(), String> {
+    match work.ask(ask).await.map_err(|e| e.to_string())? {
+        Answer::Done => Ok(()),
+        Answer::Failed { text } => Err(text),
+        _ => Err("The host did not confirm the queue edit".into()),
+    }
+}
+
+pub(crate) async fn hold_queued(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    session: String,
+    item: u64,
+    current: impl FnOnce() -> bool,
+) -> Result<Work, String> {
+    let (mut work, hello) = Work::open_ask(remote).await.map_err(|e| e.to_string())?;
+    if !same_hosts(&hello, identity) || !can_take_queued(work.version, &hello.speaks) || !current()
+    {
+        return Err("The connection changed or cannot edit queued messages".into());
+    }
+    queue_answer(&mut work, Ask::HoldQueued { session, item }).await?;
+    Ok(work)
+}
+
+pub(crate) async fn finish_queued(
+    mut work: Work,
+    session: String,
+    item: u64,
+    text: Option<String>,
+) -> Result<(), String> {
+    let ask = match text {
+        Some(text) => Ask::EditQueued {
+            session,
+            item,
+            text,
+        },
+        None => Ask::ReleaseQueued { session, item },
+    };
+    queue_answer(&mut work, ask).await
+}
+
+pub(crate) async fn cancel_queued(
+    remote: &Remote,
+    identity: &RemoteInfo,
+    session: String,
+    item: u64,
+    current: impl FnOnce() -> bool,
+) -> Result<(), String> {
+    let result = async {
+        let (mut work, epoch, hello) = open_mutation_hello(remote, identity).await?;
+        if !can_take_queued(work.version, &hello.speaks) {
+            return Err(not_sent("The work machine cannot cancel queued messages"));
+        }
+        check_current(current)?;
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::TakeQueued { session, item }),
+        };
+        apply(&mut work, stamp(identity, epoch), request)
+            .await
+            .map_err(unknown)
+    }
+    .await;
+    match result {
+        Ok(MutationState::Result { answer }) if matches!(*answer, Answer::QueuedTaken { .. }) => {
+            Ok(())
+        }
+        Ok(status) => match settled(status) {
+            Outcome::Sent => Ok(()),
+            Outcome::Refused { why } | Outcome::Unknown { why } | Outcome::NotSent { why } => {
+                Err(why)
+            }
+        },
+        Err(Outcome::NotSent { why } | Outcome::Unknown { why } | Outcome::Refused { why }) => {
+            Err(why)
+        }
+        Err(Outcome::Sent) => Err("The host did not confirm cancellation".into()),
     }
 }

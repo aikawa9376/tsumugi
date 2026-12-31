@@ -35,6 +35,8 @@ computer, independently of a remote work machine's settings.
 
 ## Browser pages
 
+The egui window draws Chromium pages and diagrams on X11 as well as Wayland.
+
 Chromium or WebKitGTK draws the pages of Tsumugi's browser, as the settings
 choose ([settings](reference/settings.md)). Chromium has to be installed for
 Tsumugi, as the README describes. Left to

@@ -1111,3 +1111,15 @@ credentials. Neither is journaled or replayed.
 
 - Slack asks and answers round trip and debug output hides both tokens
 - an older connection cannot ask about Slack even inside a stamped request
+
+## Session auto-nudge
+
+From version 103, `SetSessionAutoNudge { session, enabled, idle_minutes,
+max_nudges }` controls one session. Clients can show the consecutive count
+and limit while enabled. Older peers can continue to use sessions without
+this control.
+
+An enabled session carries `auto_nudge { consecutive_nudges, max_nudges }`.
+The field is absent when off. Session-state subscribers from version 103
+also receive `auto_nudge_notice`, the ID of the latest retained limit notice
+for that session, so they can notify once without treating it as a question.

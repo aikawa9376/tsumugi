@@ -116,7 +116,8 @@ filesystem and programs. The window never starts a local host to replace an
 unavailable remote one.
 The connection state remains visible, including how old the displayed work
 is during a disconnect, on the rows of each machine's repositories. A connection that
-keeps failing is reported in the status line once, naming its machine. Reconnection preserves the terminal host's identity;
+keeps failing is reported in the status line once, naming its machine, until the
+host answers again. Reconnection preserves the terminal host's identity;
 a replacement terminal host requires opening a new connection explicitly.
 If the window cannot read the host's work or answers, it reports the
 incompatibility and stops reconnecting automatically.

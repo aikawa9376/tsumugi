@@ -431,7 +431,6 @@ pub(crate) fn draft(
     view.windows.open(draft);
     if write {
         view.focus = Area::Prompt;
-        return vec![Effect::StartWriting];
     }
     Vec::new()
 }

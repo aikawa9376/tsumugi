@@ -275,6 +275,18 @@ fn keeping_nothing() -> tsumugi_protocol::testing::SnapshotBuilder {
 }
 
 #[test]
+fn auto_nudge_notifies_once_even_though_the_session_is_idle() {
+    let mut n = notice(1, NoticeKind::Waiting, "a", 1);
+    n.reason = Notice::AUTO_NUDGE_LIMIT.into();
+    let run = Scenario::new()
+        .event(keeping_nothing())
+        .event(patch(2).change(told(vec![n.clone()])));
+    assert_eq!(told_of(&run).len(), 1);
+    let run = run.event(patch(3).change(told(vec![n])));
+    assert_eq!(told_of(&run).len(), 1);
+}
+
+#[test]
 fn failures_and_completions_are_told_by_default_and_nothing_when_turned_off() {
     let new = vec![
         notice(0, NoticeKind::Failed, "a", 1),

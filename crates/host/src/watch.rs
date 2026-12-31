@@ -14,6 +14,7 @@ use tsumugi_protocol::{Change, Event, Sight};
 
 use crate::work::{Host, Seen, Sent, WindowId};
 
+pub(crate) mod auto_nudge;
 pub(crate) mod behind;
 mod branches;
 pub(crate) mod budget;

@@ -150,7 +150,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             let draft = draft_at(view, environment, dir);
             view.windows.split(axis, draft);
             view.focus = Area::Prompt;
-            vec![Effect::StartWriting]
+            Vec::new()
         }
         Action::WindowQuit => closing(view, Content::close_window),
         Action::WindowOnly => closing(view, Content::only),
@@ -376,7 +376,7 @@ pub(crate) fn open_pull_request_draft(
         content.go_to_place(Place::at(&environment, draft.worktree));
         content.windows.open_in(tab, Opening::Existing);
         content.focus = Area::Prompt;
-        return vec![Effect::StartWriting];
+        return Vec::new();
     }
     let effects = draft_written(state, environment, draft.worktree, draft.text);
     if let Some(tab) = state.content.active().cloned() {
@@ -806,7 +806,6 @@ pub(crate) fn open_row(
         match content.active() {
             Some(Tab::Draft { .. }) => {
                 content.focus = Area::Prompt;
-                effects.push(Effect::StartWriting);
             }
             Some(tab) => content.focus = home_area(Some(tab)),
             None => {}

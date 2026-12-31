@@ -13,6 +13,13 @@ prompt to edit; with no suggestion nothing comes. An agent whose input Tsumugi
 cannot take back, such as Codex, gets the Tab alone. On a prompt holding text
 or images, Tab is Neovim's.
 
+The prompt starts in Normal mode and returns to it when focus leaves.
+An insertion key focuses the prompt and starts editing at the position
+that key selects. Clicking places the cursor on the displayed text.
+Browsing history keeps the current mode, and each replacement can be
+undone in one step. Press Escape twice in quick succession to return
+to the sidebar. A later Escape starts a new pair.
+
 Opening a session or draft and cycling through windows land on the prompt.
 Each window has one stop. Move up to operate the console and down to
 return. Clicking a session's live console selects its window with the keys
@@ -160,7 +167,9 @@ takes the keys, as it does for text, so Ctrl+Enter sends it.
 Image files dragged onto the focused window's console or prompt are attached
 as pasted images are, a copy of each in the order dropped, wherever a
 pasted image would be; other files dropped there are attached as files
-([attaching](#attaching-screenshots-files-and-links)). Attachments
+([attaching](#attaching-screenshots-files-and-links)). They are taken also
+while the sidebar or the details have the keys, and the prompt takes the keys
+then. Attachments
 show previews and can be selected and removed with the mouse or keyboard.
 While images are attached, the text area fits its actual screen lines, up to
 the configured maximum, without reserving the minimum text rows. Attachments

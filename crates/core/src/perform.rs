@@ -337,7 +337,6 @@ pub(crate) fn perform(
             let mut effects = step(state, Msg::Focus(Area::Prompt));
             // The same key starts writing there, as in Vim.
             if !probe.inserting
-                && prompt_runs
                 && let Some(key) = key
             {
                 effects.push(Effect::PromptKey(key));
@@ -377,7 +376,6 @@ pub(crate) fn perform(
             let back = action == Action::HistoryPrev;
             let mut effects = step(state, Msg::Recall { back, agent });
             effects.extend(step(state, Msg::Focus(Area::Prompt)));
-            effects.push(Effect::StartWriting);
             effects
         }
         Action::SessionResume => step(state, Msg::ResumeOpen),

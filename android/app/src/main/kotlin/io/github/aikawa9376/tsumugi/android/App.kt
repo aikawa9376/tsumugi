@@ -134,6 +134,8 @@ internal fun App(
                 model.pictureLoader(screen.machine, screen.session)
             },
             LocalStartSideChat provides model::startSideChat,
+            LocalHoldQueued provides model::holdQueued,
+            LocalCancelQueued provides model::cancelQueued,
             LocalSendQueuedNow provides model::sendQueuedNow,
             LocalReviewActions provides model.reviewActions,
             LocalPreviewModel provides model,

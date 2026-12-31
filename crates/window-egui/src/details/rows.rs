@@ -1,6 +1,6 @@
 //! How the panel draws its rows: an icon in the colour of what it is, a name,
 //! and what is told of it at the right.
-use crate::{pictures::Portrait, sidebar::Draw, theme};
+use crate::{pictures::Portrait, sidebar::Draw, theme, tokens::space};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Rect, Response, Sense, Ui, pos2, vec2,
 };
@@ -36,6 +36,10 @@ pub struct Line {
     pub title: String,
     /// The share completed, from 0 to 100.
     pub share: Option<f32>,
+    pub share_ink: Option<Color32>,
+    pub accent: Option<Color32>,
+    pub step: Option<(Status, f32)>,
+    pub summary: bool,
 }
 
 impl Line {
@@ -52,15 +56,30 @@ impl Line {
             let ground = if selected { "--select" } else { "--raised" };
             painter.rect_filled(rect, 6., theme.var(ground));
         }
+        if let Some(ink) = self.accent {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    rect.min + vec2(2., 4.),
+                    pos2(rect.left() + 4., rect.bottom() - 4.),
+                ),
+                0.,
+                ink,
+            );
+        }
         let y = rect.top() + LINE / 2.;
         let quiet = theme.var("--text-3");
-        let small = FontId::proportional(11.);
+        let small = FontId::proportional(if self.summary { 12. } else { 11. });
         let mut x = rect.left() + 8. + 16. * self.depth as f32;
-        let heading =
-            matches!(self.icon, Some((Icon::ChevronRight | Icon::ChevronDown, _))) && self.quiet;
+        let heading = matches!(self.icon, Some((Icon::ChevronRight | Icon::ChevronDown, _)))
+            && self.quiet
+            && self.share.is_none()
+            || self.summary;
         let side = if heading { 12. } else { 13. };
         let mark = Rect::from_center_size(pos2(x + 6.5, y).round(), vec2(side, side));
-        if let Some(portrait) = &self.portrait {
+        if let Some((state, percent)) = self.step {
+            glyph(&painter, mark.center(), state, percent, theme);
+            x += 21.;
+        } else if let Some(portrait) = &self.portrait {
             draw.pictures
                 .portrait(ui, draw.state, portrait, theme, mark.expand(1.));
             x += 21.;
@@ -112,7 +131,11 @@ impl Line {
         }
         let ink = match self.icon {
             _ if heading => theme.var("--text-2"),
-            Some((Icon::Loader | Icon::AlertTriangle, ink)) if self.strong => ink,
+            Some((Icon::Loader | Icon::AlertTriangle, ink))
+                if self.strong && self.accent.is_none() =>
+            {
+                ink
+            }
             _ if self.quiet && !selected => quiet,
             _ => theme.var("--text"),
         };
@@ -130,7 +153,13 @@ impl Line {
                 pos2(x, rect.bottom() - 9.),
                 pos2(rect.right() - 8., rect.bottom() - 5.),
             );
-            meter(&painter, track, share, theme.var("--done"), theme);
+            meter(
+                &painter,
+                track,
+                share,
+                self.share_ink.unwrap_or_else(|| theme.var("--done")),
+                theme,
+            );
         }
         if self.title.is_empty() {
             r
@@ -146,7 +175,7 @@ fn tail(galley: &egui::Galley) -> f32 {
 
 fn meter(painter: &egui::Painter, track: Rect, share: f32, ink: Color32, theme: &theme::Theme) {
     let round = CornerRadius::same(2);
-    painter.rect_filled(track, round, theme.var("--select"));
+    painter.rect_filled(track, round, theme.var("--track"));
     let width = track.width() * (share / 100.).clamp(0., 1.);
     let full = Rect::from_min_size(track.min, vec2(width, track.height()));
     painter.rect_filled(full, round, ink);
@@ -159,28 +188,54 @@ pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
 
 /// A value to read with an optional hover tooltip and click-to-copy control.
 pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note: Option<&str>) {
-    let theme = draw.theme;
+    fact_row(ui, draw, key, |ui| read(ui, draw, value, note));
+}
+
+/// A fact in line with the text around it, for a place that has its own
+/// margin: a badge when it has a tone.
+pub fn fact_flush(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    (key, value, note): (&str, &str, Option<&str>),
+    tone: Option<&str>,
+) {
+    row_from(ui, draw, 0., key, |ui| match tone {
+        Some(tone) => _ = badge(ui, draw, value, tone, note, false),
+        None => read(ui, draw, value, note),
+    });
+}
+
+fn read(ui: &mut Ui, draw: &Draw<'_>, value: &str, note: Option<&str>) {
+    let text = egui::RichText::new(value)
+        .line_height(Some(crate::tokens::height::FACT))
+        .size(13.)
+        .color(draw.theme.var("--text"));
+    let r = ui.add(egui::Label::new(text).wrap().selectable(true));
+    if let Some(note) = note {
+        r.on_hover_text(note);
+    }
+}
+
+/// A row of the facts: its name, and what `value` draws in the values' column.
+pub(super) fn fact_row(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: impl FnOnce(&mut Ui)) {
+    row_from(ui, draw, space::BASE, key, value);
+}
+
+fn row_from(ui: &mut Ui, draw: &Draw<'_>, indent: f32, key: &str, value: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
+        ui.add_space(indent);
         let label = egui::RichText::new(key)
             .size(12.)
             .line_height(Some(crate::tokens::height::FACT))
-            .color(theme.var("--text-3"));
+            .color(draw.theme.var("--text-3"));
         ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
             ui.set_width(KEY);
             ui.set_min_height(crate::tokens::height::FACT);
             ui.add(egui::Label::new(label).truncate());
         });
         ui.add_space(8.);
-        let value_text = egui::RichText::new(value)
-            .line_height(Some(crate::tokens::height::FACT))
-            .size(13.)
-            .color(theme.var("--text"));
-        let r = ui.add(egui::Label::new(value_text).wrap().selectable(true));
-        if let Some(note) = note {
-            r.on_hover_text(note);
-        }
+        value(ui);
     });
 }
 
@@ -195,40 +250,41 @@ pub fn fact_badge(
     note: Option<&str>,
     can_dismiss: bool,
 ) -> bool {
+    let mut dismissed = false;
+    fact_row(ui, draw, key, |ui| {
+        dismissed = badge(ui, draw, value, tone, note, can_dismiss);
+    });
+    dismissed
+}
+
+fn badge(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    value: &str,
+    tone: &str,
+    note: Option<&str>,
+    can_dismiss: bool,
+) -> bool {
     let theme = draw.theme;
     let mut dismissed = false;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
-        let label = egui::RichText::new(key)
-            .size(12.)
-            .line_height(Some(crate::tokens::height::FACT))
-            .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
-            ui.set_width(KEY);
-            ui.set_min_height(crate::tokens::height::FACT);
-            ui.add(egui::Label::new(label).truncate());
-        });
-        ui.add_space(8.);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.;
-            super::panels::state_badge(ui, theme, value, tone);
-            if can_dismiss {
-                let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
-                    .on_hover_text("Dismiss reply wait");
-                crate::a11y::button(&r, "Dismiss reply wait");
-                if r.clicked() {
-                    dismissed = true;
-                }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        super::panels::state_badge(ui, theme, value, tone);
+        if can_dismiss {
+            let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
+                .on_hover_text("Dismiss reply wait");
+            crate::a11y::button(&r, "Dismiss reply wait");
+            if r.clicked() {
+                dismissed = true;
             }
-            if let Some(note) = note {
-                ui.label(
-                    egui::RichText::new(note)
-                        .size(12.)
-                        .color(theme.var("--text-3")),
-                );
-            }
-        });
+        }
+        if let Some(note) = note {
+            ui.label(
+                egui::RichText::new(note)
+                    .size(12.)
+                    .color(theme.var("--text-3")),
+            );
+        }
     });
     dismissed
 }
@@ -329,22 +385,71 @@ pub fn file(draw: &Draw<'_>, change: &Change) -> Line {
     }
 }
 
-fn status(status: Status) -> (Icon, &'static str) {
+fn status(status: Status) -> &'static str {
     match status {
-        Status::Pending => (Icon::Circle, "--text-3"),
-        Status::InProgress => (Icon::Loader, "--run"),
-        Status::Completed => (Icon::Check, "--done"),
-        Status::Blocked => (Icon::AlertTriangle, "--fail"),
+        Status::Pending => "--text-3",
+        Status::InProgress => "--run",
+        Status::Completed => "--done",
+        Status::Blocked => "--fail",
     }
 }
 
-fn standing(standing: Standing) -> (Icon, &'static str) {
-    match standing {
-        Standing::Running => (Icon::Loader, "--run"),
-        Standing::Done => (Icon::Check, "--done"),
-        Standing::Failed => (Icon::AlertTriangle, "--fail"),
-        Standing::AwaitingUser | Standing::Blocked => (Icon::AlertTriangle, "--wait"),
-        Standing::Waiting => (Icon::Circle, "--text-3"),
+fn glyph(p: &egui::Painter, c: egui::Pos2, state: Status, percent: f32, theme: &theme::Theme) {
+    let ink = theme.var(status(state));
+    let arc = |start: f32, sweep: f32, radius: f32| {
+        let n = (sweep / 8.).ceil() as usize;
+        (0..=n)
+            .map(|i| {
+                let angle = (start + sweep * i as f32 / n as f32).to_radians();
+                c + vec2(angle.sin(), -angle.cos()) * radius
+            })
+            .collect::<Vec<_>>()
+    };
+    let rounded = |points: Vec<egui::Pos2>, width: f32, color: Color32| {
+        for pt in [points[0], points[points.len() - 1]] {
+            p.circle_filled(pt, width / 2., color);
+        }
+        p.add(egui::Shape::line(points, (width, color)));
+    };
+    match state {
+        Status::Pending => {
+            for i in 0..8 {
+                rounded(arc(i as f32 * 45., 25., 6.25), 1.5, ink);
+            }
+        }
+        Status::InProgress if percent == 0. => {
+            p.circle_stroke(c, 6.25, (1.5, ink.gamma_multiply(0.22)));
+            rounded(arc(0., 135., 6.125), 1.75, ink);
+            p.circle_filled(c, 1.6, ink);
+        }
+        Status::InProgress => {
+            p.circle_stroke(c, 6.3, (1.4, ink.gamma_multiply(0.9)));
+            let mut mesh = egui::Mesh::default();
+            mesh.colored_vertex(c, ink);
+            for (i, point) in arc(0., (percent * 3.6).max(30.), 3.8)
+                .into_iter()
+                .enumerate()
+            {
+                mesh.colored_vertex(point, ink);
+                if i > 0 {
+                    mesh.add_triangle(0, i as u32, i as u32 + 1);
+                }
+            }
+            p.add(mesh);
+        }
+        Status::Completed => {
+            p.circle_filled(c, 6.5, ink);
+            rounded(
+                vec![c + vec2(-3., 0.), c + vec2(-1., 2.), c + vec2(3., -2.)],
+                1.7,
+                theme.var("--side"),
+            );
+        }
+        Status::Blocked => {
+            p.circle(c, 6.25, ink.gamma_multiply(0.14), (1.5, ink));
+            rounded(vec![c - vec2(0., 3.), c + vec2(0., 0.5)], 1.5, ink);
+            p.circle_filled(c + vec2(0., 3.), 0.9, ink);
+        }
     }
 }
 
@@ -352,16 +457,13 @@ fn standing(standing: Standing) -> (Icon, &'static str) {
 fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
     let ink = |name: &str| draw.theme.var(name);
     let quiet = ink("--text-3");
-    let task = |line: &d::TaskLine, depth: usize| {
-        let (icon, tone) = status(line.status);
-        Line {
-            depth,
-            icon: Some((icon, ink(tone))),
-            name: line.title.clone(),
-            quiet: matches!(line.status, Status::Pending | Status::Completed),
-            strong: matches!(line.status, Status::InProgress | Status::Blocked),
-            ..Line::default()
-        }
+    let task = |line: &d::TaskLine, depth: usize| Line {
+        depth,
+        step: Some((line.status, f32::from(line.bar.completed) / 100.)),
+        name: line.title.clone(),
+        quiet: matches!(line.status, Status::Pending | Status::Completed),
+        strong: matches!(line.status, Status::InProgress | Status::Blocked),
+        ..Line::default()
     };
     let chevron = |folded: bool| match folded {
         true => (Icon::ChevronRight, quiet),
@@ -396,13 +498,15 @@ fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
             ..Line::default()
         },
         Entry::Tree(tree) => {
-            let done = tree.leaves_done as f32 * 100. / tree.leaves.max(1) as f32;
+            let done = f32::from(tree.bar.completed) / 100.;
             Line {
                 icon: Some(chevron(tree.folded)),
                 name: tree.title.clone(),
-                strong: true,
+                strong: tree.status != Status::Completed,
+                quiet: tree.status == Status::Completed,
+                share_ink: Some(ink(status(tree.status))),
                 tag: format!("{}  {}", tree.label, tree.tag(now)),
-                tag_ink: Some(ink(status(tree.status).1)),
+                tag_ink: Some(ink(status(tree.status))),
                 title: tree.current.clone().unwrap_or_default(),
                 share: (tree.leaves > 0).then_some(done),
                 ..Line::default()
@@ -411,14 +515,25 @@ fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
         Entry::Task(line) => task(line, line.depth + 1),
         Entry::Below(d::Below::Step(step)) => task(&step.line, step.line.depth + 1),
         Entry::Below(d::Below::Node(node)) => {
-            let (icon, tone) = standing(node.standing);
+            let color = draw.theme.tone(tsumugi_core::tone::rollup(node.standing));
+            let icon = match node.standing {
+                Standing::Running => Icon::Loader,
+                Standing::Done => Icon::Check,
+                Standing::Waiting => Icon::Circle,
+                _ => Icon::AlertTriangle,
+            };
+            let strong = matches!(node.standing, Standing::AwaitingUser | Standing::Blocked);
             Line {
                 depth: node.depth,
-                icon: Some((icon, ink(tone))),
+                icon: Some((icon, color)),
+                strong,
+                accent: strong.then_some(color),
+                quiet: matches!(node.standing, Standing::Waiting | Standing::Done),
+                share_ink: Some(color),
                 name: node.title.clone(),
                 badge: node.code.clone(),
                 tag: node.word.into(),
-                tag_ink: Some(ink(tone)),
+                tag_ink: Some(color),
                 title: node.current.clone().unwrap_or_default(),
                 share: node.progress.map(f32::from),
                 ..Line::default()
@@ -433,6 +548,9 @@ fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
         },
         Entry::Below(d::Below::Summary(sum)) => Line {
             name: "Progress".into(),
+            summary: true,
+            tag_ink: Some(ink("--text")),
+            share_ink: Some(ink("--text-2")),
             tag: sum.progress.map(|p| format!("{p}%")).unwrap_or_default(),
             share: Some(sum.progress.map_or(0., f32::from)),
             ..Line::default()
@@ -565,6 +683,32 @@ pub fn part(
             (Some(_), _) => {
                 if let Some((local, line)) = lines.next() {
                     let entry = part.rows.get(local);
+                    let below = matches!(entry, Some(Entry::Below(_)))
+                        && (local == 0 || !matches!(part.rows[local - 1], Entry::Below(_)));
+                    if below || matches!(entry, Some(Entry::Completed { .. })) {
+                        use crate::tokens::space;
+                        if local > 0 {
+                            ui.add_space(space::BASE);
+                            let (rect, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 1.),
+                                Sense::hover(),
+                            );
+                            ui.painter()
+                                .rect_filled(rect, 0., draw.theme.var("--divider"));
+                            ui.add_space(if below { space::BASE } else { space::SM });
+                        }
+                        if below {
+                            ui.horizontal(|ui| {
+                                ui.add_space(8.);
+                                ui.label(
+                                    egui::RichText::new("Below this session")
+                                        .size(12.)
+                                        .color(draw.theme.var("--text-2")),
+                                );
+                            });
+                            ui.add_space(space::SM);
+                        }
+                    }
                     let task_id = match entry {
                         Some(Entry::Overview(row)) if row.target.is_none() => row.task.clone(),
                         _ => None,
@@ -572,6 +716,33 @@ pub fn part(
                     let at = part.at + local;
                     let on = selected == Some(at);
                     let r = line.show(ui, draw, on);
+                    if let Some(Entry::Below(d::Below::Summary(sum))) = entry
+                        && !sum.counts.is_empty()
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.;
+                            for &(standing, count) in &sum.counts {
+                                let color = draw.theme.tone(tsumugi_core::tone::rollup(standing));
+                                let label = format!("{count} {}", standing.word());
+                                let text = draw.theme.var("--text-2");
+                                let galley = ui.painter().layout_no_wrap(
+                                    label,
+                                    FontId::proportional(11.),
+                                    text,
+                                );
+                                let (rect, _) = ui.allocate_exact_size(
+                                    galley.size() + vec2(9., 0.),
+                                    Sense::hover(),
+                                );
+                                ui.painter().circle_filled(
+                                    rect.left_center() + vec2(2.5, 0.),
+                                    2.5,
+                                    color,
+                                );
+                                ui.painter().galley(rect.min + vec2(9., 0.), galley, text);
+                            }
+                        });
+                    }
                     if follow && on {
                         r.scroll_to_me(None);
                     }

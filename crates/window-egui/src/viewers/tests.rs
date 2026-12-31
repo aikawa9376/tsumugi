@@ -126,3 +126,39 @@ fn wheel_over_picture_zooms_in_the_scroll_direction() {
     assert!(matches!(wheel_zoom(-1.), Some(Action::LightboxZoomOut)));
     assert!(wheel_zoom(0.).is_none());
 }
+
+#[test]
+fn jumping_to_the_bottom_keeps_the_last_table_row_visible() {
+    let ctx = egui::Context::default();
+    let mut end = 0;
+    for offset in [Some(f32::MAX), None] {
+        let output = ctx.run_ui(Default::default(), |ui| {
+            ui.set_height(360.);
+            let (area, go) = viewer_scroll(offset, 0.);
+            area.show_rows(ui, 24., 5001, |ui, range| {
+                go(ui);
+                end = range.end;
+            });
+        });
+        output.drop_without_applying_deltas();
+    }
+    assert_eq!(end, 5001);
+}
+
+#[test]
+fn html_without_chromium_stays_readable_as_source() {
+    assert_eq!(Format::of(Path::new("INDEX.HTM")), Format::Html);
+    assert!(source_lines(Format::Html, false, false));
+    assert!(!source_lines(Format::Html, false, true));
+    assert!(source_lines(Format::Html, true, true));
+}
+
+#[test]
+fn movies_fall_back_to_the_external_player_without_chromium() {
+    for name in ["a.WEBM", "a.mp4", "a.mov", "a.m4v"] {
+        let format = Format::of(Path::new(name));
+        assert_eq!(format, Format::Movie);
+        assert!(embedded(format, false, false));
+        assert!(!embedded(format, false, true));
+    }
+}

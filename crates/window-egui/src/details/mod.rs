@@ -17,6 +17,7 @@ use tsumugi_core::{
 use tsumugi_model::{github::Listing as GhListing, time::now_ms, usage::Severity};
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
+mod auto_nudge;
 mod extras;
 mod log;
 mod machine;
@@ -379,7 +380,7 @@ impl Stage {
                             }
                             Listing::Diff(lines) => {
                                 for l in lines {
-                                    crate::review::plain_line(ui, &l, draw.theme);
+                                    crate::review::plain_line(ui, l, draw.theme);
                                 }
                             }
                             Listing::Error(e) => {

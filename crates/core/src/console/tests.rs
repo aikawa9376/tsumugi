@@ -842,6 +842,15 @@ fn image_files_dropped_for_a_session_are_kept_for_its_prompt_as_a_pasted_image_i
         "{:?}",
         run.last_effects()
     );
+    for area in [Area::Sidebar, Area::Details] {
+        let run = window().send_all([Msg::Focus(area), dropped(&["/a.png"])]);
+        assert_eq!(run.state().content.focus, Area::Prompt, "{area:?}");
+        assert!(
+            run.last_effects()
+                .ends_with(&[Effect::KeepImageFiles(vec!["/a.png".into()])]),
+            "{area:?}"
+        );
+    }
     for (why, run) in [
         (
             "passing every key",
@@ -1218,4 +1227,50 @@ fn console_bindings_win_before_the_reader_even_on_a_motion() {
     );
     let run = bound("[console]\n\"z x\" = \"console.send\"").send_all([key("z"), key("j")]);
     assert!(run.last_effects().is_empty());
+}
+
+#[test]
+fn prompt_history_leaves_control_keys_to_insert_completion() {
+    for (control, arrow, action) in [
+        ("p", "ArrowUp", Action::HistoryPrev),
+        ("n", "ArrowDown", Action::HistoryNext),
+    ] {
+        for inserting in [false, true] {
+            for k in [Key::new(control).ctrl(), Key::new(arrow).alt()] {
+                let run = window().send(Msg::Focus(Area::Prompt)).send(press(
+                    k.clone(),
+                    Probe {
+                        inserting,
+                        ..with_pane()
+                    },
+                ));
+                let want = if inserting && k.ctrl {
+                    Effect::PromptKey(k)
+                } else {
+                    Effect::PerformKey(action.clone(), k)
+                };
+                assert!(run.last_effects().contains(&want), "{want:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_late_escape_starts_a_new_pair() {
+    let run = window()
+        .send(Msg::Focus(Area::Prompt))
+        .send(key("Escape"))
+        .with_state(|s| {
+            s.console
+                .expire_escape(std::time::Duration::from_millis(601))
+        })
+        .send(key("Escape"));
+    assert_eq!(run.state().content.focus, Area::Prompt);
+    let run = run
+        .with_state(|s| {
+            s.console
+                .expire_escape(std::time::Duration::from_millis(600))
+        })
+        .send(key("Escape"));
+    assert_eq!(run.state().content.focus, Area::Sidebar);
 }

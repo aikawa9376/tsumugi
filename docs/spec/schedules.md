@@ -276,3 +276,18 @@ A failed command exits 1 and a command not understood exits 2.
 - a run that failed waits for its retry and one that was cancelled or closed leaves no report
 - a run of a schedule that wakes a session or tidies a memory awaits no report
 - a database from before reports gains them without turning finished issues into reports
+
+## Auto-nudge
+
+Turn on Auto-nudge for one session in Details, Android Session Info or with
+`tsumugi session auto-nudge <session> --on [--idle-minutes 10] [--max 3]`.
+It starts off and ends on close or with `--off`.
+
+After ten uninterrupted idle minutes with pending or active Timeline work,
+the host asks the agent to continue. It leaves sessions waiting for you,
+workers or queued messages alone and yields to a wake or schedule due
+within the idle interval.
+
+Manual input, Timeline changes and new workers reset the count. Settings
+and counts survive host restarts. After three unanswered nudges the next
+eligible interval turns Auto-nudge off and raises Attention once.

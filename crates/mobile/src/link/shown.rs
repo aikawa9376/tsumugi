@@ -35,9 +35,11 @@ pub struct Shown {
     pub(super) task_usage: Option<String>,
     pub(super) reads_task_usage: bool,
     pub(super) notifications_only: bool,
+    pub(super) auto_nudge_supported: bool,
     pub(super) reads_questions: bool,
     pub(super) reply_dismiss_supported: bool,
     pub(super) side_chat_supported: bool,
+    pub(super) take_queued: bool,
     pub(super) syncing: bool,
     pub(super) paused: bool,
     pub(super) detail_changed: bool,
@@ -304,7 +306,14 @@ impl Shown {
     }
 
     pub(crate) fn entries(&self) -> Vec<SessionEntry> {
-        sessions::sessions_with_questions(&self.work, self.reads_questions)
+        let mut entries = sessions::sessions_with_questions(&self.work, self.reads_questions);
+        if self.auto_nudge_supported {
+            for entry in &mut entries {
+                entry.can_auto_nudge =
+                    entry.code.is_some() && entry.state != "sleeping" && entry.state != "exited";
+            }
+        }
+        entries
     }
 
     pub fn notification_sessions(&self) -> Option<Vec<SessionEntry>> {
@@ -337,9 +346,11 @@ impl Shown {
     /// An absent detail after a change clears a session no longer listed.
     pub fn take_detail(&mut self) -> Option<Option<SessionDetail>> {
         std::mem::take(&mut self.detail_changed).then(|| {
-            self.session
-                .as_deref()
-                .and_then(|id| sessions::detail(&self.work, id, self.side_chat_supported))
+            self.session.as_deref().and_then(|id| {
+                let mut detail = sessions::detail(&self.work, id, self.side_chat_supported)?;
+                detail.editable_ids = sessions::editable_ids(&self.work, id, self.take_queued);
+                Some(detail)
+            })
         })
     }
 }

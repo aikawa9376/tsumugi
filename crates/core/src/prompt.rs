@@ -127,7 +127,8 @@ struct Recall {
     asked: u64,
     /// The tab it was asked for, which the prompt must still show.
     tab: Option<Tab>,
-    back: bool,
+    agent: Agent,
+    steps: Vec<bool>,
 }
 
 /// The project a tab's prompts were sent in: the directory its session
@@ -208,11 +209,19 @@ pub(crate) fn recall(state: &mut ViewState, back: bool, agent: Agent) -> Vec<Eff
     let home = crate::content::home_of(state, tab.as_ref());
     let environment = state.hosts.environment_of(tab.as_ref()).clone();
     let view = &mut state.prompt;
+    if let Some(pending) = &mut view.recall
+        && pending.tab == tab
+        && pending.agent == agent
+    {
+        pending.steps.push(back);
+        return Vec::new();
+    }
     view.asked += 1;
     view.recall = Some(Recall {
         asked: view.asked,
         tab,
-        back,
+        agent,
+        steps: vec![back],
     });
     vec![Effect::Host {
         environment,
@@ -242,14 +251,17 @@ pub(crate) fn recalled(state: &mut ViewState) -> Vec<Effect> {
     if view.recall.as_ref().is_none_or(|r| r.asked != read.asked) {
         return Vec::new();
     }
-    let Some(Recall { tab, back, .. }) = view.recall.take() else {
+    let Some(Recall { tab, steps, .. }) = view.recall.take() else {
         return Vec::new();
     };
-    vec![Effect::PromptRecall {
-        tab,
-        back,
-        sent: read.sent.clone(),
-    }]
+    steps
+        .into_iter()
+        .map(|back| Effect::PromptRecall {
+            tab: tab.clone(),
+            back,
+            sent: read.sent.clone(),
+        })
+        .collect()
 }
 
 /// What the prompt is told of itself.
@@ -284,6 +296,8 @@ pub(crate) fn update(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             number,
         } => github_write::written(state, environment, repository, listing, number),
         Msg::PromptRetained => send::retained(state),
+        Msg::TakeQueued(tab, item) => queue::take(state, tab, item),
+        Msg::AppendQueued(tab, text) => vec![Effect::AppendQueued(tab, text)],
         Msg::SendQueuedNow(tab) => queue::send_now(state, tab),
         Msg::QueuedNowAnswered { tab, failed } => queue::answered(state, tab, failed),
         Msg::ComposeLapsed(asked) => send::lapsed(state, asked),

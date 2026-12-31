@@ -616,8 +616,12 @@ Markdown viewer, and `.pdf` in the PDF viewer.
   from there; zooming back to the fit shows it whole again.
 - **Movie** plays and pauses the movie and moves back and forward a few
   seconds at a time. The time played and the movie's length are shown.
+  If the built-in browser is missing or cannot play the file, the viewer
+  offers to open it externally.
 - **HTML** draws the page as a browser would, scripts included. It shows a
-  file, never an address.
+  file, never an address. Local and remote pages run apart from browser
+  sign-ins. The source is available alongside the preview and on its own
+  when the built-in browser is unavailable.
 - **Markdown** draws the document as [Arto](https://github.com/arto-app/Arto)
   draws it: diagrams, formulas, the colours of code and GitHub's alerts
   included, in the colours of the theme in force: its ground, text and lines

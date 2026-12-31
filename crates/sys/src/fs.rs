@@ -312,6 +312,65 @@ pub fn check_private_dir(path: impl AsRef<std::path::Path>) -> std::io::Result<(
     Ok(())
 }
 
+/// Open one regular file under a directory, allowing links only within it.
+pub fn open_under(root: &std::path::Path, relative: &std::path::Path) -> Option<std::fs::File> {
+    use std::path::Component;
+    if !relative
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    let root = root.canonicalize().ok()?;
+    let found = root.join(relative).canonicalize().ok()?;
+    let relative = found.strip_prefix(&root).ok()?;
+    if !found.is_file() {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        let _ = relative;
+        open_regular_no_follow(&found).ok()
+    }
+    #[cfg(unix)]
+    {
+        use std::{
+            fs::File,
+            os::unix::{
+                ffi::OsStrExt,
+                io::{AsRawFd, FromRawFd},
+            },
+        };
+        let mut file = File::open(root).ok()?;
+        // Pin each directory while descending so replacing it with a symlink
+        // between validation and open cannot take the reader outside the tree.
+        for part in relative.components() {
+            let Component::Normal(name) = part else {
+                return None;
+            };
+            let name = std::ffi::CString::new(name.as_bytes()).ok()?;
+            // SAFETY: the directory and nul-terminated name live through openat.
+            let fd = unsafe {
+                libc::openat(
+                    file.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_RDONLY
+                        | libc::O_CLOEXEC
+                        | libc::O_NOFOLLOW
+                        | libc::O_NONBLOCK
+                        | libc::O_NOCTTY,
+                )
+            };
+            if fd < 0 {
+                return None;
+            }
+            // SAFETY: openat returned a fresh descriptor owned by this reader.
+            file = unsafe { File::from_raw_fd(fd) };
+        }
+        file.metadata().ok()?.is_file().then_some(file)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

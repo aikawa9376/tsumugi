@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const SCHEMA_VERSION: i64 = 58;
+pub(super) const SCHEMA_VERSION: i64 = 59;
 
 /// The tables as the first schema made them; a new database is made by it
 /// and then by every step in `MIGRATIONS`, so it ends as one carried forward.
@@ -423,6 +423,8 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 58 {
+            transaction.execute_batch(auto_nudge::SCHEMA)?;
         } else if version == 57 {
             migrate_issue_times(&transaction)?;
         } else if version == 56 {

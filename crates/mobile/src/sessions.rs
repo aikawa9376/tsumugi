@@ -264,6 +264,9 @@ pub enum Prompt {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SessionEntry {
+    pub auto_nudge_notice: Option<u64>,
+    pub can_auto_nudge: bool,
+    pub auto_nudge: Option<SessionAutoNudge>,
     pub working_since_ms: Option<u64>,
     pub session: String,
     pub name: String,
@@ -360,6 +363,12 @@ fn work_start(session: &Session) -> Option<u64> {
 #[uniffi::export]
 pub fn elapsed_work(since_ms: u64, now_ms: u64) -> String {
     tsumugi_model::work_elapsed(since_ms, now_ms)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionAutoNudge {
+    pub consecutive_nudges: u32,
+    pub max_nudges: u32,
 }
 
 impl SessionEntry {
@@ -480,6 +489,15 @@ pub(crate) fn sessions_with_questions(
                 agent: session.agent.label().into(),
                 agent_key: session.agent.key().into(),
                 working_since_ms: work_start(session),
+                auto_nudge_notice: tsumugi_model::Notice::auto_nudge_id(
+                    &work.tree.notices,
+                    &session.id,
+                ),
+                can_auto_nudge: false,
+                auto_nudge: session.auto_nudge.map(|a| SessionAutoNudge {
+                    consecutive_nudges: a.consecutive_nudges,
+                    max_nudges: a.max_nudges,
+                }),
                 state: status_word(&session.state, session.rest).into(),
                 wait,
                 prompt: prompt(
@@ -589,6 +607,9 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 agent: agent.map_or("", Agent::label).into(),
                 agent_key: agent.map_or("", Agent::key).into(),
                 working_since_ms: None,
+                auto_nudge_notice: entry.auto_nudge_notice,
+                can_auto_nudge: false,
+                auto_nudge: None,
                 state: status_word(&entry.state, entry.rest).into(),
                 wait,
                 prompt: prompt(
@@ -811,6 +832,7 @@ pub struct SessionDetail {
     /// oldest first.
     pub queued: Vec<String>,
     pub queued_ids: Vec<Option<u64>>,
+    pub editable_ids: Vec<Option<u64>>,
     pub offers_side_chat: bool,
     /// The model its conversation reports, worded as its name; it can differ
     /// from the one the session was listed with when the user switched.
@@ -897,11 +919,28 @@ pub struct TimelineCards {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CurrentStep {
+    pub status: String,
+    pub title: String,
+    pub percent: u8,
+}
+
+impl From<tsumugi_model::timeline::display::CurrentStep> for CurrentStep {
+    fn from(step: tsumugi_model::timeline::display::CurrentStep) -> Self {
+        Self {
+            status: step.status.word().into(),
+            title: step.title,
+            percent: step.percent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TimelineTree {
     pub top: TimelineTask,
     pub steps: Vec<TimelineTask>,
     pub progress_label: String,
-    pub current: Option<String>,
+    pub current: Option<CurrentStep>,
     pub open: bool,
 }
 
@@ -933,7 +972,7 @@ fn timeline_cards(timeline: &Timeline) -> TimelineCards {
             steps: steps(timeline, &card.steps),
             open: card.open(),
             progress_label: card.progress.label(),
-            current: card.progress.current,
+            current: card.progress.current.map(Into::into),
         }
     };
     TimelineCards {
@@ -1004,6 +1043,16 @@ pub(crate) fn detail_standing(session: &Session) -> [bool; 3] {
     ]
 }
 
+pub(crate) fn editable_ids(work: &WorkSnapshot, id: &str, supported: bool) -> Vec<Option<u64>> {
+    find(work, id)
+        .filter(|s| {
+            supported && s.lists_queue() && !matches!(s.agent, Agent::Claude | Agent::Generic)
+        })
+        .and_then(|s| transcript(work, s))
+        .map(|read| read.queued_ids.clone())
+        .unwrap_or_default()
+}
+
 pub(crate) fn detail(
     work: &WorkSnapshot,
     id: &str,
@@ -1039,6 +1088,7 @@ pub(crate) fn detail(
         }),
         offers_side_chat,
         queued: queue.map(|read| read.queued.clone()).unwrap_or_default(),
+        editable_ids: Vec::new(),
         queued_ids: queue
             .map(|read| {
                 (0..read.queued.len())
@@ -1409,6 +1459,24 @@ mod tests {
         assert_eq!(bots[0].role.as_deref(), Some(reviewer.name));
         assert_eq!(bots[1].role, None);
         assert_eq!(bots[2].role, None);
+    }
+
+    #[test]
+    fn auto_nudge_count_and_limit_follow_the_session() {
+        let mut s = session("task").build();
+        s.auto_nudge = Some(tsumugi_model::AutoNudge {
+            consecutive_nudges: 1,
+            max_nudges: 3,
+        });
+        let work = snapshot().listed(listed().sessions([s])).build();
+        let entries = sessions(&work);
+        assert_eq!(
+            entries[0].auto_nudge,
+            Some(SessionAutoNudge {
+                consecutive_nudges: 1,
+                max_nudges: 3
+            })
+        );
     }
 
     #[test]
@@ -1937,6 +2005,7 @@ mod tests {
         assert_eq!(find("reports").prompt, Prompt::Reply { wait: 2 });
 
         let state = |reply| SessionState {
+            auto_nudge_notice: None,
             id: "leader".into(),
             name: "Task".into(),
             state: State::Done,
@@ -1970,6 +2039,7 @@ mod tests {
     #[test]
     fn the_notification_stream_names_the_opener_from_the_states_it_lists() {
         let state = |id: &str, name: &str, parent: Option<&str>| SessionState {
+            auto_nudge_notice: None,
             id: id.into(),
             name: name.into(),
             state: State::Idle,
@@ -2070,6 +2140,15 @@ mod tests {
                 },
             );
             assert!(!detail(&work, "a", true).unwrap().offers_side_chat);
+            assert!(editable_ids(&work, "a", false).is_empty());
+            assert_eq!(
+                editable_ids(&work, "a", true),
+                if agent == Agent::Claude {
+                    vec![]
+                } else {
+                    vec![Some(42)]
+                }
+            );
             work.tree.listed.as_mut().unwrap().sessions[0].started_as = Some("bot".into());
             let old = detail(&work, "a", false).unwrap();
             assert!(!old.offers_side_chat);
@@ -2226,6 +2305,7 @@ mod tests {
     #[test]
     fn the_notification_stream_tells_a_turn_that_only_reported_from_one_that_waits_for_a_reply() {
         let state = |id: &str, wait, reply| SessionState {
+            auto_nudge_notice: None,
             id: id.into(),
             name: id.into(),
             state: State::Done,

@@ -32,6 +32,23 @@ ends. A prompt whose typing could not be confirmed is not typed again.
 If the host cannot save a queue change before sending, the messages stay
 queued. **Send now** reports the error.
 
+## Cancel or edit
+
+In the new desktop window and on Android, a supporting host lets you
+cancel one waiting message permanently or tap its text to edit it in
+place. Its position and attachments stay with it. Clearing the text
+cancels a message without attachments. Claude Code owns its own queue
+and offers neither action here.
+
+From the first change, delivery waits at that message until you save,
+discard the change or disconnect. Click away, press Enter on desktop
+or tap Done on Android to save. On desktop Shift+Enter adds a line and
+Escape discards changes. If delivery won the race, your edits are
+appended to the draft.
+
+A message being delivered or moved to a side chat cannot be taken back.
+If it has already left, you are told. A failed save leaves it queued.
+
 ## Sending now
 
 **Send now** uses Claude Code's own shortcut. With Codex, Pi, OpenCode

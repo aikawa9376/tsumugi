@@ -533,6 +533,7 @@ impl Keep {
             ..
         } = connection;
         let mut catch_up = false;
+        let mut auto_nudge = false;
         let mut dismiss_reply = false;
         let mut tidy_and_end = false;
         let mut in_flight = HashSet::new();
@@ -550,6 +551,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
                             dismiss_reply = hello.supports_reply_wait_dismiss(version);
                             tidy_and_end = hello.supports_tidy_and_end(version);
                         }
@@ -574,6 +576,14 @@ impl Keep {
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
                             {
                                 let _ = waiting.reply.send(Answer::Failed { text: NOT_SENT.into() });
+                            }
+                            continue;
+                        }
+                        if !auto_nudge && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::SetSessionAutoNudge { .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.reply.send(Answer::Failed { text: "Update the work host to use Auto-nudge".into() });
                             }
                             continue;
                         }

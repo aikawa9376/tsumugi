@@ -28,7 +28,10 @@ impl Ask {
     pub fn mutates(&self) -> bool {
         !matches!(
             self,
-            Self::BrowserResult { .. }
+            // These must travel on the live socket in order. An edit consumes
+            // a connection-local hold and cannot be replayed after reconnect.
+            Self::HoldQueued { .. } | Self::EditQueued { .. } | Self::ReleaseQueued { .. }
+                | Self::BrowserResult { .. }
                 | Self::TerminalHost
                 | Self::PathEntries { .. }
                 | Self::ReadObsidianVault
@@ -78,6 +81,7 @@ impl Ask {
                 | Self::Written { .. }
                 | Self::ReadBotDrawing { .. }
                 | Self::ReadBotPicture { .. }
+                | Self::ViewerChunk { .. }
                 | Self::Picture { .. }
                 | Self::DiffPicture { .. }
                 | Self::Compare { .. }

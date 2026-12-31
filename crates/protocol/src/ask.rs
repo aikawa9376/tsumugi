@@ -72,6 +72,12 @@ pub struct ObsidianVault {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    SetSessionAutoNudge {
+        session: String,
+        enabled: bool,
+        idle_minutes: u32,
+        max_nudges: u32,
+    },
     DismissReplyWait {
         session: String,
     },
@@ -691,6 +697,23 @@ pub enum Ask {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wait: Option<u64>,
     },
+    HoldQueued {
+        session: String,
+        item: u64,
+    },
+    EditQueued {
+        session: String,
+        item: u64,
+        text: String,
+    },
+    ReleaseQueued {
+        session: String,
+        item: u64,
+    },
+    TakeQueued {
+        session: String,
+        item: u64,
+    },
     /// Send now what the user typed that waits in the queue of `session`,
     /// whose agent is `agent`, as the agent's own key for it does: the agent
     /// leaves what it is doing and takes every queued message in, and none
@@ -951,6 +974,11 @@ pub enum Ask {
         key: String,
         text: String,
         images: Vec<PathBuf>,
+    },
+    ViewerChunk {
+        entry: PathBuf,
+        relative: PathBuf,
+        offset: u64,
     },
     /// The image file at `path` as a `data:` URL: whole, or as the small copy
     /// a list draws.
@@ -1403,6 +1431,10 @@ pub struct BotLatestReply {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
+    QueuedTaken {
+        text: String,
+        images: Vec<PathBuf>,
+    },
     /// A run without a base64 PNG or an error is still drawing.
     BotDrawing {
         profiles: Vec<(String, String)>,
@@ -1626,6 +1658,10 @@ pub enum Answer {
     /// A check's job log, as far as it could be read.
     CheckLog {
         log: tsumugi_model::github::CheckLog,
+    },
+    ViewerChunk {
+        total: u64,
+        data: String,
     },
     /// The image asked for, or none when it cannot be read or shown.
     Picture {

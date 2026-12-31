@@ -223,7 +223,8 @@ fn ask(
 }
 
 /// A line shown away from a review.
-pub(crate) fn plain_line(ui: &mut Ui, of: &DiffLine, theme: &crate::theme::Theme) {
+pub(crate) fn plain_line(ui: &mut Ui, mut of: DiffLine, theme: &crate::theme::Theme) {
+    render::prepare_line(&mut of);
     let look = Look {
         lead: false,
         marked: false,
@@ -243,7 +244,7 @@ pub(crate) fn plain_line(ui: &mut Ui, of: &DiffLine, theme: &crate::theme::Theme
     render::diff_line(
         ui,
         size,
-        of,
+        &of,
         Default::default(),
         Some(None),
         laid,
@@ -609,6 +610,9 @@ impl pane_router::Pane for Pane {
                     ..Default::default()
                 }
             };
+            for line in &mut cache.layout.lines {
+                render::prepare_line(line);
+            }
             let shown = &cache.layout.lines;
             cache.rows = diff_view::rows(shown);
             cache.addresses = addresses(&cache.rows, shown.len());

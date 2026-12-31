@@ -65,6 +65,7 @@ struct Queues {
     waiting: BTreeMap<String, Waiting>,
     /// The sessions a prompt is being typed into.
     claimed: HashSet<String>,
+    held: HashMap<(String, u64), u64>,
     /// Prompts removed for typing that may still have to go back.
     in_flight: HashMap<String, usize>,
     /// The sessions a queued prompt was typed into whose turn has not been
@@ -177,11 +178,72 @@ impl Queues {
             .collect()
     }
 
+    fn hold(&mut self, session: &str, item: u64, owner: u64) -> Result<(), String> {
+        if self.leaving.contains_key(session) {
+            return Err("A side chat is starting".into());
+        }
+        if !self.ids(session).contains(&item) {
+            return Err("This message was already sent or is no longer waiting".into());
+        }
+        if *self.held.entry((session.into(), item)).or_insert(owner) != owner {
+            return Err("Someone else is editing this message".into());
+        }
+        Ok(())
+    }
+
+    fn disconnect(&mut self, owner: u64) {
+        self.held.retain(|_, who| *who != owner);
+    }
+
+    fn edit(&mut self, session: &str, item: u64, owner: u64, text: String) -> Result<(), String> {
+        let key = (session.to_owned(), item);
+        if self.held.get(&key) != Some(&owner) {
+            return Err(if self.ids(session).contains(&item) {
+                "The edit is no longer active"
+            } else {
+                "This message was already sent or is no longer waiting"
+            }
+            .into());
+        }
+        self.held.remove(&key);
+        let waiting = self
+            .waiting
+            .get_mut(session)
+            .ok_or("This message is no longer waiting")?;
+        let before = waiting.clone();
+        let index = waiting
+            .prompts
+            .iter()
+            .position(|p| p.id == item)
+            .ok_or("This message is no longer waiting")?;
+        if text.trim().is_empty() && waiting.prompts[index].images.is_empty() {
+            waiting.prompts.remove(index);
+            if waiting.prompts.is_empty() {
+                self.waiting.remove(session);
+            }
+        } else {
+            waiting.prompts[index].text = text;
+        }
+        self.keep().inspect_err(|_| {
+            self.waiting.insert(session.into(), before);
+        })
+    }
+
+    fn for_side_chat(&mut self, session: &str, item: u64) -> Result<Cut, String> {
+        if self.held.keys().any(|(id, _)| id == session) {
+            return Err("Finish editing queued messages first".into());
+        }
+        self.cut(session, item)
+    }
+
     fn cut(&mut self, session: &str, item: u64) -> Result<Cut, String> {
+        if self.held.contains_key(&(session.into(), item)) {
+            return Err("This message is being edited".into());
+        }
         if self.claimed.contains(session) {
             return Err("This queue is already being delivered".into());
         }
-        let gone = "This message is no longer waiting";
+        let gone = "This message was already sent or is no longer waiting";
         let waiting = self.waiting.get_mut(session).ok_or(gone)?;
         let index = waiting
             .prompts
@@ -200,6 +262,18 @@ impl Queues {
         self.claim(session);
         self.leaving.insert(session.into(), cut.clone());
         Ok(cut)
+    }
+
+    fn withdraw(&mut self, session: &str, item: u64) -> Result<Prompt, String> {
+        let cut = self.cut(session, item)?;
+        // A side chat stays on disk until confirmed. Here the save itself confirms removal.
+        self.leaving.remove(session);
+        self.release(session);
+        if let Err(error) = self.keep() {
+            put_back(&mut self.waiting, session, cut);
+            return Err(error);
+        }
+        Ok(cut.prompt)
     }
 
     fn finish(&mut self, session: &str, started: bool) {
@@ -247,7 +321,11 @@ impl Queues {
             .filter(|s| {
                 s.rest.is_none()
                     && turn_ended(&s.state)
-                    && self.waiting.contains_key(&s.id)
+                    && self
+                        .waiting
+                        .get(&s.id)
+                        .and_then(|w| w.prompts.front())
+                        .is_some_and(|p| !self.held.contains_key(&(s.id.clone(), p.id)))
                     && !self.claimed.contains(&s.id)
                     && !self.typed.contains_key(&s.id)
             })
@@ -290,7 +368,15 @@ impl Queues {
             return Ok(Vec::new());
         };
         let agent = waiting.agent;
-        let count = count(&waiting.prompts).min(waiting.prompts.len());
+        let limit = waiting
+            .prompts
+            .iter()
+            .position(|p| self.held.contains_key(&(session.into(), p.id)))
+            .unwrap_or(waiting.prompts.len());
+        let count = count(&waiting.prompts).min(limit);
+        if count == 0 {
+            return Ok(Vec::new());
+        }
         self.in_flight.insert(session.into(), count);
         let taken = waiting.prompts.drain(..count).collect();
         self.waiting.retain(|_, w| !w.prompts.is_empty());
@@ -444,9 +530,63 @@ fn with<T>(work: impl FnOnce(&mut Queues) -> T) -> T {
     )
 }
 
+pub(crate) fn pending(session: &str) -> bool {
+    with(|q| q.pending(session))
+}
+
 /// What waits here for `session`, oldest first.
 pub(crate) fn listed(session: &str) -> (Vec<String>, Vec<u64>) {
     with(|q| (q.listed(session), q.ids(session)))
+}
+
+#[derive(Default)]
+pub(crate) struct Edits {
+    owner: Option<(PathBuf, u64)>,
+}
+
+impl Edits {
+    pub(crate) fn apply(&mut self, ask: tsumugi_protocol::Ask) -> Result<Answer, String> {
+        use tsumugi_protocol::Ask;
+        let owner = self
+            .owner
+            .get_or_insert_with(|| (crate::paths::instance_state(), new_id()))
+            .1;
+        with(|q| match ask {
+            Ask::HoldQueued { session, item } => q.hold(&session, item, owner),
+            Ask::EditQueued {
+                session,
+                item,
+                text,
+            } => q.edit(&session, item, owner, text),
+            Ask::ReleaseQueued { session, item } => {
+                let key = (session, item);
+                if q.held.get(&key) == Some(&owner) {
+                    q.held.remove(&key);
+                }
+                Ok(())
+            }
+            _ => unreachable!(),
+        })?;
+        Ok(Answer::Done)
+    }
+}
+
+impl Drop for Edits {
+    fn drop(&mut self) {
+        if let Some((path, owner)) = &self.owner
+            && let Some(q) = QUEUES
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get_mut(path)
+        {
+            q.disconnect(*owner);
+        }
+    }
+}
+
+pub(crate) fn withdraw(session: &str, item: u64) -> Result<Answer, String> {
+    let Prompt { text, images, .. } = with(|q| q.withdraw(session, item))?;
+    Ok(Answer::QueuedTaken { text, images })
 }
 
 pub(crate) async fn side_chat(
@@ -460,7 +600,7 @@ pub(crate) async fn side_chat(
     let session = session.to_owned();
     crate::environment::spawn(async move {
         let session = session.as_str();
-        let cut = with(|q| q.cut(session, item))?;
+        let cut = with(|q| q.for_side_chat(session, item))?;
         let result = crate::bots::side_chat(
             &watched,
             session,
@@ -581,7 +721,12 @@ pub(crate) async fn send_now(session: &str, agent: Agent) -> Result<Answer, Stri
             agent.label()
         ));
     };
-    if !with(|queues| queues.claim(session)) {
+    if !with(|queues| {
+        if queues.held.keys().any(|(id, _)| id == session) {
+            return Err("Finish editing queued messages first");
+        }
+        Ok(queues.claim(session))
+    })? {
         return Err("a queued message is being typed now; try again".into());
     }
     let sent = stop_and_type(session, agent, key).await;
@@ -777,6 +922,121 @@ mod tests {
 
     fn codex(state: State) -> Session {
         session("a").agent(Agent::Codex).state(state).build()
+    }
+
+    #[test]
+    fn queued_edit_refuses_side_chat_and_rolls_back_a_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two"]);
+        let ids = q.ids("a");
+        q.hold("a", ids[1], 1).unwrap();
+        assert!(q.for_side_chat("a", ids[0]).is_err());
+        assert!(q.withdraw("a", ids[0]).is_ok());
+        q.path = dir.path().into();
+        assert!(q.edit("a", ids[1], 1, "edited".into()).is_err());
+        assert_eq!(q.listed("a"), ["two"]);
+        assert!(q.held.is_empty());
+        assert_eq!(Queues::open(dir.path()).listed("a"), ["two"]);
+    }
+
+    #[tokio::test]
+    async fn dropping_the_edit_connection_unblocks_the_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("personal", dir.path()).unwrap();
+        crate::environment::run(Some(env), async {
+            with(|q| q.push("a", Agent::Codex, prompt("one"))).unwrap();
+            let item = listed("a").1[0];
+            let mut edits = Edits::default();
+            edits
+                .apply(tsumugi_protocol::Ask::HoldQueued {
+                    session: "a".into(),
+                    item,
+                })
+                .unwrap();
+            assert!(with(|q| q.take_head("a")).unwrap().is_empty());
+            drop(edits);
+            assert_eq!(texts(with(|q| q.take_head("a")).unwrap()), ["one"]);
+        })
+        .await;
+    }
+
+    #[test]
+    fn queued_edit_blocks_at_its_position_and_persists_with_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        let id = q.ids("a")[1];
+        q.waiting.get_mut("a").unwrap().prompts[1]
+            .images
+            .push("x.png".into());
+        q.hold("a", id, 1).unwrap();
+        assert!(q.hold("a", id, 2).is_err());
+        assert!(q.withdraw("a", id).is_err());
+        assert_eq!(texts(q.take_batch("a").unwrap()), ["one"]);
+        assert!(q.take_head("a").unwrap().is_empty());
+        assert!(q.edit("a", id, 2, "wrong".into()).is_err());
+        q.edit("a", id, 1, "new".into()).unwrap();
+        let mut loaded = Queues::open(dir.path());
+        let batch = loaded.take_batch("a").unwrap();
+        assert_eq!(batch[0].images, [PathBuf::from("x.png")]);
+        assert_eq!(texts(batch), ["new", "three"]);
+        assert!(
+            loaded
+                .hold("a", id, 1)
+                .unwrap_err()
+                .contains("already sent")
+        );
+    }
+
+    #[test]
+    fn queued_edit_disconnect_and_empty_save_unblock_delivery() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        let ids = q.ids("a");
+        q.hold("a", ids[0], 1).unwrap();
+        q.hold("a", ids[1], 2).unwrap();
+        q.disconnect(1);
+        assert_eq!(texts(q.take_batch("a").unwrap()), ["one"]);
+        q.edit("a", ids[1], 2, String::new()).unwrap();
+        assert_eq!(texts(q.take_batch("a").unwrap()), ["three"]);
+    }
+
+    #[test]
+    fn taking_one_queued_prompt_survives_reload_and_excludes_delivery() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        let id = q.ids("a")[1];
+        q.waiting.get_mut("a").unwrap().prompts[1]
+            .images
+            .push("a.png".into());
+        assert!(q.claim("a"));
+        assert!(q.withdraw("a", id).is_err());
+        q.release("a");
+        q.cut("a", id).unwrap();
+        assert!(q.withdraw("a", id).is_err());
+        q.finish("a", false);
+        let taken = q.withdraw("a", id).unwrap();
+        assert_eq!(taken.text, "two");
+        assert_eq!(taken.images, [PathBuf::from("a.png")]);
+        let mut loaded = Queues::open(dir.path());
+        assert!(
+            loaded
+                .withdraw("a", id)
+                .unwrap_err()
+                .contains("already sent")
+        );
+        assert_eq!(texts(loaded.take_batch("a").unwrap()), ["one", "three"]);
+    }
+
+    #[test]
+    fn taking_a_queued_prompt_restores_its_position_on_save_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two", "three"]);
+        let ids = q.ids("a");
+        q.path = dir.path().to_owned();
+        assert!(q.withdraw("a", ids[1]).is_err());
+        assert_eq!(q.ids("a"), ids);
+        assert_eq!(Queues::open(dir.path()).ids("a"), ids);
+        assert!(q.claim("a"));
     }
 
     #[test]

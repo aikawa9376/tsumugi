@@ -118,6 +118,34 @@ impl Phone {
         outcome.into()
     }
 
+    pub fn set_session_auto_nudge(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        enabled: bool,
+        idle_minutes: u32,
+        max_nudges: u32,
+    ) -> Result<(), PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The connection changed"))?;
+        let ask = tsumugi_protocol::Ask::SetSessionAutoNudge {
+            session,
+            enabled,
+            idle_minutes,
+            max_nudges,
+        };
+        self.runtime
+            .block_on(link::set_auto_nudge(
+                &route.remote,
+                &route.identity,
+                ask,
+                || watch.is_route(&generation, &route),
+            ))
+            .map_err(failed)
+    }
+
     pub fn dismiss_reply_wait(
         &self,
         watch: Arc<WorkWatch>,
@@ -289,5 +317,85 @@ impl Phone {
         ));
         self.replies.lock().unwrap().end(reply, &outcome);
         outcome.into()
+    }
+}
+
+// Edits keep their own socket so that a closed editor releases only its row.
+#[derive(uniffi::Object)]
+pub struct QueuedEdit {
+    work: Mutex<Option<link::Work>>,
+    session: String,
+    item: u64,
+}
+
+#[uniffi::export]
+impl Phone {
+    pub fn hold_queued(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        agent: String,
+        item: u64,
+    ) -> Result<Arc<QueuedEdit>, PhoneError> {
+        let current = || watch.route_for(&generation, &session, &agent, None);
+        let route = current().ok_or_else(|| failed("The session or connection changed"))?;
+        let work = self
+            .runtime
+            .block_on(link::hold_queued(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                item,
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
+            .map_err(failed)?;
+        Ok(Arc::new(QueuedEdit {
+            work: Mutex::new(Some(work)),
+            session,
+            item,
+        }))
+    }
+
+    pub fn finish_queued(
+        &self,
+        edit: Arc<QueuedEdit>,
+        text: Option<String>,
+    ) -> Result<(), PhoneError> {
+        let work = edit
+            .work
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .ok_or_else(|| failed("This edit has ended"))?;
+        self.runtime
+            .block_on(link::finish_queued(
+                work,
+                edit.session.clone(),
+                edit.item,
+                text,
+            ))
+            .map_err(failed)
+    }
+
+    pub fn cancel_queued(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        agent: String,
+        item: u64,
+    ) -> Result<(), PhoneError> {
+        let current = || watch.route_for(&generation, &session, &agent, None);
+        let route = current().ok_or_else(|| failed("The session or connection changed"))?;
+        self.runtime
+            .block_on(link::cancel_queued(
+                &route.remote,
+                &route.identity,
+                session.clone(),
+                item,
+                || current().is_some_and(|live| Arc::ptr_eq(&live, &route)),
+            ))
+            .map_err(failed)
     }
 }

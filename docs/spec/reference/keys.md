@@ -183,8 +183,8 @@ changes them ([keys](../keys.md)).
 | `attach.browse` |  | open the operating system's own file chooser, which takes several files, and attach what is chosen to the form open or else to the prompt as files dropped on it are; a file for a work machine that is another computer is uploaded to it ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `attach.link` |  | open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `prompt.take_suggestion` |  | on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim |  |
-| `prompt.history_prev` |  | put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works | `console`: `Ctrl+p` |
-| `prompt.history_next` |  | put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does | `console`: `Ctrl+n` |
+| `prompt.history_prev` |  | put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works | `console`: `Ctrl+p`<br>`prompt`: `Alt+ArrowUp` |
+| `prompt.history_next` |  | put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does | `console`: `Ctrl+n`<br>`prompt`: `Alt+ArrowDown` |
 | `settings.open` | Settings… | open the Settings window, on the machine of the row selected in the tree or else of the tab shown | `global`: `Mod+,` |
 | `daemon.restart` | Restart Session Daemon… | restart the sessions' daemon after asking, ending every session it holds ([details](../sessions.md#the-hosts)) |  |
 | `keys.help` | Keyboard Shortcuts | show every binding in force, area by area, the areas the keys are in first, each with what its action does and whether it repeats; `Escape`, `q` or the key that showed it closes it, and no other key acts behind it | `global`: `F1`<br>`prompt`: `F1` |
@@ -651,6 +651,8 @@ changes them ([keys](../keys.md)).
 "Tab" = "prompt.write"
 
 [prompt]
+"Alt+ArrowUp" = "prompt.history_prev"
+"Alt+ArrowDown" = "prompt.history_next"
 "Mod+Alt+s" = "prompt.side_chat"
 "Escape Escape" = "sidebar.focus"
 "Mod+i" = "prompt.images"

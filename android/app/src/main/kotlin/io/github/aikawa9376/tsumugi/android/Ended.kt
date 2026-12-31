@@ -250,7 +250,7 @@ private fun StepLine(step: EndedStep) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StepGlyph(step.status, LocalStatusColors.current.of(step.tone.toStatusTone()).content)
+        StepGlyph(step.status, if (step.status == "completed") 100f else 0f, MaterialTheme.colorScheme.surface)
         Text(step.title, style = MaterialTheme.typography.bodyMedium)
     }
 }
