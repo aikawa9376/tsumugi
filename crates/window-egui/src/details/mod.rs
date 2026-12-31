@@ -379,7 +379,7 @@ impl Stage {
                             }
                             Listing::Diff(lines) => {
                                 for l in lines {
-                                    crate::review::plain_line(ui, &l, draw.theme);
+                                    crate::review::plain_line(ui, l, draw.theme);
                                 }
                             }
                             Listing::Error(e) => {
