@@ -2311,17 +2311,20 @@ async fn a_stop_hook_with_a_message_waiting_answers_it_and_tells_no_turn_ended()
 
 #[test]
 fn preset_and_tier_apply_the_same_role_and_reject_duplicates() {
- let settings=Settings::parse("[[presets]]\nname='review'\nprofile='codex'\nmodel='x'\neffort='low'\nskill='audit'\nprompt='Inspect'").unwrap();
- for key in ["preset","tier"] {
- let mut args=json!({"prompt":"go"});
- args[key]=json!("review");
- let start=with_tier(&settings,serde_json::from_value(args).unwrap()).unwrap();
- assert_eq!(start.profile.unwrap().as_str(),"codex");
- assert_eq!(start.model.as_deref(),Some("x"));
- assert_eq!(start.effort.as_deref(),Some("low"));
- assert_eq!(start.prompt,"Inspect\n\nUse the audit skill.\n\ngo");
- }
- assert!(serde_json::from_value::<protocol::Start>(json!({"prompt":"go","preset":"x","tier":"y"})).is_err());
+    let settings=Settings::parse("[[presets]]\nname='review'\nprofile='codex'\nmodel='x'\neffort='low'\nskill='audit'\nprompt='Inspect'").unwrap();
+    for key in ["preset", "tier"] {
+        let mut args = json!({"prompt":"go"});
+        args[key] = json!("review");
+        let start = with_tier(&settings, serde_json::from_value(args).unwrap()).unwrap();
+        assert_eq!(start.profile.unwrap().as_str(), "codex");
+        assert_eq!(start.model.as_deref(), Some("x"));
+        assert_eq!(start.effort.as_deref(), Some("low"));
+        assert_eq!(start.prompt, "Inspect\n\nUse the audit skill.\n\ngo");
+    }
+    assert!(
+        serde_json::from_value::<protocol::Start>(json!({"prompt":"go","preset":"x","tier":"y"}))
+            .is_err()
+    );
 }
 
 fn tiered(tier: &str) -> protocol::Start {

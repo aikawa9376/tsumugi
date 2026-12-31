@@ -854,7 +854,7 @@ fn mobile_settings_refused(
     negotiated: Option<tsumugi_protocol::Version>,
     advertised: bool,
 ) -> bool {
-    if advertised && negotiated >= Some(tsumugi_protocol::MOBILE_SETTINGS) {
+    if advertised && negotiated >= Some(tsumugi_protocol::PRESETS) {
         return false;
     }
     match ask {
@@ -1256,8 +1256,13 @@ fn mobile_settings_rejects_old_peers_and_checks_every_stamped_ask() {
         assert!(mobile_settings_refused(&ask, None, false));
         assert!(mobile_settings_refused(&ask, Some(CATCH_UP), true));
         assert!(mobile_settings_refused(&ask, Some(TASK_OVERLAPS), false));
-        assert!(!mobile_settings_refused(&ask, Some(TASK_OVERLAPS), true));
-        assert!(!mobile_settings_refused(&ask, Some(MOBILE_SETTINGS), true));
+        assert!(mobile_settings_refused(&ask, Some(TASK_OVERLAPS), true));
+        assert!(mobile_settings_refused(&ask, Some(MOBILE_SETTINGS), true));
+        assert!(!mobile_settings_refused(
+            &ask,
+            Some(tsumugi_protocol::PRESETS),
+            true
+        ));
     }
     assert!(!mobile_settings_refused(
         &Ask::TerminalHost,

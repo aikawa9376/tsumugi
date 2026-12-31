@@ -540,9 +540,10 @@ omits it keeps the earlier behaviour.
 ## Mobile work-machine settings
 
 Work protocol 55 adds `Ask::ReadMobileSettings` and `Ask::PatchMobileSettings`.
-Because protocol 57 shipped before reserved version 55 was implemented, peers
-must explicitly advertise version 55 in `Hello.speaks` in addition to
-negotiating version 55 or newer before using either ask.
+Machine settings require negotiated version 104 (PRESETS) and explicit
+advertisement of mobile settings. Older clients receive the unsupported
+answer. General carries language and opener consultation. A presets patch
+replaces the ordered array of named targets, including their fallbacks.
 
 `Ask::ReadMobileSettings` answers `Answer::MobileSettings` with curated
 work-machine settings, startable profiles with their discovered models, an
@@ -563,7 +564,7 @@ answers `Answer::MobileSettingsSaved` with the updated snapshot.
 
 ### Tests
 
-- mobile settings require explicit version 55 advertisement even when both peers speak version 57
+- older peers cannot overwrite presets with legacy leader settings
 - reading mobile settings omits raw commands, environment variables and login paths
 - patching mobile settings applies only changed fields, preserves hidden and desktop-only settings, and rejects stale revisions and invalid values
 
@@ -772,7 +773,7 @@ fields an older peer leaves out and ignores:
 - each profile names `agent_efforts`, the efforts its agent takes for a model
   the provider did not list or while it has not answered, so the phone never
   works the list out itself
-- a model target of the suggestions generator and of the worker tiers names an
+- a model target of the suggestions generator and of presets names an
   `effort`, empty for the profile's own; the suggestions generator keeps none
 - a patch of a profile's options names the Claude `effort` apart from the
   options, empty clearing it; a patch that names none leaves the effort the

@@ -543,7 +543,7 @@ fn judge(
     let mut alternative = Vec::new();
     let mut seen = BTreeSet::new();
     let tiers = tier
-        .and_then(|t| settings.presets.iter().find(|p|p.name==t))
+        .and_then(|t| settings.presets.iter().find(|p| p.name == t))
         .into_iter()
         .flat_map(|t| &t.fallbacks)
         .map(|f| (&f.profile, f.model.as_str(), f.effort.as_str()));
@@ -650,7 +650,7 @@ impl Review {
             reports: std::mem::take(&mut self.reports),
         };
         let (id, model) = (id.clone(), model.map(str::to_owned));
-        let tier=tier.map(str::to_owned);
+        let tier = tier.map(str::to_owned);
         let (reports, verdict) = crate::environment::spawn_blocking(move || {
             let verdict = review.evaluate((&id, model.as_deref()), tier.as_deref(), runs);
             (review.reports, verdict)

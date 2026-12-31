@@ -15,11 +15,11 @@ mod console;
 mod details;
 mod general;
 mod keys;
-mod leader;
 mod machines;
 mod mcp;
 mod mcp_oauth;
 mod neovim;
+mod presets;
 mod profiles;
 mod programs;
 mod serving;
@@ -38,7 +38,7 @@ enum Pane {
     Agents,
     Programs,
     Mcp,
-    Leader,
+    Presets,
     Suggestions,
     Skills,
     Appearance,
@@ -58,7 +58,7 @@ const MACHINE: [Pane; 7] = [
     Pane::Agents,
     Pane::Programs,
     Pane::Mcp,
-    Pane::Leader,
+    Pane::Presets,
     Pane::Suggestions,
     Pane::Skills,
 ];
@@ -80,7 +80,7 @@ impl Pane {
             Pane::Agents => "Agents",
             Pane::Mcp => "MCP servers",
             Pane::Programs => "Programs",
-            Pane::Leader => "Leader",
+            Pane::Presets => "Presets",
             Pane::Skills => "Skills",
             Pane::Suggestions => "Prompt suggestions",
             Pane::Appearance => "Appearance",
@@ -100,7 +100,7 @@ impl Pane {
             Pane::Agents => Icon::Message,
             Pane::Mcp => Icon::Server,
             Pane::Programs => Icon::Terminal2,
-            Pane::Leader => Icon::UsersGroup,
+            Pane::Presets => Icon::UsersGroup,
             Pane::Skills => Icon::Book,
             Pane::Suggestions => Icon::MessageQuestion,
             Pane::Appearance => Icon::SunMoon,
@@ -478,7 +478,7 @@ impl Window {
             }
             Pane::Agents => self.agents.show(ui, &mut cx, &now),
             Pane::Programs => programs::show(ui, &mut cx, &now),
-            Pane::Leader => leader::show(ui, &mut cx, &now),
+            Pane::Presets => presets::show(ui, &mut cx, &now),
             Pane::Suggestions => suggestions::show(ui, &mut cx, &now),
             Pane::Appearance => appearance::show(ui, &mut cx, &now),
             Pane::Window => window::show(ui, &mut cx, &now),

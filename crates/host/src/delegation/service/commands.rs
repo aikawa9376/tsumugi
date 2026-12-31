@@ -1680,8 +1680,15 @@ pub(super) fn with_tier(
         ));
     }
     let named = settings
-        .presets.iter().find(|p|p.name==tier)
-        .ok_or_else(|| Error::new(Code::Invalid,format!("preset `{tier}` is not defined in [[presets]]")))?;
+        .presets
+        .iter()
+        .find(|p| p.name == tier)
+        .ok_or_else(|| {
+            Error::new(
+                Code::Invalid,
+                format!("preset `{tier}` is not defined in [[presets]]"),
+            )
+        })?;
     if let Some(profile) = &named.profile
         && settings.find_profile(profile).is_none()
     {
@@ -1693,7 +1700,7 @@ pub(super) fn with_tier(
             ),
         ));
     }
-    start.prompt=named.instructions(&start.prompt);
+    start.prompt = named.instructions(&start.prompt);
     start.profile = named.profile.clone();
     start.model = Some(named.model.clone()).filter(|model| !model.is_empty());
     if start.effort.is_none() {

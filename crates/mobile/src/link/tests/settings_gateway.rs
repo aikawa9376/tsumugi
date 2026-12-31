@@ -5,10 +5,9 @@ use tsumugi_model::Agent;
 use tsumugi_model::config::SessionOptions;
 use tsumugi_model::usage::ShownLimits;
 use tsumugi_protocol::{
-    CATCH_UP, MOBILE_EFFORT, MOBILE_SETTINGS, MobileAgentOptions, MobileAgentProfile,
-    MobileDiscretionSettings, MobileGeneralSettings, MobileLeaderSettings, MobileMachineSettings,
-    MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch,
-    MobileSuggestionsSettings, MobileWorkerTiers, TASK_OVERLAPS,
+    CATCH_UP, MOBILE_SETTINGS, MobileAgentOptions, MobileAgentProfile, MobileGeneralSettings,
+    MobileMachineSettings, MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot,
+    MobileSuggestionsPatch, MobileSuggestionsSettings, PRESETS, TASK_OVERLAPS,
 };
 
 fn sample_snapshot(rev: &str) -> MobileSettingsSnapshot {
@@ -31,27 +30,10 @@ fn sample_snapshot(rev: &str) -> MobileSettingsSnapshot {
                 usage_limits: ShownLimits::ALL,
                 options: MobileAgentOptions::Claude(SessionOptions::default()),
             }],
-            leader: MobileLeaderSettings {
-                language: String::new(),
-                profile: None,
-                model: String::new(),
-                max_workers: 2,
-                ask_opener: true,
-                tiers: MobileWorkerTiers::default(),
-                discretion: MobileDiscretionSettings {
-                    manage_sessions: true,
-                    merge_to_main: true,
-                    merge_over_changes: false,
-                    remove_worktrees: true,
-                    close_issues: true,
-                    push: false,
-                    force: false,
-                    delete_unmerged_branches: false,
-                    research_issues: false,
-                    design_choices: false,
-                },
-            },
+            presets: vec![],
             general: MobileGeneralSettings {
+                language: String::new(),
+                ask_opener: true,
                 keep_awake: true,
                 close_successful_commands: true,
                 scratch_dir: String::new(),
@@ -90,8 +72,7 @@ fn mobile_settings_checks_exact_version_55_advertisement() {
     assert!(!settings::supported(&hello, TASK_OVERLAPS));
     hello.speaks.push(MOBILE_SETTINGS);
     assert!(!settings::supported(&hello, CATCH_UP));
-    assert!(settings::supported(&hello, MOBILE_SETTINGS));
-    assert!(settings::supported(&hello, TASK_OVERLAPS));
+    assert!(!settings::supported(&hello, MOBILE_SETTINGS));
 }
 
 #[tokio::test]
@@ -120,7 +101,7 @@ async fn an_older_host_without_version_55_is_never_asked_to_read_or_patch_settin
 async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handling() {
     let snap = sample_snapshot("sha256:one");
     let read = through_gateway_reads_at(
-        MOBILE_SETTINGS,
+        PRESETS,
         vec![(
             Ask::ReadMobileSettings,
             Answer::MobileSettings(Box::new(snap.clone())),
@@ -130,7 +111,7 @@ async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handlin
     .await;
     assert_eq!(
         read,
-        Ok(Some(MachineSettingsSnapshot::of(snap.clone(), false)))
+        Ok(Some(MachineSettingsSnapshot::of(snap.clone(), true)))
     );
 
     let patch_body = MobileSettingsPatch {
@@ -142,7 +123,7 @@ async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handlin
     };
     let updated = sample_snapshot("sha256:two");
     let conflict = through_gateway_asks_at(
-        MOBILE_SETTINGS,
+        PRESETS,
         vec![(
             Ask::PatchMobileSettings {
                 expected_revision: "sha256:one".into(),
@@ -162,7 +143,7 @@ async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handlin
         conflict,
         MachineSettingsOutcome::Conflict {
             why: "Settings changed elsewhere; reload before saving".into(),
-            current: MachineSettingsSnapshot::of(updated, false),
+            current: MachineSettingsSnapshot::of(updated, true),
         }
     );
 }
@@ -170,7 +151,7 @@ async fn the_phone_reads_and_patches_work_machine_settings_with_conflict_handlin
 #[tokio::test]
 async fn only_a_host_that_advertised_version_68_makes_the_snapshot_editable_for_efforts() {
     let snap = sample_snapshot("sha256:one");
-    for (version, editable) in [(MOBILE_SETTINGS, false), (MOBILE_EFFORT, true)] {
+    for (version, editable) in [(PRESETS, true)] {
         let read = through_gateway_reads_at(
             version,
             vec![(

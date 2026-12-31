@@ -5,7 +5,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 use tsumugi_core::settings::{
-    AgentUsageGuard, Discretion, Refiner, Settings, Suggester, WorkerTier,
+    AgentPreset, AgentUsageGuard, Refiner, Settings, Suggester, WorkerTierFallback,
 };
 use tsumugi_model::config::{
     AntigravityOptions, CodexOptions, CursorOptions, GenericOptions, OpenCodeOptions, OpenCodeRule,
@@ -15,13 +15,12 @@ use tsumugi_model::profile::{AgentOptions, ProfileId};
 use tsumugi_model::{ProfileModels, Set, agent_efforts, effort_fits};
 use tsumugi_protocol::{
     Answer, ConfigFile, FileText, MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch,
-    MobileAgentUsageGuard, MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch,
-    MobileGeneralSettings, MobileLeaderPatch, MobileLeaderSettings, MobileLessonsPatch,
+    MobileAgentUsageGuard, MobileGeneralPatch, MobileGeneralSettings, MobileLessonsPatch,
     MobileLessonsSettings, MobileMachineSettings, MobileModelChoice, MobileModelTarget,
-    MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings, MobileSettingsPatch,
-    MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
+    MobilePresetSettings, MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings,
+    MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
     MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
-    MobileVoiceInputSettings, MobileWorkerTiers,
+    MobileVoiceInputSettings,
 };
 
 use crate::settings;
@@ -158,36 +157,33 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
                 }
             })
             .collect(),
-        leader: MobileLeaderSettings {
-            language: settings.language.clone(),
-            profile: settings.leader.profile.clone(),
-            model: settings.leader.model.clone(),
-            max_workers: settings.leader.max_workers,
-            ask_opener: settings.delegation.ask_opener,
-            tiers: MobileWorkerTiers {
-                light: settings.worker_tiers.light.as_ref().map(curate_tier),
-                light_fallbacks: Some(curate_fallbacks(settings.worker_tiers.light.as_ref())),
-                standard: settings.worker_tiers.standard.as_ref().map(curate_tier),
-                standard_fallbacks: Some(curate_fallbacks(settings.worker_tiers.standard.as_ref())),
-                heavy: settings.worker_tiers.heavy.as_ref().map(curate_tier),
-                heavy_fallbacks: Some(curate_fallbacks(settings.worker_tiers.heavy.as_ref())),
-            },
-            discretion: MobileDiscretionSettings {
-                manage_sessions: settings.leader.discretion.manage_sessions == Discretion::Decide,
-                merge_to_main: settings.leader.discretion.merge_to_main == Discretion::Decide,
-                merge_over_changes: settings.leader.discretion.merge_over_changes
-                    == Discretion::Decide,
-                remove_worktrees: settings.leader.discretion.remove_worktrees == Discretion::Decide,
-                close_issues: settings.leader.discretion.close_issues == Discretion::Decide,
-                push: settings.leader.discretion.push == Discretion::Decide,
-                force: settings.leader.discretion.force == Discretion::Decide,
-                delete_unmerged_branches: settings.leader.discretion.delete_unmerged_branches
-                    == Discretion::Decide,
-                research_issues: settings.leader.discretion.research_issues == Discretion::Decide,
-                design_choices: settings.leader.discretion.design_choices == Discretion::Decide,
-            },
-        },
+        presets: settings
+            .presets
+            .iter()
+            .map(|p| MobilePresetSettings {
+                name: p.name.clone(),
+                description: p.description.clone(),
+                skill: p.skill.clone(),
+                prompt: p.prompt.clone(),
+                target: MobileModelTarget {
+                    profile: p.profile.clone(),
+                    model: p.model.clone(),
+                    effort: p.effort.clone(),
+                },
+                fallbacks: p
+                    .fallbacks
+                    .iter()
+                    .map(|f| MobileModelTarget {
+                        profile: Some(f.profile.clone()),
+                        model: f.model.clone(),
+                        effort: f.effort.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
         general: MobileGeneralSettings {
+            language: settings.language.clone(),
+            ask_opener: settings.delegation.ask_opener,
             keep_awake: settings.keep_awake,
             close_successful_commands: settings.close_successful_commands,
             scratch_dir: settings.scratch_dir.clone(),
@@ -250,25 +246,6 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
     }
 }
 
-fn curate_fallbacks(tier: Option<&WorkerTier>) -> Vec<MobileModelTarget> {
-    tier.into_iter()
-        .flat_map(|t| &t.fallbacks)
-        .map(|f| MobileModelTarget {
-            profile: Some(f.profile.clone()),
-            model: f.model.clone(),
-            effort: f.effort.clone(),
-        })
-        .collect()
-}
-
-fn curate_tier(tier: &WorkerTier) -> MobileModelTarget {
-    MobileModelTarget {
-        profile: tier.profile.clone(),
-        model: tier.model.clone(),
-        effort: tier.effort.clone(),
-    }
-}
-
 fn curate_catalog(settings: &Settings, catalog: &[ProfileModels]) -> Vec<MobileProfileModels> {
     tsumugi_core::profiles::startable(settings)
         .into_iter()
@@ -317,8 +294,8 @@ fn apply_patch(
     for profile_patch in patch.profiles {
         apply_profile(settings, catalog, profile_patch)?;
     }
-    if let Some(leader) = patch.leader {
-        apply_leader(settings, catalog, leader)?;
+    if let Some(list) = patch.presets {
+        apply_presets(settings, catalog, list)?;
     }
     if let Some(general) = patch.general {
         apply_general(settings, general)?;
@@ -621,164 +598,55 @@ fn clean_list(items: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-fn apply_leader(
+fn apply_presets(
     settings: &mut Settings,
     catalog: &[ProfileModels],
-    patch: MobileLeaderPatch,
+    list: Vec<MobilePresetSettings>,
 ) -> Result<(), String> {
-    if let Some(language) = patch.language {
-        settings.language = language.trim().to_string();
-    }
-    match patch.profile {
-        Set::Keep => {}
-        Set::Clear => settings.leader.profile = None,
-        Set::To(id) => {
-            ensure_profile_exists(settings, &id)?;
-            settings.leader.profile = Some(id);
+    let mut names = std::collections::HashSet::new();
+    let mut presets = Vec::new();
+    for mut p in list {
+        let name = p.name.trim().to_owned();
+        if name.is_empty() || !names.insert(name.clone()) || p.description.contains(['\r', '\n']) {
+            return Err("Use unique preset names and single-line descriptions".into());
         }
-    }
-    if let Some(model) = patch.model {
-        settings.leader.model = model.trim().to_string();
-    }
-    if let Some(max_workers) = patch.max_workers {
-        if !(1..=32).contains(&max_workers) {
-            return Err("Workers at once must be between 1 and 32".into());
+        let mut target = p.target;
+        for t in std::iter::once(&mut target).chain(p.fallbacks.iter_mut()) {
+            let id = t.profile.as_ref().unwrap_or(&settings.profile);
+            ensure_profile_exists(settings, id)?;
+            t.model = t.model.trim().into();
+            t.effort = t.effort.trim().into();
+            refuse_unknown_effort(catalog, id, &t.model, &t.effort)?;
         }
-        settings.leader.max_workers = max_workers;
+        let mut fallbacks = vec![];
+        for f in p.fallbacks {
+            fallbacks.push(WorkerTierFallback {
+                profile: f.profile.ok_or("Choose a fallback profile")?,
+                model: f.model,
+                effort: f.effort,
+            });
+        }
+        presets.push(AgentPreset {
+            name,
+            description: p.description,
+            skill: p.skill,
+            prompt: p.prompt,
+            profile: target.profile,
+            model: target.model,
+            effort: target.effort,
+            fallbacks,
+        });
     }
-    if let Some(ask_opener) = patch.ask_opener {
-        settings.delegation.ask_opener = ask_opener;
-    }
-    let light = resolve_tier_patch(
-        settings,
-        catalog,
-        settings.worker_tiers.light.as_ref(),
-        patch.light,
-        patch.light_fallbacks,
-    )?;
-    let standard = resolve_tier_patch(
-        settings,
-        catalog,
-        settings.worker_tiers.standard.as_ref(),
-        patch.standard,
-        patch.standard_fallbacks,
-    )?;
-    let heavy = resolve_tier_patch(
-        settings,
-        catalog,
-        settings.worker_tiers.heavy.as_ref(),
-        patch.heavy,
-        patch.heavy_fallbacks,
-    )?;
-    if let Some(val) = light {
-        settings.worker_tiers.light = val;
-    }
-    if let Some(val) = standard {
-        settings.worker_tiers.standard = val;
-    }
-    if let Some(val) = heavy {
-        settings.worker_tiers.heavy = val;
-    }
-    if let Some(discretion) = patch.discretion {
-        apply_discretion(&mut settings.leader.discretion, discretion);
-    }
+    settings.presets = presets;
     Ok(())
 }
-
-fn resolve_tier_patch(
-    settings: &Settings,
-    catalog: &[ProfileModels],
-    old: Option<&WorkerTier>,
-    patch: Set<MobileModelTarget>,
-    alternatives: Option<Vec<MobileModelTarget>>,
-) -> Result<Option<Option<WorkerTier>>, String> {
-    let mut tier = match patch {
-        Set::Keep if alternatives.is_none() => return Ok(None),
-        Set::Keep => old.cloned().unwrap_or_default(),
-        Set::Clear => return Ok(Some(None)),
-        Set::To(target) => {
-            if let Some(profile) = &target.profile {
-                ensure_profile_exists(settings, profile)?;
-            }
-            let model = target.model.trim().to_owned();
-            let effort = target.effort.trim().to_owned();
-            refuse_unknown_effort(
-                catalog,
-                target.profile.as_ref().unwrap_or(&settings.profile),
-                &model,
-                &effort,
-            )?;
-            WorkerTier {
-                profile: target.profile,
-                model,
-                effort,
-                fallbacks: old.map(|t| t.fallbacks.clone()).unwrap_or_default(),
-            }
-        }
-    };
-    if let Some(list) = alternatives {
-        tier.fallbacks.clear();
-        for target in list {
-            let profile = target.profile.ok_or("Choose a fallback profile")?;
-            ensure_profile_exists(settings, &profile)?;
-            let model = target.model.trim().to_owned();
-            let effort = target.effort.trim().to_owned();
-            refuse_unknown_effort(catalog, &profile, &model, &effort)?;
-            tier.fallbacks
-                .push(tsumugi_core::settings::WorkerTierFallback {
-                    profile,
-                    model,
-                    effort,
-                });
-        }
-    }
-    Ok(Some((tier != WorkerTier::default()).then_some(tier)))
-}
-
-fn apply_discretion(
-    target: &mut tsumugi_core::settings::DiscretionSettings,
-    patch: MobileDiscretionPatch,
-) {
-    let how = |on| {
-        if on {
-            Discretion::Decide
-        } else {
-            Discretion::Ask
-        }
-    };
-    if let Some(on) = patch.manage_sessions {
-        target.manage_sessions = how(on);
-    }
-    if let Some(on) = patch.merge_to_main {
-        target.merge_to_main = how(on);
-    }
-    if let Some(on) = patch.merge_over_changes {
-        target.merge_over_changes = how(on);
-    }
-    if let Some(on) = patch.remove_worktrees {
-        target.remove_worktrees = how(on);
-    }
-    if let Some(on) = patch.close_issues {
-        target.close_issues = how(on);
-    }
-    if let Some(on) = patch.push {
-        target.push = how(on);
-    }
-    if let Some(on) = patch.force {
-        target.force = how(on);
-    }
-    if let Some(on) = patch.delete_unmerged_branches {
-        target.delete_unmerged_branches = how(on);
-    }
-    if let Some(on) = patch.research_issues {
-        target.research_issues = how(on);
-    }
-    if let Some(on) = patch.design_choices {
-        target.design_choices = how(on);
-    }
-}
-
 fn apply_general(settings: &mut Settings, patch: MobileGeneralPatch) -> Result<(), String> {
+    if let Some(v) = patch.language {
+        settings.language = v.trim().into();
+    }
+    if let Some(v) = patch.ask_opener {
+        settings.delegation.ask_opener = v;
+    }
     if let Some(keep_awake) = patch.keep_awake {
         settings.keep_awake = keep_awake;
     }
@@ -856,7 +724,7 @@ mod tests {
         assert_eq!(snap.settings_error, None);
         assert!(snap.settings.suggestions.enabled);
         assert_eq!(snap.settings.suggestions.generator, None);
-        assert_eq!(snap.settings.leader.max_workers, 2);
+        assert!(snap.settings.presets.is_empty());
         assert!(!snap.settings.programs.shell_custom_command);
         assert_eq!(snap.settings.programs.shell_env_count, 0);
     }
@@ -1097,22 +965,18 @@ mod tests {
                 }),
             }),
             default_profile: Some("codex".parse().unwrap()),
-            leader: Some(MobileLeaderPatch {
-                max_workers: Some(5),
-                language: Some("ja".into()),
-                ask_opener: Some(false),
-                light: Set::To(MobileModelTarget {
+            presets: Some(vec![MobilePresetSettings {
+                name: "light".into(),
+                target: MobileModelTarget {
                     profile: Some("claude".parse().unwrap()),
                     model: "haiku".into(),
                     effort: String::new(),
-                }),
-                discretion: Some(MobileDiscretionPatch {
-                    push: Some(true),
-                    ..Default::default()
-                }),
+                },
                 ..Default::default()
-            }),
+            }]),
             general: Some(MobileGeneralPatch {
+                language: Some("ja".into()),
+                ask_opener: Some(false),
                 rename_sessions: Some(false),
                 scratch_dir: Some("~/work/scratch".into()),
                 ..Default::default()
@@ -1144,12 +1008,9 @@ mod tests {
             "haiku"
         );
         assert_eq!(reread.profile.as_str(), "codex");
-        assert_eq!(reread.leader.max_workers, 5);
         assert_eq!(reread.language, "ja");
         assert!(!reread.delegation.ask_opener);
-        assert_eq!(reread.worker_tiers.light.as_ref().unwrap().model, "haiku");
-        assert_eq!(reread.leader.discretion.push, Discretion::Decide);
-        assert_eq!(reread.leader.discretion.force, Discretion::Ask);
+        assert_eq!(reread.presets[0].model, "haiku");
         assert!(!reread.rename_sessions);
         assert_eq!(reread.scratch_dir, "~/work/scratch");
         assert!(reread.neovim.via_shell);
@@ -1194,13 +1055,13 @@ mod tests {
 
         // PC concurrently edits settings.toml
         let mut pc_edited = initial.clone();
-        pc_edited.leader.max_workers = 8;
+        pc_edited.language = "en".into();
         write_settings(&path, &pc_edited);
 
         // Android saves with stale revision
         let patch = MobileSettingsPatch {
-            leader: Some(MobileLeaderPatch {
-                max_workers: Some(4),
+            general: Some(MobileGeneralPatch {
+                language: Some("ja".into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -1209,13 +1070,12 @@ mod tests {
         let Answer::MobileSettingsConflict { current, .. } = answer else {
             panic!("expected conflict, got {answer:?}");
         };
-        assert_eq!(current.settings.leader.max_workers, 8);
+        assert_eq!(current.settings.general.language, "en");
         assert_eq!(
             settings::read(&crate::config::file(&path))
                 .unwrap()
-                .leader
-                .max_workers,
-            8
+                .language,
+            "en"
         );
     }
 
@@ -1257,17 +1117,7 @@ mod tests {
 
         let invalid_patches = vec![
             MobileSettingsPatch {
-                leader: Some(MobileLeaderPatch {
-                    max_workers: Some(0),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            MobileSettingsPatch {
-                leader: Some(MobileLeaderPatch {
-                    max_workers: Some(33),
-                    ..Default::default()
-                }),
+                presets: Some(vec![MobilePresetSettings::default()]),
                 ..Default::default()
             },
             MobileSettingsPatch {
@@ -1369,80 +1219,31 @@ mod tests {
     }
 
     #[test]
-    fn editing_a_tier_from_an_older_phone_preserves_its_alternatives() {
+    fn presets_can_be_added_reordered_and_removed() {
         let mut settings = Settings::default();
-        let choice = MobileModelTarget {
-            profile: Some("claude".parse().unwrap()),
-            model: "opus".into(),
-            effort: "high".into(),
-        };
-        apply_leader(
-            &mut settings,
-            &effort_catalog(),
-            MobileLeaderPatch {
-                light_fallbacks: Some(vec![choice.clone()]),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        apply_leader(
-            &mut settings,
-            &[],
-            MobileLeaderPatch {
-                light: Set::To(MobileModelTarget {
-                    model: "haiku".into(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            curate(&settings).leader.tiers.light_fallbacks,
-            Some(vec![choice])
-        );
-        apply_leader(
-            &mut settings,
-            &[],
-            MobileLeaderPatch {
-                light_fallbacks: Some(vec![]),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert!(settings.worker_tiers.light.unwrap().fallbacks.is_empty());
-    }
-
-    #[test]
-    fn emptying_a_worker_tier_removes_its_definition() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        let mut s = Settings::default();
-        s.worker_tiers.light = Some(WorkerTier {
-            fallbacks: Vec::new(),
-            profile: Some("claude".parse().unwrap()),
-            model: "haiku".into(),
-            effort: String::new(),
-        });
-        write_settings(&path, &s);
-        let rev = snapshot_from(&crate::config::file(&path), &[]).revision;
-
-        let patch = MobileSettingsPatch {
-            leader: Some(MobileLeaderPatch {
-                light: Set::To(MobileModelTarget {
-                    profile: None,
-                    model: "   ".into(),
-                    effort: String::new(),
-                }),
-                ..Default::default()
-            }),
+        let mut p = MobilePresetSettings {
+            name: "review".into(),
             ..Default::default()
         };
-        patch_at(&path, &[], rev, patch, persist_to(&path)).unwrap();
-        let reread = settings::read(&crate::config::file(&path)).unwrap();
-        assert_eq!(reread.worker_tiers.light, None);
+        for id in ["claude", "codex"] {
+            p.fallbacks.push(MobileModelTarget {
+                profile: Some(id.parse().unwrap()),
+                model: String::new(),
+                effort: String::new(),
+            });
+        }
+        for list in [
+            vec![p.clone()],
+            {
+                p.fallbacks.reverse();
+                vec![p]
+            },
+            vec![],
+        ] {
+            apply_presets(&mut settings, &[], list.clone()).unwrap();
+            assert_eq!(curate(&settings).presets, list);
+        }
     }
-
     /// A catalog whose Claude profile lists `opus` taking `low`/`high` and
     /// `haiku` taking no effort.
     fn effort_catalog() -> Vec<ProfileModels> {
@@ -1465,14 +1266,15 @@ mod tests {
 
     fn tier_patch(model: &str, effort: &str) -> MobileSettingsPatch {
         MobileSettingsPatch {
-            leader: Some(MobileLeaderPatch {
-                heavy: Set::To(MobileModelTarget {
+            presets: Some(vec![MobilePresetSettings {
+                name: "heavy".into(),
+                target: MobileModelTarget {
                     profile: Some("claude".parse().unwrap()),
                     model: model.into(),
                     effort: effort.into(),
-                }),
+                },
                 ..Default::default()
-            }),
+            }]),
             ..Default::default()
         }
     }
@@ -1496,7 +1298,7 @@ mod tests {
         let Answer::MobileSettingsSaved(saved) = saved else {
             panic!("expected MobileSettingsSaved, got {saved:?}");
         };
-        let tier = saved.settings.leader.tiers.heavy.unwrap();
+        let tier = &saved.settings.presets[0].target;
         assert_eq!(
             (tier.model.as_str(), tier.effort.as_str()),
             ("opus", "high")

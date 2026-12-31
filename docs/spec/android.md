@@ -1139,11 +1139,8 @@ Under **Work machine**, Settings covers the work host's categories:
   sessions, edits per-agent options and usage polling, and leads to
   [Agent sign-in](#agent-sign-in). Changes apply only to new sessions; running
   sessions keep theirs.
-- **Leader** edits the leader's language, profile and model, maximum concurrent
-  workers, opener consultation, worker tiers and discretion. Relaxing a
-  confirmation setting shows what the leader will be allowed to do without
-  asking first.
-- **General** edits work-host preferences such as keeping the machine awake,
+- **Presets** adds, edits and removes named launches and orders their fallbacks.
+- **General** edits output language, opener consultation, keeping the machine awake,
   auto-naming sessions, scratch folder, picker directories, details panel
   limits and the [usage guard](resource-limits.md#usage-left), whose fallback
   profile is found by typing a part of its name.
@@ -1161,13 +1158,13 @@ display rendering) and profile lifecycle or raw launch commands remain on PC.
 Only changed fields are patched on the work host under the same conflict check
 and validation as desktop Settings, so hidden fields are never reset and stale
 edits are rejected with the user's draft preserved for review and reload. A
-work host that does not advertise protocol version 55 is not sent settings asks
+work host that does not advertise protocol version 104 is not sent settings asks
 and never reports a false save.
 
 ### Choosing a model and its effort
 
 Every model field of the Settings (each agent's, the suggestions and dictation
-models, the leader's and the worker tiers') and the bot editor's Model choose
+models, presets') and the bot editor's Model choose
 by search: the field opens a list with a search box that narrows it by what the
 model is called and what the work machine's provider says of it. **Default**
 comes first. A model the list does not have, or a list that has not arrived yet, is
@@ -1178,7 +1175,7 @@ Effort is a dropdown beside the model, Default first, offering what the work
 host lists for the chosen model. An unlisted model uses the agent's choices.
 An empty list or an Antigravity model ID that fixes the effort hides the
 dropdown. It is offered for a Claude profile, Codex, Pi and Antigravity,
-the leader's worker tiers and a bot. Changing the model or agent drops an
+presets and a bot. Changing the model or agent drops an
 effort the new choice does not take. For older hosts the Codex, Pi and
 Antigravity pages keep their text field unless the model fixes the effort.
 No other effort fields appear for those hosts.
@@ -1844,7 +1841,7 @@ calls out requests for your reply without pulsing.
 - work machine settings send only changed fields, preserve unedited and hidden fields, and never transmit raw commands, environment variables or login paths
 - a concurrent PC edit rejects a stale Android save, preserves the user's draft and offers reloading the latest host settings
 - a lost save response or mid-save disconnect preserves the draft and never falsely reports saved
-- a work host that does not explicitly advertise protocol version 55 receives no settings asks and cannot falsely save
+- a work host that does not explicitly advertise protocol version 104 receives no settings asks and cannot falsely save
 - invalid host settings or invalid field values are rejected without overwriting settings.toml
 - the Skills and MCP servers pages read only when opened or asked, never on resume of another screen
 - a phone disconnected, switched to another machine, or paired with a host that does not advertise 62 or 64 is sent nothing and says why

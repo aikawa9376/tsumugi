@@ -6,6 +6,24 @@ use tsumugi_core::settings::Settings;
 
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     let theme = cx.theme();
+    section(ui, theme, "Language");
+    cx.text(
+        ui,
+        "Language",
+        "Output language for summaries, AI actions and sessions. Leave empty for the environment locale.",
+        &now.language,
+        1,
+        "environment's locale",
+        |s, v| s.language = v.trim().to_string(),
+    );
+    section(ui, theme, "Delegation");
+    cx.toggle(
+        ui,
+        "Consult opener first",
+        "Supervised workers and task leaders with a requester ask their opener before asking you.",
+        now.delegation.ask_opener,
+        |s, on| s.delegation.ask_opener = on,
+    );
     cx.toggle(
         ui,
         "Keep the work machine awake",

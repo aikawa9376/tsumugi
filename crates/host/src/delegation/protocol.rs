@@ -757,7 +757,7 @@ pub struct Start {
     #[serde(default)]
     pub effort: Option<String>,
     /// A preset listed by models. Replaces agent, profile and model. The legacy alias tier is also accepted.
-    #[serde(default, alias="tier")]
+    #[serde(default, alias = "tier")]
     pub preset: Option<String>,
     #[serde(default)]
     pub permissions: Option<AgentPermissions>,

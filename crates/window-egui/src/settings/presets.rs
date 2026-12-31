@@ -1,19 +1,18 @@
-//! Leader mode: the language a leader speaks in, its own session and workers,
-//! the tiers workers are started by and how far its discretion goes.
+//! Named session launches.
 use super::widgets::Cx;
 use crate::forms::parts::section;
-use eframe::egui::Ui;
 use tsumugi_core::settings::{Act, Discretion, Settings, Tier, WorkerTierFallback};
+use tsumugi_core::{
+    icons::Icon,
+    settings::{AgentPreset, Settings, WorkerTierFallback},
+};
 use tsumugi_model::{
     Agent, ProfileModels,
     profile::{AgentProfile, ProfileId},
 };
 use tsumugi_window_shared::{
     launch::effort_choices,
-    settings_edit::{
-        catalog_models, edit_fallbacks, edited_tier, edited_tier_model, edited_tier_profile, held,
-        profile_choices, reorder, tier_mut,
-    },
+    settings_edit::{catalog_models, profile_choices, reorder},
 };
 
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
@@ -24,76 +23,33 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     let profiles = tsumugi_core::profiles::startable(now);
     let default = now.profile_of(now.default_agent()).id.clone();
 
-    section(ui, theme, "Language");
-    cx.text(
-        ui,
-        "Language",
-        "What a leader says to you, such as ja or en; empty for the language of the environment's locale. What you do not read stays English.",
-        &now.language,
-        1,
-        "environment's locale",
-        |s, v| s.language = v.trim().to_string(),
-    );
-    section(ui, theme, "Leader");
-    let chosen = now.leader.profile.as_ref().map(ToString::to_string);
-    cx.choice(
-        ui,
-        "Leader profile",
-        "The profile the leader's own session starts from, by id; empty for the profile new sessions start from.",
-        chosen.unwrap_or_default(),
-        profile_choices(&profiles),
-        |s, value| {
-            s.leader.profile = value.parse().ok();
-            s.leader.model.clear();
-        },
-    );
-    let effective = now.leader.profile.as_ref().unwrap_or(&default);
-    cx.model(
-        ui,
-        "Leader model",
-        "The model the leader's own session starts; empty for its agent's default.",
-        "Default",
-        &now.leader.model,
-        catalog_models(catalog, &profiles, effective),
-        |s, model| s.leader.model = model,
-    );
-    cx.number(
-        ui,
-        "Workers at once",
-        "The most workers a leader keeps at work.",
-        now.leader.max_workers,
-        |s, n| s.leader.max_workers = n,
-    );
-    cx.toggle(
-        ui,
-        "Consult opener first",
-        "Supervised workers and task leaders with a requester ask their opener before asking you.",
-        now.delegation.ask_opener,
-        |s, on| s.delegation.ask_opener = on,
-    );
-    section(ui, theme, "Worker tiers");
-    for tier in Tier::ALL {
-        ui.push_id(tier.name(), |ui| {
-            tier_rows(ui, cx, now, tier, &profiles, &default, catalog);
+    section(ui, theme, "Agent presets");
+    if cx.icon_button(ui, Icon::Plus, "Add preset", true) {
+        cx.changes.push(Box::new(add_preset));
+    }
+    for (i, p) in now.presets.iter().enumerate() {
+        ui.push_id(i, |ui| {
+            if let Some(to) = cx.order(ui, &p.name, "preset", i, now.presets.len()) {
+                cx.changes
+                    .push(Box::new(move |s| reorder(&mut s.presets, i, to)));
+            }
+            preset_rows(ui, cx, now, i, &profiles, &default, catalog);
         });
     }
-    section(ui, theme, "Discretion: what the leader decides itself");
-    for act in Act::ALL {
-        let how = now.leader.discretion.of(act);
-        let says = if how == Discretion::Ask {
-            "It asks you first."
-        } else {
-            "It decides."
-        };
-        let decides = how == Discretion::Decide;
-        cx.toggle(ui, act.label(), says, decides, move |s, on| {
-            let how = if on {
-                Discretion::Decide
-            } else {
-                Discretion::Ask
-            };
-            s.leader.discretion.set(act, how);
-        });
+}
+fn add_preset(s: &mut Settings) {
+    let name = (1..)
+        .map(|i| format!("preset-{i}"))
+        .find(|n| !s.presets.iter().any(|p| &p.name == n))
+        .unwrap();
+    s.presets.push(AgentPreset {
+        name,
+        ..Default::default()
+    });
+}
+fn edit_fallbacks(s: &mut Settings, i: usize, edit: impl FnOnce(&mut Vec<WorkerTierFallback>)) {
+    if let Some(p) = s.presets.get_mut(i) {
+        edit(&mut p.fallbacks);
     }
 }
 
@@ -102,24 +58,76 @@ fn agent_of(profiles: &[AgentProfile], id: &ProfileId) -> Agent {
     profile.map_or(Agent::Generic, AgentProfile::agent)
 }
 
-fn tier_rows(
+fn preset_rows(
     ui: &mut Ui,
     cx: &mut Cx<'_, '_>,
     now: &Settings,
-    tier: Tier,
+    tier: usize,
     profiles: &[AgentProfile],
     default: &ProfileId,
     catalog: &[ProfileModels],
 ) {
-    let current = held(now, tier).cloned().unwrap_or_default();
+    let current = &now.presets[tier];
     let effective = current.profile.clone().unwrap_or_else(|| default.clone());
     let agent = agent_of(profiles, &effective);
-    let name = tier.name();
-    let tasks = match tier {
-        Tier::Light => "Small tasks.",
-        Tier::Standard => "Tasks of ordinary size.",
-        Tier::Heavy => "Large or hard tasks.",
-    };
+    let name = &current.name;
+    cx.text(
+        ui,
+        "Name",
+        "Unique across projects",
+        name,
+        1,
+        "review",
+        move |s, v| {
+            let v = v.trim();
+            if !v.is_empty()
+                && !s.presets.iter().any(|p| p.name == v)
+                && let Some(p) = s.presets.get_mut(tier)
+            {
+                p.name = v.into();
+            }
+        },
+    );
+    cx.text(
+        ui,
+        "Description",
+        "Shown in pickers",
+        &current.description,
+        1,
+        "",
+        move |s, v| {
+            if let Some(p) = s.presets.get_mut(tier) {
+                p.description = v.into()
+            }
+        },
+    );
+    cx.text(
+        ui,
+        "Skill",
+        "Suggested at launch",
+        current.skill.as_deref().unwrap_or_default(),
+        1,
+        "",
+        move |s, v| {
+            if let Some(p) = s.presets.get_mut(tier) {
+                p.skill = (!v.trim().is_empty()).then(|| v.trim().into())
+            }
+        },
+    );
+    cx.text(
+        ui,
+        "Role prompt",
+        "Before the first message",
+        &current.prompt,
+        3,
+        "",
+        move |s, v| {
+            if let Some(p) = s.presets.get_mut(tier) {
+                p.prompt = v.into()
+            }
+        },
+    );
+    let tasks = "Leave empty for the default profile.";
     cx.choice(
         ui,
         &format!("{name} profile"),
@@ -131,8 +139,11 @@ fn tier_rows(
             .unwrap_or_default(),
         profile_choices(profiles),
         move |s, value| {
-            let next = edited_tier_profile(tier_mut(s, tier).as_ref(), value.parse().ok());
-            *tier_mut(s, tier) = next;
+            if let Some(p) = s.presets.get_mut(tier) {
+                p.profile = value.parse().ok();
+                p.model.clear();
+                p.effort.clear();
+            }
         },
     );
     let (listed, profile) = (catalog.to_vec(), effective.clone());
@@ -144,8 +155,12 @@ fn tier_rows(
         &current.model,
         catalog_models(catalog, profiles, &effective),
         move |s, model| {
-            let slot = tier_mut(s, tier);
-            *slot = edited_tier_model(slot.as_ref(), &listed, (&profile, agent), model);
+            if let Some(p) = s.presets.get_mut(tier) {
+                p.effort = tsumugi_window_shared::launch::kept_effort(
+                    &listed, &profile, agent, &model, &p.effort,
+                );
+                p.model = model;
+            }
         },
     );
     let efforts = effort_choices(catalog, &effective, agent, &current.model);
@@ -157,8 +172,9 @@ fn tier_rows(
             current.effort.clone(),
             efforts,
             move |s, effort| {
-                let slot = tier_mut(s, tier);
-                *slot = edited_tier(slot.as_ref(), |t| t.effort = effort);
+                if let Some(p) = s.presets.get_mut(tier) {
+                    p.effort = effort;
+                }
             },
         );
     }
@@ -232,4 +248,14 @@ fn tier_rows(
             }
         },
     );
+}
+
+#[test]
+fn adding_presets_after_removal_keeps_names_unique() {
+    let mut s = Settings::default();
+    add_preset(&mut s);
+    add_preset(&mut s);
+    reorder(&mut s.presets, 0, None);
+    add_preset(&mut s);
+    assert_ne!(s.presets[0].name, s.presets[1].name);
 }

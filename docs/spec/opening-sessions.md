@@ -325,7 +325,7 @@ itself or ask you, and the sessions already running go on. An earlier settings
 file that capped how many sessions opened by sessions run at once still loads,
 and the cap is dropped.
 
-`ask_opener` (`true` by default, and toggled on the Leader page of Settings)
+`ask_opener` (`true` by default, and toggled on the General page of Settings)
 governs whether supervised workers and task leaders with a requester consult
 their opener before asking you. When it is `false`, `ask_opener` is refused,
 telling the caller to ask you directly, and session prompts omit guidance to

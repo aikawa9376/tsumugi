@@ -10,12 +10,11 @@ use tsumugi_model::usage::{GuardAction, ShownLimits};
 use tsumugi_model::{Agent, Set};
 use tsumugi_protocol::{
     MobileAgentOptions, MobileAgentProfile, MobileAgentProfilePatch, MobileAgentUsageGuard,
-    MobileDiscretionPatch, MobileDiscretionSettings, MobileGeneralPatch, MobileGeneralSettings,
-    MobileLeaderPatch, MobileLeaderSettings, MobileLessonsPatch, MobileMachineSettings,
-    MobileModelTarget, MobileProfileModels, MobileProgramsPatch, MobileProgramsSettings,
-    MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch, MobileSuggestionsSettings,
-    MobileUsageGuardPatch, MobileUsageGuardSettings, MobileVoiceInputPatch,
-    MobileVoiceInputSettings,
+    MobileGeneralPatch, MobileGeneralSettings, MobileLessonsPatch, MobileMachineSettings,
+    MobileModelTarget, MobilePresetSettings, MobileProfileModels, MobileProgramsPatch,
+    MobileProgramsSettings, MobileSettingsPatch, MobileSettingsSnapshot, MobileSuggestionsPatch,
+    MobileSuggestionsSettings, MobileUsageGuardPatch, MobileUsageGuardSettings,
+    MobileVoiceInputPatch, MobileVoiceInputSettings,
 };
 
 use crate::bots::{EditorChoice, EditorProfile};
@@ -37,7 +36,7 @@ pub struct MachineSettings {
     pub suggestions: MachineSuggestions,
     pub default_profile: String,
     pub profiles: Vec<MachineAgentProfile>,
-    pub leader: MachineLeader,
+    pub presets: Vec<MachinePreset>,
     pub general: MachineGeneral,
     pub programs: MachinePrograms,
     /// None from a work host that has no usage guard.
@@ -143,7 +142,7 @@ impl From<MobileUsageGuardSettings> for MachineUsageGuard {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct MachineModelTarget {
     pub profile: Option<String>,
     pub model: String,
@@ -220,38 +219,19 @@ pub enum MachineAgentOptions {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct MachineDiscretion {
-    pub manage_sessions: bool,
-    pub merge_to_main: bool,
-    pub merge_over_changes: bool,
-    pub remove_worktrees: bool,
-    pub close_issues: bool,
-    pub push: bool,
-    pub force: bool,
-    pub delete_unmerged_branches: bool,
-    pub research_issues: bool,
-    pub design_choices: bool,
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct MachinePreset {
+    pub name: String,
+    pub description: String,
+    pub target: MachineModelTarget,
+    pub fallbacks: Vec<MachineModelTarget>,
+    pub skill: Option<String>,
+    pub prompt: String,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct MachineLeader {
-    pub language: String,
-    pub profile: Option<String>,
-    pub model: String,
-    pub max_workers: u32,
-    pub ask_opener: bool,
-    pub light_fallbacks: Option<Vec<MachineModelTarget>>,
-    pub light_tier: Option<MachineModelTarget>,
-    pub standard_fallbacks: Option<Vec<MachineModelTarget>>,
-    pub standard_tier: Option<MachineModelTarget>,
-    pub heavy_fallbacks: Option<Vec<MachineModelTarget>>,
-    pub heavy_tier: Option<MachineModelTarget>,
-    pub discretion: MachineDiscretion,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MachineGeneral {
+    pub language: String,
+    pub ask_opener: bool,
     pub keep_awake: bool,
     pub close_successful_commands: bool,
     pub scratch_dir: String,
@@ -333,7 +313,18 @@ impl From<MobileMachineSettings> for MachineSettings {
             suggestions: settings.suggestions.into(),
             default_profile: settings.default_profile.to_string(),
             profiles: settings.profiles.into_iter().map(Into::into).collect(),
-            leader: settings.leader.into(),
+            presets: settings
+                .presets
+                .into_iter()
+                .map(|p| MachinePreset {
+                    name: p.name,
+                    description: p.description,
+                    skill: p.skill,
+                    prompt: p.prompt,
+                    target: p.target.into(),
+                    fallbacks: p.fallbacks.into_iter().map(Into::into).collect(),
+                })
+                .collect(),
             general: settings.general.into(),
             programs: settings.programs.into(),
             usage_guard: settings.usage_guard.map(Into::into),
@@ -436,54 +427,11 @@ impl From<MobileAgentOptions> for MachineAgentOptions {
     }
 }
 
-impl From<MobileDiscretionSettings> for MachineDiscretion {
-    fn from(d: MobileDiscretionSettings) -> Self {
-        Self {
-            manage_sessions: d.manage_sessions,
-            merge_to_main: d.merge_to_main,
-            merge_over_changes: d.merge_over_changes,
-            remove_worktrees: d.remove_worktrees,
-            close_issues: d.close_issues,
-            push: d.push,
-            force: d.force,
-            delete_unmerged_branches: d.delete_unmerged_branches,
-            research_issues: d.research_issues,
-            design_choices: d.design_choices,
-        }
-    }
-}
-
-impl From<MobileLeaderSettings> for MachineLeader {
-    fn from(l: MobileLeaderSettings) -> Self {
-        Self {
-            language: l.language,
-            profile: l.profile.map(|p| p.to_string()),
-            model: l.model,
-            max_workers: l.max_workers,
-            ask_opener: l.ask_opener,
-            light_fallbacks: l
-                .tiers
-                .light_fallbacks
-                .map(|v| v.into_iter().map(Into::into).collect()),
-            light_tier: l.tiers.light.map(Into::into),
-            standard_fallbacks: l
-                .tiers
-                .standard_fallbacks
-                .map(|v| v.into_iter().map(Into::into).collect()),
-            standard_tier: l.tiers.standard.map(Into::into),
-            heavy_fallbacks: l
-                .tiers
-                .heavy_fallbacks
-                .map(|v| v.into_iter().map(Into::into).collect()),
-            heavy_tier: l.tiers.heavy.map(Into::into),
-            discretion: l.discretion.into(),
-        }
-    }
-}
-
 impl From<MobileGeneralSettings> for MachineGeneral {
     fn from(g: MobileGeneralSettings) -> Self {
         Self {
+            language: g.language,
+            ask_opener: g.ask_opener,
             keep_awake: g.keep_awake,
             close_successful_commands: g.close_successful_commands,
             scratch_dir: g.scratch_dir,
@@ -619,18 +567,6 @@ fn to_mobile_options(options: &MachineAgentOptions) -> Result<MobileAgentOptions
     })
 }
 
-fn diff_fallbacks(
-    was: &Option<Vec<MachineModelTarget>>,
-    next: &Option<Vec<MachineModelTarget>>,
-) -> Result<Option<Vec<MobileModelTarget>>, String> {
-    if was == next {
-        return Ok(None);
-    }
-    next.as_ref()
-        .map(|v| v.iter().map(parse_target).collect())
-        .transpose()
-}
-
 fn diff_target(
     was: &Option<MachineModelTarget>,
     next: &Option<MachineModelTarget>,
@@ -730,88 +666,33 @@ pub(crate) fn diff_machine_settings(
         }
     }
 
-    if was.leader != next.leader {
-        let mut l = MobileLeaderPatch::default();
-        if was.leader.language != next.leader.language {
-            l.language = Some(next.leader.language.clone());
+    if was.presets != next.presets {
+        let mut list = Vec::new();
+        for p in &next.presets {
+            list.push(MobilePresetSettings {
+                name: p.name.trim().into(),
+                description: p.description.clone(),
+                skill: p.skill.clone(),
+                prompt: p.prompt.clone(),
+                target: parse_target(&p.target)?,
+                fallbacks: p
+                    .fallbacks
+                    .iter()
+                    .map(parse_target)
+                    .collect::<Result<_, _>>()?,
+            });
         }
-        if was.leader.profile != next.leader.profile {
-            l.profile = match next
-                .leader
-                .profile
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                Some(id) => Set::To(parse_profile_id(id)?),
-                None => Set::Clear,
-            };
-        }
-        if was.leader.model != next.leader.model {
-            l.model = Some(next.leader.model.clone());
-        }
-        if was.leader.max_workers != next.leader.max_workers {
-            l.max_workers = Some(next.leader.max_workers);
-        }
-        if was.leader.ask_opener != next.leader.ask_opener {
-            l.ask_opener = Some(next.leader.ask_opener);
-        }
-        l.light_fallbacks =
-            diff_fallbacks(&was.leader.light_fallbacks, &next.leader.light_fallbacks)?;
-        l.light = diff_target(&was.leader.light_tier, &next.leader.light_tier)?;
-        l.standard_fallbacks = diff_fallbacks(
-            &was.leader.standard_fallbacks,
-            &next.leader.standard_fallbacks,
-        )?;
-        l.standard = diff_target(&was.leader.standard_tier, &next.leader.standard_tier)?;
-        l.heavy_fallbacks =
-            diff_fallbacks(&was.leader.heavy_fallbacks, &next.leader.heavy_fallbacks)?;
-        l.heavy = diff_target(&was.leader.heavy_tier, &next.leader.heavy_tier)?;
-        if was.leader.discretion != next.leader.discretion {
-            let wd = &was.leader.discretion;
-            let nd = &next.leader.discretion;
-            let mut dp = MobileDiscretionPatch::default();
-            if wd.manage_sessions != nd.manage_sessions {
-                dp.manage_sessions = Some(nd.manage_sessions);
-            }
-            if wd.merge_to_main != nd.merge_to_main {
-                dp.merge_to_main = Some(nd.merge_to_main);
-            }
-            if wd.merge_over_changes != nd.merge_over_changes {
-                dp.merge_over_changes = Some(nd.merge_over_changes);
-            }
-            if wd.remove_worktrees != nd.remove_worktrees {
-                dp.remove_worktrees = Some(nd.remove_worktrees);
-            }
-            if wd.close_issues != nd.close_issues {
-                dp.close_issues = Some(nd.close_issues);
-            }
-            if wd.push != nd.push {
-                dp.push = Some(nd.push);
-            }
-            if wd.force != nd.force {
-                dp.force = Some(nd.force);
-            }
-            if wd.delete_unmerged_branches != nd.delete_unmerged_branches {
-                dp.delete_unmerged_branches = Some(nd.delete_unmerged_branches);
-            }
-            if wd.research_issues != nd.research_issues {
-                dp.research_issues = Some(nd.research_issues);
-            }
-            if wd.design_choices != nd.design_choices {
-                dp.design_choices = Some(nd.design_choices);
-            }
-            if dp != MobileDiscretionPatch::default() {
-                l.discretion = Some(dp);
-            }
-        }
-        if l != MobileLeaderPatch::default() {
-            patch.leader = Some(l);
-        }
+        patch.presets = Some(list);
     }
 
     if was.general != next.general {
         let mut g = MobileGeneralPatch::default();
+        if was.general.language != next.general.language {
+            g.language = Some(next.general.language.clone());
+        }
+        if was.general.ask_opener != next.general.ask_opener {
+            g.ask_opener = Some(next.general.ask_opener);
+        }
         if was.general.keep_awake != next.general.keep_awake {
             g.keep_awake = Some(next.general.keep_awake);
         }
@@ -933,32 +814,10 @@ mod tests {
                     confirm_channel_warning: true,
                 },
             }],
-            leader: MachineLeader {
-                language: String::new(),
-                profile: None,
-                model: String::new(),
-                max_workers: 2,
-                ask_opener: true,
-                light_fallbacks: Some(vec![]),
-                light_tier: None,
-                standard_fallbacks: Some(vec![]),
-                standard_tier: None,
-                heavy_fallbacks: Some(vec![]),
-                heavy_tier: None,
-                discretion: MachineDiscretion {
-                    manage_sessions: true,
-                    merge_to_main: true,
-                    merge_over_changes: false,
-                    remove_worktrees: true,
-                    close_issues: true,
-                    push: false,
-                    force: false,
-                    delete_unmerged_branches: false,
-                    research_issues: false,
-                    design_choices: false,
-                },
-            },
+            presets: vec![],
             general: MachineGeneral {
+                language: String::new(),
+                ask_opener: true,
                 keep_awake: true,
                 close_successful_commands: true,
                 scratch_dir: String::new(),
@@ -1014,15 +873,14 @@ mod tests {
     #[test]
     fn ordered_alternatives_send_explicit_empty_lists_on_removal() {
         let mut was = sample();
-        was.leader.light_fallbacks = Some(vec![MachineModelTarget {
-            profile: Some("work".into()),
-            model: "opus".into(),
-            effort: "high".into(),
-        }]);
+        was.presets.push(MachinePreset {
+            name: "review".into(),
+            ..Default::default()
+        });
         was.usage_guard.as_mut().unwrap().fallback_profiles = Some(vec!["work".into()]);
         let next = sample();
         let patch = diff_machine_settings(&was, &next, true).unwrap();
-        assert_eq!(patch.leader.unwrap().light_fallbacks, Some(vec![]));
+        assert_eq!(patch.presets, Some(vec![]));
         assert_eq!(patch.usage_guard.unwrap().fallback_profiles, Some(vec![]));
     }
 
@@ -1114,18 +972,12 @@ mod tests {
     fn diff_emits_only_the_single_changed_field() {
         let was = sample();
         let mut next = was.clone();
-        next.leader.discretion.push = true;
+        next.general.ask_opener = false;
         let patch = diff_machine_settings(&was, &next, true).unwrap();
         assert_eq!(patch.suggestions, None);
         assert_eq!(patch.default_profile, None);
         assert!(patch.profiles.is_empty());
-        assert_eq!(patch.general, None);
-        assert_eq!(patch.programs, None);
-        let leader = patch.leader.unwrap();
-        assert_eq!(leader.max_workers, None);
-        let discretion = leader.discretion.unwrap();
-        assert_eq!(discretion.push, Some(true));
-        assert_eq!(discretion.force, None);
+        assert_eq!(patch.general.unwrap().ask_opener, Some(false));
     }
 
     #[test]
@@ -1158,21 +1010,28 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_tier_s_effort_is_sent_trimmed() {
+    fn preset_effort_is_trimmed() {
         let was = sample();
         let mut next = was.clone();
-        next.leader.heavy_tier = Some(MachineModelTarget {
-            profile: Some("claude".into()),
-            model: "opus".into(),
-            effort: " high ".into(),
+        next.presets.push(MachinePreset {
+            name: "review".into(),
+            target: MachineModelTarget {
+                profile: None,
+                model: "opus".into(),
+                effort: " high ".into(),
+            },
+            ..Default::default()
         });
-        let patch = diff_machine_settings(&was, &next, true).unwrap();
-        let Set::To(target) = patch.leader.unwrap().heavy else {
-            panic!("expected the heavy tier to be set");
-        };
-        assert_eq!(target.effort, "high");
+        assert_eq!(
+            diff_machine_settings(&was, &next, true)
+                .unwrap()
+                .presets
+                .unwrap()[0]
+                .target
+                .effort,
+            "high"
+        );
     }
-
     #[test]
     fn a_snapshot_names_the_efforts_a_model_takes_and_an_old_host_s_names_none() {
         let wire = |efforts: &[&str]| MobileSettingsSnapshot {
@@ -1182,18 +1041,7 @@ mod tests {
                 "suggestions": {"enabled": true},
                 "default_profile": "claude",
                 "profiles": [],
-                "leader": {
-                    "language": "", "model": "", "max_workers": 2, "ask_opener": true,
-                    "tiers": {},
-                    "discretion": {
-                        "manage_sessions": true, "merge_to_main": true,
-                        "merge_over_changes": false, "remove_worktrees": true,
-                        "close_issues": true, "push": false, "force": false,
-                        "delete_unmerged_branches": false, "research_issues": false,
-                        "design_choices": false
-                    }
-                },
-                "general": {
+            "presets":[], "general":{"language":"","ask_opener":true,
                     "keep_awake": true, "close_successful_commands": true,
                     "scratch_dir": "", "rename_sessions": true, "picker_ghq": true,
                     "picker_roots": [], "log_commits": 50, "diff_lines": 2000,
