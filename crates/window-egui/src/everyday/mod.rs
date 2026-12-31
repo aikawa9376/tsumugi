@@ -155,10 +155,10 @@ impl Part for Stage {
                     out.push(Msg::ShellClosed { environment, id });
                 }
             }
-            Effect::AppendQueued(tab, text, images) => {
-                state.editors.append_queued(&tab, &text, images)
+            Effect::AppendQueued(tab, text) => {
+                state.editors.append_queued(&tab, &text)
             }
-            Effect::TakeQueued(tab, item, edit) => {
+            Effect::TakeQueued(tab, item) => {
                 let tsumugi_core::content::Tab::Session(env, session) = tab.clone() else {
                     return None;
                 };
@@ -168,11 +168,7 @@ impl Part for Stage {
                         failed: None,
                     }];
                     match answer {
-                        Answer::QueuedTaken { text, images } => {
-                            if edit {
-                                messages.push(Msg::AppendQueued(tab, text, images));
-                            }
-                        }
+                        Answer::QueuedTaken { .. } => {}
                         other => {
                             messages.push(Msg::Notice(tsumugi_window_shared::link::refusal(other)))
                         }

@@ -179,7 +179,7 @@ fn can_take(hosts: &Hosts, tab: &Tab, agent: Agent) -> bool {
             Some(crate::host::Link::Ready { version }) if *version >= tsumugi_protocol::TAKE_QUEUED)
 }
 
-pub(super) fn take(state: &mut ViewState, tab: Tab, item: u64, edit: bool) -> Vec<Effect> {
+pub(super) fn take(state: &mut ViewState, tab: Tab, item: u64) -> Vec<Effect> {
     let hosts = &state.hosts;
     let Some((session, read)) = waiting(hosts, hosts.whole(tab.environment()), &tab) else {
         return vec![];
@@ -192,7 +192,7 @@ pub(super) fn take(state: &mut ViewState, tab: Tab, item: u64, edit: bool) -> Ve
     }
     state.prompt.queues.failed.remove(&tab);
     state.prompt.queues.sending.insert(tab.clone(), None);
-    vec![Effect::TakeQueued(tab, item, edit)]
+    vec![Effect::TakeQueued(tab, item)]
 }
 
 /// Text to append to a draft when the host returns a queued message.

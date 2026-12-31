@@ -594,8 +594,8 @@ pub enum Msg {
     ImagesChoose,
     /// Send what is written in the prompt.
     PromptSend,
-    TakeQueued(Tab, u64, bool),
-    AppendQueued(Tab, String, Vec<PathBuf>),
+    TakeQueued(Tab, u64),
+    AppendQueued(Tab, String),
     SideChat(Tab, Option<u64>),
     SideChatAnswered(Result<Tab, String>),
     /// The prompt held nothing to send.

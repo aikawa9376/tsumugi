@@ -42,6 +42,21 @@ impl History {
     }
 }
 
+struct QueuedEdit {
+    item:u64,
+    field:egui::Id,
+    text:String,
+    changed:bool,
+    rect:egui::Rect,
+}
+
+pub(super) fn edited(tab:Tab,text:String,answer:Answer)->Vec<Msg>{
+    match failure(answer){
+        Some(why)=>vec![Msg::Notice(why),Msg::AppendQueued(tab,text)],
+        None=>vec![],
+    }
+}
+
 enum Action {
     Submit,
     Reply(String, u64),
@@ -66,6 +81,7 @@ pub struct Editor {
     plain: bool,
     /// Whether what waits for the session is listed, or only counted.
     queue_open: bool,
+    queued_edit: Option<QueuedEdit>,
     /// How tall the band of the queue was drawn.
     band: f32,
 }
@@ -508,6 +524,44 @@ impl Editor {
         });
         send
     }
+    pub(super) fn check_queue_focus(&mut self,ctx:&egui::Context,state:&State,tab:&Tab){
+        if let Some(edit)=&self.queued_edit
+            && (!ctx.memory(|m|m.has_focus(edit.field)) ||
+                ctx.input(|i|i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p|!edit.rect.contains(p)))) {
+            self.finish_queue(ctx,state,tab,true);
+        }
+    }
+
+    pub(super) fn finish_queue(&mut self, ctx:&egui::Context,state:&State,tab:&Tab,save:bool){
+        let Some(QueuedEdit{item,field,text,changed,..})=self.queued_edit.take() else{return;};
+        ctx.memory_mut(|m|m.surrender_focus(field));
+        let Tab::Session(env,session)=tab else{return;};
+        if !changed{return;}
+        let session=session.clone();
+        let tab=tab.clone();
+        if save {
+            state.ask_in(env,Ask::EditQueued{session,item,text:text.clone()},move |answer| edited(tab,text,answer));
+        } else {
+            state.ask_in(env,Ask::ReleaseQueued{session,item}, |_|vec![]);
+        }
+    }
+
+    fn queued_field(&mut self,ui:&mut Ui,state:&State,tab:&Tab,item:u64){
+        let Some(edit)=self.queued_edit.as_mut() else{return;};
+        let field=edit.field;
+        let r=ui.add(TextEdit::multiline(&mut edit.text).id(field)
+            .desired_rows(1).desired_width(f32::INFINITY)
+            .font(egui::FontId::proportional(12.)).frame(egui::Frame::NONE));
+        edit.rect=r.rect;
+        if r.changed() && !edit.changed && let Tab::Session(env,session)=tab {
+            edit.changed=true;
+            state.ask_in(env,Ask::HoldQueued{session:session.clone(),item},|answer|failure(answer).map(Msg::Notice).into_iter().collect());
+        }
+        if let Some(save)=ui.ctx().data_mut(|d|d.remove_temp::<bool>(field.with("finish"))){
+            self.finish_queue(ui.ctx(),state,tab,save);
+        }
+    }
+
     /// How tall the band of the queue is; as folded until it was drawn.
     pub fn band_height(&self) -> f32 {
         if self.band > 0. { self.band } else { BAND }
@@ -561,6 +615,9 @@ impl Editor {
                 self.queue_open = !open;
             }
         });
+        if !self.queue_open || self.queued_edit.as_ref().is_some_and(|e|!queue.take_ids.contains(&Some(e.item))){
+            self.finish_queue(ui.ctx(),draw.state,tab,true);
+        }
         if self.queue_open {
             egui::ScrollArea::vertical()
                 .id_salt("queued")
@@ -580,10 +637,8 @@ impl Editor {
                         );
                         ui.allocate_ui_with_layout(row, end, |ui| {
                             if let Some(id) = take {
-                                for (icon, label, edit) in [
-                                    (Icon::X, "Cancel queued message", false),
-                                    (Icon::Pencil, "Edit queued message", true),
-                                ] {
+                                {
+                                    let (icon,label)=(Icon::X,"Cancel queued message");
                                     let (rect, button) = ui
                                         .allocate_exact_size(vec2(22., 22.), egui::Sense::click());
                                     if ready && button.hovered() {
@@ -603,7 +658,7 @@ impl Editor {
                                     );
                                     crate::a11y::button(&button, label);
                                     if ready && button.on_hover_text(label).clicked() {
-                                        draw.out.push(Msg::TakeQueued(tab.clone(), id, edit));
+                                        draw.out.push(Msg::TakeQueued(tab.clone(), id));
                                     }
                                 }
                             }
@@ -614,8 +669,25 @@ impl Editor {
                             }
                             let start = egui::Layout::left_to_right(egui::Align::Center);
                             ui.with_layout(start, |ui| {
-                                let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-                                ui.add(said(&line, "--text").truncate());
+                                if let Some(id)=take && self.queued_edit.as_ref().is_some_and(|e|e.item==id){
+                                    self.queued_field(ui,draw.state,tab,id);
+                                    return;
+                                }
+                                let short=line.split_whitespace().collect::<Vec<_>>().join(" ");
+                                let label=said(&short,"--text").truncate();
+                                if let Some(id)=take.filter(|_|ready) {
+                                    let r=ui.add(label.sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::Text);
+                                    if r.clicked(){
+                                        self.finish_queue(ui.ctx(),draw.state,tab,true);
+                                        let field=egui::Id::unique(("queued",tab,id));
+                                        ui.ctx().data_mut(|d|d.insert_temp(egui::Id::unique("queue field"),field));
+                                        ui.ctx().memory_mut(|m|m.request_focus(field));
+                                        self.queued_edit=Some(QueuedEdit{field,item:id,text:line.clone(),changed:false,rect:r.rect});
+                                        ui.ctx().request_repaint();
+                                    }
+                                } else {
+                                    ui.add(label);
+                                }
                             });
                         });
                     }
