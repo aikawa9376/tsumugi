@@ -58,6 +58,13 @@ pub struct AgentPreset {
     pub fallbacks: Vec<WorkerTierFallback>,
 }
 
+impl AgentPreset {
+ pub fn instructions(&self, message:&str)->String {
+ let skill=self.skill.as_deref().filter(|s|!s.is_empty()).map(|s|format!("Use the {s} skill.")).unwrap_or_default();
+ [self.prompt.as_str(),skill.as_str(),message].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join("\n\n")
+ }
+}
+
 /// What a tier starts: the profile, which fixes the agent and its login, and
 /// the model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -159,7 +159,7 @@ async fn start_as(
             profile: asked.profile.clone(),
             model: asked.model.clone(),
             effort: asked.effort.clone(),
-            tier: None,
+            preset: None,
             permissions: Some(asked.permissions.clone()),
             name: asked.name.clone(),
             background: asked.background,

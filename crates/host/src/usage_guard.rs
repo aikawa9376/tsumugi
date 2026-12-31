@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tsumugi_core::settings::{GuardAction, Settings, Tier, UsageGuardSettings};
+use tsumugi_core::settings::{GuardAction, Settings, UsageGuardSettings};
 use tsumugi_model::profile::{AgentProfile, ProfileId};
 use tsumugi_model::usage::{Limit, Window};
 use tsumugi_model::{Agent, LocalIssue, TryAs};
@@ -510,7 +510,7 @@ fn account(profile: &AgentProfile) -> Account {
 fn judge(
     settings: &Settings,
     (id, model): (&ProfileId, Option<&str>),
-    tier: Option<Tier>,
+    tier: Option<&str>,
     runs: impl Fn(Agent) -> bool,
     mut read: impl FnMut(&AgentProfile, Option<&Alternative>) -> Reading,
     now_ms: u64,
@@ -543,7 +543,7 @@ fn judge(
     let mut alternative = Vec::new();
     let mut seen = BTreeSet::new();
     let tiers = tier
-        .and_then(|t| settings.worker_tiers.resolve(t).ok())
+        .and_then(|t| settings.presets.iter().find(|p|p.name==t))
         .into_iter()
         .flat_map(|t| &t.fallbacks)
         .map(|f| (&f.profile, f.model.as_str(), f.effort.as_str()));
@@ -641,7 +641,7 @@ impl Review {
     pub(crate) async fn verdict(
         &mut self,
         (id, model): (&ProfileId, Option<&str>),
-        tier: Option<Tier>,
+        tier: Option<&str>,
         runs: impl Fn(Agent) -> bool + Send + 'static,
     ) -> Verdict {
         let mut review = Self {
@@ -650,8 +650,9 @@ impl Review {
             reports: std::mem::take(&mut self.reports),
         };
         let (id, model) = (id.clone(), model.map(str::to_owned));
+        let tier=tier.map(str::to_owned);
         let (reports, verdict) = crate::environment::spawn_blocking(move || {
-            let verdict = review.evaluate((&id, model.as_deref()), tier, runs);
+            let verdict = review.evaluate((&id, model.as_deref()), tier.as_deref(), runs);
             (review.reports, verdict)
         })
         .await
@@ -663,7 +664,7 @@ impl Review {
     fn evaluate(
         &mut self,
         start: (&ProfileId, Option<&str>),
-        tier: Option<Tier>,
+        tier: Option<&str>,
         runs: impl Fn(Agent) -> bool,
     ) -> Verdict {
         let now = Instant::now();
@@ -769,7 +770,7 @@ pub(crate) async fn settled(
     root: &Path,
     settings: &Settings,
     start: (&ProfileId, Option<&str>),
-    tier: Option<Tier>,
+    tier: Option<&str>,
     runs: fn(Agent) -> bool,
     until: Instant,
 ) -> Verdict {

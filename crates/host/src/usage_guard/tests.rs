@@ -628,12 +628,12 @@ fn parallel_work_can_hold_a_start() {
 #[test]
 fn tier_choices_precede_defaults_and_keep_their_own_launch() {
     let s = settings(
-        "fallback_profiles=['twin','gone','work','codex']\n[[worker_tiers.light.fallbacks]]\nprofile='codex'\nmodel='astra'\neffort='low'",
+        "fallback_profiles=['twin','gone','work','codex']\n[[presets]]\nname='review'\n[[presets.fallbacks]]\nprofile='codex'\nmodel='astra'\neffort='low'",
     );
     let mut ask = held(judge(
         &s,
         (&id("main"), None),
-        Some(Tier::Light),
+        Some("review"),
         |_| true,
         |p, _| {
             if p.id == id("main") {

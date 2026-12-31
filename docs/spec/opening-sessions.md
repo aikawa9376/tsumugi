@@ -65,9 +65,10 @@ schemas that retain field guidance and the same argument constraints.
   take is refused, naming those it does; where the provider has not said, it
   is not checked. An agent with no effort option of its own (OpenCode, Cursor
   and command agents) starts as it would without one.
-  A start may name a **tier** instead of an agent, profile and model; the
-  settings say what each tier starts, and one they do not define is refused
-  ([worker tiers](leader-mode.md#worker-tiers)).
+  A start may name a [preset](settings.md#general-and-agent-presets) in
+  place of agent, profile and model. `models` lists names and descriptions
+  by profile. `tier` is an alias for `preset`. Giving both or naming an
+  unknown preset fails. Role and skill guidance precede the first message.
   A start that names a session to **resume**, by its code, its id or its
   conversation, brings an ended session's conversation back as
   [Resume Conversation](sessions.md#resuming-a-past-conversation) does: in
