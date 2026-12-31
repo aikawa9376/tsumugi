@@ -1,6 +1,6 @@
 //! How the panel draws its rows: an icon in the colour of what it is, a name,
 //! and what is told of it at the right.
-use crate::{pictures::Portrait, sidebar::Draw, theme};
+use crate::{pictures::Portrait, sidebar::Draw, theme, tokens::space};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Rect, Response, Sense, Ui, pos2, vec2,
 };
@@ -188,24 +188,43 @@ pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
 
 /// A value to read with an optional hover tooltip and click-to-copy control.
 pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note: Option<&str>) {
-    let theme = draw.theme;
-    fact_row(ui, draw, key, |ui| {
-        let value_text = egui::RichText::new(value)
-            .line_height(Some(crate::tokens::height::FACT))
-            .size(13.)
-            .color(theme.var("--text"));
-        let r = ui.add(egui::Label::new(value_text).wrap().selectable(true));
-        if let Some(note) = note {
-            r.on_hover_text(note);
-        }
+    fact_row(ui, draw, key, |ui| read(ui, draw, value, note));
+}
+
+/// A fact in line with the text around it, for a place that has its own
+/// margin: a badge when it has a tone.
+pub fn fact_flush(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    (key, value, note): (&str, &str, Option<&str>),
+    tone: Option<&str>,
+) {
+    row_from(ui, draw, 0., key, |ui| match tone {
+        Some(tone) => _ = badge(ui, draw, value, tone, note, false),
+        None => read(ui, draw, value, note),
     });
+}
+
+fn read(ui: &mut Ui, draw: &Draw<'_>, value: &str, note: Option<&str>) {
+    let text = egui::RichText::new(value)
+        .line_height(Some(crate::tokens::height::FACT))
+        .size(13.)
+        .color(draw.theme.var("--text"));
+    let r = ui.add(egui::Label::new(text).wrap().selectable(true));
+    if let Some(note) = note {
+        r.on_hover_text(note);
+    }
 }
 
 /// A row of the facts: its name, and what `value` draws in the values' column.
 pub(super) fn fact_row(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: impl FnOnce(&mut Ui)) {
+    row_from(ui, draw, space::BASE, key, value);
+}
+
+fn row_from(ui: &mut Ui, draw: &Draw<'_>, indent: f32, key: &str, value: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
+        ui.add_space(indent);
         let label = egui::RichText::new(key)
             .size(12.)
             .line_height(Some(crate::tokens::height::FACT))
@@ -231,28 +250,41 @@ pub fn fact_badge(
     note: Option<&str>,
     can_dismiss: bool,
 ) -> bool {
-    let theme = draw.theme;
     let mut dismissed = false;
     fact_row(ui, draw, key, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.;
-            super::panels::state_badge(ui, theme, value, tone);
-            if can_dismiss {
-                let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
-                    .on_hover_text("Dismiss reply wait");
-                crate::a11y::button(&r, "Dismiss reply wait");
-                if r.clicked() {
-                    dismissed = true;
-                }
+        dismissed = badge(ui, draw, value, tone, note, can_dismiss);
+    });
+    dismissed
+}
+
+fn badge(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    value: &str,
+    tone: &str,
+    note: Option<&str>,
+    can_dismiss: bool,
+) -> bool {
+    let theme = draw.theme;
+    let mut dismissed = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        super::panels::state_badge(ui, theme, value, tone);
+        if can_dismiss {
+            let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
+                .on_hover_text("Dismiss reply wait");
+            crate::a11y::button(&r, "Dismiss reply wait");
+            if r.clicked() {
+                dismissed = true;
             }
-            if let Some(note) = note {
-                ui.label(
-                    egui::RichText::new(note)
-                        .size(12.)
-                        .color(theme.var("--text-3")),
-                );
-            }
-        });
+        }
+        if let Some(note) = note {
+            ui.label(
+                egui::RichText::new(note)
+                    .size(12.)
+                    .color(theme.var("--text-3")),
+            );
+        }
     });
     dismissed
 }
