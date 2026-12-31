@@ -71,7 +71,7 @@ mod browser {
         };
         let path = |path: &Path| CefString::from(&*path.to_string_lossy());
         let settings = Settings {
-            windowless_rendering_enabled: crate::wayland().into(),
+            windowless_rendering_enabled: 1,
             root_cache_path: CefString::from(data.as_str()),
             resources_dir_path: path(&here),
             locales_dir_path: path(&here.join("locales")),

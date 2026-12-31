@@ -52,14 +52,12 @@ pub fn start(ctx: &egui::Context) -> mpsc::Receiver<Result<Link, String>> {
 }
 
 fn open(ctx: &egui::Context) -> Result<Link, String> {
-    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        return Err("Pages are drawn on Wayland only in this window".into());
-    }
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let given = std::env::var_os("CEF_PATH").map(PathBuf::from);
     let runtime = tsumugi_cef::find(given.as_deref(), &tsumugi_model::paths::data_dir())
         .ok_or("CEF is not installed")?;
     // The scale of each page is told once it is drawn.
-    let start = || launch::start(&runtime, &data(), 1, true, false);
+    let start = || launch::start(&runtime, &data(), 1, wayland, false);
     let stream = start()
         // The one asked to take the window on can have been leaving.
         .or_else(|error| match error.kind() {

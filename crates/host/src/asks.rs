@@ -32,6 +32,7 @@ mod permission;
 mod question;
 mod readiness;
 mod skills;
+mod viewer;
 
 use clone::{clone, cloned};
 use logins::{delete_login, login_standing, open_login, usage_profiles};
@@ -897,6 +898,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             blocking(move || crate::drafts::consume(&dir, &key, &text, &images))
                 .await
                 .map(|cleared| Answer::DraftConsumed { cleared })
+        }
+        Ask::ViewerChunk {
+            entry,
+            relative,
+            offset,
+        } => {
+            blocking(move || {
+                viewer::read(&entry, &relative, offset)
+                    .ok_or_else(|| "Viewer file unavailable".into())
+            })
+            .await
         }
         Ask::Picture { path, whole } => Ok(picture(path, whole).await),
         Ask::DiffPicture {

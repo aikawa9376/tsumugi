@@ -234,16 +234,12 @@ mod linux {
 
     impl Session {
         pub(super) fn open() -> Result<Self, OpenError> {
-            if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-                return Err(OpenError::Unavailable(
-                    "Diagrams require Wayland in this window".into(),
-                ));
-            }
+            let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
             let given = std::env::var_os("CEF_PATH").map(PathBuf::from);
             let runtime = tsumugi_cef::find(given.as_deref(), &tsumugi_model::paths::data_dir())
                 .ok_or_else(|| OpenError::Unavailable("Chromium (CEF) is not installed".into()))?;
             let data = data_dir();
-            let start = || launch::start(&runtime, &data, 1, true, false);
+            let start = || launch::start(&runtime, &data, 1, wayland, false);
             let stream = start()
                 .or_else(|error| match error.kind() {
                     ErrorKind::ConnectionRefused => start(),
