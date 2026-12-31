@@ -62,7 +62,7 @@ impl Store {
                     r.get::<_, u32>(2)?,
                     Counter {
                         count: r.get(3)?,
-                        since: r.get(4)?,
+                        since: r.get::<_, Option<i64>>(4)?.map(|at| at.max(0) as u64),
                         stamp: r.get(5)?,
                     },
                 ))
@@ -137,7 +137,7 @@ impl Store {
                 Action::Wait => {}
             }
             if counter != before {
-                tx.execute("UPDATE auto_nudge SET consecutive_nudges=?2,idle_since_ms=?3,last_progress_stamp=?4 WHERE session=?1",params![key,counter.count,counter.since,counter.stamp])?;
+                tx.execute("UPDATE auto_nudge SET consecutive_nudges=?2,idle_since_ms=?3,last_progress_stamp=?4 WHERE session=?1",params![key,counter.count,counter.since.map(|at|at as i64),counter.stamp])?;
             }
             updates.push((
                 s.id.clone(),
