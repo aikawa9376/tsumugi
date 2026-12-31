@@ -46,36 +46,9 @@ window that does not say.
 
 ## Terminal display
 
-Console settings choose the display of the focused console on this computer.
-On Linux, kitty itself can draw agent session consoles and terminal tabs inside
-an X11/XWayland Tsumugi window; with kitty chosen, a window that starts where an
-X server is reachable opens through it, even in a Wayland desktop. Choosing
-kitty in a window already open on Wayland takes effect once Tsumugi starts
-again. GTK3 VTE can draw terminal tabs, also in native Wayland windows. Switching displays keeps the running program and scrollback.
-All displays use Tsumugi's input routing. The built-in display and VTE use
-Tsumugi's console font and theme; kitty draws in the console's font family at
-its size and with the colours supplied by Tsumugi. It does not read the
-user's own kitty configuration, so settings there, such as a cursor trail,
-do not apply.
-
-The built-in display remains available when the selected display cannot
-start or the platform does not support it, and the window says why it fell
-back. It also draws terminal images and,
-unless kitty draws consoles, file editors through Neovim's GUI. Conversation views, the prompt, the console reader
-and unfocused splits keep their existing displays.
-
-On Linux the built-in display draws the focused session or terminal on the
-GPU, in X11 and Wayland windows alike: the text grid, the cursor, scrolling
-and what an input method composes in the console. The page draws the console
-instead while it shows an image, while the reader is open, and when the GPU,
-its device or its surface is unavailable or lost. A font that is not
-installed, Tsumugi's own included, and any weight but 400 are left to the
-page as well, since the renderer would draw another.
-
-Starting the window with `TSUMUGI_BUILTIN_GPU=0` leaves every console to the
-page. With `TSUMUGI_BUILTIN_GPU=1` that window draws sessions and terminals
-with the built-in display whatever display is selected, so that it can be
-compared with another; editors keep the display selected.
+The desktop draws the console grid, cursor, selection and input method
+composition in the window. Console and prompt use the font and colours
+chosen in Settings. Terminal images use the same display.
 
 A file editor drawn through Neovim's GUI follows changes to its colorscheme
 even while its tab is hidden. Where the editor leaves the foreground or

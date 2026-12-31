@@ -37,17 +37,6 @@
           inherit system;
           overlays = [ (import rust-overlay) ];
         };
-      # Dioxus desktop draws through WebKitGTK on Linux; macOS uses the system webview.
-      webviewLibraries =
-        pkgs:
-        pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
-          pkgs.webkitgtk_4_1
-          pkgs.gtk3
-          pkgs.libsoup_3
-          pkgs.glib
-          pkgs.openssl
-          pkgs.xdotool
-        ];
     in
     {
       packages = forAllSystems (
@@ -79,7 +68,8 @@
             strictDeps = true;
             nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
             buildInputs =
-              lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ] ++ webviewLibraries pkgs;
+              lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ] ++
+              lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.openssl pkgs.libx11 ];
             # Run tests separately with `cargo xtask test`.
             doCheck = false;
           };

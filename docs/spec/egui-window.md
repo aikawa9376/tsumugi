@@ -1,13 +1,11 @@
 # The egui desktop window
 
-`tsumugi` opens this window. It keeps its layout and tabs in the same files as
-the one it replaces, which `tsumugi --classic` still opens; while a window of
-either kind is open, `tsumugi` brings it to the front and only `--new-window`
-opens another. What is written in a prompt and not sent, with its images, is
-kept by the window's own work host within two seconds and as the window
-closes, and comes back in either kind of window. `tsumugi-egui` runs beside
-them as a preview with its own window identity and state, and never launches a
-host. The focused console accepts keys, selection and scrollback through its
+`tsumugi` opens the desktop window or brings it to the front. Use
+`--new-window` to open another. Unsent prompts and their images are saved
+on the window's work host within two seconds and on close. `tsumugi-egui`
+runs separately with its own layout and never launches a host.
+
+The focused console accepts keys, selection and scrollback through its
 host. Confirming Japanese composition consumes the confirming Enter. A quiet
 window schedules no continuous redraw.
 Working marks in the sidebar and tabs breathe with a faint ripple. They stay
@@ -22,14 +20,14 @@ send prompts or answer questions there.
 A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
 leads to the tree from any of them.
 
-Web pages open in tabs, drawn by Chromium off screen and shown as pictures;
+On Wayland, web pages open in tabs, drawn by Chromium off screen and shown as pictures;
 the rest of the window holds no web view. A page takes the keys, the input
 method, the clipboard with its pictures, file choosers, dialogs, downloads and
 the windows it opens until `Ctrl+Shift+Escape`. A page whose window shows
 another tab is let go.
 
-An agent's browser commands, the resting of hidden pages, annotating, grabbing
-and drawing on a page do there what they do in the old window. The card of a
+Agents can control pages in the browser. Pages support annotation,
+screen capture and drawing. The card of a
 picked element lies over the live page, which takes no pointer meanwhile.
 
 What a session, an agent or a timer asks goes on while the window is out of
@@ -62,39 +60,11 @@ Local Issues, New Task, the hand-over to a leader and the environment's
 schedules are sheets. The list finds issues by words or `#number`, narrows them
 by state and shows hidden ones on request. `j` and `k` move, `Enter` opens the
 issue under the cursor, `Space` and `*` select, and `F2` opens what can be done
-of the selection; from a field, `F2` gives the keys back to the list. Asking a
-bot about a selection stays in the old window.
+of the selection; from a field, `F2` gives the keys back to the list. Ask a bot to work on the selected issues.
 
 Settings open in a window of their own, with the pages at its left. Each
 change is kept as it is made. On Linux it has no system frame: a thin bar
 moves it and closes it.
-
-## Boundaries and parity
-
-Both windows reach work through the host socket. `window-shared` owns the
-UI-independent links, panel layout persistence and palette calculations.
-`window-egui` feeds events and keys through core, keeps detail in Readings
-and handles effects. Bot portraits have one set of sizes for both windows,
-in `window-shared`.
-
-Each row is a condition for replacing the default window. File ownership
-is relative to `crates/window-egui/src`.
-
-| Stage | Files | Parity check |
-| --- | --- | --- |
-| 2 | sidebar/, tabs/, pane_router.rs | Navigate projects, sessions, waiting work and tabs with Vim keys and the pointer. |
-| 3 | terminal/ | Type, resize, select and open menus over terminals and embedded Neovim. |
-| 4 | conversation/ | Scroll streaming history and copy across offscreen rows. |
-| 5 | browser/ | Browse pages with focus, IME and clipboard support. |
-| 6 | details/, review/, viewers/, board/ | Read documents, previews, diffs and GitHub. |
-| 7 | settings/ | Edit settings and see theme changes. |
-| 8 | chrome/, everyday/, issues/, forms/ | Complete commands, prompts and remote workflows. |
-| 9 | main.rs | Verify restored windows, accessibility, input and performance on Wayland, X11 and macOS. |
-
-A stage adds what it draws from its own folder. Tabs are a `Pane` listed in
-`pane_router.rs`; requests, effects, overlays and the details panel are a
-`Part` (`part.rs`). An overlay nobody draws is closed and the user is told,
-so it never holds the keys unseen.
 
 ## Terminal check
 
