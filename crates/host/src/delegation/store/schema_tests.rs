@@ -785,7 +785,7 @@ fn a_database_from_before_codes_gives_every_session_one_and_a_brought_back_one_i
 #[test]
 fn slack_migrates_schema_51() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); PRAGMA user_version=51")
+    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); CREATE TABLE sessions(id TEXT PRIMARY KEY, ended INTEGER); PRAGMA user_version=51")
         .unwrap();
     migrate(&mut db).unwrap();
     assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
@@ -798,7 +798,7 @@ fn slack_migrates_schema_51() {
 #[test]
 fn schema_52_gains_the_table_of_the_mcp_servers_of_bots() {
     let mut db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); PRAGMA user_version=52")
+    db.execute_batch("CREATE TABLE bots(id TEXT PRIMARY KEY); CREATE TABLE sessions(id TEXT PRIMARY KEY, ended INTEGER); PRAGMA user_version=52")
         .unwrap();
     migrate(&mut db).unwrap();
     assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
