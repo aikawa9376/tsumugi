@@ -321,6 +321,8 @@
 "Tab" = "prompt.write"
 
 [prompt]
+"Alt+ArrowUp" = "prompt.history_prev"
+"Alt+ArrowDown" = "prompt.history_next"
 "Mod+Alt+s" = "prompt.side_chat"
 "Escape Escape" = "sidebar.focus"
 "Mod+i" = "prompt.images"

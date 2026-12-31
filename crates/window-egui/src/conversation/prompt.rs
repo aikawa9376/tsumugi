@@ -61,6 +61,7 @@ pub struct Editor {
     /// The core asked for what is written, to send it.
     pub sending: bool,
     pub start_writing: bool,
+    pub pending_keys: Vec<tsumugi_core::effect::Effect>,
     pub side: Option<mpsc::Receiver<prompt::send::Taken>>,
     /// Why no Neovim runs: the plain field is used instead.
     plain: bool,
@@ -400,6 +401,9 @@ impl Editor {
             if let Some(field) = &self.field {
                 for effect in &self.completion {
                     field.effect(effect);
+                }
+                for key in self.pending_keys.drain(..) {
+                    field.effect(&key);
                 }
             }
         }
