@@ -695,29 +695,27 @@ impl Editor {
                         );
                         ui.allocate_ui_with_layout(row, end, |ui| {
                             if let Some(id) = take {
-                                {
-                                    let (icon, label) = (Icon::X, "Cancel queued message");
-                                    let (rect, button) = ui
-                                        .allocate_exact_size(vec2(22., 22.), egui::Sense::click());
-                                    if ready && button.hovered() {
-                                        ui.painter().rect_filled(rect, 4., theme.var("--select"));
-                                    }
-                                    let mark =
-                                        egui::Rect::from_center_size(rect.center(), vec2(14., 14.));
-                                    draw.pictures.icon(
-                                        ui,
-                                        icon,
-                                        mark,
-                                        if ready {
-                                            theme.var("--text-2")
-                                        } else {
-                                            theme.quiet
-                                        },
-                                    );
-                                    crate::a11y::button(&button, label);
-                                    if ready && button.on_hover_text(label).clicked() {
-                                        draw.out.push(Msg::TakeQueued(tab.clone(), id));
-                                    }
+                                let (icon, label) = (Icon::X, "Cancel queued message");
+                                let (rect, button) =
+                                    ui.allocate_exact_size(vec2(22., 22.), egui::Sense::click());
+                                if ready && button.hovered() {
+                                    ui.painter().rect_filled(rect, 4., theme.var("--select"));
+                                }
+                                let mark =
+                                    egui::Rect::from_center_size(rect.center(), vec2(14., 14.));
+                                draw.pictures.icon(
+                                    ui,
+                                    icon,
+                                    mark,
+                                    if ready {
+                                        theme.var("--text-2")
+                                    } else {
+                                        theme.quiet
+                                    },
+                                );
+                                crate::a11y::button(&button, label);
+                                if ready && button.on_hover_text(label).clicked() {
+                                    draw.out.push(Msg::TakeQueued(tab.clone(), id));
                                 }
                             }
                             if let Some(item) = item

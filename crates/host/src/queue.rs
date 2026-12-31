@@ -179,6 +179,9 @@ impl Queues {
     }
 
     fn hold(&mut self, session: &str, item: u64, owner: u64) -> Result<(), String> {
+        if self.leaving.contains_key(session) {
+            return Err("A side chat is starting".into());
+        }
         if !self.ids(session).contains(&item) {
             return Err("This message was already sent or is no longer waiting".into());
         }
@@ -203,12 +206,11 @@ impl Queues {
             .into());
         }
         self.held.remove(&key);
-        let before = self
+        let waiting = self
             .waiting
-            .get(session)
-            .cloned()
+            .get_mut(session)
             .ok_or("This message is no longer waiting")?;
-        let waiting = self.waiting.get_mut(session).unwrap();
+        let before = waiting.clone();
         let index = waiting
             .prompts
             .iter()
@@ -225,6 +227,13 @@ impl Queues {
         self.keep().inspect_err(|_| {
             self.waiting.insert(session.into(), before);
         })
+    }
+
+    fn for_side_chat(&mut self, session: &str, item: u64) -> Result<Cut, String> {
+        if self.held.keys().any(|(id, _)| id == session) {
+            return Err("Finish editing queued messages first".into());
+        }
+        self.cut(session, item)
     }
 
     fn cut(&mut self, session: &str, item: u64) -> Result<Cut, String> {
@@ -587,7 +596,7 @@ pub(crate) async fn side_chat(
     let session = session.to_owned();
     crate::environment::spawn(async move {
         let session = session.as_str();
-        let cut = with(|q| q.cut(session, item))?;
+        let cut = with(|q| q.for_side_chat(session, item))?;
         let result = crate::bots::side_chat(
             &watched,
             session,
@@ -913,32 +922,38 @@ mod tests {
 
     #[test]
     fn queued_edit_refuses_side_chat_and_rolls_back_a_failed_save() {
-        let dir=tempfile::tempdir().unwrap();
-        let mut q=queues(dir.path(), &["one","two"]);
-        let ids=q.ids("a");
-        q.hold("a",ids[1],1).unwrap();
-        assert!(q.for_side_chat("a",ids[0]).is_err());
-        assert!(q.withdraw("a",ids[0]).is_ok());
-        q.path=dir.path().into();
-        assert!(q.edit("a",ids[1],1,"edited".into()).is_err());
-        assert_eq!(q.listed("a"),["two"]);
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = queues(dir.path(), &["one", "two"]);
+        let ids = q.ids("a");
+        q.hold("a", ids[1], 1).unwrap();
+        assert!(q.for_side_chat("a", ids[0]).is_err());
+        assert!(q.withdraw("a", ids[0]).is_ok());
+        q.path = dir.path().into();
+        assert!(q.edit("a", ids[1], 1, "edited".into()).is_err());
+        assert_eq!(q.listed("a"), ["two"]);
         assert!(q.held.is_empty());
-        assert_eq!(Queues::open(dir.path()).listed("a"),["two"]);
+        assert_eq!(Queues::open(dir.path()).listed("a"), ["two"]);
     }
 
     #[tokio::test]
-    async fn dropping_the_edit_connection_unblocks_the_head(){
-        let dir=tempfile::tempdir().unwrap();
-        let env=crate::environment::Environment::at("personal",dir.path()).unwrap();
+    async fn dropping_the_edit_connection_unblocks_the_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = crate::environment::Environment::at("personal", dir.path()).unwrap();
         crate::environment::run(Some(env), async {
-            with(|q|q.push("a",Agent::Codex,prompt("one"))).unwrap();
-            let item=listed("a").1[0];
-            let mut edits=Edits::default();
-            edits.apply(tsumugi_protocol::Ask::HoldQueued{session:"a".into(),item}).unwrap();
-            assert!(with(|q|q.take_head("a")).unwrap().is_empty());
+            with(|q| q.push("a", Agent::Codex, prompt("one"))).unwrap();
+            let item = listed("a").1[0];
+            let mut edits = Edits::default();
+            edits
+                .apply(tsumugi_protocol::Ask::HoldQueued {
+                    session: "a".into(),
+                    item,
+                })
+                .unwrap();
+            assert!(with(|q| q.take_head("a")).unwrap().is_empty());
             drop(edits);
-            assert_eq!(texts(with(|q|q.take_head("a")).unwrap()),["one"]);
-        }).await;
+            assert_eq!(texts(with(|q| q.take_head("a")).unwrap()), ["one"]);
+        })
+        .await;
     }
 
     #[test]

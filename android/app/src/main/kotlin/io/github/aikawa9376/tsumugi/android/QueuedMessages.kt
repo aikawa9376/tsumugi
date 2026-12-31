@@ -171,11 +171,11 @@ internal fun QueuePanel(
             }
             if (open) {
                 queued.forEachIndexed { index, message ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val item = editableIds.getOrNull(index)
-                        val row = Modifier.weight(1f).padding(start = IconIndent)
-                        if (item != null && editor.item == item) {
-                            key(item) {
+                    val item = editableIds.getOrNull(index)
+                    key(item ?: index) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val row = Modifier.weight(1f).padding(start = IconIndent)
+                            if (item != null && editor.item == item) {
                                 val focus = remember { FocusRequester() }
                                 var focused by remember { mutableStateOf(false) }
                                 BasicTextField(
@@ -196,24 +196,24 @@ internal fun QueuePanel(
                                         },
                                 )
                                 LaunchedEffect(Unit) { focus.requestFocus() }
+                            } else Text(
+                                queuedLine(message),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (item == null || !canSend) row else row.clickable {
+                                    editor.finish()
+                                    editor.text = message
+                                    editor.item = item
+                                },
+                            )
+                            if (item != null) {
+                                Text("×", modifier = Modifier.semantics { contentDescription = "Cancel queued message" }
+                                    .clickable(enabled = canSend) { cancel(selection, item) }.padding(8.dp))
                             }
-                        } else Text(
-                            queuedLine(message),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = if (item == null || !canSend) row else row.clickable {
-                                editor.finish()
-                                editor.text = message
-                                editor.item = item
-                            },
-                        )
-                        if (item != null) {
-                            Text("×", modifier = Modifier.semantics { contentDescription = "Cancel queued message" }
-                                .clickable(enabled = canSend) { cancel(selection, item) }.padding(8.dp))
-                        }
-                        queuedIds.getOrNull(index)?.let { id ->
-                            TextButton(onClick = { onSideChat(id) }, enabled = canSend) { Text("Side chat") }
+                            queuedIds.getOrNull(index)?.let { id ->
+                                TextButton(onClick = { onSideChat(id) }, enabled = canSend) { Text("Side chat") }
+                            }
                         }
                     }
                 }

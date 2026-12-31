@@ -693,6 +693,7 @@ impl Served {
                 }
             }
         }
+        drop(edits);
         drop(hung_up);
         {
             let mut host = active.lock();
