@@ -48,6 +48,7 @@ internal class NotificationTransitions(private val machine: String) {
     )
 
     private var host: String? = null
+    private var limits = emptyMap<String, ULong>()
     private var previous = emptyMap<String, Wait>()
 
     /**
@@ -66,6 +67,13 @@ internal class NotificationTransitions(private val machine: String) {
         val next = mutableMapOf<String, Wait>()
         val alerts = mutableListOf<SessionAlert>()
         for (entry in sessions) {
+            val limit = entry.autoNudgeNotice
+            if (sameHost && limit != null && limit != limits[entry.session] && kinds.asks) {
+                val target = SessionKey(machine, entry.session)
+                if (viewing != target) {
+                    alerts += SessionAlert(target, entry.name, "Auto-nudge limit reached", entry.agentKey, null, false, entry.botId)
+                }
+            }
             val kind = kindOf(entry) ?: continue
             val before = previous[entry.session]?.takeIf { sameHost && it.kind == kind }
             val question = (entry.prompt as? Prompt.Question)?.takeIf { it.questions.isNotEmpty() }
@@ -89,6 +97,7 @@ internal class NotificationTransitions(private val machine: String) {
             }
         }
         this.host = host
+        limits = sessions.mapNotNull { entry -> entry.autoNudgeNotice?.let { entry.session to it } }.toMap()
         previous = next
         return alerts
     }

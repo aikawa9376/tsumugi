@@ -264,6 +264,7 @@ pub enum Prompt {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SessionEntry {
+    pub auto_nudge_notice: Option<u64>,
     pub can_auto_nudge: bool,
     pub auto_nudge: Option<SessionAutoNudge>,
     pub working_since_ms: Option<u64>,
@@ -488,6 +489,10 @@ pub(crate) fn sessions_with_questions(
                 agent: session.agent.label().into(),
                 agent_key: session.agent.key().into(),
                 working_since_ms: work_start(session),
+                auto_nudge_notice: tsumugi_model::Notice::auto_nudge_id(
+                    &work.tree.notices,
+                    &session.id,
+                ),
                 can_auto_nudge: false,
                 auto_nudge: session.auto_nudge.map(|a| SessionAutoNudge {
                     consecutive_nudges: a.consecutive_nudges,
@@ -602,6 +607,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 agent: agent.map_or("", Agent::label).into(),
                 agent_key: agent.map_or("", Agent::key).into(),
                 working_since_ms: None,
+                auto_nudge_notice: entry.auto_nudge_notice,
                 can_auto_nudge: false,
                 auto_nudge: None,
                 state: status_word(&entry.state, entry.rest).into(),
@@ -1970,6 +1976,7 @@ mod tests {
         assert_eq!(find("reports").prompt, Prompt::Reply { wait: 2 });
 
         let state = |reply| SessionState {
+            auto_nudge_notice: None,
             id: "leader".into(),
             name: "Task".into(),
             state: State::Done,
@@ -2003,6 +2010,7 @@ mod tests {
     #[test]
     fn the_notification_stream_names_the_opener_from_the_states_it_lists() {
         let state = |id: &str, name: &str, parent: Option<&str>| SessionState {
+            auto_nudge_notice: None,
             id: id.into(),
             name: name.into(),
             state: State::Idle,
@@ -2259,6 +2267,7 @@ mod tests {
     #[test]
     fn the_notification_stream_tells_a_turn_that_only_reported_from_one_that_waits_for_a_reply() {
         let state = |id: &str, wait, reply| SessionState {
+            auto_nudge_notice: None,
             id: id.into(),
             name: id.into(),
             state: State::Done,

@@ -829,6 +829,7 @@ fn a_session_subscriber_sees_only_changes_to_the_states_that_can_notify() {
         to(LONE, sent),
         [Event::SessionStates {
             sessions: Some(vec![SessionState {
+                auto_nudge_notice: None,
                 id: session.id.clone(),
                 name: session.name.clone(),
                 state,
@@ -1143,6 +1144,7 @@ fn a_client_of_the_version_before_requesters_is_agreed_with_and_reads_the_states
         }
     );
     let mut state = tsumugi_protocol::SessionState {
+        auto_nudge_notice: None,
         id: "a".into(),
         name: "A".into(),
         state: State::Idle,

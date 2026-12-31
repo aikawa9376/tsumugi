@@ -59,6 +59,22 @@ pub struct Notice {
     pub reason: String,
 }
 
+impl Notice {
+    pub const AUTO_NUDGE_LIMIT: &'static str = "Auto-nudge limit reached";
+
+    pub fn auto_nudge_id(notices: &[Self], session: &str) -> Option<u64> {
+        notices
+            .iter()
+            .rev()
+            .find(|n| {
+                n.session == session
+                    && n.kind == NoticeKind::Waiting
+                    && n.reason == Self::AUTO_NUDGE_LIMIT
+            })
+            .map(|n| n.id)
+    }
+}
+
 /// Whether a notice still describes how its session stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Standing {
@@ -124,7 +140,7 @@ impl Notices {
                     name: session.name.clone(),
                     workspace: workspace.to_owned(),
                     at_ms: now_ms,
-                    reason: "Auto-nudge limit reached".into(),
+                    reason: Notice::AUTO_NUDGE_LIMIT.into(),
                 });
                 self.next += 1;
                 added = true;

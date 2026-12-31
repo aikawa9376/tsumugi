@@ -156,7 +156,7 @@ impl Host {
         let Some(question) = observe() else {
             return Vec::new();
         };
-        let before = self.session_states(HELD_STARTS);
+        let before = self.session_states(tsumugi_protocol::AUTO_NUDGE);
         self.reuse_session_question(&target.session.id, question.as_ref());
         self.session_state_updates(before)
     }
@@ -180,6 +180,7 @@ impl Host {
                 .iter()
                 .filter(|held| !held.paused)
                 .map(|held| SessionState {
+                    auto_nudge_notice: None,
                     id: held.id.clone(),
                     name: held.name.clone(),
                     state: State::Waiting(Wait::Input),
@@ -214,7 +215,7 @@ impl Host {
     /// What each subscriber is told once the states are no longer `before`,
     /// as one that reads everything is told of them.
     pub(super) fn session_state_updates(&self, before: Option<Vec<SessionState>>) -> Vec<Sent> {
-        let after = self.session_states(HELD_STARTS);
+        let after = self.session_states(tsumugi_protocol::AUTO_NUDGE);
         if before == after {
             return Vec::new();
         }
@@ -231,6 +232,11 @@ impl Host {
 
 /// Of `states`, what a subscriber that speaks `version` can read.
 fn readable(mut states: Vec<SessionState>, version: Version) -> Vec<SessionState> {
+    if version < tsumugi_protocol::AUTO_NUDGE {
+        for state in &mut states {
+            state.auto_nudge_notice = None;
+        }
+    }
     if version < HELD_STARTS {
         states.retain(|state| !HeldStart::is_id(&state.id));
     }

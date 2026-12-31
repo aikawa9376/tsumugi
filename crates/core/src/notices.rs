@@ -299,7 +299,9 @@ pub(crate) fn heard(state: &mut ViewState, environment: &EnvironmentId) -> Vec<E
                 )
             })
             .filter(|n| match n.kind {
-                NoticeKind::Waiting => false,
+                NoticeKind::Waiting => {
+                    settings.notify_waiting && n.reason == tsumugi_model::Notice::AUTO_NUDGE_LIMIT
+                }
                 NoticeKind::Failed => settings.notify_failed,
                 NoticeKind::Done => settings.notify_done,
             })
