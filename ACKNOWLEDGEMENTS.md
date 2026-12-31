@@ -31,6 +31,9 @@ issues in the Tsumugi repository.
 
 - [felis](https://github.com/felis-terminal/felis) provides the terminal engine
   and persistent terminal sessions.
+- [smithay-clipboard](https://github.com/smithay/smithay-clipboard) provides
+  Wayland clipboard access. The copy in `third_party/smithay-clipboard/` adds
+  file drops and retains its [MIT license](third_party/smithay-clipboard/LICENSE).
 - [Neovim](https://neovim.io/) provides the prompt, console reader and file editor.
   A bundled Neovim carries its own license and runtime notices.
 - [Dioxus](https://dioxuslabs.com/) and WebKitGTK provide the Linux desktop UI.
