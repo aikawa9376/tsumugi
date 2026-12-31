@@ -22,21 +22,11 @@ fn may_end_without_asking(terminal: &TerminalSession, busy: Option<bool>) -> boo
 }
 
 pub(super) fn end_terminal(
-    state: &mut ViewState,
+    _state: &mut ViewState,
     environment: EnvironmentId,
     id: u128,
 ) -> Vec<Effect> {
-    let row = Item::Terminal(environment.clone(), id);
-    let mut effects = Vec::new();
-    if state.content.focus == content::Area::Sidebar
-        && let Some(current) = crate::sidebar::selected(state)
-        && current.own() == &row
-    {
-        let above = nav::row_above(state.tree.rows(), &current);
-        effects = step(state, Msg::TreeSelect(above));
-    }
-    effects.push(Effect::EndShell { environment, id });
-    effects
+    vec![Effect::EndShell { environment, id }]
 }
 
 pub(crate) fn ask_stop(state: &mut ViewState, selection: bool) -> Vec<Effect> {

@@ -36,6 +36,12 @@ pub(super) struct HeaderClick {
     pub viewed: bool,
 }
 
+pub(super) fn prepare_line(line: &mut DiffLine) {
+    if line.kind == DiffKind::Difft && line.text.contains('\x1b') {
+        line.text = plain(&line.text);
+    }
+}
+
 pub(super) fn plain(s: &str) -> String {
     let mut t = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -451,13 +457,10 @@ pub(super) fn diff_line(
             egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &of.text)
         });
     } else {
-        let text = if of.kind == DiffKind::Difft {
-            plain(&of.text)
-        } else {
-            of.text.clone()
-        };
-        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &text));
-        let text = text.replace('\t', super::long::TAB);
+        r.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &of.text)
+        });
+        let text = of.text.replace('\t', super::long::TAB);
         painter.text(pos2(x, y), Align2::LEFT_CENTER, text, font, ink);
     }
     r

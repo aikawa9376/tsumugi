@@ -500,6 +500,10 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
                 }),
                 _ => false,
             };
+            let answers_again = match &event {
+                Event::Welcome { .. } => host.failed.clone(),
+                _ => None,
+            };
             let mut effects = receive(&environment, host, event);
             if inbox_changed {
                 let arrivals = pull_comment_arrivals(host);
@@ -510,6 +514,11 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
                     );
                     effects.extend(status_line::notice(&mut state.chrome.status, text));
                 }
+            }
+            if let Some(text) = answers_again {
+                let said = named(&state.hosts, text);
+                let status = &mut state.chrome.status;
+                effects.extend(status_line::failing(status, Some(&said), None));
             }
             // A snapshot is the work as a window first finds it, not sessions
             // appearing while the user looks on.

@@ -35,11 +35,17 @@ impl Card {
     }
 }
 
+pub struct CurrentStep {
+    pub status: Status,
+    pub title: String,
+    pub percent: u8,
+}
+
 pub struct Progress {
     pub done: usize,
     pub total: usize,
     pub percent: u8,
-    pub current: Option<String>,
+    pub current: Option<CurrentStep>,
 }
 
 impl Progress {
@@ -51,7 +57,7 @@ impl Progress {
     }
 }
 
-fn current(steps: &[Row]) -> Option<String> {
+fn current(steps: &[Row]) -> Option<CurrentStep> {
     steps
         .iter()
         .enumerate()
@@ -60,7 +66,11 @@ fn current(steps: &[Row]) -> Option<String> {
                 && steps.get(i + 1).is_none_or(|next| next.depth <= row.depth)
         })
         .max_by_key(|(_, row)| (row.status == Status::Blocked, row.depth))
-        .map(|(_, row)| format!("{} {}", row.status.symbol(), row.task.title))
+        .map(|(_, row)| CurrentStep {
+            status: row.status,
+            title: row.task.title.clone(),
+            percent: (row.shares.completed * 100.).round() as u8,
+        })
 }
 
 impl Timeline {

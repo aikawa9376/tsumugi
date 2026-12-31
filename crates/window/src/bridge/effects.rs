@@ -436,6 +436,8 @@ impl AppCtx {
             | Effect::Annotation(_)
             | Effect::PromptAttach { .. }
             | Effect::AskInput(_)
+            | Effect::TakeQueued(..)
+            | Effect::AppendQueued(..)
             | Effect::SideChat(..)
             | Effect::SendQueuedNow { .. }
             | Effect::PromptRecall { .. }

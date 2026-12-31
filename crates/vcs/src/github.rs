@@ -2,6 +2,7 @@
 //! login: Tsumugi holds no token of its own.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tsumugi_model::PullState;
@@ -40,7 +41,20 @@ pub struct Remote {
 
 /// Whether `gh` can be run.
 pub async fn installed() -> bool {
-    run_read("gh", &["--version"], None).await.is_ok()
+    static PROBE: tokio::sync::Mutex<Option<(Instant, bool)>> = tokio::sync::Mutex::const_new(None);
+    let mut probe = PROBE.lock().await;
+    if let Some((at, installed)) = *probe
+        && at.elapsed() < probe_lifetime(installed)
+    {
+        return installed;
+    }
+    let installed = run_read("gh", &["--version"], None).await.is_ok();
+    *probe = Some((Instant::now(), installed));
+    installed
+}
+
+fn probe_lifetime(installed: bool) -> Duration {
+    Duration::from_secs(if installed { 300 } else { 15 })
 }
 
 /// The remote of the repository at `root` that is on GitHub, if one is.
@@ -629,6 +643,13 @@ fn reason(stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_cli_is_probed_again_sooner() {
+        let minute = Duration::from_secs(60);
+        assert!(probe_lifetime(false) < minute);
+        assert!(probe_lifetime(true) > minute);
+    }
 
     #[cfg(unix)]
     #[tokio::test]

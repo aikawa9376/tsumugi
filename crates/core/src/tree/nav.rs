@@ -235,6 +235,13 @@ pub struct Folds {
 }
 
 impl Folds {
+    pub fn choices(&self) -> &HashMap<String, bool> {
+        &self.chosen
+    }
+
+    pub fn restore_choices(&mut self, choices: HashMap<String, bool>) {
+        self.chosen = choices;
+    }
     /// Whether `item` shows the rows under it. A row that does not fold has
     /// none to show.
     pub fn is_open(&self, item: &Item) -> bool {

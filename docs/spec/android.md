@@ -168,9 +168,10 @@ the list. Resizing keeps the selected session and its draft.
 Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
 progress and changes. What appears depends on what the session and its agent
-recorded. As in the [window](details.md#the-timeline), each tree has one
-card with its progress and current step. Tap a step for details or open
-the completed group to review finished trees.
+recorded. As in the [window](details.md#the-timeline), each tree has one card
+with its progress. The current step appears once, in the step list when
+visible and on the card otherwise. Tap a step for details or open the
+completed group to review finished trees.
 
 Icon buttons beside the workers switch between the session's pages, and so
 does swiping the content sideways. Content that scrolls sideways itself,
@@ -191,18 +192,17 @@ Tap a subagent to read and select its prompt, recent
 steps and report when available. If its title changed, the sheet also shows
 its original description.
 
-A session that opened sessions or queued tasks shows on its timeline page, above
-its own trees, how the work below it stands, as the window's Timeline does
-([below the session](details.md#below-the-session)). A summary shows the overall
-progress and counts by standing when several nodes are present. Each card
-names its standing, shows its progress, elapsed time and number of descendants,
-and has an arrow only when it can reveal steps or children. Running, blocked
-and awaiting cards stand out and start unfolded. Other cards start folded.
-Tapping a card's title opens the
-session it stands for, as tapping a worker does, or
-[the summary](sessions.md#an-ended-session) of one that ended, and a waiting
-task with no session is not tappable. A host that does not speak the rollup is not asked for
-it. The session's own tasks and subagents remain available.
+Timeline shows [work below the session](details.md#below-the-session) after
+its unfinished trees, followed by subagents and then completed trees. A
+summary shows the overall progress and counts by standing when several nodes
+are present. Each card names its standing, shows its progress, elapsed time
+and number of descendants, and has an arrow only when it can reveal steps or
+children. Blocked and awaiting cards stand out. Both start unfolded, as do
+running cards. Other cards start folded. Tapping a card's title opens the
+session it stands for, as tapping a worker does, or [the
+summary](sessions.md#an-ended-session) of one that ended, and a waiting task
+with no session is not tappable. A host that does not speak the rollup is not
+asked for it. The session's own tasks and subagents remain available.
 
 Reconnecting while a conversation stays open keeps the earlier messages you
 asked for. Leaving it and opening it again starts at the latest messages.
@@ -221,7 +221,9 @@ when tapped, and the text of a message can be selected and copied. The
 window: tapping a running one's opens that session, and an ended one's its
 summary. The same links work in incoming cards. Messages from sessions
 and Slack start open. Tap a worker report or scheduled prompt to read it,
-and *Show more* to read the rest of a long message. The thinking
+and *Show more* to read the rest of a long message. A marked conversation
+summary starts folded into one line with its time and any recorded token
+counts. Tap it to read the full summary. The thinking
 and the tool calls between two things said fold into one line that tells what
 they did, such as the files read and the commands run, with the lines the edits
 changed and the calls that failed; while the latest runs, the line tells what it
@@ -418,6 +420,8 @@ takes them in. **Send now** sends every one of them at once; it cannot send
 one alone, and is not offered for an agent that cannot be interrupted. A work
 machine too old to do it says so.
 
+The panel also offers in-place editing and cancellation for individual messages
+when the work machine [keeps the queue and supports removal](queued-messages.md).
 While a bot works, you can start a separate chat with the same bot from
 the input field’s **+** menu or with one message from the work machine’s
 queue. Messages held by the agent itself stay in its queue. Both options

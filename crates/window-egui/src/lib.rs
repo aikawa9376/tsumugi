@@ -78,6 +78,14 @@ struct App {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if self.demo.is_none()
+            && let Ok(saved) = sidebar::folds(&self.state.view)
+        {
+            storage.set_string("sidebar-folds", saved);
+        }
+    }
+
     /// What a scroll or a field held is of this run; the layout has a file.
     fn persist_egui_memory(&self) -> bool {
         false
@@ -86,6 +94,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = Instant::now();
         self.input.guard(&mut raw.events, now);
+        if conversation::queue_input(ctx, &mut raw.events) {
+            return;
+        }
         if self.demo.is_some() || egui::Popup::is_any_open(ctx) {
             return;
         }
@@ -426,7 +437,11 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 let demo = terminal::Demo::new(gpu, options.rate.unwrap_or(60))?;
                 (client::State::default(), Some(Box::new(demo)))
             } else {
-                (client::State::open(ctx.clone())?, None)
+                let mut state = client::State::open(ctx.clone())?;
+                if let Some(saved) = cc.storage.and_then(|s| s.get_string("sidebar-folds")) {
+                    sidebar::restore_folds(&mut state.view, &saved);
+                }
+                (state, None)
             };
             Ok(Box::new(App {
                 state,

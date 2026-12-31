@@ -579,6 +579,28 @@ impl Embedded {
         .map(|value| value.as_bool().unwrap_or(false))
     }
 
+    /// Click a zero-based screen cell, letting Neovim resolve wraps and scroll.
+    pub async fn click(&self, col: usize, row: usize) -> Result<(), Error> {
+        self.ask(move |n| async move {
+            n.input_mouse("left", "press", "", 0, row as i64, col as i64)
+                .await?;
+            n.input_mouse("left", "release", "", 0, row as i64, col as i64)
+                .await
+        })
+        .await
+    }
+
+    /// Replace the prompt in a single undo step.
+    pub async fn replace_text(&self, text: &str) -> Result<(), Error> {
+        let list = text.split('\n').map(Value::from).collect();
+        self.state().forget_message();
+        self.exec(
+            "return require('tsumugi.prompt').replace(...)",
+            vec![Value::Array(list)],
+        )
+        .await
+    }
+
     /// Add lines after what the prompt holds, the cursor left where it is in
     /// that, or in its place when it is empty, with the cursor at their end.
     pub async fn append(&self, lines: &[String]) -> Result<(), Error> {

@@ -223,15 +223,34 @@ fn ask(
 }
 
 /// A line shown away from a review.
-pub(crate) fn plain_line(ui: &mut Ui, of: &DiffLine, theme: &crate::theme::Theme) {
+pub(crate) fn plain_line(ui: &mut Ui, mut of: DiffLine, theme: &crate::theme::Theme) {
+    render::prepare_line(&mut of);
     let look = Look {
         lead: false,
         marked: false,
         noted: false,
     };
-    let size = egui::vec2(ui.available_width(), LINE_H);
-    let laid = render::Laid::default();
-    render::diff_line(ui, size, of, Default::default(), None, laid, look, theme);
+    let width = ui.available_width();
+    let breaks = long::wrapped(
+        ui,
+        std::iter::once((of.text.as_str(), true)),
+        (width - render::GUTTER_ONE).max(1.),
+    );
+    let size = egui::vec2(width, LINE_H * (1 + breaks[0].len()) as f32);
+    let laid = render::Laid {
+        breaks: &breaks[0],
+        ..Default::default()
+    };
+    render::diff_line(
+        ui,
+        size,
+        &of,
+        Default::default(),
+        Some(None),
+        laid,
+        look,
+        theme,
+    );
 }
 
 fn edit_id(id: WindowId) -> egui::Id {
@@ -591,6 +610,9 @@ impl pane_router::Pane for Pane {
                     ..Default::default()
                 }
             };
+            for line in &mut cache.layout.lines {
+                render::prepare_line(line);
+            }
             let shown = &cache.layout.lines;
             cache.rows = diff_view::rows(shown);
             cache.addresses = addresses(&cache.rows, shown.len());

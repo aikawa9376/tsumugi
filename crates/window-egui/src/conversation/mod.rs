@@ -100,6 +100,30 @@ pub fn leave(area: content::Area, event: &egui::Event) -> bool {
 pub fn holds(area: content::Area, editing: bool) -> bool {
     editing || area == content::Area::Prompt
 }
+pub fn queue_input(ctx: &egui::Context, events: &mut Vec<egui::Event>) -> bool {
+    let Some(id) = ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("queue field"))) else {
+        return false;
+    };
+    if !ctx.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    events.retain(|event| {
+        if let egui::Event::Key {
+            key: key @ (Key::Escape | Key::Enter),
+            pressed: true,
+            modifiers,
+            ..
+        } = event
+            && !modifiers.shift
+        {
+            ctx.data_mut(|d| d.insert_temp(id.with("finish"), *key == Key::Enter));
+            return false;
+        }
+        true
+    });
+    true
+}
+
 fn focus_key() -> egui::Id {
     egui::Id::unique("conversation editor")
 }
@@ -232,10 +256,43 @@ impl crate::pane_router::Pane for Pane {
 }
 #[derive(Default)]
 pub struct Editors {
+    last_key: Option<std::time::Instant>,
+    focused: Option<(Option<WindowId>, Option<Tab>)>,
     tabs: std::cell::RefCell<HashMap<Tab, prompt::Editor>>,
     next: std::cell::RefCell<prompt::Editor>,
 }
 impl Editors {
+    pub(crate) fn key_pressed(&mut self, view: &mut ViewState) {
+        let now = std::time::Instant::now();
+        if let Some(last) = self.last_key.replace(now) {
+            view.console.expire_escape(now.duration_since(last));
+        }
+    }
+
+    pub(crate) fn focus_changed(&mut self, view: &mut ViewState) {
+        let content = &view.content;
+        let focused = (content.focus == content::Area::Prompt && !view.floating.focused)
+            .then(|| (content.windows.focused_window(), content.active()));
+        if self.focused.as_ref().map(|(id, tab)| (*id, tab.as_ref())) == focused {
+            return;
+        }
+        if let Some((_, tab)) = self.focused.take() {
+            self.stop(tab.as_ref());
+            view.prompt.mode = ("normal", "NORMAL");
+        }
+        self.focused = focused.map(|(id, tab)| (id, tab.cloned()));
+    }
+
+    fn stop(&self, tab: Option<&Tab>) {
+        if let Some(mut editor) = self.existing(tab) {
+            editor.pending_keys.clear();
+            editor.start_writing = false;
+            if let Some(field) = &editor.field {
+                field.stop_writing();
+            }
+        }
+    }
+
     fn editor(&self, tab: Option<&Tab>) -> std::cell::RefMut<'_, prompt::Editor> {
         match tab {
             None => self.next.borrow_mut(),
@@ -292,6 +349,23 @@ impl Editors {
             field.append(text.lines().map(Into::into).collect());
         }
     }
+    pub fn append_queued(&self, tab: &Tab, text: &str) {
+        let mut editor = self.editor(Some(tab));
+        if !text.is_empty() {
+            let suffix = tsumugi_core::prompt::queue::edit_suffix(&editor.text, text);
+            editor.text.push_str(&suffix);
+            if let Some(field) = &editor.field {
+                field.append(
+                    suffix
+                        .strip_prefix('\n')
+                        .unwrap_or(&suffix)
+                        .split('\n')
+                        .map(Into::into)
+                        .collect(),
+                );
+            }
+        }
+    }
     pub fn empty(&self, tab: &Tab) -> bool {
         self.tabs
             .borrow()
@@ -333,6 +407,14 @@ impl Editors {
         }
         if matches!(effect, Effect::StartWriting) {
             self.start(view.content.active());
+            return true;
+        }
+        if matches!(effect, Effect::PromptKey(_)) {
+            let mut editor = self.editor(view.content.active());
+            if let Some(field) = &editor.field {
+                return field.effect(effect);
+            }
+            editor.pending_keys.push(effect.clone());
             return true;
         }
         let Some(mut editor) = self.existing(view.content.active()) else {
@@ -384,9 +466,7 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
     let state = &client.view;
     let env = state.hosts.environment_of(tab);
     for (target, back, sent) in client.recalls.take() {
-        if let Some(mut editor) = client.editors.existing(Some(&target)) {
-            editor.recall(back, sent)
-        }
+        client.editors.editor(Some(&target)).recall(back, sent);
     }
     let mut editor = client.editors.editor(tab);
     let settings = state.hosts.settings(env, &state.config.settings);
@@ -443,6 +523,8 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
         let mut ui = bottom.new_child(egui::UiBuilder::new().id_salt("queue").max_rect(room));
         ui.shrink_clip_rect(above);
         editor.queue(&mut ui, draw, tab, queue);
+    } else if let Some(tab) = tab {
+        editor.finish_queue(ui.ctx(), draw.state, tab, true);
     }
     let inside = below
         .shrink2(egui::vec2(space::LG, space::BASE))
@@ -558,6 +640,9 @@ pub fn part() -> Box<dyn crate::part::Part> {
 impl crate::part::Part for Delivery {
     fn work(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {
         self.keeper.work(ctx, draw.state);
+        for (tab, editor) in draw.state.editors.tabs.borrow_mut().iter_mut() {
+            editor.check_queue_focus(ctx, draw.state, tab);
+        }
     }
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match &effect {

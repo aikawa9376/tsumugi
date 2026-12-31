@@ -1234,9 +1234,19 @@ mod tests {
         let (_dir, files, running) = started().await;
         let first = running.server;
         drop(running);
-        let again = start(&files, &["127.0.0.1:0".parse().unwrap()], Arc::new(NoHosts))
-            .await
-            .unwrap();
+        // A process another test is just starting holds a copy of the lock
+        // until it runs its program.
+        let again = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let listen = ["127.0.0.1:0".parse().unwrap()];
+                match start(&files, &listen, Arc::new(NoHosts)).await {
+                    Ok(running) => return running,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+                }
+            }
+        })
+        .await
+        .unwrap();
         assert_eq!(again.server, first);
     }
 

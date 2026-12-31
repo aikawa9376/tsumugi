@@ -800,6 +800,11 @@ shows, a bot's Home Chat included, unfolding the way to it. A filter that
 leaves the row out is not cleared for it, and a window showing nothing the
 tree lists leaves the cursor where it was.
 
+When a row disappears in Tree, including Active, or in Agents, the cursor
+stays with the same item where possible, then with its siblings. Closing
+several workers in a row keeps the cursor in their group even if the
+focused window switches tabs.
+
 ## Searching more than sessions and directories
 
 The picker searches in **scopes**: each is a mix of sources, and the rows of

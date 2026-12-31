@@ -20,6 +20,9 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incoming {
     pub kind: Kind,
+    /// Older readers display the summary as an ordinary folded report.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compaction: bool,
     pub sender: String,
     pub code: Option<String>,
     pub role: Option<String>,
@@ -112,6 +115,7 @@ pub fn consult(name: &str, code: &str, body: &str) -> String {
 fn sender(header: &str) -> Option<Incoming> {
     if header.parse::<crate::SessionId>().is_ok() {
         return Some(Incoming {
+            compaction: false,
             sender: header.into(),
             kind: Kind::Message,
             role: None,
@@ -136,6 +140,7 @@ fn sender(header: &str) -> Option<Incoming> {
             _ => continue,
         };
         return Some(Incoming {
+            compaction: false,
             kind: Kind::Message,
             sender: header[..at].into(),
             code: Some(code.into()),
@@ -170,6 +175,7 @@ fn report(body: &str) -> Option<String> {
 
 fn envelope(text: &str) -> Option<(Incoming, &str, &str)> {
     let external = |kind, name: &str| Incoming {
+        compaction: false,
         kind,
         sender: name.to_owned(),
         code: None,
