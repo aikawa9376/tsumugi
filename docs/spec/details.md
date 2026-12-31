@@ -630,22 +630,22 @@ has its timeline settled to match: its summary becomes the note of each tree
 settled, a success completes every task not completed, and a failure blocks
 the tasks in progress and leaves those not started.
 
-The Timeline shows this session’s unfinished trees first, followed by any work below it. Completed trees share a folded
-group with a count. Open it to review recent work and show more for older
-trees. Even folded, a card shows the current or blocked step when there is one.
+The Timeline shows this session's unfinished trees first, followed by any work
+below it. Completed trees share a folded group with a count. Open it to review
+recent work and show more for older trees. Hover over a card to see the
+current or blocked step even when folded.
 
-Each tree is a card: its title, its status, a bar showing the share
-completed, how
-many of its leaf tasks are completed and how long it has taken, until it was
-completed or until now. Under the card are its tasks, each step under the
-task it is a step of, each with its status, a bar and its share. The newest
-unfinished tree comes first. A completed tree shows its card alone
+Each tree is a card: its title, its status, a bar showing the share completed,
+how many of its leaf tasks are completed and how long it has taken, until it
+was completed or until now. Under the card are its tasks, each step under the
+task it is a step of, each with a circular mark showing status and progress.
+The newest unfinished tree comes first. A completed tree shows its card alone
 until it is unfolded, any other its tasks until it is folded, and a card
 opened folds or unfolds it. Opening a task shows what it is for, what came of
 it, its share, its weight and its leaf tasks completed, and its history,
 newest first: each change with how long ago it was made, the status after it,
-the task's share before and after it, and the description and note it set.
-The timeline follows what the agent records while it is shown.
+the task's share before and after it, and the description and note it set. The
+timeline follows what the agent records while it is shown.
 
 ### Below the session
 
