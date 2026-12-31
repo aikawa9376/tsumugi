@@ -186,23 +186,38 @@ fn parents(nodes: &[Node]) -> Vec<Option<usize>> {
     parents
 }
 
-/// Where the cursor goes when the row it was on, listed before, is no longer:
-/// the same thing listed otherwise, else the nearest row above it that is
-/// still listed, else below.
-pub(super) fn cursor(before: &[Item], after: &[Item], selected: Option<&Item>) -> Option<Item> {
+pub(super) fn cursor(
+    before: &[Item],
+    levels: &std::collections::HashMap<Item, usize>,
+    after: &[Item],
+    selected: Option<&Item>,
+) -> Option<Item> {
     let selected = selected?;
-    let Some(at) = before.iter().position(|row| row == selected) else {
-        return Some(selected.clone());
-    };
     if after.contains(selected) {
         return Some(selected.clone());
     }
-    let listed = |row: &&Item| !matches!(row, Item::Waiting(..)) && after.contains(row);
-    after
-        .iter()
-        .find(|row| !matches!(row, Item::Waiting(..)) && row.own() == selected.own())
-        .or_else(|| before[..at].iter().rev().find(listed))
-        .or_else(|| before[at..].iter().find(listed))
+    let Some(at) = before.iter().position(|row| row == selected) else {
+        return Some(selected.clone());
+    };
+    if let Some(row) = super::nav::standing_for(after, selected) {
+        return Some(row);
+    }
+    let level = |row: &Item| levels.get(row).copied().unwrap_or_default();
+    let depth = level(selected);
+    let waiting = |row: &Item| matches!(row, Item::Waiting(..));
+    let within = |row: &&Item| waiting(row) == waiting(selected) && level(row) >= depth;
+    let remaining: HashSet<_> = after.iter().collect();
+    let sibling = |row: &&Item| level(row) == depth && remaining.contains(*row);
+    let listed = |row: &&Item| !waiting(row) && remaining.contains(*row);
+    let mut below = before[at + 1..].iter();
+    let mut above = before[..at].iter().rev();
+    below
+        .clone()
+        .take_while(within)
+        .find(sibling)
+        .or_else(|| above.clone().take_while(within).find(sibling))
+        .or_else(|| above.find(listed))
+        .or_else(|| below.find(listed))
         .or_else(|| after.first())
         .cloned()
 }
