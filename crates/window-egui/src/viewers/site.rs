@@ -106,20 +106,26 @@ impl Site {
             base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random)
         );
         let name = super::formats::file_url(Path::new(self.entry.file_name()?));
-        let url = format!("http://{addr}{prefix}{}", name.strip_prefix("file:///")?);
-        let task=runtime.spawn(async move {
-            let mut requests=tokio::task::JoinSet::new();
+        let target = if super::Format::of(&self.entry) == super::Format::Movie {
+            "player"
+        } else {
+            name.strip_prefix("file:///")?
+        };
+        let url = format!("http://{addr}{prefix}{target}");
+        let task = runtime.spawn(async move {
+            let mut requests = tokio::task::JoinSet::new();
             loop {
-                tokio::select!{
-                    Ok((mut socket,_))=listener.accept(), if requests.len()<16=>{
-                        let (site,addr,prefix)=(self.clone(),addr.clone(),prefix.clone());
+                tokio::select! {
+                    accepted = listener.accept(), if requests.len() < 16 => {
+                        let Ok((mut socket, _)) = accepted else { break };
+                        let (site, addr, prefix) = (self.clone(), addr.clone(), prefix.clone());
                         requests.spawn(async move {
-                            if tokio::time::timeout(std::time::Duration::from_secs(30),site.serve(&mut socket,&addr,&prefix)).await.ok().flatten().is_none(){
-                                let _=socket.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
+                            if site.serve(&mut socket, &addr, &prefix).await.is_none() {
+                                let _ = socket.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await;
                             }
                         });
                     }
-                    _=requests.join_next(),if !requests.is_empty()=>{}
+                    _ = requests.join_next(), if !requests.is_empty() => {}
                 }
             }
         });
@@ -131,7 +137,13 @@ impl Site {
         let mut buf = [0; 16384];
         let mut end = 0;
         while !buf[..end].ends_with(b"\r\n\r\n") {
-            let n = socket.read(&mut buf[end..]).await.ok()?;
+            let n = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                socket.read(&mut buf[end..]),
+            )
+            .await
+            .ok()?
+            .ok()?;
             if n == 0 {
                 return None;
             }
@@ -139,22 +151,64 @@ impl Site {
         }
         let mut lines = std::str::from_utf8(&buf[..end]).ok()?.lines();
         let target = lines.next()?.strip_prefix("GET ")?.split_once(' ')?.0;
-        let mut headers = lines.filter_map(|line| line.split_once(':'));
-        if !headers.any(|(key, val)| key.eq_ignore_ascii_case("host") && val.trim() == addr) {
+        let headers = lines.filter_map(|line| line.split_once(':'));
+        if !headers
+            .clone()
+            .any(|(key, val)| key.eq_ignore_ascii_case("host") && val.trim() == addr)
+        {
             return None;
         }
-        let path = relative(target.strip_prefix(prefix)?)?;
-        let (total, mut part) = self.chunk(&path, 0).await?;
+        let target = target.strip_prefix(prefix)?;
+        let path = if super::Format::of(&self.entry) == super::Format::Movie {
+            match target {
+                "player" => {
+                    let html = include_str!("player.html");
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{html}",
+                        html.len()
+                    );
+                    return socket.write_all(response.as_bytes()).await.ok();
+                }
+                "media" => PathBuf::from(self.entry.file_name()?),
+                _ => return None,
+            }
+        } else {
+            relative(target)?
+        };
+        let range = headers
+            .filter(|(key, _)| key.eq_ignore_ascii_case("range"))
+            .map(|(_, v)| v.trim())
+            .next();
+        let start = range
+            .and_then(|r| r.strip_prefix("bytes=")?.split_once('-')?.0.parse().ok())
+            .unwrap_or(0);
+        let (total, mut part) = self.chunk(&path, start).await?;
+        let Some(bytes) = span(range, total) else {
+            return socket.write_all(format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\n\r\n").as_bytes()).await.ok();
+        };
+        let mut offset = bytes.start;
+        if start != offset {
+            part = self.chunk(&path, offset).await?.1
+        }
+        let length = bytes.end - offset;
+        let status = if range.is_some() {
+            format!(
+                "206 Partial Content\r\nContent-Range: bytes {offset}-{}/{total}",
+                bytes.end - 1
+            )
+        } else {
+            "200 OK".into()
+        };
         let mime = tsumugi_core::viewers::media_type(&path);
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {total}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: sandbox allow-scripts allow-same-origin; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'\r\n\r\n"
+            "HTTP/1.1 {status}\r\nAccept-Ranges: bytes\r\nContent-Type: {mime}\r\nContent-Length: {length}\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: sandbox allow-scripts allow-same-origin; default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'\r\n\r\n"
         );
         socket.write_all(header.as_bytes()).await.ok()?;
-        let mut offset = 0;
         loop {
+            part.truncate((bytes.end - offset) as usize);
             socket.write_all(&part).await.ok()?;
             offset += part.len() as u64;
-            if offset >= total || part.is_empty() {
+            if offset >= bytes.end || part.is_empty() {
                 return Some(());
             }
             part = self.chunk(&path, offset).await?.1;
@@ -179,6 +233,25 @@ fn relative(target: &str) -> Option<PathBuf> {
         .then(|| path.into())
 }
 
+#[cfg(target_os = "linux")]
+fn span(range: Option<&str>, total: u64) -> Option<std::ops::Range<u64>> {
+    let Some(range) = range else {
+        return Some(0..total);
+    };
+    let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
+    let start = if first.is_empty() {
+        total.saturating_sub(last.parse().ok()?)
+    } else {
+        first.parse().ok()?
+    };
+    let end = if first.is_empty() || last.is_empty() {
+        total
+    } else {
+        last.parse::<u64>().ok()?.saturating_add(1).min(total)
+    };
+    (start < end).then_some(start..end)
+}
+
 #[cfg(test)]
 #[test]
 fn viewer_paths_are_checked_after_decoding() {
@@ -193,4 +266,16 @@ fn viewer_paths_are_checked_after_decoding() {
     ] {
         assert_eq!(relative(invalid), None);
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn movie_ranges_support_seeking_and_stop_at_the_end() {
+    assert_eq!(span(None, 12), Some(0..12));
+    assert_eq!(span(Some("bytes=3-"), 12), Some(3..12));
+    assert_eq!(span(Some("bytes=0-1"), 12), Some(0..2));
+    assert_eq!(span(Some("bytes=-4"), 12), Some(8..12));
+    assert_eq!(span(Some("bytes=3-20"), 12), Some(3..12));
+    assert_eq!(span(Some("bytes=12-"), 12), None);
+    assert_eq!(span(Some("bytes=8-2"), 12), None);
 }

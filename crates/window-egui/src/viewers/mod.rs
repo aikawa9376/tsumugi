@@ -35,6 +35,11 @@ thread_local! {
     static PREVIEWS: std::cell::RefCell<HashMap<(WindowId,Tab),crate::browser::preview::Preview>>=Default::default();
 }
 
+#[cfg(any(test, target_os = "linux"))]
+fn embedded(format: Format, raw: bool, failed: bool) -> bool {
+    !failed && !raw && matches!(format, Format::Movie | Format::Html)
+}
+
 fn source_lines(format: Format, raw: bool, preview: bool) -> bool {
     raw || format == Format::Plain || (format == Format::Html && !preview)
 }
@@ -881,6 +886,15 @@ impl pane_router::Pane for Pane {
         });
 
         for a in actions {
+            #[cfg(target_os = "linux")]
+            if format == Format::Movie && matches!(a, V::PlayToggle | V::SeekBack | V::SeekForward)
+            {
+                PREVIEWS.with_borrow(|pages| {
+                    if let Some(preview) = pages.get(&(id, tab.clone())) {
+                        preview.media(a)
+                    }
+                });
+            }
             match a {
                 V::ScrollUp => scroll += 22.,
                 V::ScrollDown => scroll -= 22.,
@@ -1059,13 +1073,17 @@ impl pane_router::Pane for Pane {
                 offset = Some(0.);
             }
         }
-        page.load(ui, draw.state, tab);
-        page.play(ui.ctx());
+        if format != Format::Movie || page.preview_failed {
+            page.load(ui, draw.state, tab);
+            page.play(ui.ctx());
+        }
 
         #[cfg(target_os = "linux")]
-        if format == Format::Html && !page.preview_failed && page.text.is_some() {
+        if !page.preview_failed
+            && (format == Format::Movie || format == Format::Html && page.text.is_some())
+        {
             let key = (id, tab.clone());
-            if page.raw_mode {
+            if !embedded(format, page.raw_mode, page.preview_failed) {
                 PREVIEWS.with_borrow_mut(|pages| pages.remove(&key));
             } else {
                 let shown = PREVIEWS.with_borrow_mut(|pages| {
@@ -1075,7 +1093,12 @@ impl pane_router::Pane for Pane {
                         Entry::Vacant(v) => {
                             let runtime = draw.state.runtime.as_ref()?;
                             let (url, server) = site::Site::new(draw.state, tab)?.start(runtime)?;
-                            v.insert(crate::browser::preview::Preview::new(ui.ctx(), url, server))
+                            v.insert(crate::browser::preview::Preview::new(
+                                ui.ctx(),
+                                url,
+                                server,
+                                format == Format::Movie,
+                            ))
                         }
                     };
                     preview.show(ui, draw, scroll, offset).then_some(())
@@ -1085,6 +1108,9 @@ impl pane_router::Pane for Pane {
                 }
                 PREVIEWS.with_borrow_mut(|pages| pages.remove(&key));
                 page.preview_failed = true;
+                if format == Format::Movie && !draw.state.hosts.is_local(tab.environment()) {
+                    page.video = Some((None, None));
+                }
                 ui.ctx().request_repaint();
             }
         }

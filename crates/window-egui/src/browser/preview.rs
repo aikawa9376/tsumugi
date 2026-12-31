@@ -16,6 +16,7 @@ pub(crate) struct Preview {
     link: Option<Link>,
     page: Page,
     url: String,
+    movie: bool,
     server: tokio::task::JoinHandle<()>,
     pixels: Vec<u8>,
 }
@@ -32,16 +33,37 @@ impl Drop for Preview {
 }
 
 impl Preview {
-    pub fn new(ctx: &egui::Context, url: String, server: tokio::task::JoinHandle<()>) -> Self {
+    pub fn new(
+        ctx: &egui::Context,
+        url: String,
+        server: tokio::task::JoinHandle<()>,
+        movie: bool,
+    ) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1 << 48);
         Self {
             waiting: chromium::start(ctx),
             link: None,
             page: Page::new(NEXT.fetch_add(1, Ordering::Relaxed)),
             url,
+            movie,
             server,
             pixels: Vec::new(),
         }
+    }
+
+    pub fn media(&self, action: tsumugi_core::viewers::ViewerAction) {
+        use tsumugi_core::viewers::{MovieState, ViewerAction as V};
+        let Some(link) = &self.link else { return };
+        let command = match action {
+            V::PlayToggle => "v.paused ? v.play() : v.pause()".to_owned(),
+            V::SeekBack => format!("v.currentTime -= {}", MovieState::SEEK),
+            V::SeekForward => format!("v.currentTime += {}", MovieState::SEEK),
+            _ => return,
+        };
+        self.page.input_script(
+            link,
+            &format!("((v)=>{{{command}}})(document.querySelector('video'))"),
+        );
     }
 
     pub fn show(&mut self, ui: &mut Ui, draw: &Draw<'_>, scroll: f32, offset: Option<f32>) -> bool {
@@ -70,6 +92,9 @@ impl Preview {
         while let Ok(heard) = link.heard.try_recv() {
             match heard {
                 Heard::Gone | Heard::Told(Tell::Closed { .. } | Tell::Terminated { .. }) => {
+                    return false;
+                }
+                Heard::Told(Tell::Title { title, .. }) if self.movie && title == "unsupported" => {
                     return false;
                 }
                 Heard::Picture {

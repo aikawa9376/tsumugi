@@ -134,3 +134,13 @@ fn html_without_chromium_stays_readable_as_source() {
     assert!(!source_lines(Format::Html, false, true));
     assert!(source_lines(Format::Html, true, true));
 }
+
+#[test]
+fn movies_fall_back_to_the_external_player_without_chromium() {
+    for name in ["a.WEBM", "a.mp4", "a.mov", "a.m4v"] {
+        let format = Format::of(Path::new(name));
+        assert_eq!(format, Format::Movie);
+        assert!(embedded(format, false, false));
+        assert!(!embedded(format, false, true));
+    }
+}
