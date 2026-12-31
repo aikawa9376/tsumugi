@@ -451,13 +451,11 @@ mod tests {
     }
 
     #[test]
-    fn the_leader_starts_workers_by_tier_and_stops_when_a_tier_is_not_defined() {
+    fn the_leader_starts_workers_by_preset_and_stops_when_its_model_is_not_offered() {
         let text = flat(&guide(&issue_supervisor(), Path::new("/bin/tsumugi")));
         for word in [
-            "`tier`",
-            "`light`",
-            "`standard`",
-            "`heavy`",
+            "`preset`",
+            "`models`",
             "`supervised: true`",
             "`report_done`",
             "`request_gate`",

@@ -85,7 +85,7 @@ a task saves and queues it with the agent setup and model chosen for its
 leader and for the supervised workers the leader starts in the task's
 folder or worktrees. Each role starts at Default and can keep its usual
 launch choices independently. A worker its leader starts names no launch of its
-own gets the worker choices; one that names an agent, profile, model or tier
+own gets the worker choices; one that names an agent, profile, model or preset
 keeps what it named. The models offered are those the chosen
 setup's provider lists on the project's work host. `n` on the Issues
 heading saves it without starting it, and
@@ -377,7 +377,7 @@ again until it is removed from the tree.
 - a repository of a project on a work machine is marked with it
 - a project's resources are told to its tasks' leaders
 - a supervised worker a task's leader starts gets the task's worker launch
-- a worker's explicit agent, profile, model or tier win over the task's worker launch
+- a worker's explicit agent, profile, model or preset win over the task's worker launch
 - a task saved and not started is listed under Issues and started under Tasks
 - a task closed without being started stays under Issues; one closed after
   being started stays under Tasks

@@ -63,8 +63,7 @@ until then they are the program's.
 On Linux a notification goes to the desktop's daemon over the session bus;
 without a daemon none is shown.
 
-Local Issues, New Task, the hand-over to a leader and the environment's
-schedules are sheets. The list finds issues by words or `#number`, narrows them
+Local Issues, New Task and the environment's schedules are sheets. The list finds issues by words or `#number`, narrows them
 by state and shows hidden ones on request. `j` and `k` move, `Enter` opens the
 issue under the cursor, `Space` and `*` select, and `F2` opens what can be done
 of the selection; from a field, `F2` gives the keys back to the list. Asking a

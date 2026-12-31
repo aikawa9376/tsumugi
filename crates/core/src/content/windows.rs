@@ -767,7 +767,6 @@ pub(crate) fn open_row(
             state.overlays.local_issues = Some(crate::overlay::LocalIssues {
                 place,
                 selected: Some(id),
-
                 attached: Vec::new(),
                 editing: None,
                 edit_attached: Vec::new(),

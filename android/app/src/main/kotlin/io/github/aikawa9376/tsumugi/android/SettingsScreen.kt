@@ -1389,7 +1389,7 @@ private fun PresetsSettingsPage(
             var prompt by remember(machineKey) { mutableStateOf("") }
             var status by remember(machineKey) { mutableStateOf("") }
             var busy by remember(machineKey) { mutableStateOf(false) }
-            val choices = current.presets.map { editorChoice("preset/${it.name}", "${it.name} · ${it.description}") } +
+            val choices = current.presets.map { editorChoice("preset/${it.name}", listOf(it.name, it.description).filter(String::isNotBlank).joinToString(" · ")) } +
                 current.profiles.map { editorChoice("profile/${it.id}", "Profile · ${it.name}") }
             SettingsCard {
                 SectionHeading("New session")
@@ -1450,7 +1450,9 @@ private fun PresetsSettingsPage(
                             },
                         )
                         OutlinedTextField(state = field.state, label = { Text(label) }, enabled = editable,
-                            lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
+                            lineLimits = if (label == "Role prompt") TextFieldLineLimits.MultiLine(maxHeightInLines = 8)
+                                else TextFieldLineLimits.SingleLine,
+                            modifier = Modifier.fillMaxWidth())
                     }
                     TextButton(enabled = editable, onClick = {
                         onEdit { s -> s.copy(presets = s.presets.filterIndexed { i, _ -> i != index }) }

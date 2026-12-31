@@ -271,7 +271,7 @@ viewer or in Neovim ([viewers](#viewers)).
 
 Wherever a session, a worker, a leader, a bot or an attempt is given a model
 (a draft and the empty window, a bot, a new task, a local issue and its
-attempts, and the Leader, worker tier, Suggestions and Agents pages of the
+attempts, and the Presets, Suggestions and Agents pages of the
 settings), the model is chosen in a field that filters as it is typed. It
 matches the model's id, name and description, lists the models its profile's
 provider reports, and offers Default first, which leaves the choice to the

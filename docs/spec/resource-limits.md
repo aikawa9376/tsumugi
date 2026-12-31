@@ -61,7 +61,7 @@ opens another waits up to 10 seconds for that reading and a queued start up to
   the session timeline show the change and why it happened.
 - `pause` keeps the start waiting until the limit resets.
 
-A tier start tries its `fallbacks` in order, each with its own profile,
+A preset start tries its `fallbacks` in order, each with its own profile,
 model and effort. All guarded starts then try `fallback_profile` followed
 by `fallback_profiles`, using each profile’s defaults. Alternatives must
 use another account. The guard allows for the expected Session and Week costs of

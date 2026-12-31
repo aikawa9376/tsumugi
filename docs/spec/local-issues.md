@@ -460,7 +460,7 @@ calls out requests for your reply without pulsing.
 - Starting a reopened issue again lists only the new attempts.
 - Every attempt's profile and model are checked before any attempt starts.
 - A session's attempts are refused beside a directory, worktree, base,
-  agent, profile, model, tier or resume of their own.
+  agent, profile, model, preset or resume of their own.
 - An attempt discarded from its issue is asked about as deleting its row is.
 - Closing the issue sheet or New Task keeps the words and attachments typed
   into it, for the next time it opens.
