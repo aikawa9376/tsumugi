@@ -331,9 +331,13 @@ async fn the_prompt_starts_in_normal_mode_without_a_status_line() {
     let (e, mut rx) = normal().await;
     until(&mut rx, || e.state().mode() == "normal").await;
     assert!(e.settles("mode()", Value::from("n")).await);
-    let s = e.state().screen();
-    assert_eq!(s.rows, 4);
-    assert!(s.text().iter().all(|l| l.is_empty()), "{:?}", s.text());
+    assert_eq!(e.state().screen().rows, 4);
+    // Neovim draws its own status line before the prompt's settings take it.
+    until(&mut rx, || {
+        let shown = e.state().screen().text();
+        shown.iter().all(|line| line.is_empty())
+    })
+    .await;
 }
 
 #[tokio::test]
