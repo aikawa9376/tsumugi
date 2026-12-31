@@ -1620,23 +1620,26 @@ fn closing_workers_in_a_row_keeps_the_next_sibling_across_a_tab_switch_in_both_t
         if active {
             run = run.send(Msg::TreeActiveOnly);
         }
-        let ids: Vec<_> = rows(&run)
+        // Where a repository has several folders, its sessions are gathered.
+        let session_of = |row: &Item| match row.own() {
+            Item::Session(_, id) => Some(id.clone()),
+            _ => None,
+        };
+        let workers: Vec<_> = rows(&run)
             .into_iter()
-            .filter_map(|row| match row {
-                Item::Session(_, id) if id != "other" => Some(id),
-                _ => None,
-            })
+            .filter(|row| session_of(row).is_some_and(|id| id != "other"))
             .collect();
+        let ids: Vec<_> = workers.iter().filter_map(session_of).collect();
         assert_eq!(ids.len(), 3);
         run = run
             .send(show_in(session_tab("other"), "/elsewhere"))
             .send(show_in(session_tab(&ids[0]), "/r"))
-            .send(Msg::TreeSelect(Some(Item::Session(here(), ids[0].clone()))));
+            .send(Msg::TreeSelect(Some(workers[0].clone())));
         for i in 1..3 {
             run = run.event(listing(
                 ids[i..].iter().map(|id| worker(id)).chain([other()]),
             ));
-            assert_eq!(selected(&run), Some(Item::Session(here(), ids[i].clone())));
+            assert_eq!(selected(&run).as_ref(), Some(&workers[i]), "{active}");
         }
     }
 }
