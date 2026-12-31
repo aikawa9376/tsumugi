@@ -214,6 +214,11 @@ fn explain_cli(args: &[String], rest: &[String]) -> i32 {
 
 /// `tsumugi session <args>`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
+    if args.first().is_some_and(|op| op == "auto-nudge") {
+        let mut command = vec!["session".to_string()];
+        command.extend_from_slice(args);
+        return crate::work_host::run_command(command, None);
+    }
     // Read before the environment is cleared of the session's marks below.
     let acting_as = std::env::var(crate::delegation::launch::TOKEN_ENV)
         .ok()
@@ -362,6 +367,27 @@ fn prepared(
     Ok(Prepared { asked, dir, prompt })
 }
 
+fn auto_nudge(args: &[String]) -> Option<(bool, u32, u32)> {
+    let (switch, rest) = args.split_first()?;
+    if switch == "--off" && rest.is_empty() {
+        return Some((false, 10, 3));
+    }
+    if switch != "--on" {
+        return None;
+    }
+    let (mut minutes, mut max) = (None, None);
+    let mut args = rest.iter();
+    while let Some(flag) = args.next() {
+        let value = args.next()?.parse::<u32>().ok().filter(|v| *v > 0)?;
+        match flag.as_str() {
+            "--idle-minutes" if minutes.is_none() => minutes = Some(value),
+            "--max" if max.is_none() => max = Some(value),
+            _ => return None,
+        }
+    }
+    Some((true, minutes.unwrap_or(10), max.unwrap_or(3)))
+}
+
 /// `tsumugi session <args>` as the work host runs it for a command run in
 /// `cwd` with `input` on its standard input: what it prints, or why it
 /// failed, with its exit code.
@@ -371,6 +397,21 @@ pub(crate) async fn run(
     input: Option<String>,
 ) -> crate::command::Output {
     use crate::command::Output;
+    if let [op, session, rest @ ..] = args
+        && op == "auto-nudge"
+    {
+        let Some((enabled, minutes, max)) = auto_nudge(rest) else {
+            return Output{wrote:Err("usage: tsumugi session auto-nudge <session> --on [--idle-minutes 10] [--max 3] | --off".into()),code:2,effects_possible:false};
+        };
+        let wrote = crate::watch::auto_nudge::set(session, enabled, minutes, max)
+            .await
+            .map(|()| String::new());
+        return Output {
+            code: i32::from(wrote.is_err()),
+            wrote,
+            effects_possible: false,
+        };
+    }
     if let [op, rest @ ..] = args
         && op == "explain"
     {
@@ -488,6 +529,23 @@ mod tests {
         );
         assert!(parse(&args(&["--max-tokens", "100"])).is_none());
         assert!(parse(&args(&["--supervised", "--max-cost-usd", "nan"])).is_none());
+    }
+
+    #[test]
+    fn auto_nudge_cli_defaults_and_rejections() {
+        let parse =
+            |s: &str| auto_nudge(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+        assert_eq!(parse("--on"), Some((true, 10, 3)));
+        assert_eq!(parse("--off"), Some((false, 10, 3)));
+        assert_eq!(parse("--on --max 2 --idle-minutes 5"), Some((true, 5, 2)));
+        for invalid in [
+            "--on --max 0",
+            "--off --max 1",
+            "--on --off",
+            "--on --idle-minutes",
+        ] {
+            assert_eq!(parse(invalid), None);
+        }
     }
 
     #[test]

@@ -911,3 +911,63 @@ fn a_database_of_schema_57_gains_the_times_of_its_issues_that_catch_up_remembers
     assert!(new.0.is_some() && new.0 == new.2 && new.1.is_none());
     assert_eq!(schema(&db).unwrap(), SCHEMA_VERSION);
 }
+
+#[test]
+fn auto_nudge_on_fresh_and_upgraded_stores_survives_restart_and_stops_once() {
+    use tsumugi_model::timeline::{Entry, Op};
+    for upgrade in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.sqlite3");
+        let mut db = Store::open(&path).unwrap();
+        if upgrade {
+            db.connection
+                .execute_batch("DROP TABLE auto_nudge; PRAGMA user_version=58")
+                .unwrap();
+            drop(db);
+            db = Store::open(&path).unwrap();
+        }
+        let id = register(&mut db, None, "task");
+        let code = db.known(id).unwrap().code;
+        let s = tsumugi_model::Session {
+            delegation: Some(id),
+            code: Some(code.clone()),
+            id: "live".into(),
+            ..Default::default()
+        };
+        db.record_timeline(
+            &code,
+            &Entry {
+                order: None,
+                at_ms: 1,
+                ops: vec![Op::Add {
+                    id: "a".into(),
+                    parent: None,
+                    title: "a".into(),
+                    weight: None,
+                    status: None,
+                    progress: None,
+                    description: None,
+                    note: None,
+                }],
+            },
+        )
+        .unwrap();
+        let beat = |db: &mut Store, now| db.auto_nudges(std::slice::from_ref(&s), now).unwrap();
+        assert!(beat(&mut db, 0).is_empty());
+        db.set_auto_nudge(id, true, 1, 1).unwrap();
+        beat(&mut db, 1);
+        beat(&mut db, 60000);
+        assert!(bodies(&mut db, id).is_empty());
+        beat(&mut db, 60001);
+        beat(&mut db, 130000);
+        let sent = bodies(&mut db, id);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].contains("1/1"));
+        drop(db);
+        let mut db = Store::open(&path).unwrap();
+        assert_eq!(beat(&mut db, 140000)[0].1.unwrap().consecutive_nudges, 1);
+        assert!(beat(&mut db, 200000)[0].1.is_none());
+        assert!(beat(&mut db, 260000).is_empty());
+        assert!(bodies(&mut db, id).is_empty());
+    }
+}

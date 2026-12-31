@@ -164,6 +164,9 @@ pub(super) async fn watch(mut watched: Watched) {
                 super::budget::show(&mut sessions, budgets);
                 let observed_at = tsumugi_model::time::now_ms();
                 track_work(&mut starts, &mut sessions, observed_at);
+                let _publish = crate::replies::PUBLISH.lock().await;
+                let replies = crate::replies::look(&sessions).await;
+                let attention = super::auto_nudge::tick(&mut sessions, observed_at).await;
                 let tree = |listed: &[Worktree]| {
                     build(&sessions, &terminals, &found, listed, &kept, Some(&scratch))
                 };
@@ -171,9 +174,9 @@ pub(super) async fn watch(mut watched: Watched) {
                 // listing that fails is not read as every session gone and
                 // back.
                 let current = tree(&[]);
-                notices.look(&current, observed_at);
+                notices.look_with_attention(&current, observed_at, &attention);
                 failures.look(&current, observed_at);
-                let _publish = crate::replies::PUBLISH.lock().await;
+
                 let live: std::collections::BTreeSet<_> =
                     sessions.iter().map(|s| s.id.clone()).collect();
                 if previous_live.as_ref() != Some(&live) {
@@ -190,7 +193,7 @@ pub(super) async fn watch(mut watched: Watched) {
                     },
                     TreeChange::Waits {
                         waits: crate::waits::look(&sessions),
-                        replies: Some(crate::replies::look(&sessions).await),
+                        replies: Some(replies),
                     },
                 ]);
                 drop(_publish);

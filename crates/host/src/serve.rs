@@ -330,6 +330,15 @@ impl Served {
                         }));
                         continue;
                     }
+                    if negotiated < Some(tsumugi_protocol::AUTO_NUDGE) && sets_auto_nudge(&ask) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "Auto-nudge requires protocol 103".into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if catch_up_refused(&ask, negotiated, catch_up) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -757,6 +766,16 @@ fn answer_for_peer(mut answer: Answer, version: Option<tsumugi_protocol::Version
         read.task_overlaps.clear();
     }
     answer
+}
+
+fn sets_auto_nudge(ask: &Ask) -> bool {
+    match ask {
+        Ask::SetSessionAutoNudge { .. } => true,
+        Ask::Apply { request, .. } => {
+            matches!(&**request,Request::Ask{ask,..} if sets_auto_nudge(ask))
+        }
+        _ => false,
+    }
 }
 
 fn catch_up_refused(

@@ -444,6 +444,10 @@ fn with<T>(work: impl FnOnce(&mut Queues) -> T) -> T {
     )
 }
 
+pub(crate) fn pending(session: &str) -> bool {
+    with(|q| q.pending(session))
+}
+
 /// What waits here for `session`, oldest first.
 pub(crate) fn listed(session: &str) -> (Vec<String>, Vec<u64>) {
     with(|q| (q.listed(session), q.ids(session)))

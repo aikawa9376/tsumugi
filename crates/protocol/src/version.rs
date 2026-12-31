@@ -262,6 +262,7 @@ pub const BOT_DRAWING: Version = Version(99);
 pub const SESSION_CONSOLE_INPUT: Version = Version(100);
 /// Checking and replacing a GitHub skill.
 pub const SKILL_UPDATES: Version = Version(101);
+pub const AUTO_NUDGE: Version = Version(103);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -339,6 +340,7 @@ pub const SPOKEN: &[Version] = &[
     BOT_DRAWING,
     SESSION_CONSOLE_INPUT,
     SKILL_UPDATES,
+    AUTO_NUDGE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

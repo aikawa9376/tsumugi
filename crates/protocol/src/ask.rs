@@ -72,6 +72,12 @@ pub struct ObsidianVault {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    SetSessionAutoNudge {
+        session: String,
+        enabled: bool,
+        idle_minutes: u32,
+        max_nudges: u32,
+    },
     DismissReplyWait {
         session: String,
     },

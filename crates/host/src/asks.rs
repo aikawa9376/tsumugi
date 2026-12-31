@@ -82,6 +82,14 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         ask @ (Ask::ListProjectSecrets { .. }
         | Ask::SaveProjectSecret { .. }
         | Ask::DeleteProjectSecret { .. }) => crate::project_secrets::answer(ask).await,
+        Ask::SetSessionAutoNudge {
+            session,
+            enabled,
+            idle_minutes,
+            max_nudges,
+        } => crate::watch::auto_nudge::set(&session, enabled, idle_minutes, max_nudges)
+            .await
+            .map(|()| Answer::Done),
         Ask::DismissReplyWait { session } => crate::replies::dismiss(watched, &session)
             .await
             .map(|()| Answer::Done),

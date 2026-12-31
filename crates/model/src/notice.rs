@@ -104,6 +104,10 @@ impl Notices {
     /// A session that stays in its state, or changes only what it waits for,
     /// is noticed once, however often it is looked at.
     pub fn look(&mut self, tree: &Tree, now_ms: u64) -> bool {
+        self.look_with_attention(tree, now_ms, &[])
+    }
+
+    pub fn look_with_attention(&mut self, tree: &Tree, now_ms: u64, attention: &[String]) -> bool {
         let first = self.seen.is_none();
         let before = self.seen.take().unwrap_or_default();
         let mut after = BTreeMap::new();
@@ -112,6 +116,19 @@ impl Notices {
             let kind = NoticeKind::of(&session.state);
             let known = before.get(&session.id).copied();
             after.insert(session.id.clone(), kind);
+            if attention.contains(&session.id) {
+                self.notices.push(Notice {
+                    id: self.next,
+                    kind: NoticeKind::Waiting,
+                    session: session.id.clone(),
+                    name: session.name.clone(),
+                    workspace: workspace.to_owned(),
+                    at_ms: now_ms,
+                    reason: "Auto-nudge limit reached".into(),
+                });
+                self.next += 1;
+                added = true;
+            }
             let Some(kind) = kind else { continue };
             // A session new since the first look is noticed in whatever
             // state it is first seen, as its state is news.
@@ -198,6 +215,18 @@ mod tests {
         let mut notices = Notices::default();
         looked(&mut notices, &[("a", State::Working)], 0);
         notices
+    }
+
+    #[test]
+    fn auto_nudge_attention_leaves_the_session_idle_and_is_kept_once() {
+        let mut notices = Notices::default();
+        let listed = tree()
+            .session(session("a").cwd("/api").state(State::Idle))
+            .build();
+        assert!(notices.look_with_attention(&listed, 1, &["a".into()]));
+        assert!(!notices.look(&listed, 2));
+        assert_eq!(notices.list().len(), 1);
+        assert_eq!(notices.list()[0].kind, NoticeKind::Waiting);
     }
 
     #[test]
