@@ -24,31 +24,24 @@ fn retired_terminal_display_settings_do_not_break_files_or_recorded_session_laun
 }
 
 #[test]
-fn the_terminal_renderer_is_saved_without_changing_recorded_launches_or_other_console_settings() {
-    use super::TerminalRenderer;
-    assert_eq!(
-        Settings::parse("").unwrap().console.renderer,
-        TerminalRenderer::Builtin
-    );
-    let chosen = Settings::parse("[console]\nrenderer = 'vte'\ncursor_blink = true\n").unwrap();
-    assert_eq!(chosen.console.renderer, TerminalRenderer::Vte);
-    assert!(written_and_read(&chosen).console.cursor_blink);
-    assert_eq!(
-        written_and_read(&chosen).console.renderer,
-        TerminalRenderer::Vte
-    );
-    let launch = serde_json::to_value(&chosen).unwrap();
-    assert_eq!(serde_json::from_value::<Settings>(launch).unwrap(), chosen);
-    assert!(Settings::parse("[console]\nrenderer = 'unknown'\n").is_err());
-}
-
-#[test]
-fn kitty_can_be_selected_and_saved_as_the_terminal_display() {
-    let chosen = Settings::parse("[console]\nrenderer = 'kitty'\n").unwrap();
-    assert_eq!(chosen.console.renderer.name(), "kitty");
-    assert_eq!(written_and_read(&chosen), chosen);
-    let launch = serde_json::to_value(&chosen).unwrap();
-    assert_eq!(serde_json::from_value::<Settings>(launch).unwrap(), chosen);
+fn retired_renderers_are_ignored_without_losing_the_other_settings() {
+    for renderer in ["builtin", "kitty", "vte"] {
+        for engine in ["auto", "cef", "webkit"] {
+            let chosen = Settings::parse(&format!(
+                "[console]\nrenderer = '{renderer}'\ncursor_blink = true\n[browser]\nengine = '{engine}'\nopen_links_in_app = true\n"
+            )).unwrap();
+            assert!(chosen.console.cursor_blink);
+            assert!(chosen.browser.open_links_in_app);
+            assert_eq!(written_and_read(&chosen), chosen);
+            let mut launch = serde_json::to_value(&chosen).unwrap();
+            assert!(launch["console"].get("renderer").is_none());
+            assert!(launch["browser"].get("engine").is_none());
+            launch["console"]["renderer"] = renderer.into();
+            launch["browser"]["engine"] = engine.into();
+            assert_eq!(serde_json::from_value::<Settings>(launch).unwrap(), chosen);
+        }
+    }
+    assert!(Settings::parse("[browser]\nnonsense = true").is_err());
 }
 
 #[test]
@@ -447,10 +440,8 @@ fn settings_written_read_back_the_same() {
         console: ConsoleSettings {
             option_as_alt: OptionAsAlt::Right,
             cursor_blink: true,
-            renderer: TerminalRenderer::Vte,
         },
         browser: BrowserSettings {
-            engine: BrowserEngine::Webkit,
             open_links_in_app: true,
             modifier_inverts: true,
             memory_saver: false,
@@ -1444,19 +1435,6 @@ fn links_open_in_the_system_browser_until_the_browser_section_says_otherwise() {
         Settings::parse("[browser]\nopen_links_in_app = true\nmodifier_inverts = true\n").unwrap();
     assert!(chosen.browser.open_links_in_app && chosen.browser.modifier_inverts);
     assert!(Settings::parse("[browser]\nnonsense = true\n").is_err());
-}
-
-#[test]
-fn the_browser_s_engine_is_found_by_itself_until_the_browser_section_names_one() {
-    let written = |name: &str| Settings::parse(&format!("[browser]\nengine = \"{name}\"\n"));
-    assert_eq!(Settings::default().browser.engine, BrowserEngine::Auto);
-    for engine in BrowserEngine::ALL {
-        let read = written(engine.name()).unwrap();
-        assert_eq!(read.browser.engine, engine);
-        let kept = toml::to_string(&read).unwrap();
-        assert_eq!(Settings::parse(&kept).unwrap().browser.engine, engine);
-    }
-    assert!(written("chrome").is_err());
 }
 
 #[test]

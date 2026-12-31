@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tsumugi-window-shared", "dep:tsumugi-window", "dep:tsumugi-window-egui"]
+desktop = ["dep:tsumugi-window-shared", "dep:tsumugi-window-egui"]
 
 [dependencies]
 tsumugi-agents.workspace = true
@@ -17,7 +17,6 @@ tsumugi-host.workspace = true
 tsumugi-connect.workspace = true
 tsumugi-window-egui = { path = "../window-egui", optional = true }
 tsumugi-window-shared = { path = "../window-shared", optional = true }
-tsumugi-window = { workspace = true, optional = true }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
@@ -31,4 +30,3 @@ tsumugi-term.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
-

@@ -5,7 +5,7 @@ use eframe::egui::Ui;
 use std::sync::mpsc;
 use tsumugi_core::{
     fonts,
-    settings::{OptionAsAlt, Settings, TerminalRenderer},
+    settings::{OptionAsAlt, Settings},
 };
 
 /// The weights a font is offered in.
@@ -50,19 +50,6 @@ impl Fonts {
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fonts) {
     let theme = cx.theme();
     section(ui, theme, "Console");
-    let renderers = [
-        (TerminalRenderer::Builtin, "Built-in"),
-        (TerminalRenderer::Vte, "VTE (Linux)"),
-        (TerminalRenderer::Kitty, "kitty (Linux, X11)"),
-    ];
-    cx.choice(
-        ui,
-        "Terminal display",
-        "kitty draws the focused session or terminal console; VTE draws terminal tabs. Switching keeps the running program. Images and Neovim GUI tabs use the built-in display.",
-        now.console.renderer,
-        renderers.map(|(r, name)| (r, name.to_string())),
-        |s, r| s.console.renderer = r,
-    );
     let installed = installed.installed(ui.ctx());
     let families = fonts::choices(installed, &now.font_family);
     cx.choice(

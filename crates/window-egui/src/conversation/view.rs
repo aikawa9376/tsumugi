@@ -2606,7 +2606,7 @@ mod chip_tests {
     fn a_chip_that_wraps_to_the_next_row_leaves_nothing_at_the_end_of_the_first() {
         let ctx = Context::default();
         let mut out = ctx.run_ui(RawInput::default(), |ui| {
-            let text = "some words before crates/window/src/review.rs";
+            let text = "some words before crates/core/src/actions.rs";
             let font = FontId::proportional(14.);
             let code = 18..text.len();
             let bytes: Vec<usize> = (0..=text.len()).collect();

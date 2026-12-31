@@ -141,62 +141,10 @@ impl DetailsSettings {
     }
 }
 
-/// The display used for focused consoles.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum TerminalRenderer {
-    #[default]
-    Builtin,
-    Vte,
-    Kitty,
-}
-
-impl TerminalRenderer {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Builtin => "builtin",
-            Self::Vte => "vte",
-            Self::Kitty => "kitty",
-        }
-    }
-}
-
-/// What draws the pages of Tsumugi's browser on Linux.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum BrowserEngine {
-    #[default]
-    Auto,
-    Cef,
-    Webkit,
-}
-
-impl BrowserEngine {
-    pub const ALL: [Self; 3] = [Self::Auto, Self::Cef, Self::Webkit];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Cef => "cef",
-            Self::Webkit => "webkit",
-        }
-    }
-}
-
-/// What draws the pages of Tsumugi's browser, where web links open and how
-/// long a hidden page stays loaded.
+/// Where web links open and how long a hidden page stays loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct BrowserSettings {
-    /// What draws the pages on Linux: `cef`, the Chromium installed for
-    /// Tsumugi, `webkit`, the system's WebKitGTK, or `auto`, Chromium where it
-    /// can be used and WebKitGTK where it cannot. A page keeps the one it was
-    /// opened with. Other platforms draw with their own web view.
-    pub engine: BrowserEngine,
     /// Open the web links of conversations, pull requests, issues and
     /// documents in a page of Tsumugi's browser rather than in the system's.
     /// Holding Shift and Ctrl (Shift and Cmd on macOS) while pressing a link
@@ -219,7 +167,6 @@ pub struct BrowserSettings {
 impl Default for BrowserSettings {
     fn default() -> Self {
         Self {
-            engine: BrowserEngine::Auto,
             open_links_in_app: false,
             modifier_inverts: false,
             memory_saver: true,
@@ -242,12 +189,6 @@ impl BrowserSettings {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConsoleSettings {
-    /// Console display: `builtin`, `vte` for Linux terminal tabs with GTK3 VTE,
-    /// or `kitty` for Linux session and terminal consoles with kitty, the
-    /// window then opening through X11/XWayland when it starts.
-    /// The built-in display is used when the chosen display is unavailable,
-    /// while images are shown, and for Neovim GUI terminals.
-    pub renderer: TerminalRenderer,
     /// Which Option keys send Alt to what runs there, `both`, `left`, `right` or
     /// `none`, the others typing what macOS makes of the key.
     pub option_as_alt: OptionAsAlt,
@@ -255,13 +196,15 @@ pub struct ConsoleSettings {
     pub cursor_blink: bool,
 }
 
-/// Remove retired external-display preferences from work settings, recorded
-/// launches and local window preferences without discarding other console keys.
-pub fn remove_retired_console_settings(table: &mut toml::Table) {
+/// Discard obsolete display choices before validating the remaining settings.
+pub fn remove_retired_display_settings(table: &mut toml::Table) {
     if let Some(console) = table.get_mut("console").and_then(toml::Value::as_table_mut) {
-        for key in ["display", "external_command"] {
+        for key in ["display", "external_command", "renderer"] {
             console.remove(key);
         }
+    }
+    if let Some(browser) = table.get_mut("browser").and_then(toml::Value::as_table_mut) {
+        browser.remove("engine");
     }
 }
 
@@ -383,8 +326,7 @@ pub struct Settings {
     pub floating_terminal: FloatingTerminalSettings,
     /// How the console takes keys and draws its cursor.
     pub console: ConsoleSettings,
-    /// What draws the pages of Tsumugi's browser, where web links open, and when
-    /// hidden pages are freed.
+    /// Where web links open and when hidden pages are freed.
     pub browser: BrowserSettings,
     /// How much the details panel reads and shows.
     pub details: DetailsSettings,

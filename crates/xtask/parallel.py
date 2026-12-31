@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 ORDER = ("headless", "tsumugi_host", "tsumugi_agents", "integration",
-         "tsumugi_net", "tsumugi_window", "tsumugi_core")
+         "tsumugi_net", "tsumugi_window_egui", "tsumugi_window_shared", "tsumugi_core")
 
 
 def programs(lines):
