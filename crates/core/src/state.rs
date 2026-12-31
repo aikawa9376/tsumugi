@@ -14,6 +14,7 @@ use crate::tree::TreeView;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewState {
+    pub extra_viewers: &'static [&'static str],
     pub chrome: Chrome,
     pub config: Config,
     pub hosts: Hosts,
@@ -35,6 +36,7 @@ pub struct ViewState {
 impl Default for ViewState {
     fn default() -> Self {
         let mut state = Self {
+            extra_viewers: &[],
             chrome: Chrome::default(),
             config: Config::default(),
             hosts: Hosts::default(),

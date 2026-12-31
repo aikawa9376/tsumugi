@@ -987,6 +987,14 @@ mod tests {
         git(repo.path(), &["branch", "base"]);
         git(repo.path(), &["config", "branch.first.tsumugiBase", "base"]);
 
+        // An index written just now is copied anew each time.
+        std::fs::File::options()
+            .write(true)
+            .open(repo.path().join(".git/index"))
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+
         let sessions = [session("s").cwd(repo.path()).build()];
         let mut cache = HashMap::new();
         let first = inspect(&sessions, &[], &[], &mut cache).await;

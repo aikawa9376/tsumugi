@@ -81,6 +81,7 @@ pub enum IncomingKind {
     Report,
     Schedule,
     Slack,
+    Compaction,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -223,6 +224,7 @@ pub fn read(messages: &[Message], live: bool) -> Vec<ConversationPart> {
                     code: source.code.clone(),
                     role: source.role.clone(),
                     kind: match source.kind {
+                        _ if source.compaction => IncomingKind::Compaction,
                         Kind::Message => IncomingKind::Message,
                         Kind::Report => IncomingKind::Report,
                         Kind::Schedule => IncomingKind::Schedule,

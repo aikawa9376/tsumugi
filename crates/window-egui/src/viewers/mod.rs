@@ -24,6 +24,8 @@ use tsumugi_core::{
 use tsumugi_model::github::{Log, Write};
 use tsumugi_protocol::{Answer, Ask};
 
+pub(crate) const EXTRA_VIEWERS: &[&str] = &["csv", "ipynb"];
+
 mod formats;
 mod markdown;
 #[cfg(test)]

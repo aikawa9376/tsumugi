@@ -2650,3 +2650,19 @@ fn a_task_groups_folder_work_and_hides_worktree_contents_until_opened() {
         Some(work_heading)
     );
 }
+
+#[test]
+fn extra_document_viewers_only_open_local_files_in_windows_that_offer_them() {
+    let t = tree();
+    for path in ["/api/data.CSV", "/api/demo.ipynb"] {
+        let row = file("/api", path, false);
+        let edit = Opens::Edit("/api".into(), path.into());
+        let extensions = &["csv", "ipynb"];
+        assert_eq!(opens(&row, &t, &[], true), edit);
+        assert_eq!(opens_with(&row, &t, &[], false, extensions), edit);
+        assert_eq!(
+            opens_with(&row, &t, &[], true, extensions),
+            Opens::Shows(Tab::Viewer(here(), path.into()), Some(at("/api")))
+        );
+    }
+}

@@ -469,6 +469,7 @@ impl View {
                     (document::Document::default(), false)
                 };
                 let icon = match source.kind {
+                    _ if source.compaction => Icon::Clock,
                     IncomingKind::Schedule => Icon::Clock,
                     IncomingKind::Slack => Icon::World,
                     IncomingKind::Message | IncomingKind::Report => Icon::Message,
@@ -1535,7 +1536,23 @@ impl View {
                         }
                         x += code_rect.width() + 8.;
                     }
-                    let avail = (width - x - 34.).max(10.);
+                    let mut avail = width - x - 34.;
+                    if m.incoming.as_ref().is_some_and(|s| s.compaction)
+                        && let Some(ms) = m.at_ms
+                    {
+                        let stamp = tsumugi_model::time::ago(
+                            tsumugi_model::time::now_ms().saturating_sub(ms),
+                        );
+                        let rect = painter.text(
+                            pos2(hdr.right() - 32., hdr.center().y),
+                            Align2::RIGHT_CENTER,
+                            stamp,
+                            FontId::proportional(12.),
+                            draw.theme.quiet,
+                        );
+                        avail -= rect.width() + 8.;
+                    }
+                    let avail = avail.max(10.);
                     let sum_g = theme::line(
                         &painter,
                         summary,

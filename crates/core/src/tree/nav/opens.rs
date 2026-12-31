@@ -45,6 +45,16 @@ pub fn unfolds(item: &Item, folds: &Folds) -> bool {
 /// not `local`, which the window's viewers cannot read, opens in Neovim when
 /// it is text and nowhere when it is not.
 pub fn opens(item: &Item, tree: &Tree, terminals: &[TerminalSession], local: bool) -> Opens {
+    opens_with(item, tree, terminals, local, &[])
+}
+
+pub fn opens_with(
+    item: &Item,
+    tree: &Tree,
+    terminals: &[TerminalSession],
+    local: bool,
+    extra: &[&str],
+) -> Opens {
     match item {
         Item::Browser(environment, worktree, id) => Opens::Shows(
             Tab::Browser {
@@ -91,7 +101,14 @@ pub fn opens(item: &Item, tree: &Tree, terminals: &[TerminalSession], local: boo
             let kind = crate::viewers::FileKind::of(path);
             if let (Some(id), crate::viewers::FileKind::Markdown) = (editing, kind) {
                 Opens::Shows(Tab::Terminal(environment.clone(), id), at)
-            } else if kind.has_viewer() && local {
+            } else if local
+                && (kind.has_viewer()
+                    || path.extension().is_some_and(|ext| {
+                        extra
+                            .iter()
+                            .any(|name| ext.eq_ignore_ascii_case(std::ffi::OsStr::new(name)))
+                    }))
+            {
                 Opens::Shows(Tab::Viewer(environment.clone(), path.clone()), at)
             } else if !crate::viewers::is_text(path) {
                 Opens::Unavailable

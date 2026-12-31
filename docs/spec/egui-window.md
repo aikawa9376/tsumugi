@@ -18,6 +18,8 @@ Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
 session requires confirmation. Unavailable viewers identify the selected tab.
 Read a session’s conversation across screen boundaries, copy selections and
 send prompts or answer questions there.
+A marked conversation summary starts folded into one line with its time
+and any recorded token counts. Open it to read the full summary.
 
 A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
 leads to the tree from any of them.
@@ -34,6 +36,9 @@ picked element lies over the live page, which takes no pointer meanwhile.
 
 What a session, an agent or a timer asks goes on while the window is out of
 sight, though nothing is drawn then: `App::logic` and `Part::work` carry it.
+
+Local CSV files open as tables and Jupyter notebooks show their cells and
+outputs. Both offer a source view.
 
 Markdown uses the window palette throughout. Code blocks offer a copy button
 and highlight recognised languages. Only Markdown files show leading YAML
