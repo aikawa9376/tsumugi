@@ -811,6 +811,7 @@ pub struct SessionDetail {
     /// oldest first.
     pub queued: Vec<String>,
     pub queued_ids: Vec<Option<u64>>,
+    pub editable_ids: Vec<Option<u64>>,
     pub offers_side_chat: bool,
     /// The model its conversation reports, worded as its name; it can differ
     /// from the one the session was listed with when the user switched.
@@ -1004,6 +1005,11 @@ pub(crate) fn detail_standing(session: &Session) -> [bool; 3] {
     ]
 }
 
+pub(crate) fn editable_ids(work:&WorkSnapshot,id:&str,supported:bool)->Vec<Option<u64>>{
+    find(work,id).filter(|s| supported && s.lists_queue() && !matches!(s.agent,Agent::Claude|Agent::Generic))
+        .and_then(|s|transcript(work,s)).map(|read| read.queued_ids.clone()).unwrap_or_default()
+}
+
 pub(crate) fn detail(
     work: &WorkSnapshot,
     id: &str,
@@ -1039,6 +1045,7 @@ pub(crate) fn detail(
         }),
         offers_side_chat,
         queued: queue.map(|read| read.queued.clone()).unwrap_or_default(),
+        editable_ids: Vec::new(),
         queued_ids: queue
             .map(|read| {
                 (0..read.queued.len())

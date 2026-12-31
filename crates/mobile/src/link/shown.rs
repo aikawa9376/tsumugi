@@ -38,6 +38,7 @@ pub struct Shown {
     pub(super) reads_questions: bool,
     pub(super) reply_dismiss_supported: bool,
     pub(super) side_chat_supported: bool,
+    pub(super) take_queued: bool,
     pub(super) syncing: bool,
     pub(super) paused: bool,
     pub(super) detail_changed: bool,
@@ -339,7 +340,11 @@ impl Shown {
         std::mem::take(&mut self.detail_changed).then(|| {
             self.session
                 .as_deref()
-                .and_then(|id| sessions::detail(&self.work, id, self.side_chat_supported))
+                .and_then(|id| {
+                    let mut detail=sessions::detail(&self.work,id,self.side_chat_supported)?;
+                    detail.editable_ids=sessions::editable_ids(&self.work,id,self.take_queued);
+                    Some(detail)
+                })
         })
     }
 }

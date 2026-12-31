@@ -53,7 +53,7 @@ use actions::keep_image;
 #[cfg(test)]
 use actions::{answer, history_reply, history_request, permission_answer, submit};
 pub(crate) use actions::{
-    change_bot, change_project, check_files, direct_ask, dismiss_reply_wait, keep_files,
+    hold_queued, finish_queued, cancel_queued, change_bot, change_project, check_files, direct_ask, dismiss_reply_wait, keep_files,
     prompt_history, read_pull_feedback, send_pull_feedback,
 };
 pub use actions::{
