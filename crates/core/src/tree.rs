@@ -1101,8 +1101,18 @@ pub(crate) fn build(
             _ => None,
         })
         .collect();
-    if active || view.built.active {
-        view.selected = active::cursor(&view.built.rows, &rows, view.selected.as_ref());
+    if view.built.rows != rows {
+        let next = active::cursor(
+            &view.built.rows,
+            &view.built.levels,
+            &rows,
+            view.selected.as_ref(),
+        );
+        if next != view.selected {
+            // Closing this row can also switch tabs in the same update.
+            view.selected = next;
+            view.followed = shown.cloned();
+        }
     }
     view.built.active = active;
     view.revealed = view.revealed.take().filter(|row| rows.contains(row));
@@ -1271,12 +1281,20 @@ pub(crate) fn keep_cursor(view: &mut TreeView, tab: Tab) {
 
 /// The selection follows the focused window to what it now shows, however
 /// it came to show it, unless the selection was moved elsewhere by hand.
-pub(crate) fn follow_switch(view: &mut TreeView, showing: &Showing, work: Option<&WorkSnapshot>) {
+pub(crate) fn follow_switch(
+    view: &mut TreeView,
+    showing: &Showing,
+    work: Option<&WorkSnapshot>,
+    sidebar: bool,
+) {
     let now = showing.tab.clone();
     if now == view.followed {
         return;
     }
     let before = std::mem::replace(&mut view.followed, now.clone());
+    if sidebar && view.selected.is_some() {
+        return;
+    }
     let Some(now) = now else {
         return;
     };

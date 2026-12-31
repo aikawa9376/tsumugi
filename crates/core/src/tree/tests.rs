@@ -613,6 +613,7 @@ fn the_selection_follows_the_window_unless_moved_by_hand() {
         let run = Scenario::new()
             .event(listing(sessions.clone()))
             .send(show_in(session_tab("a"), "/r"))
+            .send(Msg::Focus(crate::content::Area::Console))
             .send(Msg::TreeSelect(before.clone()))
             .send(show_in(session_tab("b"), "/r"));
         assert_eq!(selected(&run), after, "{before:?}");
@@ -1606,4 +1607,72 @@ fn what_is_made_is_not_selected_once_the_selection_has_moved_on() {
             }],
         }));
     assert_eq!(selected(&run), Some(Item::Session(here(), "a".into())));
+}
+
+#[test]
+fn closing_workers_in_a_row_keeps_the_next_sibling_across_a_tab_switch_in_both_trees() {
+    use tsumugi_model::State;
+    let worker = |id: &str| session(id).cwd("/r").state(State::Working);
+    let other = || session("other").cwd("/elsewhere").state(State::Working);
+    for active in [false, true] {
+        let mut run =
+            Scenario::new().event(listing([worker("a"), worker("b"), worker("c"), other()]));
+        if active {
+            run = run.send(Msg::TreeActiveOnly);
+        }
+        let ids: Vec<_> = rows(&run)
+            .into_iter()
+            .filter_map(|row| match row {
+                Item::Session(_, id) if id != "other" => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids.len(), 3);
+        run = run
+            .send(show_in(session_tab("other"), "/elsewhere"))
+            .send(show_in(session_tab(&ids[0]), "/r"))
+            .send(Msg::TreeSelect(Some(Item::Session(here(), ids[0].clone()))));
+        for i in 1..3 {
+            run = run.event(listing(
+                ids[i..].iter().map(|id| worker(id)).chain([other()]),
+            ));
+            assert_eq!(selected(&run), Some(Item::Session(here(), ids[i].clone())));
+        }
+    }
+}
+
+#[test]
+fn closing_the_last_terminal_of_three_keeps_the_previous_sibling() {
+    let terminal = |id| Item::Terminal(here(), id);
+    let list = |ids: &[u128]| {
+        testing::snapshot().listed(ids.iter().fold(
+            testing::listed().session(session("a").cwd("/r")),
+            |list, id| list.terminal(shell(*id, "/r")),
+        ))
+    };
+    let run = Scenario::new().event(list(&[1, 2, 3]));
+    let ids: Vec<_> = rows(&run)
+        .into_iter()
+        .filter_map(|row| match row {
+            Item::Terminal(_, id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids.len(), 3);
+    let run = run
+        .send(Msg::TreeSelect(Some(terminal(ids[2]))))
+        .event(list(&ids[..2]));
+    assert_eq!(selected(&run), Some(terminal(ids[1])));
+}
+
+#[test]
+fn switching_tabs_while_the_sidebar_has_the_keys_keeps_the_selected_session() {
+    let row = Item::Session(here(), "a".into());
+    let run = Scenario::new()
+        .event(listing([session("a").cwd("/r"), session("b").cwd("/r")]))
+        .send(show_in(session_tab("a"), "/r"))
+        .send(Msg::Focus(crate::content::Area::Sidebar))
+        .send(Msg::TreeSelect(Some(row.clone())))
+        .send(show_in(session_tab("b"), "/r"));
+    assert_eq!(selected(&run), Some(row));
 }
