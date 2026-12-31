@@ -52,6 +52,8 @@ function M.replace(lines)
     if vim.fn.pumvisible() == 1 then
       vim.fn.complete(1, {})
     end
+    -- Assigning it ends the undo step: no key is typed between replacements.
+    vim.go.undolevels = vim.go.undolevels
     vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
     local last = lines[#lines] or ""
     local col = #last
