@@ -121,7 +121,7 @@ internal fun MachinePortsButton(screen: Screen, modifier: Modifier = Modifier) {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 8.dp),
     ) {
         KindIcon(Kind.Port, 18.dp, enabled = screen.standing == Standing.Live)
-        Text("Ports", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
+        Text("Ports", Modifier.padding(start = 4.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
     if (!open) return
     DisposableEffect(model) {

@@ -15,6 +15,7 @@ use crate::pull_comments::PullFeedbackSummary;
 use crate::tone::{MobileStatusTone, capitalized, pull_stage_word};
 use crate::{PromptFile, PromptImage};
 mod projects;
+pub(crate) use projects::Membership;
 
 /// What a group of issues belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -974,6 +975,53 @@ mod tests {
     use tsumugi_model::{Tree, Wait, WorkspaceNode, Worktree, WorktreeNode};
     use tsumugi_protocol::testing::snapshot;
     use tsumugi_protocol::{Listed, WorkSnapshot};
+    #[test]
+    fn terminal_projects_include_shared_workspaces_and_floating_bot_and_task_commands() {
+        use tsumugi_model::{TerminalProgram, TerminalSession};
+        use tsumugi_protocol::testing::listed;
+
+        let bot = SessionId::new();
+        let task = SessionId::new();
+        let shell = |id, cwd: &str, opener: Option<SessionId>| TerminalSession {
+            id,
+            cwd: cwd.into(),
+            opener,
+            floating: opener.is_some(),
+            ..Default::default()
+        };
+        let mut work = snapshot()
+            .listed(
+                listed()
+                    .repo("/shared")
+                    .sessions([
+                        session("bot").cwd("/bot/sub").delegation(bot),
+                        session("task").cwd("/tasks/one/sub").delegation(task),
+                    ])
+                    .terminals([
+                        shell(1, "/checkout", None),
+                        shell(2, "/elsewhere", Some(bot)),
+                        shell(3, "/elsewhere", Some(task)),
+                        TerminalSession {
+                            program: TerminalProgram::Neovim,
+                            ..shell(4, "/checkout", None)
+                        },
+                    ]),
+            )
+            .build();
+        work.tree.projects = vec![
+            project("a", "Same").repo("/shared").build(),
+            project("b", "Same").repo("/shared").build(),
+            project("c", "Bot").bot("bot", "Bot", "/bot").build(),
+            project("d", "Task").build(),
+        ];
+        work.tree.local_issues = vec![issue("one", "/tasks/one", Some("d"), LocalIssueState::Open)];
+        let rows = crate::sessions::terminals(&work);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].project_ids, ["a", "b", "c"]);
+        assert_eq!(rows[1].project_ids, ["a", "b", "d"]);
+        assert_eq!(rows[2].project_ids, ["a", "b"]);
+    }
+
     #[test]
     fn project_details_span_repositories_tasks_and_bot_homes() {
         use tsumugi_protocol::testing::listed;

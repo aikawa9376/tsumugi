@@ -64,6 +64,52 @@ impl ProjectDetail {
     }
 }
 
+pub(crate) struct Membership<'a> {
+    project: &'a Project,
+    issues: Vec<&'a LocalIssue>,
+}
+
+impl<'a> Membership<'a> {
+    pub(crate) fn new(work: &'a WorkSnapshot, project: &'a Project) -> Self {
+        let issues = work
+            .tree
+            .local_issues
+            .iter()
+            .filter(|issue| issue.project.as_ref() == Some(&project.id))
+            .collect();
+        Self { project, issues }
+    }
+
+    pub(crate) fn contains(
+        &self,
+        cwd: &Path,
+        root: Option<&Path>,
+        session: Option<&tsumugi_model::Session>,
+    ) -> bool {
+        let p = self.project;
+        p.includes_workspace(cwd)
+            || root.is_some_and(|path| p.includes_workspace(path))
+            || p.repositories.iter().any(|m| cwd.starts_with(&m.path))
+            || p.bots.iter().any(|bot| {
+                (!bot.home.as_os_str().is_empty() && cwd.starts_with(&bot.home))
+                    || session.is_some_and(|s| bot.is_home(s.started_dir()))
+            })
+            || self.issues.iter().any(|issue| {
+                cwd.starts_with(&issue.dir)
+                    || session.is_some_and(|s| issue.session.as_ref() == Some(&s.id))
+            })
+    }
+
+    pub(crate) fn session(&self, work: &WorkSnapshot, session: &tsumugi_model::Session) -> bool {
+        let root = work.tree.tree().workspace_of(&session.cwd);
+        self.contains(
+            &session.cwd,
+            root.map(|ws| ws.root.as_path()),
+            Some(session),
+        )
+    }
+}
+
 pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
     let w = &work.tree;
     let mut sessions = Section::default();
@@ -71,24 +117,9 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
     let mut repositories = Section::default();
     let mut bots = Section::default();
     let mut resources = Section::default();
-    let mut issues: Vec<_> = w
-        .local_issues
-        .iter()
-        .filter(|t| t.project.as_ref() == Some(&p.id))
-        .collect();
+    let membership = Membership::new(work, p);
     let live = || w.sessions().iter().filter(|s| s.rest.is_none());
-    for s in live().filter(|s| {
-        p.bots
-            .iter()
-            .any(|b| b.is_home(s.started_dir()) || s.cwd.starts_with(&b.home))
-            || issues
-                .iter()
-                .any(|t| t.session.as_ref() == Some(&s.id) || s.cwd.starts_with(&t.dir))
-            || w.tree()
-                .workspace_of(&s.cwd)
-                .is_some_and(|ws| p.includes_workspace(&ws.root))
-            || p.repositories.iter().any(|m| s.cwd.starts_with(&m.path))
-    }) {
+    for s in live().filter(|s| membership.session(work, s)) {
         let (label, tone) = crate::tone::session_state(&s.state);
         sessions.count(label, 1);
         sessions.rows.push(ProjectRow {
@@ -98,6 +129,7 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
             tone,
         });
     }
+    let mut issues = membership.issues;
     issues.retain(|t| !t.hidden && !t.state.is_finished());
     issues.sort_by_key(|t| match t.state {
         LocalIssueState::Running | LocalIssueState::Starting => 0,

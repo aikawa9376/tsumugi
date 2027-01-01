@@ -1030,6 +1030,7 @@ fn terminal_entries_include_floating_shells_and_follow_the_openers_name_only_on_
     assert_eq!(rows[0].kind, crate::sessions::TerminalKind::Command);
     assert!(rows[1].floating && rows[1].running);
     assert_eq!(rows[1].project_name.as_deref(), Some("API"));
+    assert_eq!(rows[1].project_ids, ["p"]);
     assert!(!rows[2].running);
     assert_eq!(rows[2].exit, Some(2));
     assert!(shown.take_terminals(Some(&rows)).is_none());

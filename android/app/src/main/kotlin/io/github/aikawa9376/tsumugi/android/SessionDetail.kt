@@ -1062,12 +1062,13 @@ private fun PauseButton(pause: PauseStatus, onPause: () -> Unit) {
 }
 
 @Composable
-private fun SendButton(
+internal fun SendButton(
     onSend: () -> Unit,
     enabled: Boolean,
     sending: Boolean,
     justSent: Boolean,
     ready: Boolean,
+    description: String = "Send",
     modifier: Modifier = Modifier,
 ) {
     val icon: @Composable (Modifier) -> Unit = { iconModifier ->
@@ -1078,7 +1079,7 @@ private fun SendButton(
                 color = LocalContentColor.current,
             )
             justSent -> WorkspaceIcon(R.drawable.ic_check, iconModifier.size(20.dp), description = "Sent")
-            else -> WorkspaceIcon(R.drawable.ic_send, iconModifier.size(20.dp), description = "Send")
+            else -> WorkspaceIcon(R.drawable.ic_send, iconModifier.size(20.dp), description = description)
         }
     }
     // A green disc once there is text to send; a quiet grey one before.
@@ -1101,7 +1102,7 @@ private fun SendButton(
 internal fun showSentMark(note: Delivery?, expired: Boolean) = note == Delivery.Sent && !expired
 
 /** How long the send button shows a check once a message went through. */
-private const val SentMarkMs = 1500L
+internal const val SentMarkMs = 1500L
 
 private fun percent(value: Double): String = "${value.roundToInt()}%"
 

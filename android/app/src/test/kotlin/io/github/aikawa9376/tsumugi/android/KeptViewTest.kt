@@ -19,6 +19,18 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class KeptViewTest {
+    @Test
+    fun a_skipped_update_keeps_terminals_only_for_the_same_connection() {
+        val kept = KeptView()
+        val tick = view(emptyList()).copy(terminalConsoleSupported = true)
+        val rows = listOf(testTerminal("shell"))
+        kept.next(tick.copy(terminals = rows))
+        assertSame(rows, kept.next(tick).terminals)
+        assertNull(kept.next(tick.copy(generation = "new")).terminals)
+        kept.next(tick.copy(terminals = rows))
+        assertEquals(0, kept.next(tick.copy(terminals = emptyList())).terminals?.size)
+    }
+
     // Built anew on each call, as each view the core tells is.
     private fun said(index: Int, text: String) = ConversationPart.Said(index.toUInt(), false, text, null, emptyList(), emptyMap())
 
