@@ -801,7 +801,7 @@ not refused.
 - a Claude profile's effort set from the phone is saved, cleared by an empty one, and kept by a patch that names none
 - saving a bot from the phone sends its effort, and clearing it is sent as a clearing
 
-## Pausing a session and reading its console
+## Pausing a session and using session and terminal consoles
 
 Work protocol 69 lets a phone pause a working session and look at the screen
 of its agent's console when the conversation does not say why it stands still.
@@ -835,6 +835,19 @@ A phone that negotiates at least 100 with a host advertising both 69 and
 100 can also send Backspace, Space, Shift+Tab and Ctrl+D, and paste text
 into a live session with an optional Enter afterwards. The text ask is a
 stamped mutation. Repeating the same stamped request never types it twice.
+
+A phone can also read and type into independent shells and commands when
+the host advertises 110 and the peers negotiate at least 110.
+`ReadTerminalScreen`, `SendTerminalKeys` and `SendTerminalText` use the
+terminal ID from the listing. `TerminalScreen` carries the same styled rows
+and capture time as a session screen, plus the program title and exit status
+when known. Reading leaves the terminal at its current size.
+An exited command keeps its screen and refuses input. Sessions and
+independent terminals accept only their own IDs.
+
+As with session input, only text carries a mutation stamp. The phone keeps
+no journal of console input and reports a lost confirmation as uncertain
+without typing again.
 
 ### Tests
 
