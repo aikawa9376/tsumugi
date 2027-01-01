@@ -6,6 +6,8 @@ mod kept;
 mod node;
 mod tab;
 mod tabs;
+mod templates;
+pub(crate) use templates::capture;
 
 pub use kept::*;
 pub use node::*;
