@@ -251,6 +251,7 @@ pub struct MachinePrograms {
     pub neovim_custom_command: bool,
     pub neovim_via_shell: bool,
     pub neovim_env_count: u32,
+    pub neovim_follow_theme: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -454,6 +455,7 @@ impl From<MobileProgramsSettings> for MachinePrograms {
             neovim_custom_command: p.neovim_custom_command,
             neovim_via_shell: p.neovim_via_shell,
             neovim_env_count: p.neovim_env_count,
+            neovim_follow_theme: p.neovim_follow_theme,
         }
     }
 }
@@ -728,10 +730,19 @@ pub(crate) fn diff_machine_settings(
         }
     }
 
-    if was.programs.neovim_via_shell != next.programs.neovim_via_shell {
-        patch.programs = Some(MobileProgramsPatch {
-            neovim_via_shell: Some(next.programs.neovim_via_shell),
-        });
+    let changed = |was: bool, next: bool| (was != next).then_some(next);
+    let programs = MobileProgramsPatch {
+        neovim_via_shell: changed(
+            was.programs.neovim_via_shell,
+            next.programs.neovim_via_shell,
+        ),
+        neovim_follow_theme: changed(
+            was.programs.neovim_follow_theme,
+            next.programs.neovim_follow_theme,
+        ),
+    };
+    if programs != MobileProgramsPatch::default() {
+        patch.programs = Some(programs);
     }
 
     if let (Some(was), Some(next)) = (&was.usage_guard, &next.usage_guard)
@@ -835,6 +846,7 @@ mod tests {
                 neovim_custom_command: false,
                 neovim_via_shell: false,
                 neovim_env_count: 0,
+                neovim_follow_theme: false,
             },
             usage_guard: Some(MachineUsageGuard {
                 agents: Some(vec![]),
