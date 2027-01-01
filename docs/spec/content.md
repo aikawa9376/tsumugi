@@ -537,6 +537,11 @@ shows those of the machine the window shows. A shell starts in the
 folder `floating_terminal.directory` names in that machine's settings, its
 home folder unless one is chosen ([settings](reference/settings.md)).
 
+Drag free space in the header to move the panel and its edges or corners
+to resize it. Each window remembers the size and the distance from its
+right and bottom edges. A smaller window fits the panel temporarily.
+Double-click free header space to return to the default size and position.
+
 `floating.move` moves the focused shell into the panel, or the shell with
 the keys in the panel into the current group of tabs. The shell keeps
 running and takes the keys with it. Other windows on the same machine

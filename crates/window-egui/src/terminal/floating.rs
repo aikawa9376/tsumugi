@@ -1,5 +1,6 @@
 use super::*;
 use crate::sidebar::Draw;
+use tsumugi_core::chrome::panels::layout::FloatingRect;
 use tsumugi_core::{actions::Action, floating, icons::Icon};
 use tsumugi_protocol::{Answer, Ask, TerminalStart};
 
@@ -86,27 +87,129 @@ fn action(ui: &mut egui::Ui, draw: &mut Draw<'_>, icon: Icon, label: &str, hint:
     r.on_hover_text(hint).clicked()
 }
 
+#[derive(Clone, Copy)]
+struct Drag {
+    from: FloatingRect,
+    origin: egui::Pos2,
+    edges: [i8; 2],
+}
+
+fn dragging() -> egui::Id {
+    egui::Id::unique("floating terminal drag")
+}
+
+fn handle(ui: &egui::Ui, rect: Rect, from: FloatingRect, edges: [i8; 2]) -> bool {
+    use egui::CursorIcon::*;
+    if !rect.is_positive() {
+        return false;
+    }
+    let cursor = match edges {
+        [0, 0] => Grab,
+        [0, _] => ResizeVertical,
+        [_, 0] => ResizeHorizontal,
+        [x, y] if x == y => ResizeNwSe,
+        _ => ResizeNeSw,
+    };
+    let sense = if edges == [0, 0] {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::drag()
+    };
+    let r = ui
+        .interact(rect, ui.scope_id().with(("floating", edges)), sense)
+        .on_hover_cursor(cursor);
+    if r.drag_started_by(egui::PointerButton::Primary)
+        && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+    {
+        ui.data_mut(|d| {
+            d.insert_temp(
+                dragging(),
+                Drag {
+                    from,
+                    origin,
+                    edges,
+                },
+            )
+        });
+        ui.ctx().request_repaint();
+    }
+    r.double_clicked()
+}
+
+fn edges(ui: &egui::Ui, rect: Rect, from: FloatingRect) {
+    let ranges = |lo: f32, hi: f32, edge: i8, other: i8| {
+        let grip = if other == 0 { 4. } else { 10. };
+        match edge {
+            -1 => lo..=lo + grip,
+            1 => hi - grip..=hi,
+            _ => lo + 10. ..=hi - 10.,
+        }
+    };
+    for x in -1..=1 {
+        for y in -1..=1 {
+            if [x, y] != [0, 0] {
+                let grip = Rect::from_x_y_ranges(
+                    ranges(rect.left(), rect.right(), x, y),
+                    ranges(rect.top(), rect.bottom(), y, x),
+                );
+                handle(ui, grip, from, [x, y]);
+            }
+        }
+    }
+}
+
 pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     if !view.floating.open {
+        ctx.data_mut(|d| d.remove::<Drag>(dragging()));
         return;
     }
     let env = floating::environment(view);
     let tab = floating::shown(view);
-    let size = panel_size(ctx.content_rect().size()) - vec2(2., 2.);
+    let room = ctx.content_rect();
+    let bounds = [room.width(), room.height()];
+    let size = panel_size(room.size());
+    let mut chosen = view
+        .chrome
+        .panels
+        .layout
+        .floating
+        .unwrap_or(FloatingRect {
+            right: 28.,
+            bottom: 44.,
+            width: size.x,
+            height: size.y,
+        })
+        .fit(bounds);
+    let drag = ctx.data(|d| d.get_temp::<Drag>(dragging()));
+    if let Some(drag) = drag {
+        let (pos, down) = ctx.input(|i| (i.pointer.interact_pos(), i.pointer.primary_down()));
+        let delta = pos.unwrap_or(drag.origin) - drag.origin;
+        chosen = drag.from.dragged(bounds, drag.edges, [delta.x, delta.y]);
+        if !down {
+            ctx.data_mut(|d| d.remove::<Drag>(dragging()));
+            if chosen != drag.from {
+                draw.out.push(Msg::FloatingPlaced(Some(chosen)));
+            }
+        }
+    }
+    let bottom = room.max - vec2(chosen.right, chosen.bottom);
+    let rect = Rect::from_min_max(bottom - vec2(chosen.width, chosen.height), bottom);
+    let size = rect.size() - vec2(2., 2.);
+    if size.x <= 0. || size.y <= 0. {
+        return;
+    }
     let theme = draw.theme;
-    let edge = if view.floating.focused {
-        "--focus-frame"
-    } else {
-        "--line-strong"
-    };
     let response = egui::Area::new(egui::Id::unique("floating terminal"))
         .order(egui::Order::Foreground)
-        .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-28., -44.))
+        .fixed_pos(rect.min)
+        .default_size(rect.size())
+        .constrain(false)
         .show(ctx, |ui| {
+            ui.shrink_clip_rect(rect);
             egui::Frame::NONE
                 .fill(theme.var("--panel"))
-                .stroke((1., theme.var(edge)))
+                .stroke((1., theme.var("--line-strong")))
                 .corner_radius(10)
                 .show(ui, |ui| {
                     ui.set_min_size(size);
@@ -117,34 +220,53 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.add_space(6.);
-                            for (index, shell) in
-                                floating::shells(view, &env).into_iter().enumerate()
-                            {
-                                let on =
-                                    tab.as_ref() == Some(&Tab::Terminal(env.clone(), shell.id));
-                                let (slot, r) = ui.allocate_exact_size(
-                                    vec2(if index < 9 { 24. } else { 30. }, 24.),
-                                    egui::Sense::click(),
-                                );
-                                crate::a11y::tab(&r, on, &shell.name);
-                                let hot = on || r.hovered() || r.has_focus();
-                                if hot {
-                                    ui.painter().rect_filled(slot, 6, theme.var("--select"));
-                                }
-                                ui.painter().text(
-                                    slot.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    index + 1,
-                                    egui::FontId::monospace(11.),
-                                    theme.var(if hot { "--text" } else { "--text-2" }),
-                                );
-                                if r.on_hover_text(&shell.name).clicked() {
-                                    draw.out.push(Msg::FloatingSelect {
-                                        environment: env.clone(),
-                                        id: shell.id,
-                                    });
-                                }
-                            }
+                            egui::ScrollArea::horizontal()
+                                .id_salt("floating tabs")
+                                .max_width((size.x - 192.).max(0.))
+                                .min_scrolled_width(0.)
+                                .scroll_bar_visibility(
+                                    egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                                )
+                                .show(ui, |ui| {
+                                    for (index, shell) in
+                                        floating::shells(view, &env).into_iter().enumerate()
+                                    {
+                                        let on = tab.as_ref()
+                                            == Some(&Tab::Terminal(env.clone(), shell.id));
+                                        let (slot, r) = ui.allocate_exact_size(
+                                            vec2(if index < 9 { 24. } else { 30. }, 24.),
+                                            egui::Sense::click(),
+                                        );
+                                        crate::a11y::tab(&r, on, &shell.name);
+                                        let hot = on || r.hovered() || r.has_focus();
+                                        if on {
+                                            ui.painter().hline(
+                                                slot.x_range(),
+                                                slot.bottom(),
+                                                (1.5, theme.accent),
+                                            );
+                                        } else if hot {
+                                            ui.painter().rect_filled(
+                                                slot,
+                                                6,
+                                                theme.var("--select"),
+                                            );
+                                        }
+                                        ui.painter().text(
+                                            slot.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            index + 1,
+                                            egui::FontId::monospace(11.),
+                                            theme.var(if hot { "--text" } else { "--text-2" }),
+                                        );
+                                        if r.on_hover_text(&shell.name).clicked() {
+                                            draw.out.push(Msg::FloatingSelect {
+                                                environment: env.clone(),
+                                                id: shell.id,
+                                            });
+                                        }
+                                    }
+                                });
                             if action(ui, draw, Icon::Plus, "＋", "New shell") {
                                 draw.out.push(Msg::Window(Action::FloatingNew));
                             }
@@ -179,6 +301,11 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                                     ) {
                                         draw.out.push(Msg::FloatingDock);
                                     }
+                                    let free =
+                                        ui.available_rect_before_wrap().shrink2(vec2(0., 4.));
+                                    if handle(ui, free, chosen, [0, 0]) {
+                                        draw.out.push(Msg::FloatingPlaced(None));
+                                    }
                                 },
                             );
                         },
@@ -186,6 +313,9 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     let top = ui.available_rect_before_wrap().left_top();
                     ui.painter()
                         .line_segment([top, top + vec2(size.x, 0.)], (1., theme.var("--line")));
+                    if size.y < 80. || size.x < 80. {
+                        return;
+                    }
                     if let Some(t @ Tab::Terminal(_, id)) = &tab
                         && draw.state.reaches(&env)
                     {
@@ -196,8 +326,12 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         ui.label("Starting a shell…");
                     }
                 });
+            if view.floating.focused {
+                crate::shell::focus_line(ui, rect.shrink2(vec2(9., 1.)), theme);
+            }
+            edges(ui, rect, chosen);
         });
-    if view.floating.focused && response.response.clicked_elsewhere() {
+    if drag.is_none() && view.floating.focused && response.response.clicked_elsewhere() {
         draw.out.push(Msg::FloatingBlur);
     }
 }

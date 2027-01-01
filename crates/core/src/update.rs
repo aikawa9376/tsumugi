@@ -212,6 +212,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::KeysRead(file) => crate::config::keys_read(state, file),
         Msg::PanelChosen(panel) => crate::config::panel_chosen(&mut state.config, panel),
 
+        Msg::FloatingPlaced(rect) => panels::place_floating(&mut state.chrome.panels, rect),
         Msg::PanelsKept(layout) => panels::kept(&mut state.chrome.panels, layout),
         Msg::BodyResized(body) => panels::resized(&mut state.chrome.panels, body),
         Msg::PanelToggle(side) => panels::toggle(&mut state.chrome.panels, side),

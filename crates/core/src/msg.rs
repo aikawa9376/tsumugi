@@ -145,6 +145,7 @@ pub enum Msg {
     // The side panels.
     /// The layout kept from the last run was read.
     PanelsKept(Layout),
+    FloatingPlaced(Option<crate::chrome::panels::layout::FloatingRect>),
     /// The window's body was drawn this many pixels wide.
     BodyResized(f64),
     /// Show or hide a side panel.
