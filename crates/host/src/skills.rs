@@ -471,6 +471,16 @@ mod tests {
     }
 
     #[test]
+    fn browser_is_listed_and_loads_the_snapshot_workflow() {
+        let Setup { env, .. } = setup();
+        assert!(ask(&env, "list").1.contains("browser"));
+        let (code, out, _) = ask(&env, "get browser");
+        assert_eq!(code, 0);
+        assert!(out.contains("'/My Apps/tsumugi' browser snapshot"));
+        assert!(out.contains("@e3"));
+    }
+
+    #[test]
     fn get_prints_the_guide_naming_the_tsumugi_that_prints_it() {
         let Setup { env, .. } = setup();
         let (code, out, _) = ask(&env, "get start-session");
@@ -522,7 +532,11 @@ mod tests {
         assert!(plan.get("results").is_none());
         let steps = plan["plan"].as_array().unwrap();
         // Each skill, in each place that is not shared.
-        assert_eq!(steps.len(), 6, "{plan}");
+        assert_eq!(
+            steps.len(),
+            2 * tsumugi_agents::skills::shipped().len(),
+            "{plan}"
+        );
         assert_eq!(steps[0]["profiles"], serde_json::json!(["work"]));
         assert_eq!(steps[0]["action"], "write");
         assert!(!dir.path().join("work/skills").exists());
@@ -579,7 +593,7 @@ mod tests {
         let (_, out, _) = ask(&env, "install --all --profile work,twin --dry-run --json");
         let steps = json(&out)["plan"].as_array().unwrap().clone();
         // One place a skill, however many profiles share it.
-        assert_eq!(steps.len(), 3);
+        assert_eq!(steps.len(), tsumugi_agents::skills::shipped().len());
         for step in &steps {
             assert_eq!(step["profiles"], serde_json::json!(["work", "twin"]));
         }
