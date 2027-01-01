@@ -171,34 +171,34 @@ impl ImageFrame {
         // A new display and a placement returning from offscreen both
         // need pixels even if the shadow's dirty list was already drained.
         let live = self.layout.live_images();
-        let mut previous = std::mem::take(&mut self.pixels);
-        self.pixels.reserve(live.len());
+        let mut drawable = 0;
         for &id in live {
             let Some(image) = s.images.image(id).filter(|i| i.is_drawable()) else {
+                self.pixels.remove(&id);
                 continue;
             };
-            let generation = image.generation();
-            let mut rgba = match previous.remove(&id) {
-                Some((old, drawn)) if old == generation => {
-                    self.pixels.insert(id, (old, drawn));
-                    continue;
-                }
-                Some((_, drawn)) => drawn.rgba,
-                None => Vec::new(),
-            };
+            drawable += 1;
+            if self.generation(id) == Some(image.generation()) {
+                continue;
+            }
+            let mut rgba = self
+                .pixels
+                .remove(&id)
+                .filter(|(_, old)| old.width == image.width && old.height == image.height)
+                .map(|(_, old)| old.rgba)
+                .unwrap_or_default();
             image.write_rgba8(&mut rgba);
-            self.pixels.insert(
-                id,
-                (
-                    generation,
-                    Drawn {
-                        width: image.width,
-                        height: image.height,
-                        rgba,
-                    },
-                ),
-            );
+            let drawn = Drawn {
+                width: image.width,
+                height: image.height,
+                rgba,
+            };
+            self.pixels.insert(id, (image.generation(), drawn));
             self.dirty.push(id);
+        }
+        if self.pixels.len() != drawable {
+            let held: HashSet<_> = live.iter().copied().collect();
+            self.pixels.retain(|id, _| held.contains(id));
         }
     }
 }
@@ -231,7 +231,7 @@ struct State {
     mouse_protocol: MouseProtocol,
     focused: bool,
     images: ImageShadow,
-    images_changed: bool,
+    placements_changed: bool,
     layout: ImageLayout,
     overrides: Overrides,
     palette: Palette,
@@ -684,8 +684,11 @@ impl Pane {
             return None;
         }
         let grid = Self::grid_frame(&mut s, previous);
-        if std::mem::take(&mut s.images_changed) || (grid.is_some() && !s.images.is_empty()) {
-            let _ = s.images.take_dirty_images();
+        let pixels_changed = !s.images.is_empty() && !s.images.take_dirty_images().is_empty();
+        if std::mem::take(&mut s.placements_changed)
+            || pixels_changed
+            || (grid.is_some() && !s.images.is_empty())
+        {
             images.refresh(&s, cell);
         }
         grid
@@ -1133,7 +1136,7 @@ impl State {
             focused: false,
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
-            images_changed: false,
+            placements_changed: false,
             layout: ImageLayout::new(),
             overrides: Overrides::default(),
             palette,
@@ -1235,11 +1238,15 @@ impl State {
         if self.images.apply(msg).is_err() {
             return false;
         }
-        self.images_changed |= !matches!(
+        self.placements_changed |= matches!(
             msg,
-            ImageMsg::Chunk { .. }
+            ImageMsg::Placement { .. }
+                | ImageMsg::PlacementRemoved { .. }
+                | ImageMsg::VirtualPlacement { .. }
+                | ImageMsg::PlacementsShifted { .. }
+                | ImageMsg::Delete { .. }
                 | ImageMsg::Header {
-                    target: ImageTarget::Frame { .. },
+                    target: ImageTarget::New { .. },
                     ..
                 }
         );
