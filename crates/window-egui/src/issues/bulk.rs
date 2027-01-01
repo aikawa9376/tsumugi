@@ -25,7 +25,87 @@ use tsumugi_window_shared::{
 
 const HOME_CHAT_TIMEOUT: Duration = Duration::from_secs(8);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Choice {
+    Bot,
+    Copy,
+    Priority,
+    Preview(Action),
+    Back,
+}
+
+type Entry = (&'static str, Choice);
+const ACTIONS: &[Entry] = &[
+    ("Ask a bot…", Choice::Bot),
+    ("Copy numbers", Choice::Copy),
+    ("Change priority…", Choice::Priority),
+    ("Mark done…", Choice::Preview(Action::Done)),
+    ("Hide…", Choice::Preview(Action::Hide)),
+    ("Close issues…", Choice::Preview(Action::Close)),
+];
+const PRIORITIES: &[Entry] = &[
+    ("High", Choice::Preview(Action::Priority(Priority::High))),
+    (
+        "Normal",
+        Choice::Preview(Action::Priority(Priority::Normal)),
+    ),
+    ("Low", Choice::Preview(Action::Priority(Priority::Low))),
+    ("Back", Choice::Back),
+];
+
+impl Choice {
+    fn gap(self) -> f32 {
+        if matches!(
+            self,
+            Self::Priority | Self::Preview(Action::Hide) | Self::Back
+        ) {
+            8.
+        } else {
+            0.
+        }
+    }
+
+    fn enabled(self, numbered: bool) -> bool {
+        numbered || !matches!(self, Self::Bot | Self::Copy)
+    }
+}
+
+#[derive(Default)]
+struct Menu {
+    cursor: usize,
+    chosen: Option<Choice>,
+}
+
+fn menu_rect(room: Rect, anchor: Rect, height: f32) -> Rect {
+    let size = vec2(220., height).min(room.size());
+    let y = if anchor.bottom() + size.y > room.bottom() && anchor.top() - size.y >= room.top() {
+        anchor.top() - size.y
+    } else {
+        anchor.bottom()
+    };
+    let at = pos2(anchor.right() - size.x, y)
+        .min(room.max - size)
+        .max(room.min);
+    Rect::from_min_size(at, size)
+}
+
+impl Menu {
+    fn key(&mut self, key: egui::Key, entries: &[Entry]) {
+        use egui::Key;
+        match key {
+            Key::J | Key::ArrowDown => self.cursor = (self.cursor + 1) % entries.len(),
+            Key::K | Key::ArrowUp => {
+                self.cursor = (self.cursor + entries.len() - 1) % entries.len()
+            }
+            Key::Enter | Key::Space => self.chosen = Some(entries[self.cursor].1),
+            _ => {}
+        }
+    }
+}
+
 pub(crate) struct Bulk {
+    pub anchor: Rect,
+    menu: Menu,
     group: Group,
     rows: Vec<Issue>,
     screen: Screen,
@@ -39,6 +119,13 @@ enum Screen {
     Working(mpsc::Receiver<Vec<(Issue, Outcome)>>),
     EnteringBot(Box<EnteringBot>),
     Results(Vec<(Issue, Outcome)>),
+}
+
+/// A button pressed below the sheet.
+enum Foot {
+    Back,
+    Confirm,
+    Dismiss,
 }
 
 struct EnteringBot {
@@ -66,6 +153,8 @@ impl Bulk {
             group,
             rows,
             screen: Screen::Menu,
+            anchor: Rect::ZERO,
+            menu: Menu::default(),
         })
     }
 
@@ -161,6 +250,125 @@ impl Bulk {
         false
     }
 
+    /// Takes a key for the menu; true once Escape puts it away.
+    pub fn input(&mut self, event: &egui::Event) -> bool {
+        if let egui::Event::Key {
+            key, pressed: true, ..
+        } = event
+        {
+            if *key == egui::Key::Escape {
+                return self.closes();
+            }
+            if let Some(entries) = self.entries() {
+                self.menu.key(*key, entries);
+            }
+        }
+        false
+    }
+
+    fn entries(&self) -> Option<&'static [Entry]> {
+        match self.screen {
+            Screen::Menu => Some(ACTIONS),
+            Screen::Priority => Some(PRIORITIES),
+            _ => None,
+        }
+    }
+
+    fn show_menu(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>, entries: &[Entry]) -> bool {
+        use crate::chrome::menu;
+        let theme = draw.theme;
+        let tags = numbers(&self.rows);
+        let numbered = !tags.is_empty();
+        let multiple = draw
+            .state
+            .view
+            .hosts
+            .each()
+            .filter(|(_, host)| matches!(host.link, tsumugi_core::host::Link::Ready { .. }))
+            .nth(1)
+            .is_some();
+        let height = 8.
+            + entries
+                .iter()
+                .map(|(_, choice)| 28. + choice.gap())
+                .sum::<f32>()
+            + if multiple { 24. } else { 0. };
+        let room = ctx.content_rect();
+        let rect = menu_rect(room, self.anchor, height);
+        let id = egui::Id::unique("issue-actions");
+        let area = egui::Area::new(id)
+            .order(egui::Order::Foreground)
+            .fixed_pos(room.min)
+            .sense(Sense::hover());
+        let mut chosen = self.menu.chosen.take();
+        let shown = egui::Modal::new(id)
+            .area(area)
+            .backdrop_color(egui::Color32::TRANSPARENT)
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                ui.set_min_size(room.size());
+                let outside = ui.allocate_rect(room, Sense::click());
+                menu::frame(ui.painter(), theme, rect);
+                let mut y = rect.top() + 4.;
+                let left = rect.left() + 12.;
+                let right = rect.right() - 12.;
+                if multiple {
+                    let name = draw.state.name(&self.group.environment);
+                    let text = format!("{} selected on {name}", self.rows.len());
+                    let ink = theme.var("--text-3");
+                    let label = crate::theme::line(
+                        ui.painter(),
+                        &text,
+                        FontId::proportional(11.),
+                        ink,
+                        (right - left).max(0.),
+                    );
+                    ui.painter()
+                        .galley(pos2(left, y + 12. - label.size().y * 0.5), label, ink);
+                    y += 24.;
+                }
+                for (i, &(label, choice)) in entries.iter().enumerate() {
+                    y += choice.gap();
+                    let line = Rect::from_min_size(
+                        pos2(rect.left() + 4., y),
+                        vec2(rect.width() - 8., 28.),
+                    );
+                    let enabled = choice.enabled(numbered);
+                    let response =
+                        menu::row(ui, theme, line, label, self.menu.cursor == i, enabled);
+                    menu::row_label(ui, line, left..right, label, enabled);
+                    if response.clicked() {
+                        chosen = Some(choice);
+                    }
+                    y += 28.;
+                }
+                (outside.clicked() || outside.secondary_clicked())
+                    && outside
+                        .interact_pointer_pos()
+                        .is_some_and(|p| !rect.contains(p))
+            });
+        if shown.inner {
+            return true;
+        }
+        let Some(choice) = chosen.filter(|choice| choice.enabled(numbered)) else {
+            return false;
+        };
+        self.menu = Menu::default();
+        self.screen = match choice {
+            Choice::Bot => Screen::Bot { error: None },
+            Choice::Copy => {
+                ctx.copy_text(tags.clone());
+                draw.out.push(Msg::Notice(format!("Copied {tags}")));
+                return true;
+            }
+            Choice::Preview(action) => self.preview(draw, action),
+            Choice::Priority => Screen::Priority,
+            Choice::Back => Screen::Menu,
+        };
+        ctx.request_repaint();
+        false
+    }
+
     /// Draws it; true once it is put away.
     pub fn show(
         &mut self,
@@ -171,68 +379,87 @@ impl Bulk {
         if self.poll(ctx, draw) {
             return true;
         }
+        if let Some(entries) = self.entries() {
+            return self.show_menu(ctx, draw, entries);
+        }
         let title = match &self.screen {
-            Screen::Menu | Screen::Working(_) | Screen::EnteringBot(_) => "Selected issues",
+            Screen::Working(_) | Screen::EnteringBot(_) => "Selected issues",
             Screen::Bot { .. } => "Ask a bot",
-            Screen::Priority => "Choose priority",
+            Screen::Menu | Screen::Priority => unreachable!(),
             Screen::Confirm(plan) => plan.action.label(),
             Screen::Results(_) => "Issue results",
         };
-        let mut done = false;
+        let (mut next, mut pressed) = (None, None);
         let closed = parts::Sheet::new("issue-bulk", title).width(460.).show(
             ctx,
             draw,
-            |ui, draw| done = self.body(ui, draw, selection),
-            |ui, draw| parts::closes(ui, draw),
+            |ui, draw| next = self.body(ui, draw),
+            |ui, draw| pressed = self.foot(ui, draw),
         );
-        done || (closed && self.closes())
+        match pressed {
+            Some(Foot::Back) => next = Some(Screen::Menu),
+            Some(Foot::Dismiss) => return true,
+            Some(Foot::Confirm) => {
+                if let Screen::Confirm(plan) = &self.screen {
+                    if selection.group.as_ref() == Some(&self.group) {
+                        selection.clear();
+                    }
+                    next = Some(self.run(draw, plan.clone()));
+                }
+            }
+            None => {}
+        }
+        if let Some(screen) = next {
+            self.screen = screen;
+        }
+        closed && self.closes()
     }
 
-    fn body(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, selection: &mut Selection) -> bool {
+    /// The buttons below what scrolls.
+    fn foot(&self, ui: &mut Ui, draw: &mut Draw<'_>) -> Option<Foot> {
+        let theme = draw.theme;
+        let button = |ui: &mut Ui, weight, label: &str, enabled| {
+            parts::button(ui, theme, weight, label, enabled)
+        };
+        let plain = parts::Weight::Plain;
+        let mut pressed = None;
+        match &self.screen {
+            Screen::Bot { .. } => {
+                if button(ui, plain, "Back", true) {
+                    pressed = Some(Foot::Back);
+                }
+            }
+            Screen::Confirm(plan) => {
+                if button(ui, plain, "Back", true) {
+                    pressed = Some(Foot::Back);
+                }
+                let eligible = plan.eligible();
+                let label = format!("Confirm ({eligible})");
+                if button(ui, parts::Weight::Primary, &label, eligible > 0) {
+                    pressed = Some(Foot::Confirm);
+                }
+            }
+            Screen::Results(_) => {
+                if button(ui, plain, "Dismiss", true) {
+                    pressed = Some(Foot::Dismiss);
+                }
+            }
+            _ => {}
+        }
+        if self.closes() {
+            parts::closes(ui, draw);
+        }
+        pressed
+    }
+
+    fn body(&self, ui: &mut Ui, draw: &mut Draw<'_>) -> Option<Screen> {
         let state = draw.state;
         let theme = draw.theme;
         ui.spacing_mut().item_spacing.y = 12.;
         let machine = state.name(&self.group.environment);
-        let plain = parts::Weight::Plain;
         let mut next = None;
-        let mut over = false;
         match &self.screen {
-            Screen::Menu => {
-                ui.label(format!("{} selected on {machine}", self.rows.len()));
-                let tags = numbers(&self.rows);
-                let numbered = !tags.is_empty();
-                let mut preview = None;
-                egui::Grid::new("issue-bulk-menu")
-                    .num_columns(2)
-                    .spacing(vec2(8., 8.))
-                    .show(ui, |ui| {
-                        if parts::button(ui, theme, plain, "Ask a bot…", numbered) {
-                            next = Some(Screen::Bot { error: None });
-                        }
-                        if parts::button(ui, theme, plain, "Copy numbers", numbered) {
-                            ui.ctx().copy_text(tags.clone());
-                            draw.out.push(Msg::Notice(format!("Copied {tags}")));
-                            over = true;
-                        }
-                        ui.end_row();
-                        if parts::button(ui, theme, plain, "Hide…", true) {
-                            preview = Some(Action::Hide);
-                        }
-                        if parts::button(ui, theme, plain, "Change priority…", true) {
-                            next = Some(Screen::Priority);
-                        }
-                        ui.end_row();
-                        if parts::button(ui, theme, plain, "Mark done…", true) {
-                            preview = Some(Action::Done);
-                        }
-                        if parts::button(ui, theme, plain, "Close issues…", true) {
-                            preview = Some(Action::Close);
-                        }
-                    });
-                if let Some(action) = preview {
-                    next = Some(self.preview(draw, action));
-                }
-            }
+            Screen::Menu | Screen::Priority => unreachable!(),
             Screen::Bot { error } => {
                 let error = error.clone();
                 let draft = draft_text(&self.rows);
@@ -260,19 +487,8 @@ impl Bulk {
                         }
                     });
                 }
-                ui.add_space(4.);
-                if parts::button(ui, theme, plain, "Back", true) {
-                    next = Some(Screen::Menu);
-                }
                 if let Some((project, bot)) = picked {
                     next = Some(self.enter_bot(draw, project, bot, draft));
-                }
-            }
-            Screen::Priority => {
-                for priority in Priority::ALL {
-                    if parts::button(ui, theme, plain, priority.word(), true) {
-                        next = Some(self.preview(draw, Action::Priority(priority)));
-                    }
                 }
             }
             Screen::Confirm(plan) => {
@@ -282,23 +498,13 @@ impl Bulk {
                     plan.rows.len()
                 ));
                 ui.label(plan.action.explanation());
-                for (issue, reason) in &plan.rows {
-                    let mut line = format!("{} · {}", issue.label(), issue.state.word());
-                    if let Some(reason) = reason {
-                        line = format!("{line} — {reason}");
-                    }
-                    parts::note(ui, theme, &line);
-                }
-                ui.horizontal(|ui| {
-                    if parts::button(ui, theme, plain, "Back", true) {
-                        next = Some(Screen::Menu);
-                    }
-                    let label = format!("Confirm ({eligible})");
-                    if parts::button(ui, theme, parts::Weight::Primary, &label, eligible > 0) {
-                        if selection.group.as_ref() == Some(&self.group) {
-                            selection.clear();
+                lines(ui, |ui| {
+                    for (issue, reason) in &plan.rows {
+                        let mut line = format!("{} · {}", issue.label(), issue.state.word());
+                        if let Some(reason) = reason {
+                            line = format!("{line} — {reason}");
                         }
-                        next = Some(self.run(draw, plan.clone()));
+                        parts::note(ui, theme, &line);
                     }
                 });
             }
@@ -312,26 +518,22 @@ impl Bulk {
                     "{changed} of {} changes confirmed on {machine}.",
                     results.len()
                 ));
-                for (issue, result) in results {
-                    let told = match result {
-                        Outcome::Succeeded => "Changed".to_string(),
-                        Outcome::Failed(reason) => format!("Failed — {reason}"),
-                        Outcome::Unknown(reason) => format!(
-                            "Outcome unknown — {reason}. Check this issue before trying again."
-                        ),
-                        Outcome::Skipped(reason) => format!("Skipped — {reason}"),
-                    };
-                    parts::note(ui, theme, &format!("{} · {told}", issue.label()));
-                }
-                if parts::button(ui, theme, plain, "Dismiss", true) {
-                    over = true;
-                }
+                lines(ui, |ui| {
+                    for (issue, result) in results {
+                        let told = match result {
+                            Outcome::Succeeded => "Changed".to_string(),
+                            Outcome::Failed(reason) => format!("Failed — {reason}"),
+                            Outcome::Unknown(reason) => format!(
+                                "Outcome unknown — {reason}. Check this issue before trying again."
+                            ),
+                            Outcome::Skipped(reason) => format!("Skipped — {reason}"),
+                        };
+                        parts::note(ui, theme, &format!("{} · {told}", issue.label()));
+                    }
+                });
             }
         }
-        if let Some(screen) = next {
-            self.screen = screen;
-        }
-        over
+        next
     }
 
     fn preview(&self, draw: &Draw<'_>, action: Action) -> Screen {
@@ -405,6 +607,14 @@ impl Bulk {
         }
         Screen::Working(rx)
     }
+}
+
+/// The issues of one list, closer together than its groups.
+fn lines(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = crate::tokens::space::SM;
+        add(ui);
+    });
 }
 
 fn bot_choice(
@@ -482,7 +692,10 @@ mod tests {
         menu.key(Key::K, PRIORITIES);
         menu.key(Key::ArrowUp, PRIORITIES);
         menu.key(Key::Space, PRIORITIES);
-        assert_eq!(menu.chosen.take(), Some(Choice::Preview(Action::Priority(Priority::Low))));
+        assert_eq!(
+            menu.chosen.take(),
+            Some(Choice::Preview(Action::Priority(Priority::Low)))
+        );
         menu.key(Key::J, PRIORITIES);
         menu.key(Key::Enter, PRIORITIES);
         assert_eq!(menu.chosen, Some(Choice::Back));

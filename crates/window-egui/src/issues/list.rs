@@ -195,7 +195,7 @@ impl List {
         let list = self.sheet_list(listed.sheet, &rows);
         // What left the list is not acted on unseen.
         self.selection.reconcile(list.group.as_ref(), &list.rows);
-        self.actions(ui, draw, &list, bulk);
+        let visible = self.actions(ui, draw, &list, bulk);
         if rows.is_empty() {
             let none = if listed.all.iter().all(|issue| issue.hidden) {
                 "No local issues yet."
@@ -212,6 +212,15 @@ impl List {
         let edited = listed.sheet.editing.as_deref();
         for issue in rows {
             let current = Some(&issue.id) == self.cursor.as_ref();
+            if current
+                && !visible
+                && let Some(dialog) = bulk
+            {
+                dialog.anchor = egui::Rect::from_min_size(
+                    ui.next_widget_position(),
+                    vec2(ui.available_width(), height::ISSUE),
+                );
+            }
             self.row(ui, draw, listed, issue, current);
             if (current && self.open) || edited == Some(issue.id.as_str()) {
                 let held = card::Held {
@@ -275,7 +284,13 @@ impl List {
         });
     }
 
-    fn actions(&mut self, ui: &mut Ui, draw: &Draw<'_>, list: &SheetList, bulk: &mut Option<Bulk>) {
+    fn actions(
+        &mut self,
+        ui: &mut Ui,
+        draw: &Draw<'_>,
+        list: &SheetList,
+        bulk: &mut Option<Bulk>,
+    ) -> bool {
         let group = list.group.as_ref().filter(|_| !list.rows.is_empty());
         let count = group.map_or(0, |group| self.selection.ordered(group, &list.rows).len());
         let bar = bar::selection(ui, draw.theme, count, group.is_some(), false);
@@ -290,6 +305,10 @@ impl List {
         if bar.actions.clicked() {
             *bulk = Bulk::of(&self.selection, list);
         }
+        if let Some(dialog) = bulk {
+            dialog.anchor = bar.actions.rect;
+        }
+        ui.is_rect_visible(bar.actions.rect)
     }
 
     /// One issue in two lines of fixed height, painted only where it shows.

@@ -136,8 +136,8 @@ impl Issues {
             return crate::part::held(event, out);
         };
         let pressed = |wanted: egui::Key| matches!(event, egui::Event::Key { key, pressed: true, .. } if *key == wanted);
-        if self.bulk.is_some() {
-            if pressed(egui::Key::Escape) && self.bulk.as_ref().is_some_and(bulk::Bulk::closes) {
+        if let Some(dialog) = &mut self.bulk {
+            if dialog.input(event) {
                 self.bulk = None;
             }
             return matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
