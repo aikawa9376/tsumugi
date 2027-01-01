@@ -186,7 +186,9 @@ such and kept, drawn in Tsumugi's own meanwhile, until another is picked.
 In the egui window, changing the console font or its OpenType features
 also changes open consoles. Ligatures keep the same grid cells for the
 cursor and selection. Turning them off suspends the whole feature list
-without losing it.
+without losing it. On Linux the egui console picks the requested weight
+from the family's available static faces. The bundled family offers regular
+and bold. Characters missing from it still use system fonts.
 
 A theme is one of those Tsumugi comes with, as many light as dark, each taken
 from a theme for Vim or Neovim whose licence lets Tsumugi ship it (Nightfox and
