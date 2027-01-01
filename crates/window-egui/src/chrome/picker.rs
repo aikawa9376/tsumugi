@@ -15,7 +15,7 @@ use tsumugi_core::{
         Choice, GoPicker, Line, ListState, Mark, Mode, Narrowing, Picking, Purpose,
         commands::{Field, Stage},
         fuzzy::Query,
-        go_rows, labelled_lines, short, tree_rows,
+        go_rows, labelled_lines, layouts, short, tree_rows,
     },
     settings::PickerSource,
     state::ViewState,
@@ -36,6 +36,11 @@ pub fn types(picking: &Picking, key: Key, m: egui::Modifiers) -> bool {
     let (select_all, multiline) = match picking {
         Picking::Go(p) if p.mode == Mode::Tree => return false,
         Picking::Go(_) => (true, false),
+        Picking::Layouts(l) => match &l.stage {
+            layouts::Stage::List => (false, false),
+            layouts::Stage::Name { .. } => (true, false),
+            layouts::Stage::Delete(_) => return false,
+        },
         Picking::Commands(c) => match &c.stage {
             Stage::Run(_) | Stage::Delete(_) => return false,
             Stage::Edit(e) => (true, e.field == Field::Command),
@@ -130,6 +135,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                 Picking::Resume(list) => super::lists::resume(ui, list, draw),
                 Picking::Interrupted(list) => super::lists::interrupted(ui, list, draw),
                 Picking::Notices(list) => super::lists::notices(ui, list, draw),
+                Picking::Layouts(list) => super::lists::layouts(ui, list, draw),
                 Picking::Commands(list) => super::lists::commands(ui, list, draw),
                 Picking::CatchUp(list) => super::catch_up::show(ui, list, draw),
             }
@@ -152,6 +158,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
         Picking::Resume(_) => "Resume session",
         Picking::Interrupted(_) => "Interrupted sessions",
         Picking::Notices(_) => "Notices",
+        Picking::Layouts(_) => "Saved layouts",
         Picking::Commands(_) => "Commands",
         Picking::CatchUp(_) => "Catch up",
     };
@@ -327,7 +334,7 @@ pub(super) fn line(
     (rect, response.clicked())
 }
 
-fn line_response(
+pub(super) fn line_response(
     ui: &mut egui::Ui,
     i: usize,
     on: bool,

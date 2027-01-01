@@ -3,7 +3,7 @@
 
 use crate::actions::Action;
 use crate::keymap::{Context, Keymap};
-use crate::picker::{Mode, Picking, Purpose, commands};
+use crate::picker::{Mode, Picking, Purpose, commands, layouts};
 
 /// Keys and what they do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +182,24 @@ pub fn picker_for_choice(
             Some(Hint::new("Ctrl+o", "open log")),
             close(),
         ],
+        Picking::Layouts(l) => match &l.stage {
+            layouts::Stage::List => vec![
+                moving(keymap, "move"),
+                bound(keymap, &over, &Action::OverlayChoose, "open"),
+                Some(Hint::new("Ctrl+Shift+N", "save tab")),
+                Some(Hint::new("Ctrl+Shift+E", "rename")),
+                Some(Hint::new("Ctrl+Shift+D", "delete")),
+                close(),
+            ],
+            layouts::Stage::Delete(_) => vec![
+                bound(keymap, &over, &Action::OverlayChoose, "delete"),
+                bound(keymap, &over, &Action::OverlayClose, "back"),
+            ],
+            layouts::Stage::Name { .. } => vec![
+                Some(Hint::new("Ctrl+s", "save")),
+                Some(Hint::new("Escape", "back")),
+            ],
+        },
         Picking::Commands(c) => match &c.stage {
             commands::Stage::List => vec![
                 moving(keymap, "move"),

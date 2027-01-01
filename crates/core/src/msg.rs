@@ -527,6 +527,8 @@ pub enum Msg {
     PickerEvery,
     /// Open the list of the commands the project keeps.
     CommandsOpen,
+    LayoutsOpen,
+    LayoutName(String),
     /// Open `0` in a tab behind the one shown, the keys staying where they
     /// are.
     OpenBehind(Tab),

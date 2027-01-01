@@ -117,6 +117,7 @@ pub enum Action {
     WorkspaceAdd,
     LocalIssues,
     SavedCommands,
+    LayoutsOpen,
     ResourceAdd,
     MemoAdd,
     ResourceEdit,
@@ -628,6 +629,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::LocalIssues, "local_issues.open", "open local issues for this machine and working directory, to queue work for its default agent ([details](local-issues.md))")
         .bar("Local Issues…", Icon::Bug)
         .row("Local issues…", Start),
+    S::new(A::LayoutsOpen, "layouts.open", "open saved terminal layouts to save the current tab, rename or delete a layout, or start one in the selected worktree ([details](egui-window.md#saved-terminal-layouts))").says("Saved layouts…"),
     S::new(A::SavedCommands, "saved_commands.open", "open the commands the project keeps, to search them, run one in the selected worktree after confirming it, and add, edit or delete one ([details](saved-commands.md))")
         .bar("Saved Commands…", Icon::Terminal)
         .row("Saved commands…", Start),
@@ -1229,6 +1231,7 @@ mod tests {
             WorkspaceAdd,
             LocalIssues,
             SavedCommands,
+            LayoutsOpen,
             ResourceAdd,
             MemoAdd,
             ResourceEdit,

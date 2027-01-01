@@ -469,6 +469,7 @@ pub enum Effect {
     },
     /// Run, keep or delete a command a project keeps.
     SavedCommand(crate::picker::commands::Do),
+    Layout(crate::picker::layouts::Do),
     /// Bring back what the terminal host of `environment` took with it, by
     /// the daemon ids it ran as.
     BringBack {
