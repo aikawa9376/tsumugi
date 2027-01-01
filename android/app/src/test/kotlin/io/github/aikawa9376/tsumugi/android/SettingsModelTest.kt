@@ -92,6 +92,7 @@ class SettingsModelTest {
             neovimCustomCommand = false,
             neovimViaShell = false,
             neovimEnvCount = 0u,
+            neovimFollowTheme = false,
         ),
         usageGuard = MachineUsageGuard(
             enabled = true, sessionMinLeftPct = 20u, weekMinLeftPct = 10u,
