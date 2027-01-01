@@ -233,3 +233,28 @@ fn floating_shell_fits_the_window_up_to_its_panel_limits() {
     assert_eq!(floating::panel_size(vec2(1920., 1080.)), vec2(900., 520.));
     assert_eq!(floating::panel_size(vec2(800., 500.)), vec2(640., 310.));
 }
+
+#[test]
+fn physical_grid_matches_mouse_pixels_even_in_a_partial_margin() {
+    let size = dimensions([185, 123], [12, 24], 1.5);
+    let physical = physical_size(size, 1.5);
+    assert_eq!((physical.cell_width, physical.cell_height), (12., 24.));
+    let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(123., 82.));
+    let mouse = mouse::event(rect, size, 1.5, rect.max, egui::Modifiers::NONE,
+        None, felis_protocol::messages::MouseAction::Motion);
+    assert_eq!((mouse.px, mouse.py), (180, 120));
+}
+
+#[test]
+fn extending_into_history_keeps_a_wrapped_space_and_a_final_wide_glyph() {
+    let bottom = text_grid(2, 4, "abc d界".as_bytes());
+    let top = text_grid(2, 4, b"1234\r\nabc ");
+    let mut mark = selection::Mark::new((1, 2), 0, false);
+    mark.remember(bottom.screen(), 0, 1);
+    mark.extend((1, 0), 1);
+    assert_eq!(mark.text(top.screen(), 1), "abc d界");
+    let mut block = selection::Mark::new((1, 2), 0, true);
+    block.remember(bottom.screen(), 0, 1);
+    block.extend((1, 2), 1);
+    assert_eq!(block.text(top.screen(), 1), "c\n界");
+}
