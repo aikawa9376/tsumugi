@@ -109,7 +109,7 @@
 
 ## コマンドラインからターミナルを操作する
 
-ワークホストが実行するので、ウィンドウがなくても使えます。エージェントが開発サーバーやテストを、あなたから見えるターミナルで動かすときにも使います。
+起動や入出力はワークホストが実行するので、ウィンドウがなくても使えます。エージェントが開発サーバーやテストを、あなたから見えるターミナルで動かすときにも使います。
 
 ```sh
 tsumugi terminal start --program shell --dir ~/src/api --json
@@ -140,3 +140,22 @@ tsumugi terminal rename --terminal "$id" --clear
 `--match` を複数指定すると、すべての条件に合う端末が残ります。`name` とプログラムが付けた題名 `title` は部分一致です。`dir` は開始時のフォルダーとその配下が対象で、`cd` しても変わりません。`program` は `shell`、`neovim`、`command`、`state` は `running`、`exited` から選びます。
 
 `screen --terminal "$id" --scrollback --ansi` で流れた行も色つきで読めます。長すぎる出力は末尾が残り、JSON では `truncated` が true になります。`--scrollback` の代わりに `--last-output` を指定すると直前のコマンドの出力だけを読みます。シェルが OSC 133 の印を出していないと終了コード 1 になります。
+
+### コマンドでペインを並べる
+
+エディタの端末を開いて、別のシェルで次の例を実行すると、エディタの右にサーバー、その下にログが並びます。`editor` には `tsumugi terminal list` の先頭列にあるエディタの ID を入れてください。
+
+```sh
+editor=YOUR_EDITOR_ID
+server=$(tsumugi terminal start --split right --beside "$editor" --program command -- npm run dev)
+logs=$(tsumugi terminal start --split down --beside "$server" --program command -- tail -F app.log)
+tsumugi terminal layout --terminal "$editor" tall
+```
+
+`--beside` には端末 ID のほか、エージェントのセッション ID や短いコードも使えます。省略すると、エージェントからは自分のペイン、それ以外では選択中のペインが基準です。分割できなくても、起動した端末の ID は標準出力に残ります。警告は標準エラーに出て、`--json` では `"placed": false` になります。
+
+- `tsumugi terminal show --terminal "$logs"` でログを表示します。入力欄や別のペインにキーが届いている間、新しいタブは裏に開きます。キーも移すときは `--focus` を付けます。エージェントからは指定できません。
+- `tsumugi terminal zoom --terminal "$logs" on` で拡大し、`off` で戻します。入力先を隠す拡大はできません。
+- `layout` の `tall` は指定したペインを左に、`fat` は上に置きます。`grid` は格子状に並べ、`equal` は今の分割を均等にします。
+
+浮動ターミナルの `show` はパネルを開いて選びます。分割の基準にしたり、拡大・整列したりするには、先に `dock` で戻して `show` で開きます。
