@@ -79,6 +79,27 @@ fn on_issue(state: tsumugi_model::LocalIssueState) -> Scenario {
 }
 
 #[test]
+fn only_a_split_tab_s_menu_offers_what_is_about_its_panes() {
+    use crate::content::{Axis, Opening};
+    let about_panes = |run: Scenario| {
+        let run = run.send(menu_on(Target::Tab(session_tab("a"))));
+        let state = run.state();
+        menu_entries(state.overlays.menu.as_ref().unwrap(), &state.hosts)
+            .iter()
+            .filter(|entry| context_menu::needs_split(&entry.action))
+            .count()
+    };
+    let one = || window().send(crate::testing::show(session_tab("a")));
+    assert_eq!(about_panes(one()), 0);
+    let two = one().send(Msg::Show {
+        thing: Tab::browser(here(), "/a"),
+        place: None,
+        how: Some(Opening::Split(Axis::Row)),
+    });
+    assert_eq!(about_panes(two), 3);
+}
+
+#[test]
 fn an_issue_s_row_offers_what_its_state_allows() {
     use tsumugi_model::LocalIssueState as S;
     let offered = |state| {

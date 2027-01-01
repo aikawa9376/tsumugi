@@ -9,13 +9,10 @@ use crate::tokens::radius;
 use egui::{Event, ImeEvent};
 use felis_grid::ScreenBuffer;
 use std::path::Path;
-use tsumugi_core::effect::HintAction;
+use tsumugi_core::{effect::HintAction, overlay::pane_hints::labels};
 
 #[cfg(test)]
 mod tests;
-
-/// The home row first: the nearest keys go to what is nearest the prompt.
-const KEYS: &[u8; 26] = b"asdfghjklqwertyuiopzxcvbnm";
 
 #[derive(Debug)]
 struct Item {
@@ -37,28 +34,6 @@ enum Step {
     Wait,
     End,
     Choose(usize),
-}
-
-/// `n` labels of one or two keys, none the beginning of another, the short
-/// ones first. No more than two keys can name.
-fn labels(n: usize) -> Vec<String> {
-    let keys = KEYS.len();
-    let n = n.min(keys * keys);
-    // The keys that begin a label of two come off the far end.
-    let pairs = n.saturating_sub(keys).div_ceil(keys - 1);
-    let (single, first) = KEYS.split_at(keys - pairs);
-    let of = |bytes: &[u8]| bytes.iter().map(|b| char::from(*b)).collect::<String>();
-    single
-        .iter()
-        .map(|a| of(&[*a]))
-        .chain(
-            first
-                .iter()
-                .flat_map(|a| KEYS.iter().map(move |b| [*a, *b]))
-                .map(|pair| of(&pair)),
-        )
-        .take(n)
-        .collect()
 }
 
 fn offered(target: &Target, text: &str, action: HintAction) -> bool {

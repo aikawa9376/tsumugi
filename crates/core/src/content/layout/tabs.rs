@@ -5,6 +5,13 @@ use super::tab::ContentTab;
 use crate::content::Dir;
 use crate::cursor;
 
+#[derive(Clone, Copy)]
+pub(crate) enum Preset {
+    Tall,
+    Fat,
+    Grid,
+}
+
 /// Where something opened from the tree goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
@@ -334,6 +341,14 @@ impl<T: Clone + PartialEq> Content<T> {
         {
             tab.zoomed = !tab.zoomed;
         }
+    }
+
+    pub(crate) fn arrange(&mut self, preset: Preset) {
+        let Some(tab) = self.edit_splits() else {
+            return;
+        };
+        let root = std::mem::replace(&mut tab.root, Node::Split(Axis::Row, Vec::new()));
+        tab.root = root.arranged(tab.focus, preset);
     }
 
     fn edit_splits(&mut self) -> Option<&mut ContentTab<T>> {

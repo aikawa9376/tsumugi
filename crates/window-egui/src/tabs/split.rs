@@ -27,7 +27,7 @@ fn bar_parts(bar: Rect) -> (Rect, Rect, Rect) {
     )
 }
 
-fn bounds(area: Rect, r: content::Rect) -> Rect {
+pub(super) fn bounds(area: Rect, r: content::Rect) -> Rect {
     Rect::from_min_size(
         area.min + vec2(area.width() * r.left as f32, area.height() * r.top as f32),
         vec2(
@@ -59,7 +59,7 @@ pub(super) fn show(
     let panes = tab.rects();
     let split = tab.zoomed() || panes.len() > 1;
     let targets = draw.state.terminals.broadcast_targets(view);
-    for (id, r) in panes {
+    for &(id, r) in &panes {
         let Some(thing) = windows.shows(id) else {
             continue;
         };
@@ -248,6 +248,9 @@ pub(super) fn show(
         } else if split && id == tab.focused().id {
             crate::shell::focus_line(ui, rect, draw.theme);
         }
+    }
+    if let Some(hints) = &view.overlays.pane_hints {
+        super::pane_hints::paint(ui, area, &panes, hints, draw.theme);
     }
     for (index, border) in tab.borders().into_iter().enumerate() {
         let r = bounds(area, border.within);

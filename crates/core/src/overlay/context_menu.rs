@@ -82,6 +82,17 @@ fn offer(action: Action) -> (Action, &'static str) {
     (action, label)
 }
 
+/// Whether `action` is about the panes of a split tab and idle in any other.
+pub(super) fn needs_split(action: &Action) -> bool {
+    matches!(
+        action,
+        Action::WindowLayoutTall
+            | Action::WindowLayoutFat
+            | Action::WindowLayoutGrid
+            | Action::ConsoleBroadcastToggle
+    )
+}
+
 /// The actions offered on `target`, each with what the menu calls it.
 /// `session` is the session the row or tab is for, when it is for one;
 /// `reach` says where the machine of a workspace or a worktree is.
@@ -328,6 +339,14 @@ pub fn entries(
         Target::Start(_) => here.into_iter().collect(),
         Target::Tab(tab) => {
             let mut items = vec![offer(Action::ShellVsplit), offer(Action::ShellSplit)];
+            items.extend(
+                [
+                    Action::WindowLayoutTall,
+                    Action::WindowLayoutFat,
+                    Action::WindowLayoutGrid,
+                ]
+                .map(offer),
+            );
             match tab {
                 Tab::Session(..) => {
                     items.extend([close_tab].into_iter().chain(rename).chain(ending))

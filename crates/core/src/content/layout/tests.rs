@@ -1245,3 +1245,49 @@ fn a_late_shell_gets_its_own_tab_if_the_source_window_closed() {
     assert_eq!(drawn(&c), "shell");
     assert_eq!(c.tabs().len(), 2);
 }
+
+#[test]
+fn presets_keep_windows_and_focus_and_make_equal_normalized_splits() {
+    fn check(node: &Node<&str>, parent: Option<Axis>) {
+        if let Node::Split(axis, parts) = node {
+            assert_ne!(Some(*axis), parent);
+            assert!(parts.len() >= 2);
+            for (size, child) in parts {
+                assert!((size - 1.0 / parts.len() as f64).abs() < 1e-9);
+                check(child, Some(*axis));
+            }
+        }
+    }
+    for preset in [Preset::Tall, Preset::Fat, Preset::Grid] {
+        for n in 1..=6 {
+            let mut c = one("a");
+            for name in ["b", "c", "d", "e", "f"].into_iter().take(n - 1) {
+                c.split(Axis::Row, name);
+            }
+            let tab = c.current().unwrap();
+            let mut expected: Vec<_> = tab.windows().into_iter().cloned().collect();
+            let focus = tab.focused().id;
+            expected.sort_by_key(|w| w.id != focus);
+            c.toggle_zoom();
+            c.arrange(preset);
+            let tab = c.current().unwrap();
+            assert!(!tab.zoomed());
+            assert_eq!(tab.focused().id, focus);
+            assert_eq!(tab.windows(), expected.iter().collect::<Vec<_>>());
+            check(tab.root(), None);
+            if n == 5 {
+                assert_eq!(
+                    drawn(&c),
+                    match preset {
+                        Preset::Tall => "(e | (a / b / c / d))",
+                        Preset::Fat => "(e / (a | b | c | d))",
+                        Preset::Grid => "((e | a | b) / (c | d))",
+                    }
+                );
+            }
+            let before = c.clone();
+            c.arrange(preset);
+            assert_eq!(c, before);
+        }
+    }
+}

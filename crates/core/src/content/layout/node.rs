@@ -160,6 +160,56 @@ impl<T> Node<T> {
         }
     }
 
+    pub(super) fn arranged(self, focus: WindowId, preset: super::Preset) -> Self {
+        use super::Preset;
+        fn collect<T>(node: Node<T>, out: &mut Vec<Window<T>>) {
+            match node {
+                Node::Window(w) => out.push(w),
+                Node::Split(_, parts) => {
+                    for (_, child) in parts {
+                        collect(child, out);
+                    }
+                }
+            }
+        }
+        fn split<T>(axis: Axis, children: impl IntoIterator<Item = Node<T>>) -> Node<T> {
+            Node::Split(axis, children.into_iter().map(|n| (1., n)).collect())
+        }
+        if matches!(self, Node::Window(_)) {
+            return self;
+        }
+        let mut windows = Vec::new();
+        collect(self, &mut windows);
+        let at = windows
+            .iter()
+            .position(|w| w.id == focus)
+            .expect("focus belongs to the tab");
+        windows[..=at].rotate_right(1);
+        let mut nodes = windows.into_iter().map(Node::Window);
+        match preset {
+            Preset::Tall | Preset::Fat => {
+                let (outer, inner) = if matches!(preset, Preset::Tall) {
+                    (Axis::Row, Axis::Column)
+                } else {
+                    (Axis::Column, Axis::Row)
+                };
+                split(
+                    outer,
+                    [nodes.next().expect("main pane"), split(inner, nodes)],
+                )
+            }
+            Preset::Grid => {
+                let cols = (nodes.len() - 1).isqrt() + 1;
+                let mut rows = Vec::new();
+                while nodes.len() > 0 {
+                    rows.push(split(Axis::Row, nodes.by_ref().take(cols)));
+                }
+                split(Axis::Column, rows)
+            }
+        }
+        .normalized()
+    }
+
     /// The layout with no split of one part and no split inside another
     /// along the same axis, its shares adding up to the whole.
     pub(super) fn normalized(self) -> Node<T> {

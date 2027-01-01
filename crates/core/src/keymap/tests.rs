@@ -875,6 +875,7 @@ fn window_and_tab_commands_begin_with_ctrl_q_in_every_area() {
             ("t", Action::WindowTop),
             ("b", Action::WindowBottom),
             ("p", Action::WindowBack),
+            ("w", Action::WindowJump),
         ] {
             assert_eq!(
                 step(&map, &areas, &["Ctrl+q"], key),
@@ -883,11 +884,7 @@ fn window_and_tab_commands_begin_with_ctrl_q_in_every_area() {
                 ctx.name()
             );
         }
-        // Keys left for the user's own: `w`, as `q` goes to the next
-        // window with Ctrl held or not, and those Vim's Ctrl-w leaves
-        // alone but `[`, which reads the console as tmux's copy mode
-        // does.
-        for key in ["w", "W", "Tab", "Shift+Tab", "]", "N", "P"] {
+        for key in ["W", "Tab", "Shift+Tab", "]", "N", "P"] {
             assert_eq!(
                 step(&map, &areas, &["Ctrl+q"], key),
                 Step::Nothing,
@@ -903,6 +900,13 @@ fn ctrl_q_splits_closes_moves_and_resizes_the_content_s_windows_in_every_area() 
     let map = Keymap::defaults();
     for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
+        for (key, action) in [
+            ("v", Action::WindowLayoutTall),
+            ("s", Action::WindowLayoutFat),
+            ("g", Action::WindowLayoutGrid),
+        ] {
+            assert_eq!(step(&map, &areas, &["Ctrl+q", "g"], key), Step::Run(action));
+        }
         for (key, action) in [
             ("v", Action::WindowVsplit),
             ("s", Action::WindowSplit),

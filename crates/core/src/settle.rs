@@ -21,6 +21,7 @@ const RULES: &[Rule] = &[
     content_place,
     content_last_shown,
     content_drafts,
+    overlay::pane_hints::settle,
     content_kept,
     content_panels,
     content_focus,

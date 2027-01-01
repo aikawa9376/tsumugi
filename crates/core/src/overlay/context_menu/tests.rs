@@ -128,6 +128,9 @@ fn a_menu_draws_going_starting_and_ending_apart() {
             vec![
                 Action::ShellVsplit,
                 Action::ShellSplit,
+                Action::WindowLayoutTall,
+                Action::WindowLayoutFat,
+                Action::WindowLayoutGrid,
                 Action::ConsoleBroadcastToggle
             ],
             vec![Action::TabClose, Action::TerminalStop]
@@ -136,7 +139,13 @@ fn a_menu_draws_going_starting_and_ending_apart() {
     let draft = Tab::draft(here(), "/a");
     assert_eq!(
         actions(Target::Tab(draft), None),
-        [Action::ShellVsplit, Action::ShellSplit]
+        [
+            Action::ShellVsplit,
+            Action::ShellSplit,
+            Action::WindowLayoutTall,
+            Action::WindowLayoutFat,
+            Action::WindowLayoutGrid
+        ]
     );
 }
 
@@ -464,6 +473,9 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
         [
             Action::ShellVsplit,
             Action::ShellSplit,
+            Action::WindowLayoutTall,
+            Action::WindowLayoutFat,
+            Action::WindowLayoutGrid,
             Action::TabClose,
             Action::SessionRename,
             Action::SessionStop
@@ -474,6 +486,9 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
         [
             Action::ShellVsplit,
             Action::ShellSplit,
+            Action::WindowLayoutTall,
+            Action::WindowLayoutFat,
+            Action::WindowLayoutGrid,
             Action::ConsoleBroadcastToggle,
             Action::TabClose,
             Action::TerminalStop
@@ -619,7 +634,14 @@ fn the_lines_of_a_diff_open_the_file_in_neovim_and_its_tab_offers_shell_splits()
     );
     assert_eq!(
         actions(Target::Tab(diff_tab()), None),
-        [Action::ShellVsplit, Action::ShellSplit, Action::TabClose]
+        [
+            Action::ShellVsplit,
+            Action::ShellSplit,
+            Action::WindowLayoutTall,
+            Action::WindowLayoutFat,
+            Action::WindowLayoutGrid,
+            Action::TabClose
+        ]
     );
 }
 

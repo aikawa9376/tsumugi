@@ -204,6 +204,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         }
         Msg::WindowFocused(on) => {
             if !on {
+                overlay::pane_hints::cancel(state);
                 state.console.escaped_from = None;
             }
             chrome::window_focused(&mut state.chrome, on)
@@ -749,16 +750,21 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             y,
             target,
             reach,
-        } => overlay::open_menu(
-            state,
-            Menu {
+        } => {
+            let split = matches!(&target, overlay::context_menu::Target::Tab(tab) if state.content.windows.tabs().iter().any(|t| {
+                let panes = t.windows();
+                panes.len() > 1 && panes.iter().any(|w| w.shows == *tab)
+            }));
+            let menu = Menu {
                 x,
                 y,
                 target,
                 reach,
+                split,
                 cursor: None,
-            },
-        ),
+            };
+            overlay::open_menu(state, menu)
+        }
         Msg::MenuClose => overlay::close_menu(state),
         Msg::MenuRun { target, action } => overlay::run_menu(state, target, action),
         Msg::Attach { into, paths } => crate::attach::add(state, into, paths),
