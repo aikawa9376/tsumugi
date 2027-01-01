@@ -75,8 +75,11 @@ const fn frame(selection_end: u16) -> CellFrame<'static> {
         atlas_generation: 0,
         preedit: None,
         search: None,
+        search_colors: None,
         confirm: None,
         link_preview: None,
+        scrollbar: true,
+        minimum_contrast: 1.0,
     }
 }
 

@@ -3,7 +3,10 @@ use super::widgets::Cx;
 use eframe::egui::Ui;
 #[cfg(any(target_os = "linux", test))]
 use tsumugi_core::settings::BrowserEngine;
-use tsumugi_core::{settings::Settings, zoom::LEVELS};
+use tsumugi_core::{
+    settings::{Settings, TabSwitchOrder},
+    zoom::LEVELS,
+};
 
 #[cfg(any(target_os = "linux", test))]
 fn failure(engine: BrowserEngine, reason: Option<&str>) -> String {
@@ -79,6 +82,18 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         "Each session in the tree shows its agent's icon beside its name; off, the details panel tells it.",
         now.agent_in_tree,
         |s, on| s.agent_in_tree = on,
+    );
+    let orders = [
+        (TabSwitchOrder::Mru, "Recently used"),
+        (TabSwitchOrder::Sequential, "As in the tab bar"),
+    ];
+    cx.choice(
+        ui,
+        "Tab switcher order",
+        "How the switcher Ctrl+Tab opens lists the tabs.",
+        now.tab_switch_order,
+        orders.map(|(order, name)| (order, name.to_string())),
+        |s, order| s.tab_switch_order = order,
     );
     #[cfg(target_os = "linux")]
     {

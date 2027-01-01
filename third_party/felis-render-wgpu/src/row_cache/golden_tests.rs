@@ -90,6 +90,8 @@ fn paint(s: &Scenario) -> InstanceBuffers {
         search_colors: None,
         confirm: s.confirm.as_ref(),
         link_preview: s.link_preview.as_ref(),
+        scrollbar: true,
+        minimum_contrast: 1.0,
     };
     let mut cache = RowCache::new(1 << 28);
     let theme = ResolvedTheme::new(&Theme::default());

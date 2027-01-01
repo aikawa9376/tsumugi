@@ -44,6 +44,7 @@ use wgpu::{
 
 mod buffer_ring;
 mod capture;
+mod contrast;
 #[doc(hidden)]
 pub mod glyph_cache;
 #[doc(hidden)]
@@ -174,6 +175,8 @@ pub struct RendererConfig {
     /// (primary, styles, fallbacks); empty uses the system's. Fixed at
     /// construction: [`Renderer::reload_font`] keeps the renderer's own.
     pub font_files: Vec<PathBuf>,
+    /// Leaves out the scrollbar lane, for a caller that draws its own.
+    pub hide_scrollbar: bool,
 }
 
 impl RendererConfig {
@@ -287,6 +290,8 @@ pub struct Renderer {
     search_colors: Option<[[f32; 4]; 2]>,
     confirm: Option<ConfirmOverlay>,
     link_preview: Option<LinkPreviewOverlay>,
+    hide_scrollbar: bool,
+    minimum_contrast: f32,
     /// Bottom rows the last `build_cell_instances` handed to the client's
     /// own chrome; read by the image builders, which run after it.
     chrome_rows: u16,
@@ -854,6 +859,8 @@ impl Renderer {
             search_colors: None,
             confirm: None,
             link_preview: None,
+            hide_scrollbar: cfg.hide_scrollbar,
+            minimum_contrast: 1.0,
             chrome_rows: 0,
             content_origin_px: [0.0, 0.0],
             bg_pipeline,
@@ -1020,6 +1027,15 @@ impl Renderer {
         }
         self.reverse_video = on;
         self.clear_color = clear_color_for_theme(&self.resolved_theme, on);
+    }
+
+    /// The least WCAG ratio kept between text and its background, from the
+    /// next frame on; 1 or less leaves the colours alone.
+    pub fn set_minimum_contrast(&mut self, ratio: f32) {
+        if self.minimum_contrast != ratio {
+            self.minimum_contrast = ratio;
+            self.cells.invalidate();
+        }
     }
 
     fn refresh_theme(&mut self) {
@@ -1387,6 +1403,8 @@ impl Renderer {
             search_colors: self.search_colors,
             confirm: self.confirm.as_ref(),
             link_preview: self.link_preview.as_ref(),
+            scrollbar: !self.hide_scrollbar,
+            minimum_contrast: self.minimum_contrast,
         };
         let (_, reserved_bottom_rows) = self.cells.paint_frame(
             screen,

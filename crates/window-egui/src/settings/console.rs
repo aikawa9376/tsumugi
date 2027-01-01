@@ -108,6 +108,31 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         now.console.cursor_blink,
         |s, on| s.console.cursor_blink = on,
     );
+    let set = now.console.minimum_contrast;
+    let mut contrasts = vec![
+        (1., "Off".to_string()),
+        (3., "Low (3:1)".to_string()),
+        (4.5, "Medium (4.5:1)".to_string()),
+        (7., "High (7:1)".to_string()),
+    ];
+    if !contrasts.iter().any(|(ratio, _)| *ratio == set) {
+        contrasts.push((set, format!("{set}:1")));
+    }
+    cx.choice(
+        ui,
+        "Minimum contrast",
+        "Text too close to its background is lightened or darkened until it can be read, in every colour a program uses.",
+        set,
+        contrasts,
+        |s, ratio| s.console.minimum_contrast = ratio,
+    );
+    cx.toggle(
+        ui,
+        "Dim unfocused panes",
+        "Where a tab shows two or more panes, the consoles without the keys fade a little.",
+        now.console.dim_unfocused,
+        |s, on| s.console.dim_unfocused = on,
+    );
     cx.choice(
         ui,
         "Weight",

@@ -1,4 +1,5 @@
 mod demo;
+mod dim;
 mod floating;
 pub use demo::Demo;
 pub(crate) use floating::{panel, start_floating, started};
@@ -13,6 +14,7 @@ mod mouse;
 #[cfg(unix)]
 mod nvim;
 mod reader;
+mod scrollbar;
 mod search;
 mod selection;
 mod shell;
@@ -109,6 +111,7 @@ struct Entry {
     mouse: mouse::Pointer,
     selection: Option<selection::Mark>,
     scroll: f32,
+    bar: scrollbar::Bar,
     preedit: String,
     preedit_cursor: Option<(usize, usize)>,
 }
@@ -358,24 +361,29 @@ impl pane_router::Pane for Viewer {
             return false;
         }
         let area = crate::conversation::prompt(ui, id, tab, draw);
-        if let Some(bg) = self
+        let background = self
             .hub
             .0
             .borrow()
             .context
             .as_ref()
             .map(|s| s.palette.background)
-        {
-            ui.painter().rect_filled(
-                background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point()),
-                0.,
-                egui::Color32::from_rgb(bg.r, bg.g, bg.b),
-            );
+            .map(|bg| egui::Color32::from_rgb(bg.r, bg.g, bg.b));
+        let bounds = background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point());
+        if let Some(background) = background {
+            ui.painter().rect_filled(bounds, 0., background);
         }
-        self.hub
+        let shown = self
+            .hub
             .0
             .borrow_mut()
-            .show(ui, area, Some(id), tab, n, draw)
+            .show(ui, area, Some(id), tab, n, draw);
+        if let Some(background) = background
+            && dim::steps_back(&draw.state.view, id)
+        {
+            dim::scrim(ui, bounds, background);
+        }
+        shown
     }
 }
 
@@ -494,6 +502,7 @@ impl Store {
                 }
             }
         }
+        e.display.keep_contrast(settings);
         e.seen = true;
         e.visible.store(true, Ordering::Relaxed);
         if let Some(p) = &e.pane
@@ -577,10 +586,10 @@ impl Store {
         }
         let hinting = focused && self.hints.as_ref().is_some_and(|mode| &mode.tab == tab);
         #[cfg(unix)]
-        let live = e.reader.is_none() && e.editor.is_none();
+        let unread = e.reader.is_none() && e.editor.is_none();
         #[cfg(not(unix))]
-        let live = e.reader.is_none();
-        if !live && self.search.take_if(|bar| &bar.tab == tab).is_some() {
+        let unread = e.reader.is_none();
+        if !unread && self.search.take_if(|bar| &bar.tab == tab).is_some() {
             p.end_search();
         }
         let mut bar = self.search.as_mut().filter(|bar| &bar.tab == tab);
@@ -597,6 +606,7 @@ impl Store {
         let reader = editor.is_none() && e.reader.as_ref().is_some_and(|r| !r.snapshot);
         let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
         let overlay = reader && screen.is_some();
+        let live = screen.is_none() && e.reader.is_none();
         let caret = screen
             .as_ref()
             .map_or_else(|| p.summary().caret, |screen| screen.caret);
@@ -642,6 +652,11 @@ impl Store {
             } else {
                 e.hover.paint(ui, rect, draw.theme, &frame.screen);
             }
+        }
+        if live {
+            e.scrollbar(ui, rect, &p, draw.theme, size);
+        } else {
+            e.bar = Default::default();
         }
         if let Some(bar) = bar {
             let cell = size.cell_height as f32;
@@ -749,6 +764,7 @@ impl Entry {
             mouse: Default::default(),
             selection: None,
             scroll: 0.,
+            bar: Default::default(),
             preedit: String::new(),
             preedit_cursor: None,
         })
