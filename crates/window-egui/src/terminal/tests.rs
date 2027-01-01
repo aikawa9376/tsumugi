@@ -7,36 +7,73 @@ fn a_split_never_requests_an_empty_or_unbounded_grid() {
     assert_eq!((s.cell_width, s.cell_height), (8., 16.));
 }
 
+fn text_grid(rows: u16, cols: u16, text: &[u8]) -> felis_grid::Grid {
+    let mut grid = felis_grid::Grid::new(rows, cols);
+    felis_vt::Parser::new().advance(&mut grid, text);
+    grid
+}
+
 #[test]
 fn dragging_backwards_keeps_both_endpoints() {
-    let mut screen = tsumugi_term::Screen {
-        rows: 2,
-        cols: 4,
-        lines: vec![],
-        cursor: None,
-        caret: None,
-        background: Palette::default().background,
-    };
-    for text in ["abcd", "efgh"] {
-        screen.lines.push(tsumugi_term::Line {
-            runs: vec![tsumugi_term::Run {
-                text: text.into(),
-                width: 4,
-                wide: false,
-                apart: false,
-                style: tsumugi_term::Style {
-                    fg: Palette::default().foreground,
-                    bg: None,
-                    bold: false,
-                    italic: false,
-                    underline_style: None,
-                    underline_color: None,
-                    strike: false,
-                },
-            }],
-        });
-    }
-    assert_eq!(selected(&screen, range((1, 1), (0, 2))), "cd\nef");
+    let grid = text_grid(2, 4, b"abcd\r\nefgh");
+    let mut mark = selection::Mark::new((1, 1), 0, false);
+    mark.extend((0, 2), 0);
+    assert_eq!(mark.text(grid.screen(), 0), "cd\nef");
+}
+
+#[test]
+fn double_click_stops_at_punctuation_and_triple_click_joins_soft_wraps() {
+    let grid = text_grid(3, 6, b"one.twenty\r\nnext");
+    let word = selection::Mark::click(grid.screen(), 0, (0, 1), false).unwrap();
+    assert_eq!(word.text(grid.screen(), 0), "one");
+    let line = selection::Mark::click(grid.screen(), 0, (1, 1), true).unwrap();
+    assert_eq!(line.text(grid.screen(), 0), "one.twenty");
+}
+
+#[test]
+fn a_block_keeps_its_columns_when_extended_into_history() {
+    let bottom = text_grid(2, 4, b"abcd\r\nefgh");
+    let top = text_grid(2, 4, b"0123\r\nabcd");
+    let mut mark = selection::Mark::new((1, 2), 0, true);
+    mark.remember(bottom.screen(), 0, 1);
+    mark.extend((0, 1), 1);
+    let range = mark.visible(top.screen(), 1).unwrap();
+    assert!(range.rectangle);
+    assert_eq!((range.start, range.end), ((0, 1), (1, 2)));
+    assert_eq!(mark.text(top.screen(), 1), "12\nbc\nfg");
+}
+
+#[test]
+fn mouse_uses_one_based_cells_and_physical_pixels_inside_the_inset() {
+    use felis_protocol::messages::{InputMods, MouseAction, MouseButton};
+    let rect = Rect::from_min_size(egui::pos2(12., 12.), vec2(120., 80.));
+    let size = dimensions([180, 120], [12, 24], 1.5);
+    let event = mouse::event(
+        rect,
+        size,
+        1.5,
+        rect.min + vec2(8., 17.),
+        egui::Modifiers::ALT | egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+        Some(MouseButton::Right),
+        MouseAction::Drag,
+    );
+    assert_eq!((event.x, event.y, event.px, event.py), (2, 2, 13, 26));
+    assert_eq!(
+        event.mods,
+        InputMods::SHIFT | InputMods::CTRL | InputMods::ALT
+    );
+    assert_eq!(event.button, Some(MouseButton::Right));
+    assert_eq!(event.action, MouseAction::Drag);
+}
+
+#[test]
+fn motion_follows_the_programs_requested_tracking_level() {
+    use felis_protocol::messages::MouseProtocol::*;
+    assert!(!mouse::tracks(ButtonEvents, true));
+    assert!(!mouse::tracks(ButtonAndDrag, false));
+    assert!(mouse::tracks(ButtonAndDrag, true));
+    assert!(mouse::tracks(AnyMotion, false));
+    assert!(mouse::tracks(AnyMotion, true));
 }
 
 #[test]

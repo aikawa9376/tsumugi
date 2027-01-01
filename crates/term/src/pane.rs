@@ -1219,6 +1219,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn focus_changes_only_once_per_transition() {
+        let (pane, mut queue) = queued_pane();
+        for focused in [false, true, true, false, false] {
+            pane.focus(focused);
+        }
+        assert_eq!(queue.len(), 2);
+        for _ in 0..2 {
+            let WriteRequest::Frames { frames, .. } = queue.try_recv().unwrap().request else {
+                panic!("expected focus input");
+            };
+            assert_eq!(frames.len(), 1);
+        }
+        assert_eq!(pane.last_input_ms.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
     async fn a_click_with_one_queue_slot_left_sends_both_press_and_release() {
         let (mut pane, mut queue) = queued_pane();
         pane.slots = Some(Arc::new(tokio::sync::Semaphore::new(1)));
