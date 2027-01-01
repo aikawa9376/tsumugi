@@ -64,6 +64,17 @@ fn the_toggle_key_opens_the_floating_terminal_with_the_keys_and_starts_its_first
 }
 
 #[test]
+fn a_search_stays_in_the_floating_terminal() {
+    let run = window(&[7]).send(toggle()).send(Msg::Perform {
+        action: Action::ConsoleSearch,
+        key: None,
+        probe: Box::default(),
+    });
+    assert!(run.state().floating.focused);
+    assert_eq!(run.last_effects(), [Effect::ConsoleSearch]);
+}
+
+#[test]
 fn opening_with_a_shell_already_floating_shows_it_and_starts_no_other() {
     let run = window(&[5]).send(toggle());
     assert_eq!(starts(&run), 0);

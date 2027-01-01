@@ -541,6 +541,8 @@ pub enum Effect {
     /// started it.
     ReadConsole(Vec<Key>),
     ConsoleHints(HintAction),
+    /// Search the live console that has the keys, the floating one too.
+    ConsoleSearch,
     /// The console shown live again: a program that scrolls itself is
     /// returned to its latest output.
     ConsoleLive,

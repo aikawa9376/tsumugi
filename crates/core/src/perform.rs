@@ -329,6 +329,18 @@ pub(crate) fn perform(
             }));
             effects
         }
+        Action::ConsoleSearch if state.floating.focused => vec![Effect::ConsoleSearch],
+        Action::ConsoleSearch => {
+            if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))
+                || state.content.reading_conversation()
+            {
+                return Vec::new();
+            }
+            let mut effects = leave_reader(state);
+            effects.extend(step(state, Msg::Focus(Area::Console)));
+            effects.push(Effect::ConsoleSearch);
+            effects
+        }
         Action::ConsoleRead if pane => {
             let mut effects = match area {
                 Area::Prompt => step(state, Msg::Focus(Area::Console)),

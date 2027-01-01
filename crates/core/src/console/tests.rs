@@ -1291,6 +1291,40 @@ fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys() {
 }
 
 #[test]
+fn the_search_keys_hold_in_a_shell_a_session_and_its_prompt() {
+    let shell = || window().send(show(Tab::Terminal(here(), 1)));
+    let prompt = || window().send(Msg::Focus(Area::Prompt));
+    let chord = Key {
+        shift: true,
+        ..Key::new("F").ctrl()
+    };
+    for run in [window(), shell(), prompt()] {
+        let run = run.send(press(chord.clone(), with_pane()));
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(Action::ConsoleSearch, chord.clone())]
+        );
+    }
+    let run = shell().send_all([ctrl_q(), key("/")]);
+    assert_eq!(
+        run.last_effects(),
+        [Effect::PerformKey(Action::ConsoleSearch, Key::new("/"))]
+    );
+}
+
+#[test]
+fn a_search_leaves_the_reader_and_gives_the_console_the_keys() {
+    let run = window().send(Msg::ReadingStarted).send(Msg::Perform {
+        action: Action::ConsoleSearch,
+        key: None,
+        probe: Box::default(),
+    });
+    assert!(!run.state().console.reading);
+    assert_eq!(run.state().content.focus, Area::Console);
+    assert_eq!(run.last_effects().last(), Some(&Effect::ConsoleSearch));
+}
+
+#[test]
 fn osc133_shell_keys_never_reach_the_program() {
     let shell = || window().send(show(Tab::Terminal(here(), 1)));
     for (name, action) in [
