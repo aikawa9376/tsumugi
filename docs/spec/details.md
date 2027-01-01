@@ -475,6 +475,7 @@ tab or the foot; one placed is dragged to move it, onto the right of another
 to put it beside that one, or taken out. Clicking one sets how it shows.
 Tsumugi's arrangement can be put back.
 
+Each tab and foot shows only the meters and gauges placed there.
 Meters placed next to each other are drawn together, as are the agent's
 gauges; components beside each other share their line among those that show
 anything.

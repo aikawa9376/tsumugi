@@ -204,6 +204,21 @@ impl Stage {
         let follow = self.cursor != Some(next);
         self.cursor = Some(next);
         let parts = d::parts(details, work);
+        let gauges = if parts.iter().any(|p| p.placed.component.gauge().is_some()) {
+            d::usage(details, work, now)
+        } else {
+            Vec::new()
+        };
+        let meters = d::meters(details)
+            .zip(work.and_then(|w| w.details.system.as_ref()))
+            .map(|(m, system)| d::system_gauges(system, &m))
+            .unwrap_or_default();
+        let (body, foot) = visible_runs(parts, &gauges, &meters);
+        let readings = Readings {
+            gauges: &gauges,
+            meters: &meters,
+            left: state.view.config.settings.usage_left,
+        };
         let github = |ui: &mut Ui,
                       draw: &mut Draw<'_>,
                       placed: &d::Placed,
@@ -231,7 +246,7 @@ impl Stage {
                 );
             }
         };
-        if parts.iter().any(|p| p.foot) {
+        if !foot.is_empty() {
             let max_height = ui.available_height() * 0.35;
             let foot_panel = egui::Panel::bottom("details-foot")
                 .resizable(false)
@@ -243,43 +258,7 @@ impl Stage {
                     bottom: 12,
                 }))
                 .show(ui, |ui| {
-                    // The heading over the meters; one further down stands
-                    // over what follows it.
-                    let mut foot = parts.iter().filter(|p| p.foot).peekable();
-                    if let Some(p) = foot.next_if(|p| p.placed.component == Component::Section) {
-                        section(ui, draw, &p.placed);
-                    }
-                    if let (Some(m), Some(system)) = (
-                        d::meters(details),
-                        work.and_then(|w| w.details.system.as_ref()),
-                    ) {
-                        let gauges = d::system_gauges(system, &m);
-                        ui.add_space(4.);
-                        for pair in gauges.chunks(2) {
-                            ui.spacing_mut().item_spacing = egui::vec2(16., 6.);
-                            ui.columns(2, |ui| {
-                                for (ui, g) in ui.iter_mut().zip(pair) {
-                                    let has = |word| g.class.split(' ').any(|c| c == word);
-                                    let (tone, high) = match () {
-                                        _ if has("warning") => ("--wait", true),
-                                        _ if has("critical") => ("--fail", true),
-                                        _ if has("gpu") => ("--usage-gpu", false),
-                                        _ if has("memory") => ("--usage-memory", false),
-                                        _ if has("storage") => ("--usage-storage", false),
-                                        _ => ("--usage-cpu", false),
-                                    };
-                                    let ink = (draw.theme.var(tone), high);
-                                    let said = (g.label, g.value.as_str(), g.note.as_str());
-                                    rows::gauge(ui, draw, Some(g.icon), said, g.used, ink);
-                                }
-                            });
-                        }
-                    }
-                    let usage_left = state.view.config.settings.usage_left;
-                    for g in d::usage(details, work, now) {
-                        limit(ui, draw, &g, usage_left);
-                    }
-                    for part in foot {
+                    readings.show(ui, draw, &foot, |ui, draw, part| {
                         if part.placed.component == Component::Section {
                             section(ui, draw, &part.placed);
                         } else if github_part(part.placed.component) {
@@ -297,7 +276,7 @@ impl Stage {
                         } else {
                             rows::part(ui, draw, part, selected, follow, now)
                         }
-                    }
+                    });
                 });
             let rect = foot_panel.response.rect;
             ui.painter().hline(
@@ -411,9 +390,8 @@ impl Stage {
                                 .is_none()
                         })
                     });
-                    for p in parts.iter().filter(|p| !p.foot) {
+                    readings.show(ui, draw, &body, |ui, draw, p| {
                         let mut skip_rows = false;
-                        let top = ui.cursor().top();
                         match p.placed.component {
                             Component::Bot => panels::bot_head(ui, draw, details, work, now, &mut self.previous),
                             Component::Project => panels::project_head(ui, draw, details, work),
@@ -427,7 +405,7 @@ impl Stage {
                             | Component::EnvironmentPair
                             | Component::EnvironmentSettings => {
                                 // Drawn together, where the first of them stands.
-                                let of = |c| parts.iter().find(|p| p.placed.component == c);
+                                let of = |c| body.iter().flatten().flatten().find(|p| p.placed.component == c);
                                 let all = machine::BUTTONS.map(of);
                                 let first = all.iter().flatten().map(|p| p.at).min();
                                 let own = machine::BUTTONS.iter().position(|c| *c == p.placed.component);
@@ -577,11 +555,7 @@ impl Stage {
                         if !skip_rows {
                             rows::part(ui, draw, p, selected, follow, now);
                         }
-                        // A part with nothing to say takes no room.
-                        if ui.cursor().top() > top {
-                            ui.add_space(10.);
-                        }
-                    }
+                    });
                 }
                 if matches!(scroll, Some(Scroll::Bottom)) {
                     ui.scroll_to_cursor(Some(egui::Align::Max))
@@ -685,6 +659,114 @@ fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
 }
 
 /// How much of a limit or of the context is used.
+type Runs = Vec<Vec<Vec<d::Part>>>;
+
+fn visible_runs(
+    parts: Vec<d::Part>,
+    gauges: &[d::Gauge],
+    meters: &[d::SystemGauge],
+) -> (Runs, Runs) {
+    let mut runs = d::runs(parts);
+    for run in &mut runs {
+        for line in run.iter_mut() {
+            line.retain(|p| {
+                let c = p.placed.component;
+                if c.meter().is_some() {
+                    return meters.iter().any(|m| m.component == c);
+                }
+                if c.gauge().is_some() {
+                    return d::gauges_for(c, gauges).next().is_some();
+                }
+                !p.foot
+                    || !p.rows.is_empty()
+                    || github_part(c)
+                    || matches!(c, Component::Section | Component::HostProcesses)
+            });
+        }
+        run.retain(|line| !line.is_empty());
+    }
+    let (body, mut foot): (Runs, Runs) = runs
+        .into_iter()
+        .filter(|r| !r.is_empty())
+        .partition(|r| !r[0][0].foot);
+    if foot
+        .iter()
+        .flatten()
+        .flatten()
+        .all(|p| p.placed.component == Component::Section)
+    {
+        foot.clear();
+    }
+    (body, foot)
+}
+
+struct Readings<'a> {
+    gauges: &'a [d::Gauge],
+    meters: &'a [d::SystemGauge],
+    left: bool,
+}
+
+impl Readings<'_> {
+    fn show(
+        &self,
+        ui: &mut Ui,
+        draw: &mut Draw<'_>,
+        runs: &Runs,
+        mut other: impl FnMut(&mut Ui, &mut Draw<'_>, &d::Part),
+    ) {
+        for run in runs {
+            let top = ui.cursor().top();
+            for line in run {
+                let mut paint = |ui: &mut Ui, p: &d::Part| {
+                    let c = p.placed.component;
+                    if let Some(g) = self.meters.iter().find(|m| m.component == c) {
+                        let has = |word| g.class.split(' ').any(|c| c == word);
+                        let (tone, high) = match () {
+                            _ if has("warning") => ("--wait", true),
+                            _ if has("critical") => ("--fail", true),
+                            _ if has("gpu") => ("--usage-gpu", false),
+                            _ if has("memory") => ("--usage-memory", false),
+                            _ if has("storage") => ("--usage-storage", false),
+                            _ => ("--usage-cpu", false),
+                        };
+                        let ink = (draw.theme.var(tone), high);
+                        let said = (g.label, g.value.as_str(), g.note.as_str());
+                        rows::gauge(ui, draw, Some(g.icon), said, g.used, ink);
+                    } else if c.gauge().is_some() {
+                        for g in d::gauges_for(c, self.gauges) {
+                            limit(ui, draw, g, self.left);
+                        }
+                    } else {
+                        other(ui, draw, p);
+                    }
+                };
+                if line.len() > 1
+                    && line.iter().any(|p| {
+                        let c = p.placed.component;
+                        c.meter().is_some() || c.gauge().is_some()
+                    })
+                {
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(16., 6.);
+                        ui.columns(line.len(), |columns| {
+                            for (ui, p) in columns.iter_mut().zip(line) {
+                                paint(ui, p);
+                            }
+                        });
+                    });
+                } else {
+                    for p in line {
+                        paint(ui, p);
+                    }
+                }
+            }
+            if !run[0][0].foot && ui.cursor().top() > top {
+                ui.add_space(10.);
+            }
+        }
+    }
+}
+
 fn limit(ui: &mut Ui, draw: &mut Draw<'_>, g: &d::Gauge, left: bool) {
     let tone = match g.severity {
         _ if g.context() => "--usage-context",
@@ -763,4 +845,33 @@ fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
 
 fn after_heading(ui: &mut Ui) {
     ui.add_space((crate::tokens::space::MD - ui.spacing().item_spacing.y).max(0.));
+}
+
+#[test]
+fn a_model_limit_moves_to_the_body_and_an_empty_machine_foot_disappears() {
+    let part = |component, foot| d::Part {
+        placed: d::Placed::new(component),
+        foot,
+        place: 0,
+        at: 0,
+        rows: vec![],
+        said: None,
+    };
+    let gauges = [d::Gauge {
+        kind: d::GaugeKind::Other,
+        label: "Model".into(),
+        used: 1,
+        left: String::new(),
+        note: String::new(),
+        severity: Severity::Normal,
+    }];
+    let parts = vec![
+        part(Component::ModelLimits, false),
+        part(Component::Section, true),
+        part(Component::Cpu, true),
+        part(Component::WeekLimit, true),
+    ];
+    let (body, foot) = visible_runs(parts, &gauges, &[]);
+    assert!(foot.is_empty());
+    assert_eq!(body[0][0][0].placed.component, Component::ModelLimits);
 }

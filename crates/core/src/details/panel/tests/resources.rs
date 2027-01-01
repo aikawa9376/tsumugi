@@ -270,6 +270,16 @@ fn usage_filters_account_limits_by_the_shown_profile_while_keeping_context() {
     let got = usage(&d, run.state().hosts.own_work(), 0);
     let labels: Vec<_> = got.iter().map(|g| g.label.as_str()).collect();
     assert_eq!(labels, ["Context", "Week"]);
+    d.shown.usage_limits.models = true;
+    let gauges = usage(&d, run.state().hosts.own_work(), 0);
+    let labels_for = |c| {
+        gauges_for(c, &gauges)
+            .map(|g| g.label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels_for(Component::WeekLimit), ["Week"]);
+    assert_eq!(labels_for(Component::ModelLimits), ["Week · Opus"]);
+    assert!(labels_for(Component::SessionLimit).is_empty());
 
     follow_usage(
         &mut d,

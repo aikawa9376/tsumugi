@@ -731,3 +731,8 @@ pub fn worktree_facts(details: &Details, work: Option<Work<'_>>, home: Option<&P
     }
     facts
 }
+
+pub fn gauges_for(component: Component, gauges: &[Gauge]) -> impl Iterator<Item = &Gauge> {
+    let kind = component.gauge();
+    gauges.iter().filter(move |g| Some(g.kind) == kind)
+}

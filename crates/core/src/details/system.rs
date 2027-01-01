@@ -8,6 +8,7 @@ use crate::settings::UsageSettings;
 #[derive(Debug, Clone, PartialEq)]
 /// A resource of the machine as the foot of the details panel draws it.
 pub struct SystemGauge {
+    pub component: super::Component,
     pub label: &'static str,
     pub icon: Icon,
     pub class: String,
@@ -21,6 +22,7 @@ pub fn system_gauges(usage: &SystemUsage, settings: &UsageSettings) -> Vec<Syste
     [
         (
             "CPU",
+            super::Component::Cpu,
             "cpu",
             Icon::Cpu,
             settings.cpu,
@@ -29,6 +31,7 @@ pub fn system_gauges(usage: &SystemUsage, settings: &UsageSettings) -> Vec<Syste
         ),
         (
             "GPU",
+            super::Component::Gpu,
             "gpu",
             Icon::Gpu,
             settings.gpu,
@@ -37,6 +40,7 @@ pub fn system_gauges(usage: &SystemUsage, settings: &UsageSettings) -> Vec<Syste
         ),
         (
             "Memory",
+            super::Component::Memory,
             "memory",
             Icon::Memory,
             settings.memory,
@@ -45,6 +49,7 @@ pub fn system_gauges(usage: &SystemUsage, settings: &UsageSettings) -> Vec<Syste
         ),
         (
             "Storage",
+            super::Component::Storage,
             "storage",
             Icon::Database,
             settings.storage,
@@ -53,22 +58,25 @@ pub fn system_gauges(usage: &SystemUsage, settings: &UsageSettings) -> Vec<Syste
         ),
     ]
     .into_iter()
-    .filter(|(_, _, _, enabled, _, _)| *enabled)
-    .map(|(label, kind, icon, _, used, note)| SystemGauge {
-        label,
-        icon,
-        class: format!(
-            "usage-resource {kind}{}",
-            match used {
-                Some(n) if n > 95.0 => " critical",
-                Some(n) if n > 90.0 => " warning",
-                _ => "",
-            }
-        ),
-        value: used.map_or_else(|| "N/A".into(), |n| format!("{:.0}%", n.round())),
-        used: used.unwrap_or(0.0),
-        note: note.clone(),
-    })
+    .filter(|(_, _, _, _, enabled, _, _)| *enabled)
+    .map(
+        |(label, component, kind, icon, _, used, note)| SystemGauge {
+            component,
+            label,
+            icon,
+            class: format!(
+                "usage-resource {kind}{}",
+                match used {
+                    Some(n) if n > 95.0 => " critical",
+                    Some(n) if n > 90.0 => " warning",
+                    _ => "",
+                }
+            ),
+            value: used.map_or_else(|| "N/A".into(), |n| format!("{:.0}%", n.round())),
+            used: used.unwrap_or(0.0),
+            note: note.clone(),
+        },
+    )
     .collect()
 }
 
