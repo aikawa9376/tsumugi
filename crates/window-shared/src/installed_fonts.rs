@@ -49,6 +49,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn console_faces_keep_nerd_icons_and_switch_to_bold_above_medium() {
+        let regular = console_faces("", 400);
+        let bold = console_faces("", 600);
+        assert_eq!(regular.len(), 4);
+        assert_eq!(bold, regular[2..]);
+        for (index, file) in regular.iter().enumerate() {
+            let data = std::fs::read(file).unwrap();
+            let face = ttf_parser::Face::parse(&data, 0).unwrap();
+            assert!(face.glyph_index('\u{e0b0}').is_some());
+            assert_eq!(face.is_bold(), index >= 2);
+            assert_eq!(face.is_italic(), index % 2 == 1);
+        }
+    }
+
+    #[test]
+    fn named_console_at_normal_weight_keeps_native_font_discovery() {
+        assert!(console_faces("Liga Plemol Console NF", 400).is_empty());
+    }
+
+    #[test]
     fn tsumugi_s_own_font_draws_equal_cells() {
         let font = include_bytes!("../../../assets/fonts/JetBrainsMonoNerdFontMono-Regular.woff2");
         let ttf = wuff::decompress_woff2(font).unwrap();
