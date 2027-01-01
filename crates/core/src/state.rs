@@ -61,8 +61,7 @@ impl Default for ViewState {
             &settings.details,
             &settings.panel,
         );
-        // A window that shows nothing asks nothing of the host, which starts
-        // out reading nothing.
+        // Suppress changes before the window opens its first environment.
         let environment = state.hosts.environment.clone();
         state.hosts.own_mut().watched = crate::settle::sight(&state, &environment);
         state

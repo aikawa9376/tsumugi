@@ -272,6 +272,8 @@ pub const VIEWER_FILES: Version = Version(105);
 pub const TERMINAL_FLOATING: Version = Version(106);
 pub const TERMINAL_NAMES: Version = Version(107);
 pub const LAYOUT_TEMPLATES: Version = Version(108);
+/// Windows advertise whether they carry commands in each Watch.
+pub const WINDOW_COMMANDS: Version = Version(109);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -356,6 +358,7 @@ pub const SPOKEN: &[Version] = &[
     TERMINAL_FLOATING,
     TERMINAL_NAMES,
     LAYOUT_TEMPLATES,
+    WINDOW_COMMANDS,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

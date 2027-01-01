@@ -19,6 +19,9 @@ use crate::{CommandsSight, HostPath, PastSight, PickSight, TreeSight};
 /// reads nothing for a window that shows nothing.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sight {
+    /// Whether this connection can carry out window commands.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub carries: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ports: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

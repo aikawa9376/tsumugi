@@ -687,6 +687,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
         }
     }
     let mut sight = Sight {
+        carries: true,
         agents: described && details::lists_profiles(&state.details),
         task_usage: state
             .overlays

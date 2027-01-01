@@ -382,7 +382,12 @@ impl Hosts {
     /// has heard nothing yet, becomes that environment's.
     pub(crate) fn open(&mut self, environment: EnvironmentId) {
         let host = self.each.remove(&self.environment).unwrap_or_default();
-        self.each.entry(environment.clone()).or_insert(host);
+        // Even an empty window must announce that it carries commands.
+        self.each
+            .entry(environment.clone())
+            .or_insert(host)
+            .watched
+            .carries = false;
         self.environment = environment;
     }
 }
