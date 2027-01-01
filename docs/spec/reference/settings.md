@@ -15,6 +15,7 @@ when the file does not name it, and what it does
 | `auto_scale` | boolean | `true` | Adapt window scale to the current display. |
 | `close_successful_commands` | boolean | `true` | Close a command's tabs and splits when it finishes successfully; its output stays available from the tree. Off, its windows stay open too. |
 | `dark_theme` | string | `"Solarized Dark"` | The theme drawn while the appearance is dark, named as the light one is. |
+| `diff_aligned` | boolean |  | Default to independent line heights in two-column file diffs. |
 | `font_family` | string | `""` | The font the console and the prompt are drawn in, as the system names its family; empty for Tsumugi's own, JetBrainsMono Nerd Font Mono. Tsumugi's own stands behind any other, so Nerd Font glyphs draw whatever font is chosen, and a Japanese font behind that. A line is as tall as the font asks, as in a terminal. |
 | `font_size` | number | `15.0` | The font's size, in points, from 8 to 32. |
 | `font_weight` | integer | `400` | The font's weight, from 100 to 900; Tsumugi's own comes in regular and bold, and draws other weights in the nearer of them. |
@@ -32,6 +33,7 @@ when the file does not name it, and what it does
 | `rename_sessions` | boolean | `true` | Let a session's agent name its session once it has answered the first prompt, and again when the work turns to something else; a name given by hand, above the prompt or by renaming, is kept all the same. |
 | `restore_sessions` |  | `"ask"` | Whether the sessions and terminals a terminal host took with it, as it restarted, crashed or went with the machine, come back: offered by the window to bring back, at once, or never. |
 | `scratch_dir` | string | `""` | Where scratch sessions run, `~` standing for your home folder; empty for Tsumugi's own folder. |
+| `smooth_selection` | boolean |  | Glide the selection highlight smoothly when moving through lists and tabs. |
 | `tab_switch_order` |  | `"mru"` | How the tab switcher, which Ctrl+Tab opens, orders its tabs: `mru`, by when each was shown last, or `sequential`, in the order of the tabs. |
 | `usage_left` | boolean | `true` | Show how much of each usage limit is left; off, how much is used. |
 | `zoom` | number | `1.0` | The user's zoom adjustment, multiplied by the display scale when automatic scaling is enabled. |
@@ -123,6 +125,7 @@ How the console takes keys and draws its cursor.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `console.cursor_blink` | boolean | `false` | Whether the cursor blinks when the program lets it. |
+| `console.cursor_trail` | boolean |  | Show a brief trail behind the console and Neovim cursor when it jumps across cells. |
 | `console.dim_unfocused` | boolean |  | Whether the egui window fades the consoles beside the one with the keys a little, where a tab shows two or more panes (default true). |
 | `console.font_features` | array of strings |  | Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`. |
 | `console.ligatures` | boolean |  | Enable console ligatures and OpenType features in the egui window (default true). |
