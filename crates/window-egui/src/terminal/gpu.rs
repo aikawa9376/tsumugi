@@ -101,6 +101,7 @@ pub(crate) struct Display {
     pub(super) previous: Option<GridFrame>,
     focused: bool,
     selection: Option<SelectionRange>,
+    preedit_cursor: Option<(usize, usize)>,
     blink: Instant,
     visible: bool,
     pub submissions: u64,
@@ -169,6 +170,7 @@ impl Display {
             previous: None,
             focused: false,
             selection: None,
+            preedit_cursor: None,
             blink: Instant::now(),
             visible: true,
             submissions: 0,
@@ -213,13 +215,17 @@ impl Display {
         source: Source<'_>,
         focused: bool,
         blink: bool,
+        preedit_cursor: Option<(usize, usize)>,
     ) -> Result<(), String> {
         let selection = match &source {
             Source::Live(_, sel) => *sel,
             Source::Editor(..) => None,
         };
         let switch = self.editor.is_some() != matches!(&source, Source::Editor(..));
-        let force = switch || self.focused != focused || self.selection != selection;
+        let force = switch
+            || self.focused != focused
+            || self.selection != selection
+            || self.preedit_cursor != preedit_cursor;
         if switch {
             self.previous = None;
         }
@@ -259,12 +265,13 @@ impl Display {
                     (frame.viewport == 0 && !frame.composed.is_empty()).then(|| PreeditOverlay {
                         anchor: (c.row, c.col),
                         text: frame.composed.clone(),
-                        cursor: None,
+                        cursor: preedit_cursor,
                     }),
                 );
             self.previous = Some(frame);
             self.focused = focused;
             self.selection = selection;
+            self.preedit_cursor = preedit_cursor;
             self.blink = Instant::now();
         }
         let Some(frame) = &self.previous else {

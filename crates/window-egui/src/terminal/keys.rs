@@ -145,14 +145,17 @@ pub(crate) fn input(
                 }
             }
         }
-        Event::Ime(ImeEvent::Preedit { text, .. }) => {
+        Event::Ime(ImeEvent::Preedit {
+            text,
+            active_range_chars,
+        }) => {
             if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
-                e.compose(text.clone());
+                e.compose(text.clone(), active_range_chars.clone());
             }
         }
         Event::Paste(text) | Event::Text(text) | Event::Ime(ImeEvent::Commit(text)) => {
             if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
-                e.compose(String::new());
+                e.compose(String::new(), None);
                 if view.console.reading
                     && let Some(r) = &e.reader
                 {

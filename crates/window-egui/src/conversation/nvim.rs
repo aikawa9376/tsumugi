@@ -259,7 +259,14 @@ impl Field {
             let _ = self.send.send(Command::Resize(wanted.0, wanted.1));
         }
         let source = gpu::Source::Editor(frame.screen.clone(), palette, &self.preedit);
-        if let Err(err) = display.paint(ui, rect, source, focused, settings.console.cursor_blink) {
+        if let Err(err) = display.paint(
+            ui,
+            rect,
+            source,
+            focused,
+            settings.console.cursor_blink,
+            None,
+        ) {
             ui.label(err);
         }
         let cell = vec2(size.cell_width as f32, size.cell_height as f32);
