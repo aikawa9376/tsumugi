@@ -60,3 +60,27 @@ fn attention_belongs_to_the_unfocused_terminal_even_under_zoom() {
     signals.focus(&b);
     assert!(!signals.marked(split));
 }
+
+#[test]
+fn a_background_window_keeps_the_selected_terminal_unread_until_focus_returns() {
+    let mut view = crate::state::ViewState::default();
+    let tab = Tab::Terminal(view.hosts.environment.clone(), 1);
+    view.content.windows.open(tab.clone());
+    view.content.focus = crate::content::Area::Console;
+    view.chrome.focused = false;
+    view.content.terminal_signals.alert(&tab);
+    clear_focused(&mut view);
+    assert!(
+        view.content
+            .terminal_signals
+            .marked(view.content.windows.current().unwrap())
+    );
+    view.chrome.focused = true;
+    clear_focused(&mut view);
+    assert!(
+        !view
+            .content
+            .terminal_signals
+            .marked(view.content.windows.current().unwrap())
+    );
+}
