@@ -279,6 +279,7 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                         ui.spacing_mut().item_spacing.x = 6.;
                         environment(ui, d, env);
                         if let Some(c) = tree::crumbs(
+                            &d.state.view.content.terminal_signals,
                             &showing,
                             hosts.work(env),
                             tree::listed_issues(hosts.own().work.as_ref()),

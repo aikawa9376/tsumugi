@@ -51,11 +51,49 @@ impl Directory {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TerminalSignals {
+    titles: HashMap<Tab, String>,
     directories: HashMap<Tab, Directory>,
     unread: HashSet<Tab>,
 }
 
+fn short(path: &str) -> String {
+    let parts: Vec<_> = path.split('/').filter(|p| !p.is_empty()).collect();
+    match parts.as_slice() {
+        [] => "/".into(),
+        ["home" | "Users", _] | ["root"] => "~".into(),
+        ["home" | "Users", _, dir] | ["root", dir] => format!("~/{dir}"),
+        [dir] => (*dir).into(),
+        [.., parent, dir] => format!("{parent}/{dir}"),
+    }
+}
+
 impl TerminalSignals {
+    pub fn name(
+        &self,
+        env: &tsumugi_model::EnvironmentId,
+        terminal: &tsumugi_model::TerminalSession,
+    ) -> String {
+        let tab = Tab::Terminal(env.clone(), terminal.id);
+        if let Some(title) = self.titles.get(&tab) {
+            return title.clone();
+        }
+        match self.cwd(&tab) {
+            Some(Directory::Local(path)) => short(path),
+            Some(Directory::Remote { host, path }) => format!("{host}:{}", short(path)),
+            None => terminal.name.clone(),
+        }
+    }
+
+    pub(crate) fn set_title(&mut self, tab: &Tab, title: String) {
+        if matches!(tab, Tab::Terminal(..)) {
+            if title.is_empty() {
+                self.titles.remove(tab);
+            } else {
+                self.titles.insert(tab.clone(), title);
+            }
+        }
+    }
+
     pub fn cwd(&self, tab: &Tab) -> Option<&Directory> {
         self.directories.get(tab)
     }
@@ -83,6 +121,7 @@ impl TerminalSignals {
     }
 
     pub fn retain(&mut self, live: impl Fn(&Tab) -> bool) {
+        self.titles.retain(|tab, _| live(tab));
         self.directories.retain(|tab, _| live(tab));
         self.unread.retain(live);
     }

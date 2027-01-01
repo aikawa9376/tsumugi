@@ -8,11 +8,19 @@ pub(super) fn clipboard(policy: Osc52, text: Option<String>) -> Option<String> {
     text.filter(|_| policy == Osc52::Write)
 }
 
-pub(super) struct Watch(Arc<AtomicBool>);
+pub(super) struct Watch {
+    pending: Arc<AtomicBool>,
+    title: Arc<AtomicBool>,
+    next: std::cell::Cell<Option<Instant>>,
+}
 
 impl Default for Watch {
     fn default() -> Self {
-        Self(Arc::new(AtomicBool::new(true)))
+        Self {
+            pending: Arc::new(AtomicBool::new(true)),
+            title: Arc::new(AtomicBool::new(true)),
+            next: Default::default(),
+        }
     }
 }
 
@@ -25,10 +33,27 @@ impl Watch {
         pane: &Pane,
         out: &mut Vec<Msg>,
     ) {
-        if !self.0.swap(false, Ordering::Relaxed) {
+        let now = Instant::now();
+        let title = if matches!(tab, Tab::Terminal(..))
+            && self.next.get().is_none_or(|next| now >= next)
+            && self.title.swap(false, Ordering::Relaxed)
+        {
+            let pending = self.title.clone();
+            let wake = ctx.clone();
+            let next = now + Duration::from_millis(250);
+            let title = pane.take_title(move || {
+                pending.store(true, Ordering::Relaxed);
+                wake.request_repaint_after(next.saturating_duration_since(Instant::now()));
+            });
+            self.next.set(Some(next));
+            title
+        } else {
+            None
+        };
+        if !self.pending.swap(false, Ordering::Relaxed) && title.is_none() {
             return;
         }
-        let pending = self.0.clone();
+        let pending = self.pending.clone();
         let wake = ctx.clone();
         let signals = pane.take_signals(move || {
             pending.store(true, Ordering::Relaxed);
@@ -38,11 +63,12 @@ impl Watch {
             ctx.copy_text(text);
         }
         let attention = signals.attention && matches!(tab, Tab::Terminal(..));
-        if signals.cwd.is_some() || attention {
+        if title.is_some() || signals.cwd.is_some() || attention {
             out.push(Msg::TerminalSignal {
                 tab: tab.clone(),
                 machine: signals.cwd.as_ref().and_then(|_| MACHINE.as_ref().cloned()),
                 cwd: signals.cwd,
+                title,
                 attention,
             });
         }

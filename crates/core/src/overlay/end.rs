@@ -83,9 +83,12 @@ pub(crate) fn ask_stop(state: &mut ViewState, selection: bool) -> Vec<Effect> {
             let question = match terminal {
                 Some(t) if t.program == TerminalProgram::Neovim => Ask::EndNeovim(environment, id),
                 _ => Ask::EndTerminal(
-                    environment,
+                    environment.clone(),
                     id,
-                    terminal.map_or_else(|| "terminal".into(), |t| t.name.clone()),
+                    terminal.map_or_else(
+                        || "terminal".into(),
+                        |t| state.content.terminal_signals.name(&environment, t),
+                    ),
                 ),
             };
             ask(state, question)

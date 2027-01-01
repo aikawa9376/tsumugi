@@ -761,7 +761,13 @@ fn a_pull_request_s_tab_is_named_by_its_title_where_the_window_shows_it() {
             take_keys: true,
         });
     let showing = run.state().content.showing();
-    let crumbs = crumbs(&showing, run.state().hosts.work(&here()), &[]).unwrap();
+    let crumbs = crumbs(
+        &Default::default(),
+        &showing,
+        run.state().hosts.work(&here()),
+        &[],
+    )
+    .unwrap();
     assert_eq!(crumbs.target, "Fix it");
 }
 
@@ -840,6 +846,7 @@ fn the_header_names_a_bot_home_by_its_project_and_bot() {
         }))
         .send(show_in(session_tab("a"), "/p/bots/b1"));
     let got = crumbs(
+        &Default::default(),
         &run.state().content.showing(),
         run.state().hosts.own().work.as_ref(),
         &[],
@@ -856,6 +863,7 @@ fn the_header_names_where_the_focused_window_is() {
         .event(listing([session("a").cwd("/r")]))
         .send(show_in(session_tab("a"), "/r"));
     let got = crumbs(
+        &Default::default(),
         &run.state().content.showing(),
         run.state().hosts.own().work.as_ref(),
         &[],
@@ -873,6 +881,7 @@ fn the_header_names_where_the_focused_window_is() {
     let nothing = run.send(Msg::Window(crate::actions::Action::TabClose));
     assert_eq!(
         crumbs(
+            &Default::default(),
             &nothing.state().content.showing(),
             nothing.state().hosts.own().work.as_ref(),
             &[]

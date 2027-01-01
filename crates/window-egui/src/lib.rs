@@ -78,7 +78,7 @@ struct App {
     options: Options,
     start: Instant,
     first: bool,
-    unread: usize,
+    window_title: String,
     keys: Vec<Instant>,
 }
 
@@ -330,9 +330,18 @@ impl eframe::App for App {
         self.state.timers(ctx);
         self.state.publish();
         let unread = self.state.view.tree.completions.unread_count();
-        if self.unread != unread {
-            self.unread = unread;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title(unread)));
+        let view = &self.state.view;
+        let mut caption = title(unread);
+        if let Some(tab @ tsumugi_core::content::Tab::Terminal(..)) = view.content.windows.focused()
+        {
+            let name = pane_router::title(view, tab);
+            if !name.is_empty() {
+                caption.push_str(&format!(" — {name}"));
+            }
+        }
+        if self.window_title != caption {
+            self.window_title.clone_from(&caption);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(caption));
         }
         self.work(ctx, frame.wgpu_render_state());
     }
@@ -505,7 +514,7 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 options,
                 start,
                 first: true,
-                unread: 0,
+                window_title: title(0),
                 keys: Vec::new(),
             }))
         }),

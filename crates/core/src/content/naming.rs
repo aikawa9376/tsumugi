@@ -16,16 +16,21 @@ pub fn file_name(path: &Path) -> String {
 }
 
 /// What `thing` is called in a tab and on its windows.
-pub fn thing_name(tree: &Tree, terminals: &[TerminalSession], thing: &Tab) -> String {
+pub fn thing_name(
+    signals: &super::TerminalSignals,
+    tree: &Tree,
+    terminals: &[TerminalSession],
+    thing: &Tab,
+) -> String {
     match thing {
         Tab::Browser { .. } => "Browser".into(),
         Tab::Session(_, id) => nav::find(tree, id)
             .map(|(_, s)| s.name.clone())
             .unwrap_or_else(|| id.clone()),
-        Tab::Terminal(_, id) => terminals
+        Tab::Terminal(env, id) => terminals
             .iter()
             .find(|s| s.id == *id)
-            .map(|s| s.name.clone())
+            .map(|s| signals.name(env, s))
             .unwrap_or_default(),
         Tab::Draft { .. } => "new session".into(),
         Tab::Diff { worktree, spot, .. } => {
@@ -96,7 +101,12 @@ mod tests {
         ];
         for (thing, want) in cases {
             assert_eq!(
-                thing_name(&tree, std::slice::from_ref(&shell), &thing),
+                thing_name(
+                    &Default::default(),
+                    &tree,
+                    std::slice::from_ref(&shell),
+                    &thing
+                ),
                 want,
                 "{thing:?}"
             );

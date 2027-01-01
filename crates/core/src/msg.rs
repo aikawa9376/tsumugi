@@ -397,6 +397,7 @@ pub enum Msg {
     /// environment and its id.
     PanesLive(BTreeSet<(EnvironmentId, String)>),
     TerminalSignal {
+        title: Option<String>,
         tab: Tab,
         cwd: Option<String>,
         machine: Option<String>,

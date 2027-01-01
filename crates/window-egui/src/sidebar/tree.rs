@@ -118,7 +118,10 @@ pub fn row(state: &State, item: &Item, freed: &HashSet<BrowserId>) -> Row {
                 .and_then(|s| marks.terminal_state(s))
                 .map(standing::of_state);
             (
-                terminal.map_or_else(|| "Terminal".into(), |s| s.name.clone()),
+                terminal.map_or_else(
+                    || "Terminal".into(),
+                    |s| view.content.terminal_signals.name(env, s),
+                ),
                 Icon::Terminal2,
             )
         }

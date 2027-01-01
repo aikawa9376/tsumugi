@@ -132,6 +132,10 @@ shell turns broadcast off with a notice.
 
 ## Terminal signals
 
+An independent terminal follows its program’s title or the folder reported
+by its shell. These titles stay in the window that received them. Agent
+conversations keep their own names.
+
 A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
 its tab until that pane receives focus. Agent sessions keep their own status.
 These signals never raise a desktop notification.
