@@ -147,7 +147,7 @@ impl Default for ContentView {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drafts {
     pub options: HashMap<Tab, DraftOptions>,
-    pub(crate) claims: HashMap<Tab, tsumugi_protocol::PullRequestCommentsDraftClaim>,
+    pub claims: HashMap<Tab, tsumugi_protocol::PullRequestCommentsDraftClaim>,
     pub next: HashMap<EnvironmentId, DraftOptions>,
     last_profile: HashMap<EnvironmentId, ProfileId>,
 }
