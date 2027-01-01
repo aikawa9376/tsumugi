@@ -765,6 +765,16 @@ impl pane_router::Pane for Pane {
                 format,
                 Format::Markdown | Format::Svg | Format::Csv(_) | Format::Notebook
             );
+        for action in &actions {
+            if let V::Location(line, _) = action
+                && (has_preview_toggle || format == Format::Plain)
+            {
+                page.raw_mode = true;
+                let index = line.saturating_sub(1) as usize;
+                page.selected_line = Some(index);
+                page.pending_scroll_line = Some(index);
+            }
+        }
         let showing_text_lines =
             page.text.is_some() && source_lines(format, page.raw_mode, html_preview);
 
@@ -1151,7 +1161,9 @@ impl pane_router::Pane for Pane {
                 page.selected_line = Some(err_line);
             }
         }
-        if let Some(line_idx) = page.pending_scroll_line.take() {
+        if page.text.is_some()
+            && let Some(line_idx) = page.pending_scroll_line.take()
+        {
             offset = Some((line_idx as f32 * stride - height * 0.35).max(0.));
         }
         let (area, go) = viewer_scroll(offset, scroll);

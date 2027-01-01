@@ -5,7 +5,9 @@ pub(crate) use floating::{panel, start_floating, started};
 pub(crate) use keys::input as floating_input;
 pub(crate) mod gpu;
 mod grid;
+mod hints;
 mod keys;
+mod links;
 mod media;
 mod mouse;
 #[cfg(unix)]
@@ -53,12 +55,14 @@ type Checks = (
 );
 #[derive(Default)]
 struct Store {
+    hints: Option<hints::Mode>,
     wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
     active: Option<Tab>,
     live: BTreeSet<(EnvironmentId, String)>,
     typed: std::collections::BTreeMap<EnvironmentId, std::collections::BTreeMap<u128, u64>>,
+    positions: HashMap<Tab, (u32, u32)>,
     pending: Vec<start::Pending>,
     input_errors: Vec<mpsc::Receiver<String>>,
     shell: Option<shell::Pending>,
@@ -99,6 +103,7 @@ struct Entry {
     editor: Option<nvim::Editor>,
     #[cfg(unix)]
     reconnect: Option<Instant>,
+    hover: links::Hover,
     mouse: mouse::Pointer,
     selection: Option<selection::Mark>,
     scroll: f32,
@@ -266,7 +271,13 @@ impl Hub {
         } else {
             None
         };
-        for (tab, e) in &mut self.0.borrow_mut().entries {
+        let mut store = self.0.borrow_mut();
+        if let Some(mode) = &store.hints
+            && (target != Some(&mode.tab) || !store.entries.get(&mode.tab).is_some_and(|e| e.seen))
+        {
+            store.hints = None;
+        }
+        for (tab, e) in &mut store.entries {
             if !e.seen && !e.visible.swap(false, Ordering::Relaxed) {
                 continue;
             }
@@ -318,6 +329,7 @@ impl pane_router::Pane for Viewer {
                     _ => false,
                 }
         };
+        store.positions.retain(|tab, _| keep(tab));
         store.ready.retain(|tab, _| keep(tab));
         store.entries.retain(|tab, _| keep(tab));
     }
@@ -545,7 +557,17 @@ impl Store {
                 }
             }
         }
-        e.pointer(ui, rect, id, tab, view, out, &p, size);
+        #[cfg(unix)]
+        if let Some(editor) = &e.editor
+            && let Some((line, col)) = self.positions.remove(tab)
+        {
+            editor.cursor(line, col);
+        }
+        let hinting = focused && self.hints.as_ref().is_some_and(|mode| &mode.tab == tab);
+        let focused = focused && !hinting;
+        if !hinting {
+            e.pointer(ui, rect, id, tab, view, out, &p, size);
+        }
         #[cfg(unix)]
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
@@ -582,6 +604,20 @@ impl Store {
                 .show(ui, rect, &p, e.display.cell_px(), reader.offset());
         } else {
             e.images.hide();
+        }
+        if let Some(frame) = &e.display.previous {
+            if hinting {
+                if !self
+                    .hints
+                    .as_mut()
+                    .is_some_and(|mode| mode.paint(ui, rect, size, draw.theme, &frame.screen))
+                {
+                    self.hints = None;
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                e.hover.paint(ui, rect, draw.theme, &frame.screen);
+            }
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {
@@ -668,6 +704,7 @@ impl Entry {
             editor: None,
             #[cfg(unix)]
             reconnect: None,
+            hover: Default::default(),
             mouse: Default::default(),
             selection: None,
             scroll: 0.,

@@ -414,3 +414,24 @@ fn the_line_asked_is_handed_to_the_diff_editor() {
             .any(|(key, value)| key == "TSUMUGI_REVIEW_LINE" && value == "12")
     );
 }
+
+#[test]
+fn ordinary_editor_opens_at_the_line_before_the_file_separator() {
+    let launch = resolve_terminal(
+        &crate::settings::Settings::default(),
+        TerminalStartRequest {
+            program: TerminalProgram::Neovim,
+            cwd: "/repo".into(),
+            file: Some("/repo/main.rs".into()),
+            line: Some(42),
+            ..Default::default()
+        },
+        "/bin/sh",
+    );
+    assert!(
+        launch
+            .spawn
+            .args
+            .ends_with(&["+42".into(), "--".into(), "/repo/main.rs".into()])
+    );
+}

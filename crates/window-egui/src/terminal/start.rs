@@ -51,11 +51,35 @@ fn start_directory(view: &ViewState, ask: &TerminalAsk) -> PathBuf {
     let Some(tab) = source.filter(|tab| tab.environment() == env) else {
         return fallback.clone();
     };
+    source_directory(view, tab, fallback)
+}
+
+pub(super) fn link_directory(view: &ViewState, tab: &Tab) -> Option<PathBuf> {
+    if !view.hosts.is_local(tab.environment())
+        || matches!(
+            view.content.terminal_signals.cwd(tab),
+            Some(content::Directory::Remote { .. })
+        )
+    {
+        return None;
+    }
+    let root = view
+        .content
+        .place
+        .as_ref()
+        .filter(|p| &p.environment == tab.environment())
+        .map_or(Path::new(""), |p| p.worktree.as_path());
+    Some(source_directory(view, tab, root))
+}
+
+fn source_directory(view: &ViewState, tab: &Tab, fallback: &Path) -> PathBuf {
+    let env = tab.environment();
     let work = view.hosts.work(env);
     let root = tsumugi_model::innermost(
         tree::listed(work).worktrees().map(|w| &w.worktree.path),
         fallback,
     )
+    .map(PathBuf::as_path)
     .unwrap_or(fallback);
     match tab {
         Tab::Terminal(_, id) => {
@@ -67,8 +91,11 @@ fn start_directory(view: &ViewState, ask: &TerminalAsk) -> PathBuf {
                 root,
             )
         }
+        Tab::Session(..) => {
+            shell_directory(view.content.terminal_signals.cwd(tab), None, None, root)
+        }
         Tab::Viewer(_, file) => shell_directory(None, None, Some(file), root),
-        _ => fallback.clone(),
+        _ => fallback.to_owned(),
     }
 }
 
@@ -102,6 +129,8 @@ impl Hub {
             runs: tsumugi_model::TerminalProgram::Command,
             file: None,
             opening: content::Opening::Tab,
+            line: None,
+            col: None,
             focus: false,
         };
         self.start_as(view, &ask, None, Some((label, script)), behind)
@@ -145,7 +174,7 @@ impl Hub {
             program: ask.runs,
             script,
             file: ask.file.clone(),
-            line: diff.as_ref().and_then(|(_, line)| *line),
+            line: diff.as_ref().map_or(ask.line, |(_, line)| *line),
             diff: diff.map(|(spot, _)| spot),
             cols,
             rows,
@@ -260,7 +289,12 @@ impl Hub {
             }
             store.typed = typed;
         }
-        let Store { pending, ready, .. } = &mut *store;
+        let Store {
+            pending,
+            ready,
+            positions,
+            ..
+        } = &mut *store;
         pending.retain(|p| {
             let result = match p.result.try_recv() {
                 Ok(r) => r,
@@ -277,6 +311,9 @@ impl Hub {
                 Ok((terminal, pane)) => {
                     let environment = place.environment.clone();
                     let thing = Tab::Terminal(environment.clone(), terminal.id);
+                    if let (Some(line), Some(col)) = (p.ask.line, p.ask.col) {
+                        positions.insert(thing.clone(), (line, col));
+                    }
                     ready.insert(thing.clone(), pane);
                     out.push(Msg::TerminalOpened {
                         environment,
@@ -353,6 +390,8 @@ mod tests {
             runs: tsumugi_model::TerminalProgram::Shell,
             file: None,
             opening: content::Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         };
         assert_eq!(start_directory(&view, &ask), root);

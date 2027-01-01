@@ -313,6 +313,22 @@ pub(crate) fn perform(
             effects.extend(step(state, Msg::ConsolePassEveryKey));
             effects
         }
+        Action::ConsoleHints | Action::ConsoleHintsCopy | Action::ConsoleHintsInsert => {
+            use crate::effect::HintAction;
+            if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))
+                || state.content.reading_conversation()
+                || state.console.reading
+            {
+                return Vec::new();
+            }
+            let mut effects = step(state, Msg::Focus(Area::Console));
+            effects.push(Effect::ConsoleHints(match action {
+                Action::ConsoleHintsCopy => HintAction::Copy,
+                Action::ConsoleHintsInsert => HintAction::Insert,
+                _ => HintAction::Open,
+            }));
+            effects
+        }
         Action::ConsoleRead if pane => {
             let mut effects = match area {
                 Area::Prompt => step(state, Msg::Focus(Area::Console)),

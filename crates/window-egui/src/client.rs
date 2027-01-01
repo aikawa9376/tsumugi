@@ -395,6 +395,12 @@ impl State {
     }
 
     pub fn dispatch(&mut self, mut msg: Msg) {
+        if let Some(chosen) = self.terminals.hint_key(&msg) {
+            for msg in chosen {
+                self.dispatch(msg);
+            }
+            return;
+        }
         if let Msg::PromptTaken(taken) = &mut msg
             && taken.tab.is_none()
         {
@@ -669,6 +675,11 @@ impl State {
                 Effect::Host { request, .. } => missing |= self.unsupported(&request) || asked,
                 ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
                     self.dispatch(Msg::ReadingStarted)
+                }
+                Effect::ConsoleHints(action) => {
+                    if let Some(msg) = self.terminals.hints(&self.view, action) {
+                        self.dispatch(msg);
+                    }
                 }
                 ref e if self.editors.effect(&self.view, e) => {}
                 ref e if self.terminals.effect(&self.view, e) => {}

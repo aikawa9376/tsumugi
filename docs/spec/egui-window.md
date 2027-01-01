@@ -18,13 +18,23 @@ still when the window loses focus. Hidden marks never keep the window redrawing.
 In the live console, double-click a word or triple-click a logical line to
 copy it. Soft wraps disappear from the copy. Alt-drag selects a rectangle,
 Shift-click extends the selection and dragging past the top or bottom
-scrolls through history. Hold Shift to select or follow a link even when
-the program takes the mouse. Programs can request button, movement and
+scrolls through history. Hold Shift to select even when the program takes the mouse. Programs can request button, movement and
 focus reports and change the pointer over the console.
 Movement is reported on entering a cell, including when a program asks
 for pixel coordinates (`?1016`). Motion within a cell is not reported.
 Motion without a button held is not reported.
 Button and wheel events still carry the current pixel position.
+
+In a live console, use hints to open, copy or paste a visible link, file
+location or commit hash, even across soft wraps. Type the label to choose
+without sending those keys to the program. Escape, a click, the wheel, a
+wrong key or loss of focus cancels hints. A label goes away with its text,
+and with the last one the hints end: output elsewhere does not disturb them.
+Opening a hash copies it. Local files open at the indicated line where
+supported. Remote paths are available for copying and pasting only.
+
+Hold Ctrl or Command to preview a link or local file and click to open it.
+Add Shift when the program takes the mouse.
 
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
 Filter the sidebar, rename sessions and arrange tabs across panes. Ending a

@@ -275,6 +275,8 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                 runs: TerminalProgram::Shell,
                 file: None,
                 opening: Opening::Beside(id, axis),
+                line: None,
+                col: None,
                 focus: true,
             })]
         }
@@ -297,6 +299,8 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                     } else {
                         Opening::Existing
                     },
+                    line: None,
+                    col: None,
                     focus: true,
                 })],
                 None => Vec::new(),
@@ -506,6 +510,8 @@ pub(crate) fn edit_file(
             runs: TerminalProgram::Neovim,
             file: Some(path),
             opening: super::Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         })],
     }
@@ -520,7 +526,24 @@ pub(crate) fn open_file(
     path: PathBuf,
     how: Opening,
 ) -> Vec<Effect> {
-    open_project_file(state, environment, path, how, None)
+    open_project_file(state, environment, path, how, None, (None, None))
+}
+
+pub(crate) fn open_file_at(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    path: PathBuf,
+    line: Option<u32>,
+    col: Option<u32>,
+) -> Vec<Effect> {
+    open_project_file(
+        state,
+        environment,
+        path,
+        Opening::Existing,
+        None,
+        (line, col),
+    )
 }
 
 fn open_project_file(
@@ -529,6 +552,7 @@ fn open_project_file(
     path: PathBuf,
     how: Opening,
     project: Option<&str>,
+    (line, col): (Option<u32>, Option<u32>),
 ) -> Vec<Effect> {
     let work = state.hosts.work(&environment);
     let listed = tree::listed(work);
@@ -574,6 +598,13 @@ fn open_project_file(
             }
             content.windows.open_in(thing, how);
             content.focus = Area::Console;
+            if let (Some(line), Some(window)) = (line, content.windows.focused_window()) {
+                return vec![Effect::Viewer {
+                    environment,
+                    window,
+                    action: crate::viewers::ViewerAction::Location(line, col),
+                }];
+            }
             Vec::new()
         }
         nav::Opens::Edit(worktree, file) => vec![Effect::StartTerminal(TerminalAsk {
@@ -581,6 +612,8 @@ fn open_project_file(
             runs: TerminalProgram::Neovim,
             file: Some(file),
             opening: how,
+            line,
+            col,
             focus: true,
         })],
         nav::Opens::Unavailable => vec![Effect::Notice(super::REMOTE_PREVIEW.into())],
@@ -679,6 +712,7 @@ fn open_resource(
             PathBuf::from(resource.target),
             how,
             Some(project),
+            (None, None),
         ),
         tsumugi_model::Reach::Address => vec![Effect::Open {
             environment: environment.clone(),
@@ -824,6 +858,8 @@ pub(crate) fn open_row(
             file: Some(file),
             opening: how.unwrap_or(Opening::Existing),
             // A Neovim still starting takes the keys once it has.
+            line: None,
+            col: None,
             focus: take_keys,
         })),
         nav::Opens::Draft(worktree) => {

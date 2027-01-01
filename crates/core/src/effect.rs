@@ -540,6 +540,7 @@ pub enum Effect {
     /// Start reading the console, giving the reader these keys, the ones that
     /// started it.
     ReadConsole(Vec<Key>),
+    ConsoleHints(HintAction),
     /// The console shown live again: a program that scrolls itself is
     /// returned to its latest output.
     ConsoleLive,
@@ -701,4 +702,11 @@ pub enum Effect {
     /// Replace the sessions' daemon of the environment with one of this
     /// build.
     RestartDaemon(EnvironmentId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintAction {
+    Open,
+    Copy,
+    Insert,
 }

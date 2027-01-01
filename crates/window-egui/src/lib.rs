@@ -110,6 +110,7 @@ impl eframe::App for App {
             drops.input(ctx, raw);
         }
         let now = Instant::now();
+        self.state.terminals.hint_events(&mut raw.events);
         self.input.guard(&mut raw.events, now);
         if conversation::queue_input(ctx, &mut raw.events) {
             return;

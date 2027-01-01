@@ -503,7 +503,7 @@ fn only_reading_keys_start_reading_with_the_keys_before() {
     assert!(window().send(key("z")).last_effects().is_empty());
     assert!(
         window()
-            .send_all([press(Key::new("q").ctrl(), with_pane()), key("y")])
+            .send_all([press(Key::new("q").ctrl(), with_pane()), key("d")])
             .last_effects()
             .is_empty()
     );
@@ -1273,6 +1273,21 @@ fn a_late_escape_starts_a_new_pair() {
         })
         .send(key("Escape"));
     assert_eq!(run.state().content.focus, Area::Sidebar);
+}
+
+#[test]
+fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys() {
+    for (name, action) in [
+        ("f", Action::ConsoleHints),
+        ("y", Action::ConsoleHintsCopy),
+        ("F", Action::ConsoleHintsInsert),
+    ] {
+        let run = window().send_all([press(Key::new("q").ctrl(), with_pane()), key(name)]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
+    }
 }
 
 #[test]
