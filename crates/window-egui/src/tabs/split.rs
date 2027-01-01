@@ -58,10 +58,12 @@ pub(super) fn show(
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let panes = tab.rects();
     let split = tab.zoomed() || panes.len() > 1;
+    let targets = draw.state.terminals.broadcast_targets(view);
     for (id, r) in panes {
         let Some(thing) = windows.shows(id) else {
             continue;
         };
+        let broadcasting = targets.contains(&thing);
         let docked = content::shows_prompt(Some(thing));
         let mut rect = bounds(area, r);
         if !docked {
@@ -84,7 +86,15 @@ pub(super) fn show(
             let (bar, body) = split_rect(rect);
             let paint = ui.painter_at(bar);
             let theme = draw.theme;
-            paint.rect_filled(bar, 0., theme.var("--panel"));
+            paint.rect_filled(
+                bar,
+                0.,
+                theme.var(if broadcasting {
+                    "--fail-tint"
+                } else {
+                    "--panel"
+                }),
+            );
             let title = crate::pane_router::title(view, thing);
             let (heading, zoom, close) = bar_parts(bar);
             let handle = ui.interact(
@@ -136,6 +146,7 @@ pub(super) fn show(
                     (toggle, label),
                     (Action::ShellVsplit, "Split shell right"),
                     (Action::ShellSplit, "Split shell below"),
+                    (Action::ConsoleBroadcastToggle, "Toggle broadcast input"),
                 ] {
                     let mut item = egui::Button::new(text);
                     if let Some(keys) = view.chrome.keymap.keys_for(Context::Global, &action) {
@@ -149,7 +160,15 @@ pub(super) fn show(
             });
             if let Some(action) = requested {
                 draw.out.push(Msg::WindowFocus(id));
-                draw.out.push(Msg::Window(action));
+                if action == Action::ConsoleBroadcastToggle {
+                    draw.out.push(Msg::Perform {
+                        action,
+                        key: None,
+                        probe: Box::default(),
+                    });
+                } else {
+                    draw.out.push(Msg::Window(action));
+                }
             }
             let button = ui.interact(
                 close,
@@ -172,9 +191,19 @@ pub(super) fn show(
                 draw.out.push(Msg::Window(Action::WindowQuit));
             }
             let mut start = bar.left_center() + vec2(space::BASE, 0.);
+            if broadcasting {
+                let badge = paint.with_clip_rect(heading).text(
+                    start,
+                    egui::Align2::LEFT_CENTER,
+                    "BROADCAST",
+                    egui::FontId::new(11., egui::FontFamily::Name("Bold Code".into())),
+                    theme.var("--fail"),
+                );
+                start.x = badge.right() + space::BASE;
+            }
             if let Some(status) = crate::pane_router::status(view, thing)
                 && let Some(icon) = status.icon
-                && heading.width() >= space::XXL + space::BASE
+                && heading.right() - start.x >= space::XXL
             {
                 let center = start + vec2(space::BASE, 0.);
                 let ink = theme.tone(status.tone);
@@ -209,7 +238,14 @@ pub(super) fn show(
         let mut child = ui.new_child(UiBuilder::new().id_salt(("pane", id)).max_rect(content));
         child.shrink_clip_rect(body);
         router.draw(&mut child, id, thing, draw);
-        if split && id == tab.focused().id {
+        if broadcasting {
+            ui.painter().rect_stroke(
+                rect,
+                0.,
+                egui::Stroke::new(1.5, draw.theme.var("--fail")),
+                egui::StrokeKind::Inside,
+            );
+        } else if split && id == tab.focused().id {
             crate::shell::focus_line(ui, rect, draw.theme);
         }
     }

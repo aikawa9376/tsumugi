@@ -2,11 +2,12 @@
 use super::*;
 
 /// Whether the pane `id` lies beside the one that has the keys.
-pub(super) fn steps_back(view: &ViewState, id: WindowId) -> bool {
+pub(super) fn steps_back(view: &ViewState, id: WindowId, broadcasting: bool) -> bool {
     let content = &view.content;
     // Only among panes: while the sidebar, the details or an overlay has the
     // keys, no pane is the one to set off.
     view.config.settings.console.dim_unfocused
+        && !broadcasting
         && matches!(content.focus, Area::Console | Area::Prompt)
         && !view.floating.focused
         && tsumugi_core::overlay::holder(view).is_none()
@@ -46,12 +47,18 @@ mod tests {
     }
 
     #[test]
+    fn broadcast_recipients_remain_bright_without_focus() {
+        let (state, first, _) = split();
+        assert!(!steps_back(&state.view, first, true));
+    }
+
+    #[test]
     fn of_two_panes_the_one_without_the_keys_steps_back() {
         let (mut state, first, second) = split();
-        assert!(steps_back(&state.view, first));
-        assert!(!steps_back(&state.view, second));
+        assert!(steps_back(&state.view, first, false));
+        assert!(!steps_back(&state.view, second, false));
         state.view.content.focus = Area::Prompt;
-        assert!(steps_back(&state.view, first));
+        assert!(steps_back(&state.view, first, false));
     }
 
     #[test]
@@ -59,24 +66,24 @@ mod tests {
         let (mut state, first, second) = split();
         for area in [Area::Sidebar, Area::Details] {
             state.view.content.focus = area;
-            assert!(!steps_back(&state.view, first));
-            assert!(!steps_back(&state.view, second));
+            assert!(!steps_back(&state.view, first, false));
+            assert!(!steps_back(&state.view, second, false));
         }
         state.view.content.focus = Area::Console;
         state.view.floating.focused = true;
-        assert!(!steps_back(&state.view, first));
+        assert!(!steps_back(&state.view, first, false));
     }
 
     #[test]
     fn no_pane_steps_back_under_zoom_or_with_the_setting_off() {
         let (mut state, first, second) = split();
         state.view.content.windows.toggle_zoom();
-        assert!(!steps_back(&state.view, first));
-        assert!(!steps_back(&state.view, second));
+        assert!(!steps_back(&state.view, first, false));
+        assert!(!steps_back(&state.view, second, false));
         state.view.content.windows.toggle_zoom();
-        assert!(steps_back(&state.view, first));
+        assert!(steps_back(&state.view, first, false));
         state.view.config.settings.console.dim_unfocused = false;
-        assert!(!steps_back(&state.view, first));
+        assert!(!steps_back(&state.view, first, false));
     }
 
     #[test]
@@ -87,7 +94,7 @@ mod tests {
         let alone = state.view.content.windows.focused_window().unwrap();
         for area in [Area::Console, Area::Sidebar] {
             state.view.content.focus = area;
-            assert!(!steps_back(&state.view, alone));
+            assert!(!steps_back(&state.view, alone, false));
         }
     }
 }

@@ -379,7 +379,11 @@ impl pane_router::Pane for Viewer {
             .borrow_mut()
             .show(ui, area, Some(id), tab, n, draw);
         if let Some(background) = background
-            && dim::steps_back(&draw.state.view, id)
+            && dim::steps_back(
+                &draw.state.view,
+                id,
+                self.hub.broadcast_targets(&draw.state.view).contains(&tab),
+            )
         {
             dim::scrim(ui, bounds, background);
         }
