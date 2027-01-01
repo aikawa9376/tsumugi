@@ -1183,6 +1183,85 @@ fn previewable(p: &tsumugi_model::Port) -> bool {
     matches!(p.host.as_str(), "localhost" | "127.0.0.1" | "::1") && p.port != 0
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TerminalKind {
+    Shell,
+    Command,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalEntry {
+    pub id: String,
+    pub name: String,
+    pub kind: TerminalKind,
+    pub folder: String,
+    /// The workspace name when no single project identifies the folder.
+    pub project_name: Option<String>,
+    pub floating: bool,
+    pub running: bool,
+    pub exit: Option<i32>,
+    /// Remains true when the agent has left the listing.
+    pub opened_by_agent: bool,
+    /// Matches SessionEntry.session while that session is listed.
+    pub opener_id: Option<String>,
+    pub opener_name: Option<String>,
+}
+
+pub(crate) fn terminals(work: &WorkSnapshot) -> Vec<TerminalEntry> {
+    use tsumugi_model::TerminalProgram;
+    let tree = work.tree.tree();
+    // Floating shells have no node in the workspace tree.
+    let mut entries: Vec<_> = work
+        .tree
+        .terminals()
+        .iter()
+        .filter_map(|t| {
+            let kind = match t.program {
+                TerminalProgram::Shell => TerminalKind::Shell,
+                TerminalProgram::Command => TerminalKind::Command,
+                TerminalProgram::Neovim => return None,
+            };
+            let opener = t.opener.and_then(|id| {
+                work.tree
+                    .sessions()
+                    .iter()
+                    .find(|s| s.delegation == Some(id))
+            });
+            let workspace = tree
+                .terminal(t.id)
+                .map(|(ws, ..)| ws)
+                .or_else(|| tree.workspace_of(&t.cwd));
+            let mut projects = work.tree.projects.iter().filter(|p| {
+                p.includes_workspace(&t.cwd)
+                    || workspace.is_some_and(|ws| p.includes_workspace(&ws.root))
+            });
+            let project_name = match (projects.next(), projects.next()) {
+                (Some(project), None) => Some(project.name.clone()),
+                _ => workspace.map(|ws| ws.name.clone()),
+            };
+            Some(TerminalEntry {
+                id: tsumugi_model::daemon::hex(t.id),
+                name: t.name.clone(),
+                kind,
+                folder: t.cwd.to_string_lossy().into_owned(),
+                project_name,
+                floating: t.floating,
+                running: t.running(),
+                exit: t.exit,
+                opened_by_agent: t.opener.is_some(),
+                opener_id: opener.map(|s| s.id.clone()),
+                opener_name: opener.map(|s| s.name.clone()),
+            })
+        })
+        .collect();
+    entries.sort_by_key(|entry| match (entry.running, entry.opened_by_agent) {
+        (true, true) => 0,
+        (true, false) => 1,
+        (false, _) => 2,
+    });
+    entries
+}
+
 /// The ports of every live session and running terminal, by their number.
 pub(crate) fn machine_ports(work: &WorkSnapshot) -> Vec<MachinePort> {
     let sessions = work.tree.sessions().iter().filter(|s| s.rest.is_none());

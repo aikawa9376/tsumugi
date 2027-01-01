@@ -119,7 +119,7 @@ class ConsoleModelTest {
     }
 
     private fun screen(at: ULong = 1uL, vararg rows: String) =
-        ConsoleScreen(rows.map { ConsoleLine(listOf(ConsoleSpan(it, null, null, false, false, false, false, false))) }, at)
+        ConsoleScreen(rows.map { ConsoleLine(listOf(ConsoleSpan(it, null, null, false, false, false, false, false))) }, at, exit = null, title = null)
 
     @Test
     fun the_screen_read_replaces_the_last_one_and_clears_the_problem() {

@@ -120,3 +120,75 @@ async fn console_text_is_stamped_and_extended_input_never_reaches_old_hosts() {
         .await;
     assert!(matches!(sent, Sent::Answer(Answer::Done)));
 }
+
+#[tokio::test]
+async fn terminal_console_requires_110_and_stamps_only_text() {
+    use tsumugi_protocol::{Secret, TERMINAL_CONSOLE, TerminalScreen, WINDOW_COMMANDS};
+    let id = u128::MAX;
+    let read = Ask::ReadTerminalScreen { id };
+    let keys = Ask::SendTerminalKeys {
+        id,
+        keys: vec![SessionKey::CtrlD],
+    };
+    let text = Ask::SendTerminalText {
+        id,
+        text: Secret::new("hidden-input"),
+        submit: true,
+    };
+    for ask in [read.clone(), keys.clone(), text.clone()] {
+        assert!(matches!(
+            send_at(WINDOW_COMMANDS, ask, vec![], true).await,
+            Sent::Unsupported
+        ));
+    }
+    let screen = Answer::TerminalScreen {
+        screen: TerminalScreen {
+            rows: vec!["done".into()],
+            captured_at_ms: 15,
+            exit: Some(0),
+            title: Some("build".into()),
+        },
+    };
+    for (ask, answer) in [(read, screen), (keys, Answer::Done)] {
+        let got = send_at(
+            TERMINAL_CONSOLE,
+            ask.clone(),
+            vec![(ask, answer.clone())],
+            true,
+        )
+        .await;
+        assert!(matches!(got, Sent::Answer(actual) if actual == answer));
+    }
+    let sent =
+        super::images::through_gateway_mutations_at(
+            TERMINAL_CONSOLE,
+            vec![(text.clone(), Answer::Done)],
+            move |remote, identity| async move {
+                console::send(&remote, &identity, text, || true).await
+            },
+        )
+        .await;
+    assert!(matches!(sent, Sent::Answer(Answer::Done)));
+}
+
+#[tokio::test]
+async fn a_lost_terminal_text_answer_is_unconfirmed_without_exposing_the_input() {
+    let text = Ask::SendTerminalText {
+        id: 42,
+        text: tsumugi_protocol::Secret::new("hidden-input"),
+        submit: true,
+    };
+    let sent =
+        super::images::through_gateway_hanging_up_at(
+            tsumugi_protocol::TERMINAL_CONSOLE,
+            vec![(text.clone(), Answer::Done)],
+            move |remote, identity| async move {
+                console::send(&remote, &identity, text, || true).await
+            },
+        )
+        .await;
+    let outcome = crate::console::finish_send(crate::manage::reached_change(sent));
+    assert!(
+        matches!(outcome, crate::ConsoleSendOutcome::Unconfirmed { why } if !why.contains("hidden-input"))
+    );
+}

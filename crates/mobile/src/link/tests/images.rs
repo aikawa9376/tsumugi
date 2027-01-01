@@ -71,14 +71,14 @@ where
 
 /// The same, but the work host goes away on the last stamped ask without
 /// answering it, as a connection lost on the way does.
-pub(super) async fn through_gateway_hanging_up_at<F, Fut>(
+pub(super) async fn through_gateway_hanging_up_at<F, Fut, T>(
     version: Version,
     expected_asks: Vec<(Ask, Answer)>,
     act: F,
-) -> Outcome
+) -> T
 where
     F: FnOnce(Remote, RemoteInfo) -> Fut,
-    Fut: std::future::Future<Output = Outcome>,
+    Fut: std::future::Future<Output = T>,
 {
     through_gateway_asks(version, expected_asks, true, true, act).await
 }

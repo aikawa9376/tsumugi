@@ -13,6 +13,8 @@ pub struct Shown {
     pub(crate) bot_mcp_supported: bool,
     pub(crate) event_triggers_supported: bool,
     pub(crate) effort_supported: bool,
+    pub(crate) terminal_console_supported: bool,
+    pub(super) terminals_changed: bool,
     pub(crate) console_supported: bool,
     pub(crate) console_input_supported: bool,
     pub(crate) reads_linked_pulls: bool,
@@ -59,6 +61,7 @@ impl Shown {
             Event::Snapshot(work) => {
                 self.work = *work;
                 self.syncing = false;
+                self.terminals_changed = true;
                 self.board_changed = true;
                 self.detail_changed = true;
             }
@@ -68,6 +71,7 @@ impl Shown {
                 let standing = self.selected_session().map(sessions::detail_standing);
                 let command_context = self.selected_session().map(sessions::command_sight);
                 for change in patch.changes {
+                    self.terminals_changed |= matches!(&change, Change::Tree(_));
                     self.board_changed |= matches!(
                         &change,
                         Change::Tree(_)
@@ -337,6 +341,19 @@ impl Shown {
             }
         }
         board
+    }
+
+    pub(crate) fn take_terminals(
+        &mut self,
+        previous: Option<&[sessions::TerminalEntry]>,
+    ) -> Option<Vec<sessions::TerminalEntry>> {
+        if !self.terminal_console_supported
+            || (!std::mem::take(&mut self.terminals_changed) && previous.is_some())
+        {
+            return None;
+        }
+        let entries = sessions::terminals(&self.work);
+        (previous != Some(entries.as_slice())).then_some(entries)
     }
 
     pub(crate) fn take_board(&mut self) -> Option<Board> {

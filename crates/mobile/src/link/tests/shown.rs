@@ -969,3 +969,75 @@ fn a_rollup_of_the_shown_session_refreshes_its_detail_and_another_sessions_does_
     );
     assert!(shown.take_detail().unwrap().unwrap().rollup.is_none());
 }
+
+#[test]
+fn terminal_entries_include_floating_shells_and_follow_the_openers_name_only_on_change() {
+    use tsumugi_model::testing::project;
+    use tsumugi_model::{SessionId, TerminalProgram, TerminalSession};
+    let opener = SessionId::new();
+    let list = |name: &str| {
+        let shell = TerminalSession {
+            id: 2,
+            cwd: "/api".into(),
+            name: "Shell".into(),
+            floating: true,
+            ..Default::default()
+        };
+        let command = TerminalSession {
+            id: 1,
+            name: "Build".into(),
+            program: TerminalProgram::Command,
+            floating: false,
+            opener: Some(opener),
+            ..shell.clone()
+        };
+        listed()
+            .session(session("agent").delegation(opener).name(name))
+            .terminals([
+                TerminalSession {
+                    id: 3,
+                    exit: Some(2),
+                    ..command.clone()
+                },
+                TerminalSession {
+                    id: 4,
+                    program: TerminalProgram::Neovim,
+                    ..command.clone()
+                },
+                shell,
+                command,
+            ])
+    };
+    let mut shown = Shown {
+        terminal_console_supported: true,
+        ..Default::default()
+    };
+    shown.take(
+        snapshot()
+            .seq(1)
+            .listed(list("Alice"))
+            .with(|work| {
+                work.tree
+                    .projects
+                    .push(project("p", "API").folder("/api").build());
+            })
+            .into(),
+    );
+    let rows = shown.take_terminals(None).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].opener_id.as_deref(), Some("agent"));
+    assert_eq!(rows[0].opener_name.as_deref(), Some("Alice"));
+    assert_eq!(rows[0].kind, crate::sessions::TerminalKind::Command);
+    assert!(rows[1].floating && rows[1].running);
+    assert_eq!(rows[1].project_name.as_deref(), Some("API"));
+    assert!(!rows[2].running);
+    assert_eq!(rows[2].exit, Some(2));
+    assert!(shown.take_terminals(Some(&rows)).is_none());
+    shown.take(patch(2).listed(list("Alice")).into());
+    assert!(shown.take_terminals(Some(&rows)).is_none());
+    shown.take(patch(3).listed(list("Bob")).into());
+    let renamed = shown.take_terminals(Some(&rows)).unwrap();
+    assert_eq!(renamed[0].opener_name.as_deref(), Some("Bob"));
+    shown.take(patch(4).listed(listed()).into());
+    assert_eq!(shown.take_terminals(Some(&renamed)), Some(vec![]));
+}

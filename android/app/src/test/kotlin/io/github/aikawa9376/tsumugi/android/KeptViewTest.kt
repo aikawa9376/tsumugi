@@ -35,6 +35,7 @@ class KeptViewTest {
         projects = emptyList(), detail = detail, systemResources = null, configRevision = 0uL, board = null,
         machinePorts = emptyList(), usage = emptyList(), heldStarts = emptyList(), sessionAccount = null,
         reviewSupported = false, consoleSupported = false, consoleInputSupported = false,
+        terminalConsoleSupported = false, terminals = null,
     )
 
     @Test

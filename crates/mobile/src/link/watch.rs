@@ -185,6 +185,8 @@ pub(super) async fn watch_patches(
         console_input_supported: work.version >= tsumugi_protocol::SESSION_CONSOLE_INPUT
             && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE)
             && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE_INPUT),
+        terminal_console_supported: work.version >= tsumugi_protocol::TERMINAL_CONSOLE
+            && speaks.contains(&tsumugi_protocol::TERMINAL_CONSOLE),
         console_supported: work.version >= tsumugi_protocol::SESSION_CONSOLE
             && speaks.contains(&tsumugi_protocol::SESSION_CONSOLE),
         session: selection.borrow_and_update().clone(),
