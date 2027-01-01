@@ -1,6 +1,7 @@
 //! The list of issues: found, narrowed, moved through with `j` and `k`, and
 //! selected for a batch.
-use super::{Listed, bulk::Bulk, card};
+use super::{Listed, bar, bulk::Bulk, card};
+use crate::tokens::{height, issues, space};
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
 use eframe::egui::{self, FontId, Sense, Ui, pos2, vec2};
 use std::collections::HashMap;
@@ -9,6 +10,37 @@ use tsumugi_model::{LocalIssue, LocalIssueState};
 use tsumugi_window_shared::bulk_issues::{
     KeyAction, Selection, SheetList, key_action, sheet_group,
 };
+
+pub(super) fn hints(ui: &mut Ui, draw: &Draw<'_>) {
+    let keys = |ui: &mut Ui| {
+        for (key, label) in [
+            ("j/k", "move"),
+            ("Space", "select"),
+            ("*", "all"),
+            ("Enter", "open"),
+            ("F2", "actions"),
+        ] {
+            parts::key_chip(ui, draw.theme, key);
+            parts::note(ui, draw.theme, label);
+        }
+    };
+    // The right-aligned footer reserves its previous width before drawing.
+    let mut probe = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("measure-hints")
+            .invisible()
+            .max_rect(ui.max_rect())
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    probe.set_width(0.);
+    probe.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    keys(&mut probe);
+    parts::button(&mut probe, draw.theme, parts::Weight::Plain, "Close", true);
+    parts::closes(&mut probe, draw);
+    if probe.min_rect().width().ceil() <= ui.max_rect().width() {
+        keys(ui);
+    }
+}
 
 #[derive(Default)]
 pub(super) struct List {
@@ -151,6 +183,7 @@ impl List {
         held: card::Held<'_>,
         bulk: &mut Option<Bulk>,
     ) {
+        ui.spacing_mut().item_spacing.y = space::MD;
         self.filters(ui, draw, held.editing);
         let rows = self.rows(listed.all);
         if !rows
@@ -177,7 +210,6 @@ impl List {
             editing,
         } = held;
         let edited = listed.sheet.editing.as_deref();
-        ui.spacing_mut().item_spacing.y = 8.;
         for issue in rows {
             let current = Some(&issue.id) == self.cursor.as_ref();
             self.row(ui, draw, listed, issue, current);
@@ -197,49 +229,67 @@ impl List {
 
     fn filters(&mut self, ui: &mut Ui, draw: &Draw<'_>, editing: &mut bool) {
         let theme = draw.theme;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6., 6.);
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height::COMPACT), Sense::hover());
+        let hidden = ui
+            .painter()
+            .layout_no_wrap("Hidden".into(), FontId::proportional(12.), theme.quiet)
+            .size()
+            .x;
+        let rest = issues::STATE_WIDTH + parts::SWITCH_WIDTH + hidden + 3. * space::MD;
+        let width = (rect.width() - rest).max(issues::MIN_SEARCH);
+        bar::scroll(ui, rect, "issue-filters", theme, false, |ui| {
+            ui.set_width(width + rest);
+            ui.spacing_mut().item_spacing.x = space::MD;
             let find = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
                     .hint_text("Find by words or #number")
-                    .desired_width(260.)
+                    .desired_width(width)
+                    .min_size(vec2(width, height::COMPACT))
                     .margin(egui::Margin::ZERO)
-                    .frame(parts::boxed(theme)),
+                    .frame(parts::boxed(theme).inner_margin(egui::Margin::symmetric(8, 4))),
             );
             find.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Find an issue")
             });
+            if find.gained_focus() {
+                find.scroll_to_me(None);
+            }
             *editing |= find.has_focus();
             let states = std::iter::once((None, "Every state".to_string()))
                 .chain(STATES.map(|state| (Some(state), state.word().to_string())));
-            parts::select(ui, theme, editing, "issue-state", &mut self.state, states);
-            parts::switch(ui, theme, "Show hidden issues", &mut self.hidden);
+            parts::select_sized(
+                ui,
+                theme,
+                editing,
+                "issue-state",
+                &mut self.state,
+                states,
+                vec2(issues::STATE_WIDTH, height::COMPACT),
+            );
+            let switch = parts::switch_response(ui, theme, "Show hidden issues", &mut self.hidden);
+            if switch.gained_focus() {
+                switch.scroll_to_me(None);
+            }
             parts::note(ui, theme, "Hidden");
         });
     }
 
     fn actions(&mut self, ui: &mut Ui, draw: &Draw<'_>, list: &SheetList, bulk: &mut Option<Bulk>) {
-        let theme = draw.theme;
-        let Some(group) = list.group.as_ref().filter(|_| !list.rows.is_empty()) else {
-            return;
-        };
-        let count = self.selection.ordered(group, &list.rows).len();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6., 6.);
-            parts::note(ui, theme, &format!("{count} selected"));
-            if parts::button(ui, theme, parts::Weight::Plain, "Select all", true) {
-                self.selection.select_all(group, &list.rows);
-            }
-            if count > 0 {
-                if parts::button(ui, theme, parts::Weight::Plain, "Clear", true) {
-                    self.selection.clear();
-                }
-                if parts::button(ui, theme, parts::Weight::Plain, "Actions…", true) {
-                    *bulk = Bulk::of(&self.selection, list);
-                }
-            }
-            parts::note(ui, theme, "j/k move, Space select, Enter open, F2 actions");
-        });
+        let group = list.group.as_ref().filter(|_| !list.rows.is_empty());
+        let count = group.map_or(0, |group| self.selection.ordered(group, &list.rows).len());
+        let bar = bar::selection(ui, draw.theme, count, group.is_some(), false);
+        if bar.all
+            && let Some(group) = group
+        {
+            self.selection.select_all(group, &list.rows);
+        }
+        if bar.clear {
+            self.selection.clear();
+        }
+        if bar.actions.clicked() {
+            *bulk = Bulk::of(&self.selection, list);
+        }
     }
 
     /// One issue in two lines of fixed height, painted only where it shows.
@@ -252,7 +302,7 @@ impl List {
         current: bool,
     ) {
         let width = ui.available_width();
-        let (rect, r) = ui.allocate_exact_size(vec2(width, 66.), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, height::ISSUE), Sense::click());
         if current && std::mem::take(&mut self.reveal) {
             r.scroll_to_me(None);
         }
@@ -313,7 +363,7 @@ impl List {
         let ink = theme.tone(status.tone);
         let running = status.tone.class() == "run";
         let state = painter.layout_no_wrap(status.display(), FontId::proportional(11.), ink);
-        let y = rect.top() + 22.;
+        let y = rect.top() + issues::TITLE_Y;
         let right = rect.right() - 12. - state.size().x - if running { 8. } else { 0. };
         if running {
             let pill = egui::Rect::from_min_size(
@@ -366,12 +416,16 @@ impl List {
             theme.var("--text-3"),
             (rect.right() - left - 12.).max(1.),
         );
-        painter.galley(pos2(left, rect.top() + 39.), about, theme.var("--text-3"));
+        painter.galley(
+            pos2(left, rect.top() + issues::ABOUT_Y),
+            about,
+            theme.var("--text-3"),
+        );
     }
 }
 
 fn issue_rects(row: egui::Rect) -> (egui::Rect, egui::Rect) {
-    let mark = egui::Rect::from_min_size(row.min + vec2(0., 16.), vec2(14., 14.));
+    let mark = egui::Rect::from_min_size(row.min + vec2(0., issues::CHECK_Y), vec2(14., 14.));
     let card = egui::Rect::from_min_max(pos2(mark.right() + 8., row.top()), row.max);
     (mark, card)
 }
@@ -382,9 +436,9 @@ mod tests {
 
     #[test]
     fn selection_is_outside_the_issue_card_aligned_with_its_first_line() {
-        let row = egui::Rect::from_min_size(pos2(10., 20.), vec2(400., 66.));
+        let row = egui::Rect::from_min_size(pos2(10., 20.), vec2(400., 52.));
         let (mark, card) = issue_rects(row);
-        assert_eq!(mark.top() - row.top(), 16.);
+        assert_eq!(mark.top() - row.top(), 10.);
         assert_eq!(card.left() - mark.right(), 8.);
         assert_eq!(card.right(), row.right());
     }

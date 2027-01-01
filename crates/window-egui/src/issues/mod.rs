@@ -1,5 +1,6 @@
 //! The local issues, a project's New Task and schedules (#542).
 mod after;
+pub(crate) mod bar;
 pub(crate) mod bulk;
 mod card;
 pub(crate) use card::Overview;
@@ -184,6 +185,9 @@ impl Issues {
             draw,
             |ui, draw| self.body(ui, draw, sheet),
             |ui, draw| {
+                if sheet.selected.is_none() {
+                    list::hints(ui, draw);
+                }
                 if parts::button(ui, draw.theme, parts::Weight::Plain, "Close", true) {
                     draw.out.push(Msg::LocalIssuesClose);
                 }

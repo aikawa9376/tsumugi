@@ -326,40 +326,31 @@ impl Sidebar {
                     && let Some(group) = self.bulk_tree.group().cloned()
                 {
                     let count = self.bulk_tree.ordered(&group, &self.bulk_rows.rows).len();
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.;
-                        parts::note(ui, draw.theme, &format!("{count} selected"));
-                        if parts::button(
-                            ui,
-                            draw.theme,
-                            parts::Weight::Plain,
-                            "Select all",
-                            !self.bulk_rows.rows.is_empty(),
-                        ) {
-                            self.bulk_tree.select_all(&group, &self.bulk_rows.rows);
-                        }
-                        if count > 0 {
-                            if parts::button(ui, draw.theme, parts::Weight::Plain, "Clear", true) {
-                                self.bulk_tree.clear();
-                            }
-                            if parts::button(ui, draw.theme, parts::Weight::Plain, "Actions…", true)
-                            {
-                                self.bulk_dialog = Bulk::of_group(
-                                    &self.bulk_tree,
-                                    group.clone(),
-                                    &self.bulk_rows.rows,
-                                );
-                            }
-                        }
-                    });
+                    let bar = crate::issues::bar::selection(
+                        ui,
+                        draw.theme,
+                        count,
+                        !self.bulk_rows.rows.is_empty(),
+                        true,
+                    );
+                    if bar.all {
+                        self.bulk_tree.select_all(&group, &self.bulk_rows.rows);
+                    }
+                    if bar.clear {
+                        self.bulk_tree.clear();
+                    }
+                    if bar.actions.clicked() {
+                        self.bulk_dialog =
+                            Bulk::of_group(&self.bulk_tree, group.clone(), &self.bulk_rows.rows);
+                    }
                 } else {
                     let width = ui.available_width();
                     let band = ui
                         .allocate_ui_with_layout(
-                            vec2(width, 30.),
+                            vec2(width, crate::tokens::height::SELECTION),
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
-                                ui.set_min_size(vec2(width, 30.));
+                                ui.set_min_size(vec2(width, crate::tokens::height::SELECTION));
                                 ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                                 ui.spacing_mut().item_spacing.x = 2.;
                                 let quiet = draw.theme.var("--text-3");

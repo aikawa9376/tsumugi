@@ -119,6 +119,7 @@ Local Issues, New Task and the environment's schedules are sheets. The list find
 by state and shows hidden ones on request. `j` and `k` move, `Enter` opens the
 issue under the cursor, `Space` and `*` select, and `F2` opens what can be done
 of the selection; from a field, `F2` gives the keys back to the list. Ask a bot to work on the selected issues.
+The selection count and the actions menu stay in reach even when you have to scroll sideways for other selection controls in the list or sidebar.
 
 Settings open in a window of their own, with the pages at its left. Each
 change is kept as it is made. On Linux it has no system frame: a thin bar
