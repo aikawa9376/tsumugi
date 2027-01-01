@@ -314,7 +314,9 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
             let place = short(&list.place.worktree, &view.picker.home);
             ui.colored_label(
                 quiet,
-                format!("Runs in {place} · Ctrl+a adds, Ctrl+e edits, Ctrl+d deletes"),
+                format!(
+                    "Runs in {place} · Ctrl+Shift+N adds, Ctrl+Shift+E edits, Ctrl+Shift+D deletes"
+                ),
             );
             let rows: Vec<Row> = commands::rows(list, &view.hosts)
                 .into_iter()
@@ -331,7 +333,7 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
                     faded: false,
                 })
                 .collect();
-            let none = "No command is saved for this project. Press Ctrl+a to add one";
+            let none = "No command is saved for this project. Press Ctrl+Shift+N to add one";
             table(
                 ui,
                 &rows,

@@ -214,7 +214,9 @@ pub(super) fn act(state: &mut ViewState, key: &Key) -> Option<Vec<Effect>> {
     // Fork is held with Shift: a keyboard integration that follows the
     // input-context feed rewrites a bare Ctrl+f, but not a key held with Shift.
     let key = match key.key.as_str() {
-        "y" | "s" | "l" | "o" => key.key.as_str(),
+        _ if super::either(key, "y", "y") => "y",
+        // Ctrl+Shift+L is another action, so these are without Shift.
+        "s" | "l" | "o" if !key.shift => key.key.as_str(),
         k if key.shift && k.eq_ignore_ascii_case("f") => "f",
         _ => return None,
     };

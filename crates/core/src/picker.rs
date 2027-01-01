@@ -657,6 +657,19 @@ pub(crate) fn every(view: &mut PickerView) -> Vec<Effect> {
     Vec::new()
 }
 
+/// Whether `key` asks for the action on Ctrl+`letter`, which is also on
+/// Ctrl+Shift+`shifted`: a keyboard integration that follows the input-context
+/// feed rewrites the first, but not a key held with Shift.
+pub fn either(key: &Key, letter: &str, shifted: &str) -> bool {
+    key.ctrl
+        && !key.alt
+        && !key.meta
+        && match key.shift {
+            false => key.key == letter,
+            true => key.key.eq_ignore_ascii_case(shifted),
+        }
+}
+
 /// A key the picker's query field does not type with, or any key in its
 /// directory tree.
 pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
@@ -760,7 +773,7 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
                 None => Vec::new(),
             };
         }
-        Picking::Resume(r) if ctrl && key.key == "a" => {
+        Picking::Resume(r) if either(key, "a", "l") => {
             r.toggle_every();
             return Vec::new();
         }
@@ -771,8 +784,9 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         Picking::CatchUp(_) if ctrl && key.key == "r" => {
             return crate::catch_up::requested(state, None);
         }
-        Picking::Notices(_) if ctrl && key.key == "u" => return crate::notices::toggle(state),
-        Picking::Notices(_) if ctrl && key.key == "a" => return crate::notices::read_all(state),
+        // Not Ctrl+Shift+U: input methods take it to type a code point.
+        Picking::Notices(_) if either(key, "u", "m") => return crate::notices::toggle(state),
+        Picking::Notices(_) if either(key, "a", "l") => return crate::notices::read_all(state),
         _ => {}
     }
     let delta = match action {
@@ -1200,12 +1214,14 @@ impl Then {
 
     /// Bound as `Mod+s` and `Mod+e` open a shell and Neovim elsewhere.
     fn of(key: &Key) -> Option<Self> {
+        if either(key, "e", "e") {
+            return Some(Then::Neovim);
+        }
         if !key.ctrl || key.alt || key.meta || key.shift {
             return None;
         }
         Some(match key.key.as_str() {
             "s" => Then::Shell,
-            "e" => Then::Neovim,
             "t" => Then::Keep,
             _ => return None,
         })
