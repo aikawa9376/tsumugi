@@ -40,6 +40,7 @@ pub mod screen_capture;
 pub mod serving;
 pub mod settings_edit;
 pub mod themes;
+pub mod unsettled;
 pub mod window_socket;
 pub mod worktrees;
 
