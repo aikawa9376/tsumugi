@@ -213,7 +213,19 @@ impl Stage {
             .zip(work.and_then(|w| w.details.system.as_ref()))
             .map(|(m, system)| d::system_gauges(system, &m))
             .unwrap_or_default();
-        let (body, foot) = visible_runs(parts, &gauges, &meters);
+        let target = if parts.iter().any(|p| github_part(p.placed.component)) {
+            match &shown.selected {
+                Some(Item::GitHubItem(env, root, listing, number)) => {
+                    Some((env.clone(), root.clone(), *listing, *number))
+                }
+                _ => d::branch_pull(details, work.as_deref()).map(|(root, number)| {
+                    (shown.environment.clone(), root, GhListing::Pulls, number)
+                }),
+            }
+        } else {
+            None
+        };
+        let (body, foot) = visible_runs(parts, &gauges, &meters, target.is_some());
         let readings = Readings {
             gauges: &gauges,
             meters: &meters,
@@ -223,24 +235,16 @@ impl Stage {
                       draw: &mut Draw<'_>,
                       placed: &d::Placed,
                       cache: &mut panels::GithubCache| {
-            let target = match &shown.selected {
-                Some(Item::GitHubItem(env, root, listing, number)) => {
-                    Some((env.clone(), root.clone(), *listing, *number))
-                }
-                _ => d::branch_pull(details, work.as_deref()).map(|(root, number)| {
-                    (shown.environment.clone(), root, GhListing::Pulls, number)
-                }),
-            };
-            if let Some((env, root, listing, number)) = target {
+            if let Some((env, root, listing, number)) = &target {
                 panels::github_component(
                     ui,
                     draw,
                     placed.component,
                     placed,
-                    &env,
-                    &root,
-                    listing,
-                    number,
+                    env,
+                    root,
+                    *listing,
+                    *number,
                     cache,
                     now,
                 );
@@ -675,6 +679,7 @@ fn visible_runs(
     parts: Vec<d::Part>,
     gauges: &[d::Gauge],
     meters: &[d::SystemGauge],
+    has_github: bool,
 ) -> (Runs, Runs) {
     let mut runs = d::runs(parts);
     for run in &mut runs {
@@ -689,7 +694,7 @@ fn visible_runs(
                 }
                 !p.foot
                     || !p.rows.is_empty()
-                    || github_part(c)
+                    || (has_github && github_part(c))
                     || matches!(c, Component::Section | Component::HostProcesses)
             });
         }
@@ -878,10 +883,11 @@ fn a_model_limit_moves_to_the_body_and_an_empty_machine_foot_disappears() {
     let parts = vec![
         part(Component::ModelLimits, false),
         part(Component::Section, true),
+        part(Component::GithubChecks, true),
         part(Component::Cpu, true),
         part(Component::WeekLimit, true),
     ];
-    let (body, foot) = visible_runs(parts, &gauges, &[]);
+    let (body, foot) = visible_runs(parts, &gauges, &[], false);
     assert!(foot.is_empty());
     assert_eq!(body[0][0][0].placed.component, Component::ModelLimits);
 }
