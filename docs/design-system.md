@@ -37,6 +37,12 @@ Every UI change follows this document. When a better pattern replaces a rule her
 - Every PC color derives automatically from the user's Ghostty terminal palette (Dark or Light).
 - `crates/window-egui` must read colors exclusively via `theme.var("--...")` or `theme.tone(...)`. Hardcoded `Color32::from_rgb` / `from_black_alpha` literals are forbidden in UI code.
 - Key structural tokens: `--panel`, `--side`, `--ground`, `--raised`, `--select`, `--track`, `--divider`, `--line`, `--line-strong`, `--shadow`, `--accent`, `--text` .. `--text-4`, `--run`, `--wait`, `--done`, `--fail`, `--dropped`, `--coord`.
+- **Surface steps, the same way in Dark and Light:** `--ground` → `--panel` → `--side` → `--raised` → `--divider` → `--select` → `--line` → `--line-strong` → `--focus-line` → `--focus-border` → `--text-3`, each nearer the text than the one before. `--panel` is the theme's background unchanged and the deepest surface to work on; the chrome steps back from it.
+  - `--ground`: sunk in or behind a panel (code blocks, Settings and browser background, `--veil`). Never the ground of a side panel.
+  - `--side`: Sidebar, Details, header, status bar, Review's file list, Board lanes, a viewer's line numbers.
+  - `--raised`: what is selected without focus, inputs, cards, menus and dialogs. `--select`: what is selected with focus, hover.
+  - Each step is a distance in OKLab lightness from `--panel`, found between the theme's background and foreground, so a theme of little contrast (Solarized) shows the same steps as one of much (Carbonfox): Dark / Light `--side` 2.6 / 1.8, `--raised` 5.4 / 4.0, `--divider` 7.5 / 5.2, `--select` 9.2 / 7.2, `--line` 10.5 / 7.4, `--line-strong` 14.5 / 10.5.
+  - **Surfaces are still:** a pane's ground never changes with the focus; the `--accent` hairline alone shows it.
 
 ### 2.3 Android Neutral Monochrome Palette (`Theme.kt`)
 

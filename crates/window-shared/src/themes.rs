@@ -20,19 +20,84 @@ pub struct Colours {
     pub dark: bool,
 }
 
+/// The side panels' ground: nearer the text than the panel is, so a colour that
+/// stands out from it stands out from both.
+fn side(p: &Palette) -> Rgb {
+    mix(p.background, p.foreground, share(p, &SIDE))
+}
+
 pub fn colours(p: &Palette) -> Colours {
     Colours {
         panel: p.background,
         text: p.foreground,
         quiet: mix(p.background, p.foreground, 0.72),
-        accent: legible(p.ansi[4], p.background, p.foreground),
+        accent: legible(p.ansi[4], side(p), p.foreground),
         dark: p.is_dark(),
     }
 }
 
+/// How far a surface or a line stands from the panel: in OKLab lightness on a
+/// dark and on a light theme, and the least share of the way to the text. Next
+/// to black OKLab counts a step no eye sees, so there the share decides.
+struct Step(f64, f64, f64);
+
+const SIDE: Step = Step(2.6, 1.8, 0.02);
+const RAISED: Step = Step(5.4, 4.0, 0.04);
+const DIVIDER: Step = Step(7.5, 5.2, 0.06);
+const SELECT: Step = Step(9.2, 7.2, 0.075);
+const LINE: Step = Step(10.5, 7.4, 0.09);
+const LINE_STRONG: Step = Step(14.5, 10.5, 0.125);
+
+/// Where the quiet text of a label stands on the way from the panel to the
+/// text; every surface and line stays short of it.
+const TEXT_3: f64 = 0.55;
+
+/// How much of the way from the panel to the text `step` is in this theme, so
+/// that it looks as far in one of little contrast as in one of much.
+fn share(p: &Palette, step: &Step) -> f64 {
+    let wanted = if p.is_dark() { step.0 } else { step.1 };
+    let (bg, fg) = (channels(p.background), channels(p.foreground));
+    let from = lightness(bg);
+    let (mut near, mut far) = (0.0, 0.45);
+    for _ in 0..24 {
+        let half = (near + far) / 2.0;
+        let at = std::array::from_fn(|i| bg[i] + (fg[i] - bg[i]) * half);
+        if (lightness(at) - from).abs() < wanted {
+            near = half;
+        } else {
+            far = half;
+        }
+    }
+    far.max(step.2)
+}
+
+fn channels(c: Rgb) -> [f64; 3] {
+    [c.r, c.g, c.b].map(f64::from)
+}
+
+/// The lightness OKLab gives an sRGB colour, from 0 for black to 100.
+fn lightness(c: [f64; 3]) -> f64 {
+    let [r, g, b] = c.map(linear);
+    let l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+    let m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+    let s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+    100.0 * (0.2104542553 * l.cbrt() + 0.793617785 * m.cbrt() - 0.0040720468 * s.cbrt())
+}
+
+/// A channel of an sRGB colour, 0 to 255, as light, 0 to 1.
+fn linear(v: f64) -> f64 {
+    let v = v / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 /// The window's colours drawn from a palette: its background for the panels,
-/// raised parts and lines a little toward its foreground, the ground a little
-/// away from it, quieter text toward the background, the states in its own
+/// and from there step by step toward its foreground the sides, raised parts,
+/// what is chosen and the lines, in a dark theme as in a light one; the ground
+/// of what is sunk in a panel a little away from it, quieter text toward the background, the states in its own
 /// yellow, blue, green, red and magenta, what was given up in a red halfway
 /// to the quiet text, the accent in its blue, and each kind
 /// of thing in one of its colours toned toward the quiet text.
@@ -45,19 +110,21 @@ pub fn window(p: &Palette) -> Window {
         dark,
     } = colours(p);
     let toward = |amount: f64| mix(bg, fg, amount).hex();
+    let side = side(p);
     let away = mix(bg, Rgb::new(0, 0, 0), 0.25);
     // On a light background the ground darkens less, or it reads as a border.
     let ground = if dark { away } else { mix(bg, fg, -0.04) };
-    // Dark lines on a light ground stand out more than light lines on a
-    // dark one, so a light theme draws them closer to its panels.
-    let line = |amount: f64| toward(if dark { amount } else { amount * 0.65 });
+    let step = |step: &Step| toward(share(p, step));
+    // What marks the focus lies between the strongest line and the quiet text.
+    let strong = share(p, &LINE_STRONG);
+    let focus = |amount: f64| toward(strong + (TEXT_3 - strong) * amount);
     let (wait, run, done, fail, coord) = (p.ansi[3], p.ansi[4], p.ansi[2], p.ansi[1], p.ansi[5]);
     let shell = mix(p.ansi[5], p.ansi[1], 0.5);
-    let dropped = legible(mix(fail, quiet, 0.5), bg, fg);
+    let dropped = legible(mix(fail, quiet, 0.5), side, fg);
     // The accent is the theme's own blue: the one colour that marks
     // where you are. The kinds are many and side by side, so each is drawn a
     // little toward the quiet text to stay among the theme's tones.
-    let kind = |colour: Rgb| legible(mix(colour, quiet, 0.15), bg, fg);
+    let kind = |colour: Rgb| legible(mix(colour, quiet, 0.15), side, fg);
     let kinds = [
         (
             "--hue-project",
@@ -79,21 +146,18 @@ pub fn window(p: &Palette) -> Window {
     let mut vars = vec![
         ("--ground", ground.hex()),
         ("--panel", bg.hex()),
-        // The side panels and the strip above them sit a step apart from the
-        // panels the work is in: darker on a dark theme, and on a light one a
-        // little greyer, since its ground is lighter than its panels.
-        ("--side", if dark { ground.hex() } else { toward(0.035) }),
-        ("--raised", toward(0.06)),
-        ("--select", toward(0.12)),
-        ("--line", line(0.14)),
-        ("--divider", line(0.10)),
-        ("--line-strong", line(0.20)),
-        ("--focus-line", line(0.26)),
-        ("--focus-border", line(0.34)),
+        ("--side", side.hex()),
+        ("--raised", step(&RAISED)),
+        ("--select", step(&SELECT)),
+        ("--line", step(&LINE)),
+        ("--divider", step(&DIVIDER)),
+        ("--line-strong", toward(strong)),
+        ("--focus-line", focus(0.2)),
+        ("--focus-border", focus(0.4)),
         ("--focus-frame", mix(bg, p.ansi[5], 0.38).hex()),
         ("--text", fg.hex()),
         ("--text-2", quiet.hex()),
-        ("--text-3", toward(0.55)),
+        ("--text-3", toward(TEXT_3)),
         ("--text-4", toward(0.375)),
         ("--wait", wait.hex()),
         ("--run", run.hex()),
@@ -251,27 +315,20 @@ pub fn mix(from: Rgb, to: Rgb, amount: f64) -> Rgb {
 /// same luminance to 21 for black on white.
 fn contrast(a: Rgb, b: Rgb) -> f64 {
     let luminance = |c: Rgb| {
-        let channel = |v: u8| {
-            let v = v as f64 / 255.0;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b)
+        let [r, g, b] = channels(c).map(linear);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
     };
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// `colour`, drawn toward `text` by as few steps as make it stand out from
-/// `panel` as WCAG asks of an icon, 3:1. A light theme's yellow, made for
+/// `ground` as WCAG asks of an icon, 3:1. A light theme's yellow, made for
 /// text on its own background in a terminal, is often fainter than that.
-fn legible(colour: Rgb, panel: Rgb, text: Rgb) -> Rgb {
+fn legible(colour: Rgb, ground: Rgb, text: Rgb) -> Rgb {
     (0..=20)
         .map(|step| mix(colour, text, step as f64 / 20.0))
-        .find(|c| contrast(*c, panel) >= 3.0)
+        .find(|c| contrast(*c, ground) >= 3.0)
         .unwrap_or(text)
 }
 
@@ -347,54 +404,72 @@ mod tests {
         assert!(w.dark);
     }
 
+    /// How much lighter than the panel a colour is, or darker in a light theme.
+    fn off_panel(w: &Window, name: &str) -> f64 {
+        let of = |name| lightness(channels(colour(w, name)));
+        let off = of(name) - of("--panel");
+        if w.dark { off } else { -off }
+    }
+
+    /// From the panel the work is in to the text, the same way in every theme.
+    const STEPS: [&str; 12] = [
+        "--panel",
+        "--side",
+        "--raised",
+        "--divider",
+        "--select",
+        "--line",
+        "--line-strong",
+        "--focus-line",
+        "--focus-border",
+        "--text-3",
+        "--text-2",
+        "--text",
+    ];
+
     #[test]
-    fn focus_is_drawn_from_the_theme_between_the_lines_and_the_quiet_text() {
-        let lum = |hex: &str| {
-            Rgb::parse(hex)
-                .map(|c| c.r as i32 + c.g as i32 + c.b as i32)
-                .unwrap()
-        };
-        for name in ["Nightfox", "Catppuccin Latte"] {
-            let w = window(&preset(name));
-            let from_panel = |v: &str| (lum(var(&w, v)) - lum(var(&w, "--panel"))).abs();
-            let steps = [
-                "--line-strong",
-                "--focus-line",
-                "--focus-border",
-                "--text-3",
-            ];
-            for pair in steps.windows(2) {
-                assert!(
-                    from_panel(pair[0]) < from_panel(pair[1]),
-                    "{name}: {pair:?}"
-                );
+    fn every_surface_and_line_is_a_step_nearer_the_text_than_the_one_before_it() {
+        let mut all = presets();
+        for (name, bg, fg) in [
+            ("white on black", 0, 255),
+            ("grey on black", 0, 128),
+            ("black on white", 255, 0),
+            ("grey on white", 255, 120),
+        ] {
+            let p = Palette {
+                background: Rgb::new(bg, bg, bg),
+                foreground: Rgb::new(fg, fg, fg),
+                ..Palette::default()
+            };
+            all.push((name.into(), p));
+        }
+        for (name, p) in all {
+            let w = window(&p);
+            assert_eq!(colour(&w, "--panel"), p.background, "{name}");
+            for pair in STEPS.windows(2) {
+                let (a, b) = (off_panel(&w, pair[0]), off_panel(&w, pair[1]));
+                assert!(a < b, "{name}: {pair:?} {a:.1} {b:.1}");
             }
+            assert!(off_panel(&w, "--ground") <= 0.0, "{name}");
         }
     }
 
     #[test]
-    fn the_side_panels_are_a_step_darker_than_the_panels_in_every_theme() {
-        let lum = |hex: &str| {
-            Rgb::parse(hex)
-                .map(|c| c.r as i32 + c.g as i32 + c.b as i32)
-                .unwrap()
-        };
-        for name in ["Nightfox", "Catppuccin Latte"] {
-            let w = window(&preset(name));
-            let (side, panel) = (lum(var(&w, "--side")), lum(var(&w, "--panel")));
-            assert!(side < panel, "{name}");
-        }
-    }
-
-    #[test]
-    fn both_palettes_use_hairlines() {
-        for name in ["Nightfox", "Catppuccin Latte"] {
-            let p = preset(name);
-            let amount = if p.is_dark() { 0.14 } else { 0.14 * 0.65 };
-            assert_eq!(
-                var(&window(&p), "--line"),
-                mix(p.background, p.foreground, amount).hex()
-            );
+    fn a_step_looks_as_wide_in_every_theme_tsumugi_comes_with() {
+        for (name, p) in presets() {
+            let w = window(&p);
+            for (v, step) in [
+                ("--side", SIDE),
+                ("--raised", RAISED),
+                ("--divider", DIVIDER),
+                ("--select", SELECT),
+                ("--line", LINE),
+                ("--line-strong", LINE_STRONG),
+            ] {
+                let wanted = if w.dark { step.0 } else { step.1 };
+                let off = off_panel(&w, v);
+                assert!((off - wanted).abs() < 0.35, "{name}: {v} {off:.2}");
+            }
         }
     }
 
@@ -418,26 +493,6 @@ mod tests {
     }
 
     #[test]
-    fn a_light_theme_draws_its_lines_and_focus_closer_to_its_panels() {
-        let lum = |hex: &str| {
-            Rgb::parse(hex)
-                .map(|c| c.r as f64 + c.g as f64 + c.b as f64)
-                .unwrap()
-        };
-        let share = |w: &Window, v: &str| {
-            let (panel, text) = (lum(var(w, "--panel")), lum(var(w, "--text")));
-            (lum(var(w, v)) - panel) / (text - panel)
-        };
-        let (dark, light) = (
-            window(&preset("Nightfox")),
-            window(&preset("Catppuccin Latte")),
-        );
-        for v in ["--line", "--line-strong", "--focus-line", "--focus-border"] {
-            assert!(share(&light, v) < share(&dark, v), "{v}");
-        }
-    }
-
-    #[test]
     fn the_window_is_drawn_on_the_theme_s_background_in_its_foreground() {
         let p = preset("Nightfox");
         let w = window(&p);
@@ -455,31 +510,6 @@ mod tests {
         for (n, colour) in p.ansi.iter().enumerate() {
             assert_eq!(var(&w, ANSI[n]), colour.hex(), "{n}");
             assert_eq!(ANSI[n], format!("--ansi-{n}"));
-        }
-    }
-
-    #[test]
-    fn raised_parts_lean_toward_the_text_and_the_ground_away_from_it() {
-        let lum = |hex: &str| {
-            Rgb::parse(hex)
-                .map(|c| c.r as u32 + c.g as u32 + c.b as u32)
-                .unwrap()
-        };
-        for name in ["Nightfox", "Catppuccin Latte"] {
-            let p = preset(name);
-            let w = window(&p);
-            let toward_text = lum(var(&w, "--text")) > lum(var(&w, "--panel"));
-            let steps = [
-                "--ground", "--panel", "--raised", "--select", "--text-3", "--text-2", "--text",
-            ];
-            for pair in steps.windows(2) {
-                let (a, b) = (lum(var(&w, pair[0])), lum(var(&w, pair[1])));
-                assert!(
-                    if toward_text { a <= b } else { a >= b },
-                    "{name}: {pair:?}"
-                );
-            }
-            assert_eq!(w.dark, toward_text, "{name}");
         }
     }
 
@@ -710,12 +740,14 @@ mod tests {
     }
 
     #[test]
-    fn the_accent_and_each_kind_stand_out_from_the_panels_as_an_icon_must_in_every_theme() {
+    fn the_accent_and_each_kind_stand_out_from_panel_and_side_as_an_icon_must_in_every_theme() {
         for (name, p) in presets() {
             let w = window(&p);
             for v in std::iter::once("--accent").chain(KINDS) {
-                let c = contrast(colour(&w, v), p.background);
-                assert!(c >= 3.0, "{name}: {v} {c:.2}");
+                for under in ["--panel", "--side"] {
+                    let c = contrast(colour(&w, v), colour(&w, under));
+                    assert!(c >= 3.0, "{name}: {v} on {under} {c:.2}");
+                }
             }
         }
     }
@@ -735,7 +767,7 @@ mod tests {
                 && between(own.g, drawn.g, fg.g)
                 && between(own.b, drawn.b, fg.b)
         );
-        assert!(contrast(drawn, p.background) < 3.3, "{drawn:?}");
+        assert!(contrast(drawn, colour(&w, "--side")) < 3.3, "{drawn:?}");
     }
 
     #[test]
