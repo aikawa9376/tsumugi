@@ -15,6 +15,8 @@ pub(super) struct LiveWork {
     pub(super) bot_mcp_supported: bool,
     pub(super) event_triggers_supported: bool,
     pub(super) effort_supported: bool,
+    pub(super) terminal_console_supported: bool,
+    pub(super) terminals: Vec<sessions::TerminalEntry>,
     pub(super) console_supported: bool,
     pub(super) console_input_supported: bool,
     pub(super) config: tsumugi_protocol::ConfigWork,
@@ -433,6 +435,8 @@ impl Phone {
                                                 held_starts: Vec::new(),
                                                 session_account: None,
                                                 review_supported: false,
+                                                terminal_console_supported: false,
+                                                terminals: None,
                                                 console_supported: false,
                                                 console_input_supported: false,
                                             });
@@ -462,6 +466,7 @@ impl Phone {
                                     );
                                     let held_starts = held::entries(shown.work());
                                     let mut board = shown.take_board();
+                                    let terminals;
                                     let history = shown.selected_session().map(|session| {
                                         (session.id.clone(), sessions::command_sight(session))
                                     });
@@ -509,9 +514,19 @@ impl Phone {
                                         {
                                             state.preview = None;
                                         }
-                                        let previous = state.live.take().filter(|work| {
+                                        let mut previous = state.live.take().filter(|work| {
                                             work.route.generation == view_route.generation
                                         });
+                                        terminals = shown.take_terminals(
+                                            previous.as_ref().map(|work| work.terminals.as_slice()),
+                                        );
+                                        let live_terminals = match (&terminals, &mut previous) {
+                                            (Some(rows), _) => rows.clone(),
+                                            (None, Some(work)) => {
+                                                std::mem::take(&mut work.terminals)
+                                            }
+                                            (None, None) => Vec::new(),
+                                        };
                                         let live_board = match previous {
                                             Some(work) if board.is_none() => work.board,
                                             _ => board.get_or_insert_with(|| shown.board()).clone(),
@@ -533,6 +548,9 @@ impl Phone {
                                             event_triggers_supported: shown
                                                 .event_triggers_supported,
                                             effort_supported: shown.effort_supported,
+                                            terminal_console_supported: shown
+                                                .terminal_console_supported,
+                                            terminals: live_terminals,
                                             console_supported: shown.console_supported,
                                             console_input_supported: shown.console_input_supported,
                                             config: shown.work().config.clone(),
@@ -561,6 +579,9 @@ impl Phone {
                                             .session_account()
                                             .map(SessionAccount::from),
                                         review_supported: shown.review_supported,
+                                        terminal_console_supported: shown
+                                            .terminal_console_supported,
+                                        terminals,
                                         console_supported: shown.console_supported,
                                         console_input_supported: shown.console_input_supported,
                                     });

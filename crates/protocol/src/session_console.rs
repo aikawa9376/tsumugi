@@ -48,6 +48,14 @@ pub struct SessionScreen {
     pub captured_at_ms: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalScreen {
+    pub rows: Vec<String>,
+    pub captured_at_ms: u64,
+    pub exit: Option<i32>,
+    pub title: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,7 +158,7 @@ fn console_text_is_a_mutation_and_counts_utf8_bytes() {
     use crate::{Ask, decode, encode};
     let ask = Ask::SendSessionText {
         session: "a".into(),
-        text: "日本語".into(),
+        text: crate::Secret::new("日本語"),
         submit: true,
     };
     assert!(ask.mutates());
@@ -161,4 +169,53 @@ fn console_text_is_a_mutation_and_counts_utf8_bytes() {
         assert!(validate_session_text(bad).is_err());
     }
     assert!(validate_session_text("a\tb\n").is_ok());
+}
+
+#[test]
+fn terminal_console_round_trips_wide_ids_and_only_stamps_redacted_text() {
+    use crate::{Answer, Ask, Request, Secret, decode, encode};
+    let id = u128::MAX;
+    for (ask, stamped) in [
+        (Ask::ReadTerminalScreen { id }, false),
+        (
+            Ask::SendTerminalKeys {
+                id,
+                keys: vec![SessionKey::CtrlD],
+            },
+            false,
+        ),
+        (
+            Ask::SendTerminalText {
+                id,
+                text: Secret::new("hidden-input"),
+                submit: true,
+            },
+            true,
+        ),
+        (
+            Ask::SendSessionText {
+                session: "a".into(),
+                text: Secret::new("hidden-input"),
+                submit: false,
+            },
+            true,
+        ),
+    ] {
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(ask),
+        };
+        assert_eq!(request.mutates(), stamped);
+        assert!(!format!("{request:?}").contains("hidden-input"));
+        assert_eq!(decode::<Request>(&encode(&request)).unwrap(), request);
+    }
+    let answer = Answer::TerminalScreen {
+        screen: TerminalScreen {
+            rows: vec!["output".into()],
+            captured_at_ms: 42,
+            exit: Some(3),
+            title: Some("build".into()),
+        },
+    };
+    assert_eq!(decode::<Answer>(&encode(&answer)).unwrap(), answer);
 }

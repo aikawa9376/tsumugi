@@ -307,6 +307,9 @@ pub struct WorkView {
     /// while it does.
     pub console_supported: bool,
     pub console_input_supported: bool,
+    pub terminal_console_supported: bool,
+    /// Omitted when unchanged or unavailable. An empty list clears the view.
+    pub terminals: Option<Vec<sessions::TerminalEntry>>,
 }
 
 /// Told on a thread of the core's: what a call carries is read there, off

@@ -128,6 +128,8 @@ pub struct ConsoleScreen {
     pub lines: Vec<ConsoleLine>,
     /// When the work machine read them, in milliseconds since the Unix epoch.
     pub captured_at_ms: u64,
+    pub exit: Option<i32>,
+    pub title: Option<String>,
 }
 
 /// What came of reading a console.
@@ -174,6 +176,14 @@ pub(crate) fn finish_read(reached: Reached) -> ConsoleReadOutcome {
         Reached::Answer(Answer::SessionScreen { screen }) => ConsoleReadOutcome::Screen {
             screen: screen_of(&screen),
         },
+        Reached::Answer(Answer::TerminalScreen { screen }) => ConsoleReadOutcome::Screen {
+            screen: ConsoleScreen {
+                lines: screen.rows.iter().map(|row| line_of(row)).collect(),
+                captured_at_ms: screen.captured_at_ms,
+                exit: screen.exit,
+                title: screen.title,
+            },
+        },
         Reached::Answer(Answer::Failed { text }) => ConsoleReadOutcome::Failed { why: text },
         Reached::Answer(_) => ConsoleReadOutcome::Failed {
             why: "The work machine answered something else".into(),
@@ -207,6 +217,8 @@ fn screen_of(screen: &SessionScreen) -> ConsoleScreen {
     ConsoleScreen {
         lines: screen.rows.iter().map(|row| line_of(row)).collect(),
         captured_at_ms: screen.captured_at_ms,
+        exit: None,
+        title: None,
     }
 }
 
@@ -613,4 +625,23 @@ fn console_input_on_older_hosts_keeps_only_the_original_six_buttons() {
     assert!(!console_text_allowed("y".into(), false));
     assert!(!console_text_allowed("\x04".into(), true));
     assert!(console_text_allowed("/compact".into(), true));
+}
+
+#[test]
+fn terminal_screen_keeps_the_program_title_exit_and_styled_rows() {
+    let answer = Answer::TerminalScreen {
+        screen: tsumugi_protocol::TerminalScreen {
+            rows: vec!["\x1b[1mfinished".into()],
+            captured_at_ms: 23,
+            exit: Some(2),
+            title: Some("build".into()),
+        },
+    };
+    let ConsoleReadOutcome::Screen { screen } = finish_read(Reached::Answer(answer)) else {
+        panic!()
+    };
+    assert_eq!(screen.exit, Some(2));
+    assert_eq!(screen.title.as_deref(), Some("build"));
+    assert_eq!(screen.captured_at_ms, 23);
+    assert!(screen.lines[0].spans[0].bold);
 }

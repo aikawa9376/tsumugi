@@ -1,5 +1,6 @@
 //! Generation-scoped admission, with bounded retention and execution waits.
 
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -7,7 +8,7 @@ use std::time::Duration;
 use tsumugi_protocol::{Answer, MutationStamp, MutationState, RemoteEndpoint, Request};
 
 struct Entry {
-    canonical: Vec<u8>,
+    digest: [u8; 32],
     state: MutationState,
     /// Whether its change can still take effect, which an unknown state
     /// alone does not tell once its caller stopped waiting.
@@ -41,8 +42,10 @@ impl Ledger {
         if epoch != self.epoch {
             return Admission::Known(MutationState::Retired);
         }
+        // Stamped console input may contain a password.
+        let digest: [u8; 32] = Sha256::digest(canonical).into();
         if let Some(entry) = self.entries.get(id) {
-            return Admission::Known(if entry.canonical == canonical {
+            return Admission::Known(if entry.digest == digest {
                 entry.state.clone()
             } else {
                 MutationState::Conflict
@@ -54,7 +57,7 @@ impl Ledger {
         self.entries.insert(
             id.into(),
             Entry {
-                canonical: canonical.into(),
+                digest,
                 state: MutationState::Accepted,
                 running: true,
             },
@@ -209,6 +212,7 @@ impl Service {
             Admission::New => {}
             Admission::Known(state) => return state,
         }
+        drop(canonical);
         let guard = match tokio::time::timeout(
             Duration::from_secs(5).min(deadline),
             self.dispatch.clone().lock_owned(),
@@ -281,6 +285,8 @@ mod tests {
         let mut ledger = Ledger::new(4);
         let epoch = ledger.epoch();
         assert_eq!(ledger.admit(epoch, "one", b"start"), Admission::New);
+        let expected: [u8; 32] = Sha256::digest(b"start").into();
+        assert_eq!(ledger.entries["one"].digest, expected);
         assert_eq!(
             ledger.admit(epoch, "one", b"start"),
             Admission::Known(MutationState::Accepted)
@@ -382,36 +388,46 @@ mod tests {
 
     #[tokio::test]
     async fn replaying_console_text_never_types_twice() {
-        let service = Service::default();
-        let request = Request::Ask {
-            asked: 1,
-            ask: Box::new(tsumugi_protocol::Ask::SendSessionText {
+        use tsumugi_protocol::{Ask, Secret};
+        for ask in [
+            Ask::SendSessionText {
                 session: "a".into(),
-                text: "y".into(),
+                text: Secret::new("y"),
                 submit: true,
-            }),
-        };
-        assert!(request.mutates());
-        for replay in [false, true] {
-            let result = service
-                .execute(
-                    1,
-                    "one".into(),
-                    serde_json::to_vec(&request).unwrap(),
-                    request.clone(),
-                    move |_| async move {
-                        assert!(!replay);
-                        Answer::Done
-                    },
-                    Duration::from_secs(1),
-                )
-                .await;
-            assert_eq!(
-                result,
-                MutationState::Result {
-                    answer: Box::new(Answer::Done)
-                }
-            );
+            },
+            Ask::SendTerminalText {
+                id: 42,
+                text: Secret::new("hidden-input"),
+                submit: true,
+            },
+        ] {
+            let service = Service::default();
+            let request = Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            };
+            assert!(request.mutates());
+            for replay in [false, true] {
+                let result = service
+                    .execute(
+                        1,
+                        "one".into(),
+                        serde_json::to_vec(&request).unwrap(),
+                        request.clone(),
+                        move |_| async move {
+                            assert!(!replay);
+                            Answer::Done
+                        },
+                        Duration::from_secs(1),
+                    )
+                    .await;
+                assert_eq!(
+                    result,
+                    MutationState::Result {
+                        answer: Box::new(Answer::Done)
+                    }
+                );
+            }
         }
     }
 

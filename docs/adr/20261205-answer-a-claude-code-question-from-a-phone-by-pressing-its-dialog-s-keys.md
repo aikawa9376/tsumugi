@@ -4,9 +4,8 @@ Status: Accepted
 
 ## Context
 
-A phone shows a session from what the work host knows of it and leaves a
-question the work host cannot answer to a window
-(show-a-session-on-a-phone-from-what-the-work-host-knows-of-it-and-answer-it-by-typing-into-its-terminal.md).
+A phone reads a session's conversation and console through the work host
+(20270101-read-terminal-screens-on-a-phone-through-the-work-host-at-their-existing-size.md).
 Claude Code's questions with options are the one such question whose options
 the work host can hold: the call is in the conversation it reads, and the
 window draws it as a card of numbered options. Claude Code does not always

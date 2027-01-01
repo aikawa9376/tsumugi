@@ -804,7 +804,22 @@ pub enum Ask {
     /// Paste into a live console and optionally press Enter in the same batch.
     SendSessionText {
         session: String,
-        text: String,
+        text: crate::Secret,
+        submit: bool,
+    },
+    ReadTerminalScreen {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+    },
+    SendTerminalKeys {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+        keys: Vec<crate::SessionKey>,
+    },
+    SendTerminalText {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+        text: crate::Secret,
         submit: bool,
     },
     /// Start a session with its program held back until the session is
@@ -1514,6 +1529,9 @@ pub enum Answer {
     /// The screen of a session's console.
     SessionScreen {
         screen: crate::SessionScreen,
+    },
+    TerminalScreen {
+        screen: crate::TerminalScreen,
     },
     DraftConsumed {
         cleared: bool,

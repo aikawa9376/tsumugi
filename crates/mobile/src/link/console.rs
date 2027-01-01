@@ -1,6 +1,4 @@
-//! The asks that pause a session and read its console over the paired route,
-//! strictly gated on the host explicitly advertising protocol version 69
-//! (`SESSION_CONSOLE`).
+//! Each console ask checks the capability of its own connection.
 //!
 //! A paste can submit a command, so it needs a mutation stamp.
 
@@ -23,16 +21,10 @@ pub(crate) async fn send(
     still_current: impl FnOnce() -> bool,
 ) -> Sent {
     let check: fn(&Hello, Version) -> bool = match &ask {
-        Ask::SendSessionText { .. } => {
-            return manage::stamped(
-                remote,
-                identity,
-                ask,
-                Hello::supports_session_console_input,
-                still_current,
-            )
-            .await;
-        }
+        Ask::SendTerminalText { .. }
+        | Ask::ReadTerminalScreen { .. }
+        | Ask::SendTerminalKeys { .. } => Hello::supports_terminal_console,
+        Ask::SendSessionText { .. } => Hello::supports_session_console_input,
         Ask::SendSessionKeys { keys, .. }
             if keys
                 .iter()
@@ -43,5 +35,9 @@ pub(crate) async fn send(
         }
         _ => supported,
     };
-    manage::plain_within(remote, identity, ask, check, still_current, WAIT).await
+    if ask.mutates() {
+        manage::stamped(remote, identity, ask, check, still_current).await
+    } else {
+        manage::plain_within(remote, identity, ask, check, still_current, WAIT).await
+    }
 }
