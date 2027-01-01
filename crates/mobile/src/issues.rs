@@ -214,6 +214,7 @@ pub struct ProjectStatus {
     pub name: String,
     pub archived: bool,
     pub tasks: IssueCounts,
+    pub waiting_sessions: u32,
     /// The tasks running or waiting.
     pub active: Vec<IssueEntry>,
 }
@@ -907,6 +908,12 @@ fn overview(work: &WorkSnapshot) -> Overview {
             });
         }
     }
+    let attention: std::collections::HashSet<_> = overview
+        .needs_you
+        .iter()
+        .filter(|need| need.tone == MobileStatusTone::Attention)
+        .map(|need| need.session.as_str())
+        .collect();
     for project in &work.tree.projects {
         let mut counts = IssueCounts::default();
         let tasks = work
@@ -924,16 +931,18 @@ fn overview(work: &WorkSnapshot) -> Overview {
                 active.push(task);
             }
         }
+        let detail = projects::detail(work, project);
         let status = ProjectStatus {
+            waiting_sessions: detail.waiting_sessions(&attention),
             id: project.id.clone(),
             name: project.name.clone(),
             archived: project.archived,
             tasks: counts,
             active: ordered(work, active).collect(),
-            detail: projects::detail(work, project),
+            detail,
         };
         if status.archived {
-            if !status.active.is_empty() {
+            if !status.active.is_empty() || status.tasks.queued > 0 || status.waiting_sessions > 0 {
                 overview.projects.push(status.clone());
             }
             overview.archived_projects.push(status);
@@ -1884,12 +1893,21 @@ mod tests {
             session("reply").state(State::Done),
             session("failed").state(State::Failed),
             session("outside").state(State::Waiting(Wait::Permission)),
-        ].into_iter().map(Into::into).collect();
+        ]
+        .into_iter()
+        .map(Into::into)
+        .collect();
         work.tree.waits.insert("reply".into(), 1);
         work.tree.replies = Some(["reply".to_owned()].into_iter().collect());
         let overview = board(&work).overview;
-        assert_eq!(overview.projects.iter().map(|p| (p.id.as_str(), p.waiting_sessions)).collect::<Vec<_>>(),
-            [("api", 0), ("web", 0), ("old", 0), ("shelved", 2)]);
+        assert_eq!(
+            overview
+                .projects
+                .iter()
+                .map(|p| (p.id.as_str(), p.waiting_sessions))
+                .collect::<Vec<_>>(),
+            [("api", 0), ("web", 0), ("old", 0), ("shelved", 2)]
+        );
         assert_eq!(overview.archived_projects, overview.projects[2..]);
     }
 
