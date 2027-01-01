@@ -1,7 +1,7 @@
 //! What every sheet and settings page is built of, so that they look alike:
 //! the frame, sections, rows, fields, choices, buttons, and the state of a
 //! change sent to the host.
-use crate::tokens::{radius, space};
+use crate::tokens::{height, radius, space};
 use crate::{client::State, sidebar::Draw, theme, theme::Theme};
 use eframe::egui::{self, Color32, FontId, Response, RichText, Sense, Ui, vec2};
 use std::{hash::Hash, sync::mpsc};
@@ -386,6 +386,8 @@ pub fn forget(ctx: &egui::Context, id: egui::Id) {
     ctx.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(id));
 }
 
+pub const SWITCH_WIDTH: f32 = 34.;
+
 /// A [`row`] with a [`switch`]: what it was turned to, once pressed.
 pub fn toggle(
     ui: &mut Ui,
@@ -423,11 +425,11 @@ pub fn choice<R>(
     theme: &Theme,
     id: egui::Id,
     text: &str,
-    width: f32,
+    size: egui::Vec2,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.y = 32.;
+        ui.spacing_mut().interact_size.y = size.y;
         ui.spacing_mut().button_padding.x = 8.;
         ui.spacing_mut().icon_width = 10.;
         let widgets = &mut ui.visuals_mut().widgets;
@@ -442,9 +444,9 @@ pub fn choice<R>(
         closed.weak_bg_fill = theme.var("--raised");
         closed.bg_stroke = (1., theme.var("--line-strong")).into();
         let arrow = theme.var("--text-3");
-        egui::ComboBox::from_id_salt(id)
+        let shown = egui::ComboBox::from_id_salt(id)
             .selected_text(RichText::new(text).size(13.))
-            .width(width.min(ui.available_width()))
+            .width(size.x.min(ui.available_width()))
             .truncate()
             .height(240.)
             .icon(move |ui, rect, _, _| {
@@ -458,8 +460,11 @@ pub fn choice<R>(
             .show_ui(ui, |ui| {
                 ui.spacing_mut().interact_size.y = 24.;
                 add(ui)
-            })
-            .inner
+            });
+        if size.y == height::COMPACT && shown.response.gained_focus() {
+            shown.response.scroll_to_me(None);
+        }
+        shown.inner
     })
     .inner
 }
@@ -487,13 +492,25 @@ pub fn select_wide<T: PartialEq + Clone>(
     options: impl IntoIterator<Item = (T, String)>,
     width: f32,
 ) -> bool {
+    select_sized(ui, theme, editing, id, value, options, vec2(width, 32.))
+}
+
+pub fn select_sized<T: PartialEq + Clone>(
+    ui: &mut Ui,
+    theme: &Theme,
+    editing: &mut bool,
+    id: impl Hash + std::fmt::Debug,
+    value: &mut T,
+    options: impl IntoIterator<Item = (T, String)>,
+    size: egui::Vec2,
+) -> bool {
     let options: Vec<(T, String)> = options.into_iter().collect();
     let chosen = options.iter().find(|(item, _)| item == value);
     let text = chosen.map_or("Choose…", |(_, name)| name.as_str());
     let id = ui.make_persistent_id(id);
     let query_id = id.with("query");
     let mut changed = false;
-    choice(ui, theme, id, text, width, |ui| {
+    choice(ui, theme, id, text, size, |ui| {
         let mut query: String = ui.data_mut(|d| d.get_temp(query_id)).unwrap_or_default();
         if options.len() > 8 {
             let field = ui.add(
@@ -548,7 +565,11 @@ pub fn option<'a>(
 
 /// A setting that is on or off, as a switch.
 pub fn switch(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> bool {
-    let (rect, mut r) = ui.allocate_exact_size(vec2(34., 20.), Sense::click());
+    switch_response(ui, theme, name, on).changed()
+}
+
+pub fn switch_response(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> Response {
+    let (rect, mut r) = ui.allocate_exact_size(vec2(SWITCH_WIDTH, 20.), Sense::click());
     if r.clicked() {
         *on = !*on;
         r.mark_changed();
@@ -572,7 +593,7 @@ pub fn switch(ui: &mut Ui, theme: &Theme, name: &str, on: &mut bool) -> bool {
         let edge = (2., theme.accent);
         painter.rect_stroke(rect.expand(2.), 12., edge, egui::StrokeKind::Outside);
     }
-    r.changed()
+    r
 }
 
 /// A button's weight: the one thing a sheet is for, one of several, or one
@@ -585,7 +606,17 @@ pub enum Weight {
 }
 
 pub fn button(ui: &mut Ui, theme: &Theme, weight: Weight, label: &str, enabled: bool) -> bool {
-    press(ui, theme, weight, label, enabled, false, 0., None).clicked()
+    press(
+        ui,
+        theme,
+        weight,
+        label,
+        enabled,
+        ButtonSize::Regular,
+        0.,
+        None,
+    )
+    .clicked()
 }
 
 /// [`button`] with the key that presses it after its words.
@@ -596,7 +627,7 @@ pub fn button_with_key(
     label: &str,
     key: Option<&str>,
 ) -> bool {
-    press(ui, theme, weight, label, true, false, 0., key).clicked()
+    press(ui, theme, weight, label, true, ButtonSize::Regular, 0., key).clicked()
 }
 
 /// The key of what stands before it, flat.
@@ -627,7 +658,16 @@ fn chip_size(text: &egui::Galley) -> egui::Vec2 {
 
 /// The small button of a row or a band.
 pub fn compact(ui: &mut Ui, theme: &Theme, label: &str, enabled: bool) -> egui::Response {
-    press(ui, theme, Weight::Plain, label, enabled, true, 0., None)
+    press(
+        ui,
+        theme,
+        Weight::Plain,
+        label,
+        enabled,
+        ButtonSize::Compact,
+        0.,
+        None,
+    )
 }
 
 /// [`compact`] with its picture before the words.
@@ -643,7 +683,16 @@ pub fn pictured(
         Weight::Plain => "--text-2",
         Weight::Danger => "--fail",
     });
-    let r = press(ui, draw.theme, weight, label, true, true, 19., None);
+    let r = press(
+        ui,
+        draw.theme,
+        weight,
+        label,
+        true,
+        ButtonSize::Compact,
+        19.,
+        None,
+    );
     let at = r.rect.left_center() + vec2(14.5, 0.);
     let slot = egui::Rect::from_center_size(at, vec2(13., 13.));
     draw.pictures.icon(ui, icon, slot, ink);
@@ -679,6 +728,48 @@ pub fn link(
     r
 }
 
+enum ButtonSize {
+    Regular,
+    Compact,
+    Band { quiet: bool },
+}
+
+pub fn band_width(ui: &Ui, label: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            FontId::proportional(crate::tokens::issues::BUTTON_FONT),
+            Color32::WHITE,
+        )
+        .size()
+        .x
+        + 2. * space::MD
+}
+
+pub fn band_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    label: &str,
+    enabled: bool,
+    quiet: bool,
+    hint: &str,
+) -> Response {
+    let response = press(
+        ui,
+        theme,
+        Weight::Plain,
+        label,
+        enabled,
+        ButtonSize::Band { quiet },
+        0.,
+        None,
+    );
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response.on_hover_text(hint)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn press(
     ui: &mut Ui,
@@ -686,15 +777,20 @@ fn press(
     weight: Weight,
     label: &str,
     enabled: bool,
-    compact: bool,
-    // Room for a picture before the words.
+    kind: ButtonSize,
     lead: f32,
     key: Option<&str>,
 ) -> egui::Response {
-    let (height, pad, size) = if compact {
-        (28., 8., 12.)
-    } else {
-        (32., 12., 13.)
+    let band = matches!(kind, ButtonSize::Band { .. });
+    let quiet = matches!(kind, ButtonSize::Band { quiet: true });
+    let (height, pad, size) = match kind {
+        ButtonSize::Band { .. } => (
+            height::SELECTION,
+            space::MD,
+            crate::tokens::issues::BUTTON_FONT,
+        ),
+        ButtonSize::Compact => (height::COMPACT, 8., 12.),
+        ButtonSize::Regular => (32., 12., 13.),
     };
     let (ink, fill) = match weight {
         Weight::Primary => (theme.accent, theme.var("--accent-tint")),
@@ -721,7 +817,14 @@ fn press(
     let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(0.5) };
     let hovered = r.hovered() && enabled;
     let plain = weight == Weight::Plain;
+    let ink = if quiet && !hovered {
+        theme.var("--text-2")
+    } else {
+        ink
+    };
     let fill = match hovered {
+        false if quiet => Color32::TRANSPARENT,
+        true if quiet => fill,
         true if plain => theme.var("--line-strong"),
         true => fill.lerp_to_gamma(ink, 0.14),
         false => fill,
@@ -733,7 +836,14 @@ fn press(
         (false, false) => (1., ink.gamma_multiply(if hovered { 0.7 } else { 0.35 })),
     };
     let painter = ui.painter();
-    let corner = radius::MD;
+    let (rect, corner) = if band {
+        (
+            egui::Rect::from_center_size(rect.center(), vec2(rect.width(), height::BAND_BUTTON)),
+            radius::SM,
+        )
+    } else {
+        (rect, radius::MD)
+    };
     painter.rect(
         rect,
         corner,

@@ -293,7 +293,7 @@ impl Window {
                                 draw.theme,
                                 id,
                                 &name,
-                                ui.available_width(),
+                                eframe::egui::vec2(ui.available_width(), 32.),
                                 |ui| {
                                     for (id, label) in &envs {
                                         if crate::forms::parts::option(

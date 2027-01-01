@@ -251,61 +251,63 @@ impl Cx<'_, '_> {
         parts::row(ui, theme, label, says, |ui| {
             let id = ui.make_persistent_id(label);
             let state = id.with("find");
-            let response = parts::choice(ui, theme, id, shown, 240., |ui| {
-                let (mut query, mut at): (String, Option<usize>) =
-                    ui.data_mut(|d| d.get_temp(state)).unwrap_or_default();
-                let (up, down, enter) = ui.input_mut(|i| {
-                    let none = egui::Modifiers::NONE;
-                    (
-                        i.consume_key(none, egui::Key::ArrowUp),
-                        i.consume_key(none, egui::Key::ArrowDown),
-                        i.consume_key(none, egui::Key::Enter),
-                    )
+            let response =
+                parts::choice(ui, theme, id, shown, eframe::egui::vec2(240., 32.), |ui| {
+                    let (mut query, mut at): (String, Option<usize>) =
+                        ui.data_mut(|d| d.get_temp(state)).unwrap_or_default();
+                    let (up, down, enter) = ui.input_mut(|i| {
+                        let none = egui::Modifiers::NONE;
+                        (
+                            i.consume_key(none, egui::Key::ArrowUp),
+                            i.consume_key(none, egui::Key::ArrowDown),
+                            i.consume_key(none, egui::Key::Enter),
+                        )
+                    });
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut query)
+                            .hint_text("Find")
+                            .margin(egui::Margin::ZERO)
+                            .frame(parts::boxed(theme)),
+                    );
+                    field.request_focus();
+                    if field.changed() {
+                        at = None;
+                    }
+                    let rows = model_pick::rows(models, &query, value, self.anything);
+                    let mut marked =
+                        at.unwrap_or_else(|| model_pick::first_at(&rows, &query, value));
+                    if up || down {
+                        marked = model_pick::step(marked, rows.len(), down);
+                        at = Some(marked);
+                    }
+                    let mut chosen = None;
+                    for (n, row) in rows.iter().enumerate() {
+                        let (name, more) = match row {
+                            PickRow::Default => (own.to_string(), ""),
+                            PickRow::Listed {
+                                name, description, ..
+                            } => (name.clone(), description.as_str()),
+                            PickRow::Typed(text) => (format!("Use {text}"), ""),
+                        };
+                        let mut r = crate::forms::parts::option(ui, theme, n == marked, name);
+                        if !more.is_empty() {
+                            r = r.on_hover_text(more);
+                        }
+                        if (up || down) && n == marked {
+                            r.scroll_to_me(None);
+                        }
+                        if r.clicked() || enter && n == marked {
+                            chosen = Some(row.value().to_owned());
+                        }
+                    }
+                    if let Some(chosen) = chosen {
+                        ui.data_mut(|d| d.remove::<(String, Option<usize>)>(state));
+                        ui.close();
+                        return Some(chosen);
+                    }
+                    ui.data_mut(|d| d.insert_temp(state, (query, at)));
+                    None
                 });
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut query)
-                        .hint_text("Find")
-                        .margin(egui::Margin::ZERO)
-                        .frame(parts::boxed(theme)),
-                );
-                field.request_focus();
-                if field.changed() {
-                    at = None;
-                }
-                let rows = model_pick::rows(models, &query, value, self.anything);
-                let mut marked = at.unwrap_or_else(|| model_pick::first_at(&rows, &query, value));
-                if up || down {
-                    marked = model_pick::step(marked, rows.len(), down);
-                    at = Some(marked);
-                }
-                let mut chosen = None;
-                for (n, row) in rows.iter().enumerate() {
-                    let (name, more) = match row {
-                        PickRow::Default => (own.to_string(), ""),
-                        PickRow::Listed {
-                            name, description, ..
-                        } => (name.clone(), description.as_str()),
-                        PickRow::Typed(text) => (format!("Use {text}"), ""),
-                    };
-                    let mut r = crate::forms::parts::option(ui, theme, n == marked, name);
-                    if !more.is_empty() {
-                        r = r.on_hover_text(more);
-                    }
-                    if (up || down) && n == marked {
-                        r.scroll_to_me(None);
-                    }
-                    if r.clicked() || enter && n == marked {
-                        chosen = Some(row.value().to_owned());
-                    }
-                }
-                if let Some(chosen) = chosen {
-                    ui.data_mut(|d| d.remove::<(String, Option<usize>)>(state));
-                    ui.close();
-                    return Some(chosen);
-                }
-                ui.data_mut(|d| d.insert_temp(state, (query, at)));
-                None
-            });
             if let Some(Some(chosen)) = response
                 && chosen != value
             {

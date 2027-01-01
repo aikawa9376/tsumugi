@@ -146,7 +146,7 @@ pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>,
                                 theme,
                                 choice_id,
                                 &label,
-                                field_width,
+                                eframe::egui::vec2(field_width, 32.),
                                 |ui| {
                                     for preset in &presets {
                                         let text = if preset.description.is_empty() {
@@ -234,14 +234,21 @@ fn options(
         );
         let mut picked = None;
         let choice_id = ui.make_persistent_id((title, tab));
-        crate::forms::parts::choice(ui, draw.theme, choice_id, &said, field_width, |ui| {
-            for (value, name) in list {
-                if super::complete::option(ui, draw.theme, name, *name == said) {
-                    picked = Some(value.clone());
-                    ui.close();
+        crate::forms::parts::choice(
+            ui,
+            draw.theme,
+            choice_id,
+            &said,
+            eframe::egui::vec2(field_width, 32.),
+            |ui| {
+                for (value, name) in list {
+                    if super::complete::option(ui, draw.theme, name, *name == said) {
+                        picked = Some(value.clone());
+                        ui.close();
+                    }
                 }
-            }
-        });
+            },
+        );
         ui.end_row();
         picked
     };

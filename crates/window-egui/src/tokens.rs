@@ -18,7 +18,19 @@ pub mod opacity {
     /// The background over a console beside the one with the keys.
     pub const UNFOCUSED: f32 = 0.25;
 }
+pub mod issues {
+    pub const STATE_WIDTH: f32 = 150.;
+    pub const MIN_SEARCH: f32 = 120.;
+    pub const TITLE_Y: f32 = 17.;
+    pub const ABOUT_Y: f32 = 30.;
+    pub const CHECK_Y: f32 = 10.;
+    pub const BUTTON_FONT: f32 = 11.;
+}
 pub mod height {
+    pub const SELECTION: f32 = 30.;
+    pub const BAND_BUTTON: f32 = 22.;
+    pub const COMPACT: f32 = 28.;
+    pub const ISSUE: f32 = 52.;
     pub const HEADER: f32 = 34.;
     pub const TAB_BAR: f32 = 34.;
     pub const STATUS_BAR: f32 = 26.;
