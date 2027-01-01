@@ -119,6 +119,14 @@ A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
 its tab until that pane receives focus. Agent sessions keep their own status.
 These signals never raise a desktop notification.
 
+## Terminal scrollback
+
+A live console with lines scrolled off its screen has a thin scrollbar beside
+its text while the pointer is over the console or the view is scrolled back.
+Drag the thumb, or press anywhere beside it, to go to that place. The bar takes
+no column from the program, and a press on it never reaches the program nor
+starts a selection.
+
 Programs can copy text to the system clipboard with OSC 52. Set
 `console.osc52` to `"disabled"` to turn this off. Queries never read the
 system clipboard. Reconnecting neither copies old text nor repeats alerts.

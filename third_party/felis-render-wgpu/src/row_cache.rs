@@ -37,6 +37,9 @@ pub struct CellFrame<'a> {
     pub search: Option<&'a SearchOverlay>,
     pub confirm: Option<&'a ConfirmOverlay>,
     pub link_preview: Option<&'a LinkPreviewOverlay>,
+    /// Whether the scrollbar lane is drawn over the last columns while
+    /// the view is scrolled back.
+    pub scrollbar: bool,
 }
 
 /// The frame-wide inputs every row's instances depend on. The theme is
@@ -130,7 +133,15 @@ impl RowCache {
         let painter = CellPainter::new(screen, metrics, theme, atlas, shape_frame)
             .with_cursor_visible(frame.cursor_visible)
             .with_selection(frame.selection)
-            .with_viewport(frame.viewport, frame.viewport_max)
+            // A view with nothing to scroll has no lane.
+            .with_viewport(
+                frame.viewport,
+                if frame.scrollbar {
+                    frame.viewport_max
+                } else {
+                    0
+                },
+            )
             .with_reserved_bottom_rows(reserved_bottom_rows)
             .with_preedit(preedit_cols)
             .with_reverse_video(frame.reverse_video)
@@ -749,6 +760,38 @@ mod tests {
         assert_eq!(h.cache.epoch, epoch);
         let changed = h.cache.row_version.iter().map(|&v| v == h.cache.version);
         assert!(changed.eq([false, false, false, true, false, false]));
+    }
+
+    #[test]
+    fn the_scrollbar_lane_is_painted_only_when_asked_for() {
+        let screen = ScreenBuffer::with_scrollback(6, 10, 0);
+        let theme = ResolvedTheme::new(&Theme::default());
+        let metrics = CellMetrics {
+            width: 8,
+            height: 16,
+            ascent: 12,
+        };
+        let rects = |scrollbar| {
+            let frame = CellFrame {
+                viewport: 2,
+                viewport_max: 20,
+                cursor_visible: true,
+                selection: None,
+                reverse_video: false,
+                font_features: &[],
+                atlas_generation: 0,
+                preedit: None,
+                search: None,
+                confirm: None,
+                link_preview: None,
+                scrollbar,
+            };
+            let mut cache = RowCache::new(u64::MAX);
+            let shaped = ShapeFrame::empty();
+            let (out, _) = cache.paint_frame(&screen, metrics, &theme, &Atlas(0), &shaped, &frame);
+            occupied(&out.bg).len()
+        };
+        assert_eq!(rects(true), rects(false) + 2);
     }
 
     #[test]

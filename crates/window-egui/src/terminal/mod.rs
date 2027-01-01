@@ -11,6 +11,7 @@ mod mouse;
 #[cfg(unix)]
 mod nvim;
 mod reader;
+mod scrollbar;
 mod selection;
 mod shell;
 mod signals;
@@ -102,6 +103,7 @@ struct Entry {
     mouse: mouse::Pointer,
     selection: Option<selection::Mark>,
     scroll: f32,
+    bar: scrollbar::Bar,
     preedit: String,
     preedit_cursor: Option<(usize, usize)>,
 }
@@ -553,6 +555,7 @@ impl Store {
         let reader = editor.is_none() && e.reader.as_ref().is_some_and(|r| !r.snapshot);
         let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
         let overlay = reader && screen.is_some();
+        let live = screen.is_none() && e.reader.is_none();
         let caret = screen
             .as_ref()
             .map_or_else(|| p.summary().caret, |screen| screen.caret);
@@ -582,6 +585,11 @@ impl Store {
                 .show(ui, rect, &p, e.display.cell_px(), reader.offset());
         } else {
             e.images.hide();
+        }
+        if live {
+            e.scrollbar(ui, rect, &p, draw.theme, size);
+        } else {
+            e.bar = Default::default();
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {
@@ -671,6 +679,7 @@ impl Entry {
             mouse: Default::default(),
             selection: None,
             scroll: 0.,
+            bar: Default::default(),
             preedit: String::new(),
             preedit_cursor: None,
         })

@@ -174,6 +174,8 @@ pub struct RendererConfig {
     /// (primary, styles, fallbacks); empty uses the system's. Fixed at
     /// construction: [`Renderer::reload_font`] keeps the renderer's own.
     pub font_files: Vec<PathBuf>,
+    /// Leaves out the scrollbar lane, for a caller that draws its own.
+    pub hide_scrollbar: bool,
 }
 
 impl RendererConfig {
@@ -286,6 +288,7 @@ pub struct Renderer {
     search: Option<SearchOverlay>,
     confirm: Option<ConfirmOverlay>,
     link_preview: Option<LinkPreviewOverlay>,
+    hide_scrollbar: bool,
     /// Bottom rows the last `build_cell_instances` handed to the client's
     /// own chrome; read by the image builders, which run after it.
     chrome_rows: u16,
@@ -852,6 +855,7 @@ impl Renderer {
             search: None,
             confirm: None,
             link_preview: None,
+            hide_scrollbar: cfg.hide_scrollbar,
             chrome_rows: 0,
             content_origin_px: [0.0, 0.0],
             bg_pipeline,
@@ -1379,6 +1383,7 @@ impl Renderer {
             search: self.search.as_ref(),
             confirm: self.confirm.as_ref(),
             link_preview: self.link_preview.as_ref(),
+            scrollbar: !self.hide_scrollbar,
         };
         let (_, reserved_bottom_rows) = self.cells.paint_frame(
             screen,

@@ -77,6 +77,7 @@ const fn frame(selection_end: u16) -> CellFrame<'static> {
         search: None,
         confirm: None,
         link_preview: None,
+        scrollbar: true,
     }
 }
 

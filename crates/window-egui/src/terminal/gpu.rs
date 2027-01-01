@@ -158,6 +158,7 @@ impl Display {
                     .iter()
                     .map(|family| felis_render_wgpu::FaceSpec::named(*family))
                     .collect(),
+                hide_scrollbar: true,
                 ..Default::default()
             },
             &primary,
