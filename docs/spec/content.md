@@ -582,7 +582,24 @@ resource is addressed by ID, not by a name or the caller's directory.
 directory when omitted. A command terminal takes its program and arguments
 after `--`, and only it does.
 
-A terminal `start` makes opens in the window without moving keyboard focus.
+`rename --terminal ID` takes `--name NAME` or `--clear` to restore automatic
+naming. Shells can move with `float --terminal ID` and `dock --terminal ID`.
+Docking returns the shell to the tree without opening a tab.
+`start --floating` starts a shell without opening a tab and uses
+`floating_terminal.directory` unless given `--dir`.
+
+`list --json` includes the program's title. Each `--match KEY:VALUE` narrows
+the list. A name or title contains the given text, a program or state
+(`running` or `exited`) matches exactly, and `dir` includes descendants.
+The directory is where the terminal started, even after a change of directory.
+
+`screen --scrollback` includes retained history. `--last-output` selects
+only the last command's output and exits with status 1 if the shell supplies
+no OSC 133 marks. `--ansi` preserves colours and styling. Oversized replies
+keep the newest lines and indicate truncation in text or with `truncated`
+in JSON.
+
+An ordinary `start` opens a terminal in the window without moving keyboard focus.
 While the user is looking at the session that started it, its tab is shown,
 unless the input area has focus; otherwise it opens behind the shown tab.
 `start --background` keeps it to the tree.

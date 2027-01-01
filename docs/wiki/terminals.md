@@ -123,3 +123,20 @@ tsumugi terminal stop --terminal <id> --json
 ```
 
 `--program command` のターミナルは、プログラムが終わっても画面と終了ステータスが残ります。
+
+シェルを浮動ターミナルで始めるには、次のようにします。`--dir` を省くと設定の `floating_terminal.directory` が使われます。
+
+```sh
+id=$(tsumugi terminal start --floating)
+tsumugi terminal rename --terminal "$id" --name api
+tsumugi terminal list --match name:api --match state:running --json
+tsumugi terminal dock --terminal "$id"
+tsumugi terminal float --terminal "$id"
+tsumugi terminal rename --terminal "$id" --clear
+```
+
+`dock` でツリーに戻したシェルは、ツリーから選ぶとタブで開きます。`--clear` は自動の名前に戻します。
+
+`--match` を複数指定すると、すべての条件に合う端末が残ります。`name` とプログラムが付けた題名 `title` は部分一致です。`dir` は開始時のフォルダーとその配下が対象で、`cd` しても変わりません。`program` は `shell`、`neovim`、`command`、`state` は `running`、`exited` から選びます。
+
+`screen --terminal "$id" --scrollback --ansi` で流れた行も色つきで読めます。長すぎる出力は末尾が残り、JSON では `truncated` が true になります。`--scrollback` の代わりに `--last-output` を指定すると直前のコマンドの出力だけを読みます。シェルが OSC 133 の印を出していないと終了コード 1 になります。
