@@ -313,7 +313,7 @@ impl Sidebar {
             .exact_size(width)
             .frame(
                 egui::Frame::NONE
-                    .fill(draw.theme.var("--side"))
+                    .fill(draw.theme.var("--panel"))
                     .inner_margin(egui::Margin::symmetric(12, 0)),
             )
             .show(ui, |ui| {

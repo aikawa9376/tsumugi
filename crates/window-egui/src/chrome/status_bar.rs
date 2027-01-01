@@ -84,7 +84,7 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
         .exact_size(crate::tokens::height::STATUS_BAR)
         .frame(
             egui::Frame::NONE
-                .fill(theme.var("--side"))
+                .fill(theme.var("--panel"))
                 .inner_margin(egui::Margin::symmetric(16, 0)),
         )
         .show(ui, |ui| {

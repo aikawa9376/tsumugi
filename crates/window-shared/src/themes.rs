@@ -20,8 +20,9 @@ pub struct Colours {
     pub dark: bool,
 }
 
-/// The side panels' ground: nearer the text than the panel is, so a colour that
-/// stands out from it stands out from both.
+/// The ground of a part set off within a panel, as a lane of the board: nearer
+/// the text than the panel is, so a colour that stands out from it stands out
+/// from both.
 fn side(p: &Palette) -> Rgb {
     mix(p.background, p.foreground, share(p, &SIDE))
 }

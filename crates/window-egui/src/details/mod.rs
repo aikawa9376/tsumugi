@@ -129,7 +129,7 @@ impl Part for Stage {
             .frame(
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(8, 0))
-                    .fill(draw.theme.var("--side")),
+                    .fill(draw.theme.var("--panel")),
             )
             .show(ui, |ui| {
                 // Keep oversized descendants out of the right panel's minimum size.

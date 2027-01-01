@@ -182,7 +182,7 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
         .exact_size(crate::tokens::height::HEADER)
         .frame(
             egui::Frame::NONE
-                .fill(d.theme.var("--side"))
+                .fill(d.theme.var("--panel"))
                 .inner_margin(egui::Margin {
                     left: 14,
                     right: 10,

@@ -446,7 +446,7 @@ fn glyph(p: &egui::Painter, c: egui::Pos2, state: Status, percent: f32, theme: &
             rounded(
                 vec![c + vec2(-3., 0.), c + vec2(-1., 2.), c + vec2(3., -2.)],
                 1.7,
-                theme.var("--side"),
+                theme.var("--panel"),
             );
         }
         Status::Blocked => {
