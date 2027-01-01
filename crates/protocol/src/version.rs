@@ -272,6 +272,7 @@ pub const VIEWER_FILES: Version = Version(105);
 pub const TERMINAL_FLOATING: Version = Version(106);
 pub const TERMINAL_NAMES: Version = Version(107);
 pub const LAYOUT_TEMPLATES: Version = Version(108);
+pub const TERMINAL_FOREGROUND: Version = Version(111);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -356,6 +357,7 @@ pub const SPOKEN: &[Version] = &[
     TERMINAL_FLOATING,
     TERMINAL_NAMES,
     LAYOUT_TEMPLATES,
+    TERMINAL_FOREGROUND,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -381,6 +383,10 @@ pub struct Hello {
 impl Hello {
     pub fn supports_terminal_names(&self, negotiated: Version) -> bool {
         negotiated >= TERMINAL_NAMES && self.speaks.contains(&TERMINAL_NAMES)
+    }
+
+    pub fn supports_terminal_foreground(&self, negotiated: Version) -> bool {
+        negotiated >= TERMINAL_FOREGROUND && self.speaks.contains(&TERMINAL_FOREGROUND)
     }
 
     pub fn supports_layout_templates(&self, negotiated: Version) -> bool {
@@ -1289,4 +1295,13 @@ fn layout_templates_require_108_and_an_advertisement() {
     assert!(peer(SPOKEN).supports_layout_templates(LAYOUT_TEMPLATES));
     assert!(!peer(SPOKEN).supports_layout_templates(TERMINAL_FLOATING));
     assert!(!peer(&[TERMINAL_FLOATING]).supports_layout_templates(LAYOUT_TEMPLATES));
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_foreground_requires_111_and_an_advertisement() {
+    assert!(peer(SPOKEN).supports_terminal_foreground(TERMINAL_FOREGROUND));
+    assert!(!peer(SPOKEN).supports_terminal_foreground(LAYOUT_TEMPLATES));
+    assert!(!peer(&[LAYOUT_TEMPLATES]).supports_terminal_foreground(TERMINAL_FOREGROUND));
+    assert!(!crate::Ask::ReadTerminalForeground { id: u128::MAX }.mutates());
 }

@@ -208,6 +208,7 @@ An older build that does not recognise an area rejects the whole
 | `console` | the console while it shows a session |
 | `console.claude`, `console.codex`, `console.pi`, `console.opencode`, `console.cursor`, `console.antigravity`, `console.generic` | the console while it shows a session of that agent, live or read, before the console's own |
 | `terminal` | a shell, command or Neovim terminal receiving keys, before `global` |
+| `terminal.<program>` | before `terminal` while that program is in front, after `floating` |
 | `prompt.normal` | before `prompt` in normal mode, outside an unfinished Neovim command |
 | `prompt` | the prompt, before Neovim |
 | `draft` | before the area's bindings while a new session is shown, including the prompt in insert mode |
@@ -218,6 +219,22 @@ An older build that does not recognise an area rejects the whole
 | `floating` | the floating terminal while it has the keys, before `terminal`. Every other key goes to its shell |
 | `overlay` | what is drawn over the window: a picker, a menu, a question, the keys help, the sheet pairing with a work machine |
 | `confirm` | a question to answer, before `overlay` |
+
+For example, to leave the left arrow with broot while moving between
+panes in other terminal programs:
+
+```toml
+[terminal]
+ArrowLeft = "window.left"
+
+[terminal.broot]
+ArrowLeft = "console.send ArrowLeft"
+```
+
+Use the foreground process group leader's command name, quoting a name
+that contains a dot. Names compare by their first 15 bytes. The name may
+take a moment to catch up after focus or output changes. Until the work
+machine reports a name, including on older hosts, `terminal` applies.
 
 Tsumugi binds keys in an agent's area where that agent takes a key otherwise
 than the prompt beside it would: Tab in Claude Code's console writes in the

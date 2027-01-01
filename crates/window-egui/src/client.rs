@@ -368,6 +368,9 @@ impl State {
     pub fn timers(&mut self, ctx: &egui::Context) {
         self.remote_timers(ctx);
         let now = Instant::now();
+        if let Some(text) = self.terminals.clone().foreground(self, ctx, now) {
+            self.dispatch(Msg::Notice(text));
+        }
         if let Some((at, id)) = self.preview {
             if at <= now {
                 self.preview = None;

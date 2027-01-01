@@ -40,6 +40,7 @@ pub enum Context {
     /// The console while it shows a session.
     Console,
     Terminal,
+    Program(usize),
     Prompt,
     PromptNormal,
     /// Before the area's bindings while a new session is shown.
@@ -113,7 +114,7 @@ impl Context {
             Context::Agents => "agents",
             Context::Details => "details",
             Context::Console => "console",
-            Context::Terminal => "terminal",
+            Context::Terminal | Context::Program(_) => "terminal",
             Context::PromptNormal => "prompt.normal",
             Context::Prompt => "prompt",
             Context::Draft => "draft",
@@ -145,7 +146,7 @@ impl Context {
             Context::Agents => "Agents",
             Context::Details => "Details",
             Context::Console => "Console",
-            Context::Terminal => "Terminal",
+            Context::Terminal | Context::Program(_) => "Terminal",
             Context::PromptNormal => "Prompt in normal mode",
             Context::Prompt => "Prompt",
             Context::Draft => "New session",
@@ -180,6 +181,7 @@ impl Context {
             }
             Context::Details => "The panel on the right.",
             Context::Console => "The console while it shows a session.",
+            Context::Program(_) => "While this program is in front in a terminal.",
             Context::Terminal => "A shell, command or Neovim terminal receiving keys.",
             Context::PromptNormal => "The prompt in normal mode, outside an unfinished command.",
             Context::Prompt => "The prompt, before Neovim takes the key.",
@@ -253,12 +255,14 @@ pub enum Step {
 /// Every binding in force, area by area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keymap {
+    programs: Vec<String>,
     bindings: Vec<(Context, Vec<Chord>, Action)>,
 }
 
 impl Keymap {
     pub fn try_defaults() -> Result<Self, Error> {
         let mut map = Keymap {
+            programs: Vec::new(),
             bindings: Vec::new(),
         };
         map.overlay(DEFAULTS)?;
@@ -267,6 +271,23 @@ impl Keymap {
 
     pub fn defaults() -> Self {
         Self::try_defaults().expect("the default bindings read")
+    }
+
+    pub fn has_programs(&self) -> bool {
+        !self.programs.is_empty()
+    }
+
+    pub fn for_program(&self, mut here: Vec<Context>, name: Option<&str>) -> Vec<Context> {
+        if let Some(name) = name
+            && let Some(at) = here.iter().position(|c| *c == Context::Terminal)
+            && let Some(index) = self.programs.iter().position(|area| {
+                let program = &area["terminal.".len()..];
+                program.bytes().take(15).eq(name.bytes().take(15))
+            })
+        {
+            here.insert(at, Context::Program(index));
+        }
+        here
     }
 
     pub fn has_bindings(&self, context: Context) -> bool {
@@ -283,10 +304,19 @@ impl Keymap {
     fn overlay(&mut self, text: &str) -> Result<(), Error> {
         let table: toml::Table = text.parse().map_err(|e| Error(format!("{e}")))?;
         for (area, entries) in areas(table)? {
-            let ctx = Context::ALL
-                .into_iter()
-                .find(|c| c.name() == area)
-                .ok_or_else(|| Error(format!("{area:?} is not an area of the window")))?;
+            let ctx = if area
+                .strip_prefix("terminal.")
+                .is_some_and(|name| !name.is_empty())
+            {
+                let at = self.programs.len();
+                self.programs.push(area.clone());
+                Context::Program(at)
+            } else {
+                Context::ALL
+                    .into_iter()
+                    .find(|c| c.name() == area)
+                    .ok_or_else(|| Error(format!("{area:?} is not an area of the window")))?
+            };
             for (keys, action) in &entries {
                 let seq = parse_sequence(keys)?;
                 let name = action

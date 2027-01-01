@@ -547,6 +547,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::RefreshPullRequestComments { project, bot, pull } => {
             crate::pull_request_comments::refresh_hint(watched, project, bot, pull).await
         }
+        Ask::ReadTerminalForeground { id } => Ok(Answer::TerminalForeground {
+            name: daemon::daemon().foreground(id).await.unwrap_or_default(),
+        }),
         Ask::SetTerminalFloating { id, floating } => {
             return crate::jobs::move_shell(watched, id, floating).await;
         }

@@ -809,6 +809,10 @@ pub enum Ask {
     /// Start a shell, a Neovim or a command with its program held back until
     /// the terminal is released.
     StartTerminal(Box<TerminalStart>),
+    ReadTerminalForeground {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+    },
     /// Move a running shell between ordinary tabs and the floating panel.
     SetTerminalFloating {
         #[serde(with = "crate::wire::wide")]
@@ -1621,6 +1625,9 @@ pub enum Answer {
     },
     LayoutStarted {
         results: Vec<Result<LayoutTerminal, String>>,
+    },
+    TerminalForeground {
+        name: Option<String>,
     },
     TerminalHost {
         standing: TerminalHostStanding,

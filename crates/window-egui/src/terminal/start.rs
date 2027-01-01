@@ -9,6 +9,7 @@ pub(super) struct Ready {
     pub pane: Arc<Pane>,
     pub visible: Arc<AtomicBool>,
     pub dirty: Arc<AtomicBool>,
+    pub output: Arc<AtomicBool>,
     pub palette: Palette,
 }
 pub(super) struct Pending {
@@ -141,6 +142,8 @@ async fn attach(
     let id = terminal.id;
     let visible = Arc::new(AtomicBool::new(false));
     let dirty = Arc::new(AtomicBool::new(true));
+    let output = Arc::new(AtomicBool::new(true));
+    let burst = output.clone();
     let (on, changed, wake) = (visible.clone(), dirty.clone(), ctx.clone());
     let attached = async {
         let pane = Pane::attach(
@@ -149,6 +152,7 @@ async fn attach(
             Size::new(cols, rows),
             &palette,
             move || {
+                burst.store(true, Ordering::Relaxed);
                 changed.store(true, Ordering::Relaxed);
                 if on.load(Ordering::Relaxed) {
                     wake.request_repaint();
@@ -168,6 +172,7 @@ async fn attach(
                 pane: Arc::new(pane),
                 visible,
                 dirty,
+                output,
                 palette,
             },
         )),

@@ -1104,3 +1104,130 @@ fn only_alt_sequences_reach_global_while_inserting() {
         Step::Nothing
     );
 }
+
+#[test]
+fn tmux_style_bindings_leave_horizontal_arrows_to_broot() {
+    let map = Keymap::with_user(
+        r#"[global]
+# ペイン（tmux: C-←→ / C-PageUp）
+"Ctrl+ArrowLeft" = "window.prev"
+"Ctrl+ArrowRight" = "window.next"
+"Ctrl+PageUp" = "window.back"
+# タブ＝tmux のウィンドウ（C-↑↓）
+"Ctrl+ArrowUp" = "tab.prev"
+"Ctrl+ArrowDown" = "tab.next"
+# 場所＝tmux のセッション（M-1 / M-0）
+"Alt+1" = "workspace.next"
+"Alt+0" = "workspace.prev"
+# ペインの大きさ（S-矢印）
+"Shift+ArrowLeft" = "window.narrower"
+"Shift+ArrowRight" = "window.wider"
+"Shift+ArrowUp" = "window.shorter"
+"Shift+ArrowDown" = "window.taller"
+# 2 つ目のプレフィックス（M-Space）。Ctrl+q はそのまま残る
+"Alt+Space n" = "shell.open"
+"Alt+Space |" = "shell.vsplit"
+"Alt+Space -" = "shell.split"
+"Alt+Space w" = "window.to_tab"
+"Alt+Space z" = "window.zoom"
+"Alt+Space Space" = "console.read"
+"Alt+Space [" = "console.read"
+"Alt+Space e" = "console.broadcast_toggle"
+
+[prompt]
+"Alt+1" = "workspace.next"
+"Alt+0" = "workspace.prev"
+
+[console]
+"ArrowLeft" = "window.left"
+"ArrowDown" = "window.down"
+"ArrowUp" = "window.up"
+"ArrowRight" = "window.right"
+
+[viewer]
+"ArrowLeft" = "window.left"
+"ArrowRight" = "window.right"
+
+[tree]
+"ArrowRight" = "window.right"
+
+[agents]
+"ArrowRight" = "window.right"
+
+[details]
+"ArrowLeft" = "window.left"
+
+# #643 が入ったら足す
+[terminal]
+"ArrowLeft" = "window.left"
+"ArrowDown" = "window.down"
+"ArrowUp" = "window.up"
+"ArrowRight" = "window.right"
+
+[terminal.broot]
+"ArrowLeft" = "console.send ArrowLeft"
+"ArrowRight" = "console.send ArrowRight"
+
+[terminal.br]
+"ArrowLeft" = "console.send ArrowLeft"
+"ArrowRight" = "console.send ArrowRight"
+
+[prompt.normal]
+"ArrowLeft" = "window.left"
+"ArrowDown" = "window.down"
+"ArrowUp" = "window.up"
+"ArrowRight" = "window.right"
+
+[filer]
+"ArrowRight" = "window.right"
+
+# #644 が入ったら、[global] と [prompt] の Alt+1 / Alt+0 を置き換え、Ctrl+PageDown を足す
+#   "Alt+1" = "place.next"
+#   "Alt+0" = "place.prev"
+#   "Ctrl+PageDown" = "place.last"
+"#,
+    )
+    .unwrap();
+    use Context::*;
+    for program in [None, Some("sh"), Some("broot"), Some("br"), Some("sh")] {
+        let here = map.for_program(vec![Terminal, Global], program);
+        let action = if matches!(program, Some("broot" | "br")) {
+            "console.send ArrowLeft"
+        } else {
+            "window.left"
+        };
+        assert_eq!(
+            step(&map, &here, &[], "ArrowLeft"),
+            Step::Run(action.parse().unwrap())
+        );
+        assert_eq!(
+            step(&map, &here, &[], "ArrowUp"),
+            Step::Run(Action::WindowUp)
+        );
+    }
+    assert_eq!(step(&map, &[Global], &[], "ArrowLeft"), Step::Nothing);
+    assert_eq!(
+        step(&map, &[PromptNormal, Prompt, Global], &[], "ArrowUp"),
+        Step::Run(Action::WindowUp)
+    );
+    assert_eq!(step(&map, &[Prompt], &[], "ArrowUp"), Step::Nothing);
+    assert_eq!(
+        step(&map, &[Prompt], &["Alt+Space"], "n"),
+        Step::Run("shell.open".parse().unwrap())
+    );
+}
+
+#[test]
+fn terminal_program_names_compare_like_comm_and_follow_floating() {
+    let map = Keymap::with_user("[terminal.abcdefghijklmno_more]\nArrowLeft = 'window.left'\n[floating]\nArrowLeft = 'window.right'").unwrap();
+    use Context::*;
+    let here = map.for_program(vec![Floating, Terminal, Global], Some("abcdefghijklmno"));
+    assert_eq!(
+        step(&map, &here, &[], "ArrowLeft"),
+        Step::Run(Action::WindowRight)
+    );
+    assert_eq!(
+        step(&map, &here[1..], &[], "ArrowLeft"),
+        Step::Run(Action::WindowLeft)
+    );
+}

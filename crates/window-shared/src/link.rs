@@ -75,6 +75,21 @@ impl ConnectionEpoch {
 /// How long the link waits before trying the host again.
 const AGAIN: Duration = Duration::from_millis(500);
 
+fn refuse_foreground(supported: bool, request: &Request, waiting: &Waiting) -> bool {
+    if !supported
+        && let Request::Ask { asked, ask } = request
+        && matches!(ask.as_ref(), Ask::ReadTerminalForeground { .. })
+    {
+        if let Some(waiter) = lock(waiting).remove(asked) {
+            let _ = waiter.reply.send(Answer::Failed {
+                text: "Update the work machine to use program-specific terminal keys".into(),
+            });
+        }
+        return true;
+    }
+    false
+}
+
 fn refuse_layout(supported: bool, request: &Request, waiting: &Waiting) -> bool {
     if !supported
         && let Request::Ask { asked, ask } = request
@@ -560,6 +575,7 @@ impl Keep {
         } = connection;
         let mut catch_up = false;
         let mut terminal_names = false;
+        let mut terminal_foreground = false;
         let mut layout_templates = false;
         let mut terminal_floating = false;
         let mut auto_nudge = false;
@@ -581,6 +597,7 @@ impl Keep {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
                             terminal_names = hello.supports_terminal_names(version);
+                            terminal_foreground = hello.supports_terminal_foreground(version);
                             layout_templates = hello.supports_layout_templates(version);
                             terminal_floating = hello.supports_terminal_floating(version);
                             auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
@@ -616,6 +633,7 @@ impl Keep {
                             self.tell(Told::Notice { text });
                             continue;
                         }
+                        if refuse_foreground(terminal_foreground, &request, &self.waiting) { continue; }
                         if refuse_layout(layout_templates, &request, &self.waiting) { continue; }
                         if !terminal_floating && moves_terminal(&request) {
                             if let Request::Ask { asked, .. } = request
@@ -764,6 +782,18 @@ mod tests {
     use tsumugi_protocol::{Hello, Sight, decode, encode};
 
     use super::*;
+
+    #[test]
+    fn terminal_foreground_stays_off_old_connections() {
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::ReadTerminalForeground { id: 1 }),
+        };
+        let waiting = Waiting::default();
+        assert!(refuse_foreground(false, &request, &waiting));
+        assert!(!refuse_foreground(true, &request, &waiting));
+        assert!(!refuse_foreground(false, &Request::Snapshot, &waiting));
+    }
 
     #[test]
     fn layout_requests_stop_before_an_old_connection() {

@@ -1,6 +1,7 @@
 mod demo;
 mod dim;
 mod floating;
+mod foreground;
 pub use demo::Demo;
 pub(crate) use floating::{panel, start_floating, started};
 pub(crate) use keys::input as floating_input;
@@ -58,6 +59,7 @@ type Checks = (
 );
 #[derive(Default)]
 struct Store {
+    foreground: foreground::Watch,
     hints: Option<hints::Mode>,
     search: Option<search::Bar>,
     wakes: HashMap<Tab, wake::Wake>,
@@ -731,14 +733,16 @@ impl Entry {
         let size = physical_size(display.resize(rect, scale, font), scale);
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();
-        let output = Arc::new(AtomicBool::new(true));
+        let output;
         let (visible, pane, palette, signals) = if let Some(r) = ready {
             r.pane.resize(size);
+            output = r.output;
             images.dirty = r.dirty;
             (r.visible, Some(r.pane), r.palette, r.signals)
         } else {
             let visible = Arc::new(AtomicBool::new(true));
             let on = visible.clone();
+            output = Arc::new(AtomicBool::new(true));
             let changed = output.clone();
 
             let dirty = images.dirty.clone();

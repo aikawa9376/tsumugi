@@ -83,7 +83,12 @@ pub(crate) fn is_own(action: &Action) -> bool {
 /// An action ran from the keys: any but the panel's own takes the keys to
 /// where it acts. A search acts on the terminal that has them.
 pub(crate) fn leave_for(state: &mut ViewState, action: &Action) {
-    if !is_own(action) && !matches!(action, Action::ConsoleSearch | Action::TerminalRename) {
+    if !is_own(action)
+        && !matches!(
+            action,
+            Action::ConsoleSearch | Action::ConsoleSend(_) | Action::TerminalRename
+        )
+    {
         state.floating.focused = false;
     }
 }
@@ -298,7 +303,10 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
     state.console.escaped_from = None;
     state.console.repeat = None;
     let seq = std::mem::take(&mut state.console.pending);
-    let contexts = [Context::Floating, Context::Terminal, Context::Global];
+    let contexts = state.chrome.keymap.for_program(
+        vec![Context::Floating, Context::Terminal, Context::Global],
+        crate::console::foreground(&state.console, shown(state).as_ref()),
+    );
     match state.chrome.keymap.resolve(&contexts, &seq, &key) {
         Step::Wait => {
             state.console.pending = seq.into_iter().chain(Some(key)).collect();
