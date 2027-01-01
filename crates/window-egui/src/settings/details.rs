@@ -218,7 +218,7 @@ fn specimen(
 ) -> egui::Response {
     let theme = cx.theme();
     let c = p.component;
-    let folded = p.folded == Some(true);
+    let folded = p.starts_folded();
     let example = if folded { "" } else { sample(c) };
     let height = if example.is_empty() { 30. } else { 50. };
     let (rect, response) =
@@ -609,9 +609,9 @@ impl Details {
             }
             if c.folds() {
                 parts::row(ui, theme, "Starts folded", "", |ui| {
-                    let mut on = p.folded == Some(true);
+                    let mut on = p.starts_folded();
                     if parts::switch(ui, theme, "Starts folded", &mut on) {
-                        edits.push(of(slot, at, move |p| p.folded = on.then_some(true)));
+                        edits.push(of(slot, at, move |p| p.set_starts_folded(on)));
                     }
                 });
             }
@@ -652,7 +652,8 @@ impl Details {
     ) {
         section(ui, theme, "Components");
         for kind in Kind::ALL.iter().copied() {
-            let offered = Component::placeable(self.subject).filter(|c| c.kind() == kind);
+            let offered = Component::placeable(self.subject)
+                .filter(|c| *c != Component::About && c.kind() == kind);
             let offered: Vec<Component> = offered.collect();
             if offered.is_empty() {
                 continue;

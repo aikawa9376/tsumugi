@@ -43,7 +43,7 @@ it was closed.
 
 As Tsumugi comes, a window's panel has the tabs Overview (readiness, the session, its
 change, the branch's pull request, the three newest trees of its timeline,
-what runs for it, the ports it listens on, its schedules and About), Code (changes, log and
+what runs for it, the ports it listens on, its schedules), Code (changes, log and
 turn snapshots), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images) and History (the conversations kept in the
@@ -75,22 +75,21 @@ window or such a row is described.
 
 - **session** — the session's name, its state as the tree marks it
   ([state tones](sessions.md#state-tones)), the latest model and reasoning
-  effort, when it started and how long ago it last took input. Here and in
+  effort, and any unfinished Git operation. Here and in
   session details on the phone, the latest effort reported by Codex, Claude
   Code or Antigravity takes precedence. Otherwise the launch effort is shown
   when known, until the conversation changes models. A session waiting on
   the user or failed shows, beside its state, what its program said of why. Input
   sent through Tsumugi includes answers to approvals and choices; its latest
-  time stays with the running session when the window closes. It then says
-  where the session runs: the branch checked out, whether that is the
-  repository's main checkout, another worktree of it, a directory outside
-  git or the scratch directory, the directory it runs in, with your home
-  written as `~` on this computer, how the branch stands against its base, a
-  merge, rebase, cherry-pick or revert Git has not finished there, the work
-  machine when it is not this computer, the bot it runs as, which is the one
-  that leads its task when it is a task's leader and the one whose Home Chat it
-  is, and the session that opened it. A worker and any other session run as no
-  bot and say none.
+  time stays with the running session when the window closes. Expand About
+  to see start and input times, Auto-nudge, setup, usage, conversation ID and
+  where the session runs. About shows the checkout, branch and comparison
+  with its base, the remote machine if any, and the session that opened it.
+  A task leader or Home Chat shows its bot in the title and gives the bot's
+  name in About if it differs from the session name. Each directory appears
+  once, with your local home written as `~`. Hovering or copying a path
+  gives its full name. About starts folded unless `folded = false` is set.
+  Its open state follows you between sessions.
 - **change** — the change the worktree is on: its description's first line
   and how many files it changes; a click on it shows the tab that holds
   **changes**.
@@ -133,7 +132,10 @@ window or such a row is described.
   one-time wake also has a button, and a right click, that cancel it after
   asking. **bot-schedules** lists a bot's the same way. A layout saved before
   this component existed does not gain it; add it in Settings.
-- **about** — the facts that change little: the whole conversation’s
+- **about** — a standalone group for older layouts without **session**.
+  When both occur in a session layout, reading it drops **about** and
+  carries its explicit open default over to **session** if unset. Reading
+  leaves the file untouched. The group includes the whole conversation’s
   recorded consumption, its prompt and tool call counts, the profile and the
   login it started from, the workspace and the worktree, and the
   conversation's ID. Copying a fact copies its value. What was not reported

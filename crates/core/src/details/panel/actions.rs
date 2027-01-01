@@ -502,7 +502,10 @@ pub(super) fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
             Use::Copy => copied(how, &p.address(), format!("Copied {}", p.address())),
         },
         Entry::Message(n) => copied(how, &n.body, "Copied the message".into()),
-        Entry::Fact(f) => copied(how, &f.value, format!("Copied {}", f.value)),
+        Entry::Fact(f) => {
+            let value = f.note.as_deref().unwrap_or(&f.value);
+            copied(how, value, format!("Copied {value}"))
+        }
         Entry::Agent(a) => copied(
             how,
             &a.prompt,

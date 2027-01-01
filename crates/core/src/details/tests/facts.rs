@@ -509,11 +509,9 @@ fn an_unfinished_git_operation_follows_the_state_as_a_badge() {
         &s,
         &tsumugi_model::ConversationStats::default(),
         None,
-        0,
-        None,
-        &place,
+        place.operation,
     );
-    assert_eq!(labels(&got), ["State", "Git", "Branch", "Checkout"]);
+    assert_eq!(labels(&got), ["State", "Git"]);
     assert_eq!(got[1].value, "rebase in progress");
     assert_eq!(got[1].tone, Some("wait"));
 }
@@ -787,7 +785,7 @@ fn the_time_to_a_reset_reads_in_its_two_largest_units() {
 fn latest_context_is_a_plain_fact_only_without_a_window() {
     let s = session("s").build();
     let facts = |stats: &tsumugi_model::ConversationStats| {
-        head_facts(&s, stats, None, 0, None, &worktree_of_demo("fix"))
+        head_facts(&s, stats, None, None)
             .into_iter()
             .find(|f| f.label == "Context")
     };
@@ -853,4 +851,42 @@ fn an_issue_says_how_it_stands_and_when_it_was_saved_and_edited() {
     let old = told(&issue);
     assert_eq!(old[0].3, None);
     assert!(!old.iter().any(|f| matches!(f.0, "Created" | "Edited")));
+}
+
+#[test]
+fn session_details_keep_distinct_roots_and_only_a_different_bot_name() {
+    let s = session("s").name("Review").cwd("/w/sub").build();
+    let facts = |bot: &str, root: &str| {
+        let place = Place {
+            directory: Some("~/sub".into()),
+            bot: Some(bot.into()),
+            ..Default::default()
+        };
+        place_facts(
+            &s,
+            &place,
+            Some(Path::new("/w")),
+            Some(Path::new(root)),
+            None,
+        )
+    };
+    let home = facts("Review", "/w");
+    assert_eq!(home[0].note.as_deref(), Some("/w/sub"));
+    assert_eq!(home[1].note.as_deref(), Some("/w"));
+    assert!(!labels(&home).contains(&"Bot"));
+    assert!(!labels(&home).contains(&"Workspace"));
+    let linked = facts("Reviewer", "/linked");
+    assert_eq!(
+        &labels(&linked)[..4],
+        ["Directory", "Worktree", "Workspace", "Bot"]
+    );
+}
+
+#[test]
+fn the_compact_head_keeps_effort_immediately_below_model() {
+    let s = session("s").started_ms(100).build();
+    let mut observed = stats();
+    observed.effort = Some("high".into());
+    let head = head_facts(&s, &observed, None, Some(Operation::Rebase));
+    assert_eq!(labels(&head), ["State", "Git", "Model", "Effort"]);
 }

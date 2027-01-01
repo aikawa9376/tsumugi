@@ -274,6 +274,16 @@ impl Stage {
                                 .and_then(|s| s.host_processes.as_ref());
                             panels::host_processes(ui, draw, host_proc);
                         } else {
+                            if part.placed.component == Component::Session {
+                                panels::session_head(
+                                    ui,
+                                    draw,
+                                    details,
+                                    work,
+                                    now,
+                                    &mut self.previous,
+                                );
+                            }
                             rows::part(ui, draw, part, selected, follow, now)
                         }
                     });

@@ -353,8 +353,13 @@ pub(super) fn dismiss_on(label: &str, enabled: bool) -> bool {
     enabled && label == "State"
 }
 
-/// Renders `Component::Session` (matching old `SessionHead` without duplicating
-/// the "working" status word).
+fn session_title(name: &str, bot: Option<&str>) -> String {
+    match bot {
+        Some(bot) if bot != name => format!("{name} · Bot: {bot}"),
+        _ => name.to_owned(),
+    }
+}
+
 pub(super) fn session_head(
     ui: &mut Ui,
     draw: &mut Draw<'_>,
@@ -373,17 +378,41 @@ pub(super) fn session_head(
         }
         return;
     };
-    head(ui, draw, &s.name);
+    let bot = work
+        .as_deref()
+        .and_then(|w| tsumugi_model::bot::running_as(&w.tree.projects, &w.tree.local_issues, s));
+    let size = vec2(ui.available_width(), crate::tokens::height::COMPACT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let mut left = rect.left_center() + vec2(crate::tokens::space::BASE, 0.);
+    if let Some(bot) = bot {
+        let side = tsumugi_window_shared::bot_picture::ROW as f32;
+        let mark =
+            egui::Rect::from_center_size(left + vec2(side / 2., 0.), egui::Vec2::splat(side));
+        draw.pictures.portrait(
+            ui,
+            state,
+            &Portrait::new(&shown.environment, bot),
+            draw.theme,
+            mark,
+        );
+        left.x += side + crate::tokens::space::BASE;
+    }
+    draw.pictures.emoji.line(
+        ui.painter(),
+        left,
+        &s.name,
+        theme::bold(13.),
+        draw.theme.var("--text"),
+        (rect.right() - left.x).max(0.),
+    );
+    let title = session_title(&s.name, bot.map(|b| b.name.as_str()));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &title));
+    response.on_hover_text(title);
     let stats = d::stats(details, work).unwrap_or_default();
-    let machine =
-        (shown.environment != state.hosts.environment).then(|| state.name(&shown.environment));
-    let home = machine
-        .is_none()
-        .then_some(state.view.picker.home.as_path());
-    let place = d::shown_place(details, work, machine, home);
+    let operation = d::branch(details, work).and_then(|b| b.operation);
     let replies = tsumugi_core::tree::replies(work.as_deref());
     let dismiss = state.hosts.can_dismiss_reply(&shown.environment, &s.id);
-    let facts = d::head_facts(s, &stats, s.last_input_ms, now, replies, &place);
+    let facts = d::head_facts(s, &stats, replies, operation);
     for f in facts {
         if let Some(tone) = f.tone {
             let can_dismiss = dismiss_on(f.label, dismiss);
@@ -405,23 +434,7 @@ pub(super) fn session_head(
             rows::fact_with_note(ui, draw, f.label, &f.value, f.note.as_deref());
         }
     }
-    super::auto_nudge::show(ui, draw, &shown.environment, s);
-    if let Some(w) = work.as_deref()
-        && let Some(bot) = tsumugi_model::bot::running_as(&w.tree.projects, &w.tree.local_issues, s)
-    {
-        ui.add_space(4.);
-        ui.horizontal(|ui| {
-            ui.add_space(8.);
-            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(20.), Sense::hover());
-            draw.pictures.portrait(
-                ui,
-                state,
-                &Portrait::new(&shown.environment, bot),
-                draw.theme,
-                rect,
-            );
-            ui.add(egui::Label::new(RichText::new(&bot.name).size(13.).strong()).truncate());
-        });
+    if let Some(bot) = bot {
         bot_actions(ui, draw, &shown.environment, bot, true);
         if s.started_as.is_none()
             && s.home_chat
@@ -1602,4 +1615,11 @@ pub(super) fn state_badge(ui: &mut Ui, theme: &theme::Theme, text: &str, tone: &
         galley,
         ink,
     );
+}
+
+#[test]
+fn the_session_title_names_a_bot_only_when_it_differs() {
+    assert_eq!(session_title("Review", None), "Review");
+    assert_eq!(session_title("Review", Some("Review")), "Review");
+    assert_eq!(session_title("Fix", Some("Review")), "Fix · Bot: Review");
 }

@@ -374,7 +374,7 @@ impl Component {
         match self {
             Component::Section => "A heading of your own, such as Usage, over what follows it.",
             Component::Session => {
-                "The session's name, state and model, when it started and last took input."
+                "State, model and effort. Expand About for paths, times, setup and usage."
             }
             Component::Change => {
                 "The change the worktree is on; it opens the files the change touches."
@@ -724,7 +724,8 @@ impl Component {
     /// Whether it lists its first few rows and one that shows the rest, as
     /// many as its `shown` says; the timeline, its newest trees.
     pub fn pages(self) -> bool {
-        (self.folds() && self != Component::About) || self == Component::Timeline
+        (self.folds() && !matches!(self, Component::About | Component::Session))
+            || self == Component::Timeline
     }
 
     /// Whether it folds its rows under their heading.
@@ -745,6 +746,7 @@ impl Component {
                 | Component::Ports
                 | Component::Schedules
                 | Component::About
+                | Component::Session
                 | Component::Sessions
                 | Component::Messages
                 | Component::Subagents
@@ -833,6 +835,14 @@ impl Placed {
     /// How it is coloured, of a button.
     pub fn tone(&self) -> Tone {
         self.tone.unwrap_or(self.component.tone())
+    }
+
+    pub fn starts_folded(&self) -> bool {
+        self.folded.unwrap_or(self.component == Component::Session)
+    }
+
+    pub fn set_starts_folded(&mut self, on: bool) {
+        self.folded = (on != Self::new(self.component).starts_folded()).then_some(on);
     }
 
     pub const fn new(component: Component) -> Self {
@@ -1098,7 +1108,6 @@ impl Surface {
                         p(C::Running).folded(),
                         p(C::Ports),
                         p(C::Schedules).folded(),
-                        p(C::About).folded(),
                     ],
                 ),
                 DetailsTab::new(
@@ -1455,7 +1464,29 @@ fn bot_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Er
     checked(d, Subject::Bot, "panel.bot")
 }
 fn session_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
-    checked(d, Subject::Session, "panel.session")
+    let mut surface = Surface::deserialize(d)?;
+    surface
+        .check(Subject::Session, "panel.session")
+        .map_err(serde::de::Error::custom)?;
+    if surface.placed().any(|p| p.component == Component::Session) {
+        let open = surface
+            .placed()
+            .any(|p| p.component == Component::About && p.folded == Some(false));
+        for list in surface
+            .tabs
+            .iter_mut()
+            .map(|tab| &mut tab.components)
+            .chain(std::iter::once(&mut surface.foot))
+        {
+            list.retain_mut(|p| {
+                if open && p.component == Component::Session && p.folded.is_none() {
+                    p.folded = Some(false);
+                }
+                p.component != Component::About
+            });
+        }
+    }
+    Ok((surface != Surface::session()).then_some(surface))
 }
 
 fn environment_surface<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Surface>, D::Error> {
@@ -1521,6 +1552,43 @@ fn bot_layouts_round_trip_alongside_legacy_status_tabs() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_absorbs_about_only_when_present_and_restores_the_old_default() {
+        let read = |components: &str| {
+            parse(&format!(
+                "[session]\nfoot=[]\n[[session.tabs]]\ntitle='Mine'\ncomponents=[{components}]"
+            ))
+            .unwrap()
+            .session
+            .unwrap()
+            .tabs
+            .remove(0)
+            .components
+        };
+        assert_eq!(read("'about'"), [Placed::new(Component::About)]);
+        let open = read("'session', { component='about', folded=false }");
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].component, Component::Session);
+        assert_eq!(open[0].folded, Some(false));
+        assert_eq!(
+            read("{component='session', folded=true}, {component='about', folded=false}")[0].folded,
+            Some(true)
+        );
+        let mut old = Surface::session();
+        assert!(!old.placed().any(|p| p.component == Component::About));
+        old.tabs[0]
+            .components
+            .push(Placed::new(Component::About).folded());
+        let layout = DetailsLayout {
+            session: Some(old),
+            ..Default::default()
+        };
+        assert_eq!(
+            parse(&toml::to_string(&layout).unwrap()).unwrap().session,
+            None
+        );
+    }
 
     fn parse(text: &str) -> Result<DetailsLayout, String> {
         toml::from_str(text).map_err(|e| e.to_string())
@@ -1733,7 +1801,6 @@ components = ["timeline"]
                 "timeline",
                 "ports",
                 "schedules",
-                "about"
             ]
         );
         s.shift(Slot::Tab(0), 0, 9);
@@ -1747,7 +1814,6 @@ components = ["timeline"]
                 "timeline",
                 "ports",
                 "schedules",
-                "about",
                 "readiness"
             ]
         );

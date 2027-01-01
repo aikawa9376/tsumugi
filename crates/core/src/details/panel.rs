@@ -380,7 +380,7 @@ fn group_of(component: Component) -> Option<Group> {
         Component::Schedules => Group::Schedules,
         Component::Profiles => Group::Profiles,
         Component::Ports => Group::Ports,
-        Component::About => Group::About,
+        Component::Session | Component::About => Group::About,
         Component::Sessions => Group::Sessions,
         Component::Messages => Group::Messages,
         Component::Subagents => Group::Agents,
@@ -402,8 +402,7 @@ fn placed_folded(details: &Details, group: Group) -> bool {
     in_sight(details)
         .iter()
         .find(|(p, _)| group_of(p.component) == Some(group))
-        .and_then(|(p, _)| p.folded)
-        .unwrap_or(false)
+        .is_some_and(|(p, _)| p.starts_folded())
 }
 
 /// Whether `group` is folded now.

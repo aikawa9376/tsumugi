@@ -34,6 +34,16 @@ pub fn overview_facts(
     now_ms: u64,
     replies: Replies,
 ) -> Vec<Fact> {
+    let mut out = current_facts(s, stats, replies);
+    out.extend(times(s, stats, last_input_ms, now_ms));
+    out
+}
+
+fn current_facts(
+    s: &Session,
+    stats: &tsumugi_model::ConversationStats,
+    replies: Replies,
+) -> Vec<Fact> {
     let mut out = Vec::new();
     let model = stats.model.as_deref().unwrap_or(&s.model);
     if !model.trim().is_empty() {
@@ -62,6 +72,16 @@ pub fn overview_facts(
         tone: Some(standing.tone.class()),
         note,
     });
+    out
+}
+
+fn times(
+    s: &Session,
+    stats: &tsumugi_model::ConversationStats,
+    last_input_ms: Option<u64>,
+    now_ms: u64,
+) -> Vec<Fact> {
+    let mut out = Vec::new();
     if let Some(started) = s.started_ms {
         out.push(Fact::plain("Started", ago(now_ms.saturating_sub(started))));
     }
@@ -113,25 +133,18 @@ pub enum Checkout {
     Scratch,
 }
 
-/// What the overview's head says of the session `s`: how it stands, as
-/// [`overview_facts`] says, with an unfinished Git operation beside its
-/// state, then where it runs, as `place` tells.
+/// The facts kept visible even when About is closed.
 pub fn head_facts(
     s: &Session,
     stats: &tsumugi_model::ConversationStats,
-    last_input_ms: Option<u64>,
-    now_ms: u64,
     replies: Replies,
-    place: &Place,
+    operation: Option<Operation>,
 ) -> Vec<Fact> {
-    let mut out = overview_facts(s, stats, last_input_ms, now_ms, replies);
-    if let Some(operation) = place.operation {
-        let at = out
-            .iter()
-            .position(|f| f.label == "State")
-            .map_or(0, |i| i + 1);
+    let mut out = current_facts(s, stats, replies);
+    out.rotate_right(1);
+    if let Some(operation) = operation {
         out.insert(
-            at,
+            1,
             Fact {
                 label: "Git",
                 value: format!("{} in progress", operation.name()),
@@ -145,12 +158,36 @@ pub fn head_facts(
         fact.note = Some("Latest turn's context; the model's limit is not known".into());
         out.push(fact);
     }
-    out.extend(place_facts(place));
     out
 }
 
-/// Where `place` says the session runs, as the head's facts.
-fn place_facts(place: &Place) -> Vec<Fact> {
+pub(crate) fn session_details(
+    s: &Session,
+    stats: &tsumugi_model::ConversationStats,
+    settings: &crate::settings::Settings,
+    mut facts: Vec<Fact>,
+    now_ms: u64,
+) -> Vec<Fact> {
+    facts.extend(times(s, stats, s.last_input_ms, now_ms));
+    facts.extend(started_from_facts(s, settings));
+    facts.extend(
+        conversation_totals(stats)
+            .into_iter()
+            .map(|(label, value)| Fact::plain(label, value)),
+    );
+    if !s.session_id.is_empty() {
+        facts.push(Fact::plain("Conversation", s.session_id.clone()));
+    }
+    facts
+}
+
+pub(crate) fn place_facts(
+    s: &Session,
+    place: &Place,
+    workspace: Option<&Path>,
+    worktree: Option<&Path>,
+    task: Option<&str>,
+) -> Vec<Fact> {
     let mut out = Vec::new();
     let git = matches!(
         place.checkout,
@@ -165,6 +202,12 @@ fn place_facts(place: &Place) -> Vec<Fact> {
             },
         ));
     }
+    if git && let Some(standing) = &place.standing {
+        out.push(Fact::plain(
+            "Base",
+            base_line(standing, place.base.as_deref()),
+        ));
+    }
     let checkout = match &place.checkout {
         Checkout::Unknown => None,
         Checkout::Main { repo } => Some(format!("main checkout of {repo}")),
@@ -176,18 +219,27 @@ fn place_facts(place: &Place) -> Vec<Fact> {
         out.push(Fact::plain("Checkout", checkout));
     }
     if let Some(directory) = &place.directory {
-        out.push(Fact::plain("Directory", directory.clone()));
+        let mut fact = Fact::plain("Directory", directory.clone());
+        fact.note = Some(s.cwd.display().to_string());
+        out.push(fact);
     }
-    if git && let Some(standing) = &place.standing {
-        out.push(Fact::plain(
-            "Base",
-            base_line(standing, place.base.as_deref()),
-        ));
+    let distinct = workspace.filter(|root| Some(*root) != worktree);
+    for (label, root) in [("Worktree", worktree), ("Workspace", distinct)] {
+        if let Some(path) = root.filter(|path| *path != s.cwd.as_path()) {
+            let mut fact = Fact::plain(label, path.display().to_string());
+            fact.note = Some(fact.value.clone());
+            out.push(fact);
+        }
     }
     if let Some(machine) = &place.machine {
         out.push(Fact::plain("Machine", machine.clone()));
     }
-    if let Some(bot) = &place.bot {
+    if let Some(task) = task {
+        out.push(Fact::plain("Task", task.to_owned()));
+    }
+    if let Some(bot) = &place.bot
+        && bot != &s.name
+    {
         out.push(Fact::plain("Bot", bot.clone()));
     }
     if let Some(opener) = &place.opener {

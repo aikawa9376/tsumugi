@@ -19,7 +19,7 @@ const TIMELINE: usize = 5;
 const CLASSIC: &str = "[panel.session]\n\
         foot = [\"context\", \"session-limit\", \"week-limit\", \"model-limits\", \"cpu\", \"gpu\", \"memory\", \"storage\"]\n\
         [[panel.session.tabs]]\ntitle = \"Overview\"\n\
-        components = [\"session\", \"change\", { component = \"timeline\", shown = 3 }, \"running\", { component = \"about\", folded = true }]\n\
+        components = [\"change\", { component = \"timeline\", shown = 3 }, \"running\", \"session\"]\n\
         [[panel.session.tabs]]\ntitle = \"Changes\"\ncomponents = [\"changes\"]\n\
         [[panel.session.tabs]]\ntitle = \"Log\"\ncomponents = [\"log\"]\n\
         [[panel.session.tabs]]\ntitle = \"Agents\"\ncomponents = [\"sessions\", \"messages\", \"subagents\"]\n\
