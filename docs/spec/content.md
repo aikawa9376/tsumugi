@@ -49,8 +49,9 @@ is moved a place to either side by keys ([keys](reference/keys.md#actions)),
 and any tab is dragged to another place among the tabs.
 
 A switcher over the window lists the tabs by when each was shown last, the one
-shown now first, or in their order when the settings say so
-([settings](reference/settings.md)). Each press of its key moves to the next
+shown now first, or in their order when this computer's settings say so
+([settings](reference/settings.md)); one set in its `settings.toml` counts
+until Settings → Window chooses another. Each press of its key moves to the next
 tab in the list, and the tab moved to is shown once the modifier keys are let
 go; Escape gives the switcher up and leaves the tab shown as it was. Switching
 only shows a tab: what it holds, a console, a Neovim or a viewer, keeps running
