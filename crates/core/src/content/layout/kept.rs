@@ -16,6 +16,8 @@ pub struct Kept<T> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) group: Option<super::super::worktrees::TabGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) recent: Vec<super::super::worktrees::TabGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) away: Vec<Kept<T>>,
     pub tabs: Vec<KeptTab<T>>,
     pub current: usize,
@@ -28,6 +30,7 @@ impl<T> Default for Kept<T> {
             current: 0,
             group: None,
             away: Vec::new(),
+            recent: Vec::new(),
         }
     }
 }
