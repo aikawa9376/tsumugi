@@ -168,6 +168,7 @@ pub enum Msg {
     // The status line.
     /// Show this in the status line until something replaces it, or clear it.
     Status(Option<String>),
+    BroadcastUnavailable,
     /// Show this in the status line for a while.
     Notice(String),
     /// The notice numbered `notice`, saying `text`, has been shown long enough.

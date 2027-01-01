@@ -57,6 +57,7 @@ const RULES: &[Rule] = &[
     picker_listed,
     content_conversation_tails,
     |state, _| content::clear_focused(state),
+    |state, effects| effects.extend(content::broadcast::settle(state)),
     watched,
 ];
 

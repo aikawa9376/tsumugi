@@ -53,6 +53,7 @@
 "Ctrl+q f" = "console.hints"
 "Ctrl+q y" = "console.hints_copy"
 "Ctrl+q F" = "console.hints_insert"
+"Ctrl+q B" = "console.broadcast_toggle"
 "Ctrl+q /" = "console.search"
 "Ctrl+q g o" = "console.copy_last_output"
 "Ctrl+q g O" = "console.read_last_output"

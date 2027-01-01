@@ -16,7 +16,7 @@ pub(crate) enum TabGroup {
 pub(crate) struct Layouts {
     pub(crate) selected: Option<String>,
     routes: Vec<(Place, TabGroup)>,
-    shown_of: Option<TabGroup>,
+    pub(super) shown_of: Option<TabGroup>,
     away: Vec<(TabGroup, Content<Tab>)>,
 }
 
