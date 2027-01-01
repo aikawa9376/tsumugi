@@ -3113,3 +3113,58 @@ fn place_last_toggles_after_restore_and_skips_closed_places() {
     let run = run.send(Msg::Window(Action::PlaceLast));
     assert_eq!(active(&run), Some(session_tab("b")));
 }
+
+#[test]
+fn place_last_skips_a_failed_machine_without_forgetting_it() {
+    use tsumugi_protocol::{Event, Told};
+    let local = session_tab("local");
+    let remote = Tab::Session(there(), "remote".into());
+    let run = Scenario::new()
+        .event(
+            snapshot().listed(
+                listed()
+                    .outside_git()
+                    .session(session("local").cwd("/same")),
+            ),
+        )
+        .send(Msg::EnvironmentOpened {
+            environment: there(),
+            name: "There".into(),
+        });
+    let other = || {
+        snapshot().listed(
+            listed()
+                .outside_git()
+                .session(session("remote").cwd("/same")),
+        )
+    };
+    let run = run
+        .event_from(there(), other())
+        .send(Msg::Show {
+            thing: remote.clone(),
+            place: Some(Place::at(&there(), "/same")),
+            how: None,
+        })
+        .send(show_at(local.clone(), "/same"))
+        .event_from(
+            there(),
+            Event::Told(Told::Failure {
+                text: "offline".into(),
+            }),
+        )
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::Window(Action::PlaceNext))
+        .send(Msg::Window(Action::PlaceLast));
+    assert_eq!(active(&run), Some(local.clone()));
+    assert_eq!(run.state().content.focus, Area::Sidebar);
+    let run = run
+        .event_from(there(), other())
+        .send(Msg::Window(Action::PlaceLast));
+    assert_eq!(active(&run), Some(remote));
+    assert_eq!(
+        run.state().content.place,
+        Some(Place::at(&there(), "/same"))
+    );
+    let run = run.send(Msg::Window(Action::PlacePrev));
+    assert_eq!(active(&run), Some(local));
+}
