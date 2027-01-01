@@ -99,6 +99,7 @@ struct Entry {
     editor: Option<nvim::Editor>,
     #[cfg(unix)]
     reconnect: Option<Instant>,
+    hover: links::Hover,
     mouse: mouse::Pointer,
     selection: Option<selection::Mark>,
     scroll: f32,
@@ -590,6 +591,9 @@ impl Store {
                 .map_or(egui::Vec2::ZERO, reader::Reader::offset);
             e.images.show(s, ui, rect, size, &p, offset);
         }
+        if let Some(frame) = &e.display.previous {
+            e.hover.paint(ui, rect, draw.theme, &frame.screen);
+        }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {
             let origin = rect.min
@@ -675,6 +679,7 @@ impl Entry {
             editor: None,
             #[cfg(unix)]
             reconnect: None,
+            hover: Default::default(),
             mouse: Default::default(),
             selection: None,
             scroll: 0.,

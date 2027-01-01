@@ -136,25 +136,31 @@ impl Entry {
             {
                 ui.ctx().set_cursor_icon(icon(&shape));
             }
-            if (r.hovered() || r.is_pointer_button_down_on())
-                && (mods.command || mods.ctrl || mods.shift)
-                && let Some(uri) = self
-                    .display
-                    .previous
-                    .as_ref()
-                    .and_then(|f| links::link(&f.screen, at))
+        }
+        let at = ui
+            .input(|i| i.pointer.interact_pos())
+            .filter(|_| {
+                (r.hovered() || r.is_pointer_button_down_on())
+                    && (mods.command || mods.ctrl)
+                    && (!tracking || mods.shift)
+            })
+            .map(cell);
+        self.hover.update(
+            at,
+            self.display.previous.as_ref().map(|f| &f.screen),
+            view,
+            tab,
+            r.clicked(),
+        );
+        if let Some((hit, target)) = &self.hover.current {
+            reserved = true;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if r.clicked()
+                && let Some(msg) = target.open(tab, &hit.text, mods.shift)
             {
-                reserved = true;
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                if r.clicked() {
-                    self.mouse.cancel(p);
-                    out.push(Msg::OpenLink {
-                        environment: tab.environment().clone(),
-                        url: uri,
-                        modifier: ui.input(|i| i.modifiers.shift),
-                    });
-                    return;
-                }
+                self.mouse.cancel(p);
+                out.push(msg);
+                return;
             }
         }
         if self.reader.is_some() || ui.ctx().current_pass_index() != 0 || !ui.input(|i| i.focused) {
