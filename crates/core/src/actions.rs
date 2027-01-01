@@ -41,6 +41,7 @@ pub enum Action {
     WindowShorter,
     WindowMaximizeHeight,
     WindowMaximizeWidth,
+    WindowZoomToggle,
     WindowToTab,
     WindowEdit,
     TabMergeLast,
@@ -473,6 +474,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::WindowMaximizeHeight, "window.maximize_height", "make the focused window as tall as the others allow")
         .bar("Tallest", Icon::ArrowAutofitHeight),
     S::new(A::WindowMaximizeWidth, "window.maximize_width", "make the focused window as wide as the others allow").bar("Widest", Icon::ArrowAutofitWidth),
+    S::new(A::WindowZoomToggle, "window.zoom", "toggle zoom for the focused split window").bar("Zoom Pane", Icon::Maximize),
     S::new(A::WindowToTab, "window.to_tab", "move the focused window to a new tab, unless it is the only one of its tab").bar("Move Window to a New Tab", Icon::BrowserPlus),
     S::new(A::WindowEdit, "window.edit", "switch the focused window between a document's viewer and a Neovim on the document, which runs on hidden while the window shows the viewer ([content](content.md#viewers))").says("Switch between the viewer and Neovim"),
     S::new(A::TabMergeLast, "tab.merge_last", "merge the content's tab shown into the tab shown before it, or else the tab beside it: every window of it, as it is split, right of every window there, the focused one keeping the focus ([content](content.md))").says("Merge the tab into the tab before"),
@@ -1113,6 +1115,7 @@ mod tests {
             WindowShorter,
             WindowMaximizeHeight,
             WindowMaximizeWidth,
+            WindowZoomToggle,
             WindowToTab,
             WindowEdit,
             TabMergeLast,

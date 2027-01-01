@@ -683,7 +683,7 @@ impl ContentView {
     /// hidden may speak to the workspace, which answers it only then.
     pub fn shows_page(&self, window: WindowId, page: tab::BrowserId) -> bool {
         self.windows.current().is_some_and(|tab| {
-            tab.windows()
+            tab.visible_windows()
                 .iter()
                 .any(|w| w.id == window && matches!(w.shows, Tab::Browser { id, .. } if id == page))
         })
@@ -694,7 +694,7 @@ impl ContentView {
     /// asks of the workspace is not answered.
     pub fn window_of_page(&self, page: tab::BrowserId) -> Option<WindowId> {
         self.windows.current().and_then(|tab| {
-            tab.windows()
+            tab.visible_windows()
                 .iter()
                 .find(|w| matches!(w.shows, Tab::Browser { id, .. } if id == page))
                 .map(|w| w.id)

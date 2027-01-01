@@ -167,6 +167,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         Action::WindowTaller => edit(view, &|c| c.resize(Axis::Column, RESIZE_STEP)),
         Action::WindowShorter => edit(view, &|c| c.resize(Axis::Column, -RESIZE_STEP)),
         Action::WindowMaximizeWidth => edit(view, &|c| c.maximize(Axis::Row)),
+        Action::WindowZoomToggle => edit(view, &Content::toggle_zoom),
         Action::WindowMaximizeHeight => edit(view, &|c| c.maximize(Axis::Column)),
         Action::WindowToTab => edit(view, &Content::to_new_tab),
         Action::TabMerge(n) => edit(view, &|c| c.merge_into_numbered_tab(n)),

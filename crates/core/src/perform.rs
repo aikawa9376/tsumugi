@@ -260,6 +260,7 @@ pub(crate) fn perform(
         | Action::WindowTaller
         | Action::WindowShorter
         | Action::WindowMaximizeWidth
+        | Action::WindowZoomToggle
         | Action::WindowMaximizeHeight
         | Action::WindowToTab
         | Action::WindowEdit
