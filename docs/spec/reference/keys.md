@@ -164,7 +164,7 @@ changes them ([keys](../keys.md)).
 | `window.close` | Close Window | close the window; the instance's other windows stay open, and its sessions run on | `global`: `Cmd+W` |
 | `window.open` | New Window | open another window of the instance ([windows](../sessions.md#windows)) | `global`: `Mod+n` |
 | `refresh` | Refresh | read the sessions, and what git says of where they run, again now | `global`: `Mod+r`<br>`tree`: `r`<br>`agents`: `r` |
-| `filter` | Filter… | narrow the tree to the sessions, shells, workspaces and worktrees whose names hold what is typed next; `Enter` keeps it, `Escape` clears it; while a browser page has the keys, search the page as `browser.find` does | `global`: `Mod+f`<br>`tree`: `/`<br>`agents`: `/` |
+| `filter` | Filter… | narrow the tree to the sessions, shells, workspaces and worktrees whose names hold what is typed next; `Enter` keeps it, `Escape` clears it; while a browser page has the keys, search the page as `browser.find` does, and while a live console, its prompt or the floating terminal has them, search that as `console.search` does | `global`: `Mod+f`<br>`tree`: `/`<br>`agents`: `/` |
 | `details.tab` |  | show the details panel's tab numbered `n`, from 1 to 9, of those it has for what it describes ([details](../details.md#components)), and the panel when it is hidden | `details`: `1` (`details.tab 1`), `2` (`details.tab 2`), `3` (`details.tab 3`), `4` (`details.tab 4`), `5` (`details.tab 5`), `6` (`details.tab 6`), `7` (`details.tab 7`), `8` (`details.tab 8`), `9` (`details.tab 9`) |
 | `worktrees.toggle` | Toggle All Worktrees | list every worktree git knows, those without sessions too, or only those with sessions again | `tree`: `!` |
 | `scroll.down` |  | scroll the details panel down a step; bound in the console, scroll it: Claude Code and other programs that read the mouse are sent the wheel, others are scrolled back through what scrolled off; bound in a viewer, scroll what it shows | `viewer`: `j`, `ArrowDown` |
@@ -178,6 +178,7 @@ changes them ([keys](../keys.md)).
 | `console.hints` |  | open a visible link or file location, or copy a commit hash | `global`: `Ctrl+q f` |
 | `console.hints_copy` |  | copy a visible link, path or commit hash | `global`: `Ctrl+q y` |
 | `console.hints_insert` |  | paste a visible link, path or commit hash into this terminal | `global`: `Ctrl+q F` |
+| `console.search` |  | search the live console and what scrolled off it, in a bar over the pane; in the floating terminal too | `global`: `Ctrl+q /` |
 | `console.prev_prompt` |  | jump to the previous shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowUp` |
 | `console.next_prompt` |  | jump to the next shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowDown` |
 | `console.copy_last_output` |  | copy the last command output using OSC 133 marks in the egui console | `global`: `Ctrl+q g o` |
@@ -396,6 +397,7 @@ changes them ([keys](../keys.md)).
 "Ctrl+q f" = "console.hints"
 "Ctrl+q y" = "console.hints_copy"
 "Ctrl+q F" = "console.hints_insert"
+"Ctrl+q /" = "console.search"
 "Ctrl+q g o" = "console.copy_last_output"
 "Ctrl+q g O" = "console.read_last_output"
 "Ctrl+Tab" = "tab.recent"
