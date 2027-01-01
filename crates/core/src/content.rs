@@ -14,6 +14,7 @@ mod moving;
 mod naming;
 mod signals;
 mod tab;
+pub(crate) mod terminal_layout;
 mod windows;
 mod worktrees;
 

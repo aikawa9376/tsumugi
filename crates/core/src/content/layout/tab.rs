@@ -137,6 +137,11 @@ impl<T: Clone + PartialEq> ContentTab<T> {
         }
     }
 
+    pub(super) fn arrange_around(&mut self, id: WindowId, preset: super::Preset) {
+        let root = std::mem::replace(&mut self.root, Node::Split(Axis::Row, Vec::new()));
+        self.root = root.arranged(id, preset);
+    }
+
     fn normalize(&mut self) {
         let root = std::mem::replace(&mut self.root, Node::Split(Axis::Row, Vec::new()));
         self.root = root.normalized();

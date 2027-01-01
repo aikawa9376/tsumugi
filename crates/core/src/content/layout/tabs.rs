@@ -357,8 +357,7 @@ impl<T: Clone + PartialEq> Content<T> {
         let Some(tab) = self.edit_splits() else {
             return;
         };
-        let root = std::mem::replace(&mut tab.root, Node::Split(Axis::Row, Vec::new()));
-        tab.root = root.arranged(tab.focus, preset);
+        tab.arrange_around(tab.focus, preset);
     }
 
     fn edit_splits(&mut self) -> Option<&mut ContentTab<T>> {
@@ -886,6 +885,51 @@ impl<T: Clone + PartialEq> Content<T> {
 }
 
 impl<T: Clone + PartialEq + Grouped> Content<T> {
+    fn pane(&self, target: &T) -> Option<(usize, WindowId)> {
+        let find = |(at, tab): (usize, &ContentTab<T>)| {
+            tab.windows()
+                .into_iter()
+                .find(|w| &w.shows == target)
+                .map(|w| (at, w.id))
+        };
+        self.tabs
+            .get(self.current)
+            .and_then(|tab| find((self.current, tab)))
+            .or_else(|| self.tabs.iter().enumerate().find_map(find))
+    }
+
+    pub(crate) fn split_at(&mut self, target: &T, side: Dir, thing: T) {
+        self.promote_preview();
+        if let Some((at, beside)) = self.pane(target) {
+            let window = self.window(thing);
+            let tab = &mut self.tabs[at];
+            tab.zoomed = false;
+            tab.insert_node_at(beside, side, Node::Window(window), tab.focus);
+        }
+    }
+
+    pub(crate) fn zoom_at(&mut self, target: &T, on: bool) {
+        if let Some((at, id)) = self.pane(target) {
+            let tab = &mut self.tabs[at];
+            if on {
+                tab.focus_on(id);
+            }
+            tab.zoomed = on && matches!(tab.root, Node::Split(..));
+        }
+    }
+
+    pub(crate) fn arrange_at(&mut self, target: &T, preset: Option<Preset>) {
+        self.promote_preview();
+        if let Some((at, id)) = self.pane(target) {
+            let tab = &mut self.tabs[at];
+            tab.zoomed = false;
+            match preset {
+                Some(preset) => tab.arrange_around(id, preset),
+                None => tab.root.equalize(),
+            }
+        }
+    }
+
     pub fn promote_preview(&mut self) {
         if let Some(p) = self.preview.take() {
             let at = self.place_for(&p.focused().shows);

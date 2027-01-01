@@ -659,6 +659,11 @@ pub enum Effect {
         environment: EnvironmentId,
         call: tsumugi_protocol::BrowserCall,
     },
+    LayoutResult {
+        environment: EnvironmentId,
+        call: u64,
+        result: Result<(), String>,
+    },
     /// Type this into the program of the session `tab` shows, attaching to
     /// it if need be.
     TypeInto {
