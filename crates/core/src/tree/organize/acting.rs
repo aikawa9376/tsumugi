@@ -336,6 +336,102 @@ pub(super) fn bot_row() -> Item {
 }
 
 #[test]
+fn bot_terminals_share_headings_across_subfolders_and_reveal_even_file_editors() {
+    use crate::content::Tab;
+    use crate::tree::nav::Heading;
+    use tsumugi_model::TerminalProgram;
+
+    let memory = format!("{BOT}/memory");
+    let mut command = shell(2, BOT);
+    command.program = TerminalProgram::Command;
+    let mut editor = shell(3, BOT);
+    editor.program = TerminalProgram::Neovim;
+    let mut file = shell(4, memory.clone());
+    file.program = TerminalProgram::Neovim;
+    file.file = Some(format!("{BOT}/MEMORY.md").into());
+    let listing =
+        listed()
+            .outside_git()
+            .terminals([shell(1, BOT), command, editor, file, shell(5, memory)]);
+    let mut run = Scenario::new().event(bot_listing(&[]).listed(listing.build()));
+    let heading = |kind| Item::Heading(here(), BOT.into(), kind);
+    for id in [1, 4, 5, 2, 3] {
+        let kind = if matches!(id, 3 | 4) {
+            Heading::Neovim
+        } else {
+            Heading::Terminals
+        };
+        run = run
+            .send(show(Tab::Terminal(here(), id)))
+            .send(Msg::TreeSelect(None))
+            .send(perform(Action::TreeRevealCurrent));
+        let tree = &run.state().tree;
+        let row = Item::Terminal(here(), id);
+        assert_eq!(tree.selected.as_ref(), Some(&row));
+        let rows = tree.rows();
+        assert_eq!(rows.iter().filter(|r| **r == row).count(), 1);
+        let at = rows.iter().position(|r| r == &row).unwrap();
+        let parent = rows[..at]
+            .iter()
+            .rev()
+            .find(|r| matches!(r, Item::Heading(..)));
+        assert_eq!(parent, Some(&heading(kind)));
+    }
+    let rows = run.state().tree.rows();
+    let at = rows.iter().position(|r| r == &bot_row()).unwrap();
+    assert_eq!(rows[at + 1], heading(Heading::Terminals));
+    assert_eq!(rows[at + 5], heading(Heading::Neovim));
+    let run = run.send(Msg::TreeActiveOnly);
+    assert!(run.state().tree.rows().contains(&bot_row()));
+    assert!(run.state().tree.rows().contains(&Item::Terminal(here(), 3)));
+}
+
+#[test]
+fn a_folded_bot_terminal_stands_at_its_nearest_visible_ancestor_until_revealed() {
+    use crate::content::Tab;
+    use crate::tree::nav::Heading;
+
+    let listing = listed()
+        .outside_git()
+        .terminal(shell(7, format!("{BOT}/memory")));
+    let tab = Tab::Terminal(here(), 7);
+    let mut run = Scenario::new()
+        .event(bot_listing(&[]).listed(listing.build()))
+        .send(show(tab.clone()))
+        .send(perform(Action::TreeRevealCurrent));
+    for row in [
+        Item::Heading(here(), BOT.into(), Heading::Terminals),
+        bot_row(),
+    ] {
+        run = run.send(Msg::TreeFold {
+            row: row.clone(),
+            open: false,
+        });
+        let state = run.state();
+        assert_eq!(
+            crate::tree::standing_row(&state.tree, state.hosts.work(&here()), &tab),
+            Some(row)
+        );
+    }
+    let run = run.send(perform(Action::TreeRevealCurrent));
+    assert!(run.state().tree.rows().contains(&Item::Terminal(here(), 7)));
+    assert_eq!(run.state().tree.selected, Some(Item::Terminal(here(), 7)));
+}
+
+#[test]
+fn bot_terminal_headings_are_absent_when_empty() {
+    let run = a_bot(false).send(Msg::TreeFold {
+        row: bot_row(),
+        open: true,
+    });
+    assert!(
+        !run.state().tree.rows().iter().any(
+            |row| matches!(row, Item::Heading(_, path, _) if path == std::path::Path::new(BOT))
+        )
+    );
+}
+
+#[test]
 fn a_bot_s_only_home_chat_is_revealed_as_its_bot_s_row() {
     let run = a_bot(true)
         .send(show(session_tab("chat")))

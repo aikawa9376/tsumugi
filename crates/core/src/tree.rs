@@ -526,6 +526,31 @@ pub(crate) fn reveal_session(
     true
 }
 
+fn bot_terminal_holders(
+    keeper: &EnvironmentId,
+    environment: &EnvironmentId,
+    projects: &[tsumugi_model::project::Project],
+    path: &Path,
+    terminal: &TerminalSession,
+) -> Option<[Item; 4]> {
+    if environment != keeper {
+        return None;
+    }
+    let bot = projects
+        .iter()
+        .filter(|p| !p.archived)
+        .flat_map(|p| &p.bots)
+        .find(|bot| !bot.home.as_os_str().is_empty() && path.starts_with(&bot.home))?;
+    // File editors have no Files row to stand for them here.
+    let heading = nav::listed_under(terminal).unwrap_or(Heading::Neovim);
+    Some([
+        Item::Project(keeper.clone(), bot.project.clone()),
+        Item::ProjectPart(keeper.clone(), bot.project.clone(), nav::ProjectPart::Bots),
+        Item::Bot(keeper.clone(), bot.project.clone(), bot.id.clone()),
+        Item::Heading(keeper.clone(), bot.home.clone(), heading),
+    ])
+}
+
 /// Reveal a terminal's row under its worktree, as [`reveal_session`] does a
 /// session's.
 pub(crate) fn reveal_terminal(
@@ -539,6 +564,17 @@ pub(crate) fn reveal_terminal(
         return false;
     };
     let path = worktree.worktree.path.clone();
+    if let Some(holders) =
+        bot_terminal_holders(&view.built.keeper, environment, projects, &path, terminal)
+    {
+        for row in holders {
+            view.folds.set(&row, true);
+        }
+        view.filter.clear();
+        view.selected = Some(Item::Terminal(environment.clone(), id));
+        view.revealed = view.selected.clone();
+        return true;
+    }
     reveal(
         view,
         environment,
@@ -1081,8 +1117,7 @@ pub(crate) fn build(
     drop(reads);
     view.built.empty = std::mem::take(&mut organized.empty);
     if active {
-        // Only a row already listed so is held: turning it on starts from
-        // the active work alone.
+        // The focused terminal stays even when switching to Active.
         let before: HashSet<&Item> = if view.built.active {
             view.built.rows.iter().collect()
         } else {
@@ -1093,8 +1128,11 @@ pub(crate) fn build(
             &organized,
             |row| {
                 let mut facts = row_facts(hosts, row);
-                facts.held = (before.contains(row) || view.revealed.as_ref() == Some(row))
-                    && (selected == Some(row) || shows(shown, row, &facts));
+                let focused = shows(shown, row, &facts);
+                facts.held = (before.contains(row)
+                    || view.revealed.as_ref() == Some(row)
+                    || matches!(row.own(), Item::Terminal(..)) && focused)
+                    && (selected == Some(row) || focused);
                 facts
             },
             &view.folds,
@@ -1170,6 +1208,9 @@ fn shows(shown: Option<&Tab>, row: &Item, facts: &active::Facts) -> bool {
             .as_ref()
             .is_some_and(|(e, s)| e == environment && s == id),
         Some(Tab::BotHome { bot, .. }) => matches!(row.own(), Item::Bot(_, _, b) if b == bot),
+        Some(Tab::Terminal(environment, id)) => {
+            matches!(row.own(), Item::Terminal(e, t) if e == environment && t == id)
+        }
         _ => false,
     }
 }
@@ -1300,9 +1341,8 @@ pub(crate) fn keep_selection(view: &mut TreeView, showing: &Showing, work: Optio
     let rows = &view.built.rows;
     let row =
         nav::row_kept(rows, listed(work), view.selected.as_ref(), shown, &place).or_else(|| {
-            // A page's row gone from under its bot leaves the bot's.
             let gone = view.selected.as_ref().filter(|row| !rows.contains(row))?;
-            matches!(gone.own(), Item::Browser(..))
+            matches!(gone.own(), Item::Browser(..) | Item::Terminal(..))
                 .then(|| standing_row(view, work, shown?))
                 .flatten()
                 .filter(|row| rows.contains(row))
@@ -1396,9 +1436,24 @@ pub(crate) fn bot_row_of(
 }
 
 /// The row that stands for what `tab` shows while it has none of its own: as
-/// [`bot_row_of`] says, and for a page folded away under a bot or a project,
+/// [`bot_row_of`] says, and for a page or terminal folded under a bot or project,
 /// the innermost row listed that it is under.
 fn standing_row(view: &TreeView, work: Option<&WorkSnapshot>, tab: &Tab) -> Option<Item> {
+    if let Tab::Terminal(environment, id) = tab {
+        let (_, w, terminal) = listed(work).terminal(*id)?;
+        let holders = bot_terminal_holders(
+            &view.built.keeper,
+            environment,
+            listed_projects(work),
+            &w.worktree.path,
+            terminal,
+        )?;
+        return holders
+            .into_iter()
+            .chain([Item::Terminal(environment.clone(), *id)])
+            .rev()
+            .find(|row| view.built.rows.contains(row));
+    }
     let Tab::Browser {
         environment,
         worktree,

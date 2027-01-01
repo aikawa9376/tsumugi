@@ -174,6 +174,7 @@ pub fn organized(
                         out.push(Item::Session(keeper.clone(), id), 3);
                     }
                     if !bot.home.as_os_str().is_empty() {
+                        bot_terminals(&mut out, own, &bot.home, folds);
                         pages_of(&mut out, own, &bot.home, folds, 3);
                     }
                 }
@@ -367,6 +368,36 @@ fn bot_homes(project: &tsumugi_model::project::Project) -> impl Iterator<Item = 
         .iter()
         .filter(|bot| !bot.home.as_os_str().is_empty())
         .map(|bot| bot.home.clone())
+}
+
+fn bot_terminals(out: &mut Organized, source: &Source, home: &Path, folds: &Folds) {
+    let mut shells = Vec::new();
+    let mut editors = Vec::new();
+    for terminal in source
+        .tree
+        .worktrees()
+        .filter(|w| w.worktree.path.starts_with(home))
+        .flat_map(|w| &w.terminals)
+    {
+        if terminal.program == TerminalProgram::Neovim {
+            editors.push(terminal.id);
+        } else {
+            shells.push(terminal.id);
+        }
+    }
+    for (kind, ids) in [(Heading::Terminals, shells), (Heading::Neovim, editors)] {
+        if ids.is_empty() {
+            continue;
+        }
+        let heading = Item::Heading(source.environment.clone(), home.to_owned(), kind);
+        let open = folds.is_open(&heading);
+        out.push(heading, 3);
+        if open {
+            for id in ids {
+                out.push(Item::Terminal(source.environment.clone(), id), 4);
+            }
+        }
+    }
 }
 
 /// The sessions of `tree` that run in `bot`'s home: its Home Chat.
