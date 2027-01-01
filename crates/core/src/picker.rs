@@ -1346,6 +1346,8 @@ fn take(
         runs,
         file: None,
         opening: Opening::Existing,
+        line: None,
+        col: None,
         focus: true,
     })]
 }

@@ -1054,6 +1054,8 @@ fn a_new_session_or_shell_starts_in_the_selected_row_s_worktree_from_the_tree() 
                 runs: TerminalProgram::Shell,
                 file: None,
                 opening: Opening::Existing,
+                line: None,
+                col: None,
                 focus: true,
             })],
             "{area:?}"
@@ -1174,6 +1176,8 @@ fn opening_a_file_s_row_starts_a_neovim_on_it() {
             runs: TerminalProgram::Neovim,
             file: Some("/r/a.rs".into()),
             opening: Opening::Tab,
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -1786,6 +1790,8 @@ fn a_file_asked_to_be_edited_starts_a_neovim_on_it_in_its_folder() {
             runs: TerminalProgram::Neovim,
             file: Some("/c/prompt/nvim/init.lua".into()),
             opening: Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -1829,6 +1835,8 @@ fn a_file_a_document_links_to_opens_by_its_kind_in_the_worktree_it_is_in() {
             runs: TerminalProgram::Neovim,
             file: Some("/r/a/src/main.rs".into()),
             opening: Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -1855,6 +1863,8 @@ fn a_memo_opens_in_neovim_to_be_written_in_where_any_other_markdown_file_opens_i
             runs: TerminalProgram::Neovim,
             file: Some("/data/memos/7.memo.md".into()),
             opening: Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -1929,6 +1939,8 @@ fn a_new_session_or_shell_from_another_environment_s_row_starts_in_that_environm
             runs: TerminalProgram::Shell,
             file: None,
             opening: Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -1954,6 +1966,8 @@ fn a_shell_started_beside_another_environment_s_tab_starts_in_that_environment()
             runs: TerminalProgram::Neovim,
             file: None,
             opening: Opening::Existing,
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -2242,6 +2256,8 @@ fn a_document_with_no_neovim_starts_one_for_its_window_once() {
             runs: TerminalProgram::Neovim,
             file: Some("/r/a/README.md".into()),
             opening: Opening::InWindow(window),
+            line: None,
+            col: None,
             focus: true,
         })]
     );
@@ -2968,6 +2984,8 @@ fn shell_splits_capture_the_window_and_its_place_even_with_the_tree_focused() {
                 runs: TerminalProgram::Shell,
                 file: None,
                 opening: Opening::Beside(id, axis),
+                line: None,
+                col: None,
                 focus: true,
             })]
         );
@@ -2993,10 +3011,29 @@ fn a_shell_tab_follows_the_terminal_only_when_opened_from_the_content() {
 
 #[test]
 fn file_locations_reach_the_editor_or_the_document_viewer() {
-    let open = |path: &str| listed_with([session("a").cwd("/r/a")]).send(show(session_tab("a")))
-        .send(Msg::OpenFileAt { environment: here(), path: path.into(), line: Some(42), col: Some(10) });
-    assert!(open("/r/a/main.rs").last_effects().iter().any(|e| matches!(e,
-        Effect::StartTerminal(TerminalAsk { line: Some(42), col: Some(10), .. }))));
-    assert!(open("/r/a/docs.md").last_effects().iter().any(|e| matches!(e,
-        Effect::Viewer { action: crate::viewers::ViewerAction::Location(42, Some(10)), .. })));
+    let open = |path: &str| {
+        listed_with([session("a").cwd("/r/a")])
+            .send(show(session_tab("a")))
+            .send(Msg::OpenFileAt {
+                environment: here(),
+                path: path.into(),
+                line: Some(42),
+                col: Some(10),
+            })
+    };
+    assert!(open("/r/a/main.rs").last_effects().iter().any(|e| matches!(
+        e,
+        Effect::StartTerminal(TerminalAsk {
+            line: Some(42),
+            col: Some(10),
+            ..
+        })
+    )));
+    assert!(open("/r/a/docs.md").last_effects().iter().any(|e| matches!(
+        e,
+        Effect::Viewer {
+            action: crate::viewers::ViewerAction::Location(42, Some(10)),
+            ..
+        }
+    )));
 }

@@ -41,6 +41,18 @@ impl Hub {
         let Some(tab) = target(view) else {
             return false;
         };
+        if let Effect::Viewer {
+            action: tsumugi_core::viewers::ViewerAction::Location(line, col),
+            ..
+        } = effect
+            && matches!(tab, Tab::Terminal(..))
+        {
+            self.0
+                .borrow_mut()
+                .positions
+                .insert(tab.clone(), (*line, col.unwrap_or(1)));
+            return true;
+        }
         let mut store = self.0.borrow_mut();
         let Store {
             context, entries, ..

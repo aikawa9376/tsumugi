@@ -138,6 +138,8 @@ impl Ui {
                 runs: tsumugi_model::TerminalProgram::Command,
                 file: None,
                 opening: tsumugi_core::content::Opening::Tab,
+                line: None,
+                col: None,
                 focus: false,
             },
             None,
@@ -158,6 +160,7 @@ impl Ui {
             file,
             opening,
             focus: take_keys,
+            ..
         } = ask;
         let environment = p.environment.clone();
         let names: Vec<String> = {

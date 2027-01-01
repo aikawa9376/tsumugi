@@ -143,7 +143,7 @@ pub struct TerminalStartRequest {
     pub env: Vec<(String, String)>,
     /// The repository review to open after startup.
     pub diff: Option<tsumugi_model::repository::Spot>,
-    /// The line of the review's file, on its new side, to put the cursor on.
+    /// The editor line, on the new side for a review.
     pub line: Option<u32>,
     /// The file to start Neovim on; a shell is started on none.
     pub file: Option<PathBuf>,
@@ -214,6 +214,11 @@ pub fn resolve_terminal(
                 ]);
             }
             if let Some(path) = &request.file {
+                if request.diff.is_none()
+                    && let Some(line) = request.line
+                {
+                    file.push(format!("+{}", line.max(1)));
+                }
                 file.extend(["--".into(), path.to_string_lossy().into_owned()]);
             }
             let (program, args) = settings.neovim.command_line("nvim", &file, &shell);

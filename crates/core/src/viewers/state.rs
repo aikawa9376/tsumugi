@@ -14,6 +14,7 @@ pub enum ViewerAction {
     ScrollHalfUp,
     ScrollTop,
     ScrollBottom,
+    Location(u32, Option<u32>),
     ZoomIn,
     ZoomOut,
     ZoomFit,
@@ -404,7 +405,9 @@ impl ViewerState {
             A::Close => Effect::Close,
             A::Reload => Effect::Reload,
             // Only a diff of lines has comments to act on.
-            A::Review(_) | A::Github(_) | A::Diff(_) | A::Rerun => Effect::Nothing,
+            A::Location(..) | A::Review(_) | A::Github(_) | A::Diff(_) | A::Rerun => {
+                Effect::Nothing
+            }
         }
     }
 }

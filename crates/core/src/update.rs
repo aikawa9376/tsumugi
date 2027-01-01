@@ -297,6 +297,12 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::EditFile(environment, path) => content::edit_file(state, environment, path),
+        Msg::OpenFileAt {
+            environment,
+            path,
+            line,
+            col,
+        } => content::open_file_at(state, environment, path, line, col),
         Msg::OpenFile(environment, path) => {
             content::open_file(state, environment, path, content::Opening::Existing)
         }

@@ -271,6 +271,12 @@ pub enum Msg {
     /// opens, in the worktree it lies in or else its own folder: a document
     /// shown links to it.
     OpenFile(EnvironmentId, PathBuf),
+    OpenFileAt {
+        environment: EnvironmentId,
+        path: PathBuf,
+        line: Option<u32>,
+        col: Option<u32>,
+    },
     /// [`Msg::OpenFile`] where `how` says: in a tab or a split of its own.
     OpenFileIn(EnvironmentId, PathBuf, crate::content::Opening),
     /// Review this repository spot in a dedicated tab or the user's Neovim,

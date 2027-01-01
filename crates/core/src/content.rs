@@ -300,6 +300,8 @@ pub struct Showing {
 /// whether the keys move to it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TerminalAsk {
+    pub line: Option<u32>,
+    pub col: Option<u32>,
     pub place: Place,
     pub runs: TerminalProgram,
     pub file: Option<PathBuf>,

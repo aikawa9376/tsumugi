@@ -151,6 +151,14 @@ impl Gui {
     pub fn ended(&self) -> bool {
         self.io.is_finished()
     }
+    pub async fn cursor(&self, line: u32, col: u32) -> Result<(), Error> {
+        self.ask(move |n| async move {
+            n.call_function("cursor", vec![line.into(), col.into()])
+                .await
+        })
+        .await?;
+        Ok(())
+    }
     pub async fn input(&self, keys: &str) -> Result<(), Error> {
         let mut keys = keys.to_string();
         // nvim_input may consume only part of a large input buffer.

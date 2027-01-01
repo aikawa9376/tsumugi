@@ -58,6 +58,7 @@ struct Store {
     active: Option<Tab>,
     live: BTreeSet<(EnvironmentId, String)>,
     typed: std::collections::BTreeMap<EnvironmentId, std::collections::BTreeMap<u128, u64>>,
+    positions: HashMap<Tab, (u32, u32)>,
     pending: Vec<start::Pending>,
     input_errors: Vec<mpsc::Receiver<String>>,
     ready: HashMap<Tab, start::Ready>,
@@ -316,6 +317,7 @@ impl pane_router::Pane for Viewer {
                     _ => false,
                 }
         };
+        store.positions.retain(|tab, _| keep(tab));
         store.ready.retain(|tab, _| keep(tab));
         store.entries.retain(|tab, _| keep(tab));
     }
@@ -542,6 +544,12 @@ impl Store {
                     e.editor = nvim::Editor::attach(s, view, tab, size, e.visible.clone());
                 }
             }
+        }
+        #[cfg(unix)]
+        if let Some(editor) = &e.editor
+            && let Some((line, col)) = self.positions.remove(tab)
+        {
+            editor.cursor(line, col);
         }
         e.pointer(ui, rect, id, tab, view, out, &p, size);
         #[cfg(unix)]

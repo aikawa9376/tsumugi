@@ -87,6 +87,8 @@ pub(crate) fn switch_editing(state: &mut ViewState) -> Vec<Effect> {
                 runs: TerminalProgram::Neovim,
                 file: Some(path.clone()),
                 opening: Opening::InWindow(window),
+                line: None,
+                col: None,
                 focus: true,
             })]
         }

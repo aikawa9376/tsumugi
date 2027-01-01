@@ -8,6 +8,7 @@ fn editor(program: TerminalProgram) -> bool {
     program == TerminalProgram::Neovim
 }
 enum Command {
+    Cursor(u32, u32),
     Keys(String),
     Text(String, bool),
     Resize(u16, u16),
@@ -22,6 +23,9 @@ pub(super) struct Editor {
     palette: Palette,
 }
 impl Editor {
+    pub fn cursor(&self, line: u32, col: u32) {
+        let _ = self.send.send(Command::Cursor(line, col));
+    }
     pub fn attach(
         s: &Services,
         view: &ViewState,
@@ -59,6 +63,7 @@ impl Editor {
                     cmd=commands.recv()=>{
                         let result=match cmd{
                             None=>break,
+                            Some(Command::Cursor(line,col))=>gui.cursor(line,col).await,
                             Some(Command::Keys(k))=>gui.input(&k).await,
                             Some(Command::Text(t,pasted))=>gui.text(&t,pasted).await,
                             Some(Command::Resize(w,h))=>gui.resize(w,h).await,

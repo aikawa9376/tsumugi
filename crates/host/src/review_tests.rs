@@ -428,5 +428,10 @@ fn ordinary_editor_opens_at_the_line_before_the_file_separator() {
         },
         "/bin/sh",
     );
-    assert!(launch.spawn.args.ends_with(&["+42".into(), "--".into(), "/repo/main.rs".into()]));
+    assert!(
+        launch
+            .spawn
+            .args
+            .ends_with(&["+42".into(), "--".into(), "/repo/main.rs".into()])
+    );
 }

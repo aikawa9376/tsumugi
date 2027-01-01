@@ -50,6 +50,8 @@ impl Ui {
                     runs: tsumugi_model::TerminalProgram::Neovim,
                     file: None,
                     opening: tsumugi_core::content::Opening::Tab,
+                    line: None,
+                    col: None,
                     focus: true,
                 },
                 Some((spot, line)),
