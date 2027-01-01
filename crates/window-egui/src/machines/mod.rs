@@ -10,6 +10,7 @@ use std::{
 };
 
 pub mod ui;
+pub mod unsettled;
 
 use base64::Engine as _;
 use eframe::egui;
@@ -69,6 +70,9 @@ pub struct Machines {
     /// Set when pairing or Settings edited the catalog so `receive` reconciles
     /// links on the next tick without waiting for the file poll.
     refresh_catalog: Cell<bool>,
+    /// Environments a record of which is being settled, until the work on it
+    /// ends and how they stand is looked at again.
+    settling: RefCell<BTreeMap<EnvironmentId, std::sync::Weak<()>>>,
 }
 
 impl Machines {
@@ -91,6 +95,7 @@ impl Machines {
         self.generations.remove(environment);
         self.targets.remove(environment);
         self.remotes.remove(environment);
+        self.settling.get_mut().remove(environment);
     }
 
     pub(crate) fn status(&self, environment: &EnvironmentId) -> Option<&RemoteStatus> {
@@ -459,6 +464,12 @@ impl State {
             return;
         }
         let now = Instant::now();
+        let settling = self.machines.settling.get_mut();
+        let before = settling.len();
+        settling.retain(|_, work| work.strong_count() > 0);
+        if settling.len() != before {
+            self.machines.next_look = None;
+        }
         match self.machines.next_look {
             Some(at) if at > now => ctx.request_repaint_after(at - now),
             _ => {

@@ -7,6 +7,7 @@ pub mod inline;
 mod keep;
 mod nvim;
 mod prompt;
+pub(crate) mod remote;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -24,7 +25,7 @@ use tsumugi_core::{
     state::ViewState,
 };
 use tsumugi_model::EnvironmentId;
-use tsumugi_window_shared::bot_picture;
+use tsumugi_window_shared::{bot_picture, unsettled};
 pub(crate) use view::{bytes, chips};
 
 pub type Recall = (Tab, bool, Vec<String>);
@@ -763,6 +764,8 @@ impl crate::part::Part for Delivery {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let tab = Tab::Session(env.clone(), session.clone());
+        let written = unsettled::context(&tab, &taken.text, &taken.images);
+        let answer = state.ask_prompt(env, ask, written);
         state
             .editors
             .tabs
@@ -770,9 +773,8 @@ impl crate::part::Part for Delivery {
             .entry(tab)
             .or_default()
             .submitted = Some(rx);
-        let environment = env.clone();
-        state.ask_in(&environment, ask, move |answer| {
-            if let Some(error) = tsumugi_window_shared::link::failure(answer) {
+        state.background(async move {
+            if let Some(error) = tsumugi_window_shared::link::failure(answer.await) {
                 vec![Msg::PromptRetained, Msg::Notice(error)]
             } else {
                 let _ = tx.send(*taken);

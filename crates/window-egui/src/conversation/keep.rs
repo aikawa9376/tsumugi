@@ -7,7 +7,12 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tsumugi_core::content::{from_kept, kept_name};
+use tsumugi_connect::journal::PromptContext;
+use tsumugi_core::{
+    content::{Tab, from_kept, kept_name},
+    msg::Msg,
+    prompt::send::Taken,
+};
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{Answer, Ask, Drafts};
 use tsumugi_window_shared::link::GONE;
@@ -133,6 +138,44 @@ fn ask(
 }
 
 impl Editors {
+    /// Puts `prompt` back in `tab`, unless something else is written there;
+    /// whether the tab holds it now.
+    pub(crate) fn recover(
+        &self,
+        state: &State,
+        tab: &Tab,
+        prompt: &PromptContext,
+        out: &mut Vec<Msg>,
+    ) -> bool {
+        let mut editor = self.editor(Some(tab));
+        // What its Neovim wrote while the tab was out of sight.
+        editor.receive_field(false, state, out);
+        if editor.text.is_empty() {
+            editor.text.clone_from(&prompt.text);
+            if let Some(field) = &editor.field {
+                field.replace(&prompt.text);
+            }
+        } else if editor.text != prompt.text {
+            return false;
+        }
+        if editor.images.is_empty() {
+            editor.images.clone_from(&prompt.images);
+        }
+        true
+    }
+
+    /// Clears `prompt`, which went, from `tab`; anything else written there
+    /// stays.
+    pub(crate) fn sent(&self, tab: &Tab, prompt: &PromptContext) {
+        if let Some(mut editor) = self.existing(Some(tab)) {
+            editor.consume_side(Taken {
+                text: prompt.text.clone(),
+                images: prompt.images.clone(),
+                ..Default::default()
+            });
+        }
+    }
+
     /// Puts what was `kept` in the prompts it was written for, before what
     /// has been written there since the window opened.
     pub(super) fn restore(&self, kept: &Drafts, own: &EnvironmentId) {
@@ -191,7 +234,6 @@ impl Editors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tsumugi_core::content::Tab;
 
     fn drafts(text: &[(&str, &str)]) -> Drafts {
         Drafts {
@@ -232,6 +274,35 @@ mod tests {
             now,
             drafts(&[("nothing", "loose"), ("there@session:b", "other")])
         );
+    }
+
+    #[test]
+    fn a_prompt_comes_back_only_where_nothing_else_is_written() {
+        let state = State::default();
+        let editors = &state.editors;
+        let tab = Tab::Session(EnvironmentId::new("there"), "a".into());
+        let sent = PromptContext {
+            target: tsumugi_connect::journal::PromptTarget::Session { id: "a".into() },
+            text: "sent".into(),
+            images: vec!["/one.png".into()],
+        };
+        let mut out = Vec::new();
+        // Twice, as the tab that holds it already is left as it is.
+        for _ in 0..2 {
+            assert!(editors.recover(&state, &tab, &sent, &mut out));
+            assert_eq!(editors.tabs.borrow()[&tab].text, "sent");
+            assert_eq!(editors.images(Some(&tab)), sent.images);
+        }
+        editors.sent(&tab, &sent);
+        assert!(editors.empty(&tab));
+        for written in ["half written", " "] {
+            editors.tabs.borrow_mut().get_mut(&tab).unwrap().text = written.into();
+            assert!(!editors.recover(&state, &tab, &sent, &mut out));
+            editors.sent(&tab, &sent);
+            assert_eq!(editors.tabs.borrow()[&tab].text, written);
+            assert!(editors.images(Some(&tab)).is_empty());
+        }
+        assert!(out.is_empty());
     }
 
     #[test]
