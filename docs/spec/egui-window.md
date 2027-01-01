@@ -11,6 +11,10 @@ window schedules no continuous redraw.
 Cursor jumps leave a brief trail in the focused console and embedded Neovim,
 including the prompt. Ordinary single-cell typing stays sharp. Turn off
 Cursor trail in Console settings to disable it everywhere.
+
+List highlights and active tab underlines glide to a new selection. They
+follow scrolling immediately, as do hover highlights when the pointer moves.
+Turn off Smooth selection highlights in Window settings for instant changes.
 Embedded Neovim and the console reader preserve underline shapes and colours,
 including diagnostic undercurls and coloured underlines in scrollback.
 Working marks in the sidebar and tabs breathe with a faint ripple. They stay
