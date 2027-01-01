@@ -6,6 +6,7 @@ pub(crate) use keys::input as floating_input;
 pub(crate) mod gpu;
 mod grid;
 mod keys;
+mod links;
 mod media;
 mod mouse;
 #[cfg(unix)]

@@ -142,7 +142,7 @@ impl Entry {
                     .display
                     .previous
                     .as_ref()
-                    .and_then(|f| media::link(&f.screen, at))
+                    .and_then(|f| links::link(&f.screen, at))
             {
                 reserved = true;
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
