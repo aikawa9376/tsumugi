@@ -290,6 +290,10 @@ pub struct ConsoleSettings {
         deserialize_with = "read_contrast"
     )]
     pub minimum_contrast: f64,
+    /// Whether the egui window fades the consoles beside the one with the keys
+    /// a little, where a tab shows two or more panes (default true).
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub dim_unfocused: bool,
 }
 
 fn is_any_contrast(ratio: &f64) -> bool {
@@ -345,6 +349,7 @@ impl Default for ConsoleSettings {
             ligatures: true,
             font_features: Vec::new(),
             minimum_contrast: 1.,
+            dim_unfocused: true,
         }
     }
 }

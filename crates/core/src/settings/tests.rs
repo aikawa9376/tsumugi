@@ -1713,6 +1713,20 @@ fn a_minimum_contrast_is_off_by_default_written_only_when_set_and_kept_in_range(
 }
 
 #[test]
+fn unfocused_consoles_are_dimmed_unless_turned_off_and_only_that_is_written() {
+    let settings = Settings::parse("[console]").unwrap();
+    assert!(settings.console.dim_unfocused);
+    assert!(
+        !toml::to_string(&settings)
+            .unwrap()
+            .contains("dim_unfocused")
+    );
+    let settings = Settings::parse("[console]\ndim_unfocused = false\n").unwrap();
+    assert!(!settings.console.dim_unfocused);
+    assert_eq!(written_and_read(&settings).console, settings.console);
+}
+
+#[test]
 fn osc52_defaults_to_write_only_and_can_be_disabled() {
     for text in ["[console]", "[console]\nosc52 = 'write'"] {
         let settings = Settings::parse(text).unwrap();

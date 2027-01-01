@@ -126,6 +126,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         contrasts,
         |s, ratio| s.console.minimum_contrast = ratio,
     );
+    cx.toggle(
+        ui,
+        "Dim unfocused panes",
+        "Where a tab shows two or more panes, the consoles without the keys fade a little.",
+        now.console.dim_unfocused,
+        |s, on| s.console.dim_unfocused = on,
+    );
     cx.choice(
         ui,
         "Weight",

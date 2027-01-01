@@ -1,4 +1,5 @@
 mod demo;
+mod dim;
 mod floating;
 pub use demo::Demo;
 pub(crate) use floating::{panel, start_floating, started};
@@ -336,24 +337,29 @@ impl pane_router::Pane for Viewer {
             return false;
         }
         let area = crate::conversation::prompt(ui, id, tab, draw);
-        if let Some(bg) = self
+        let background = self
             .hub
             .0
             .borrow()
             .context
             .as_ref()
             .map(|s| s.palette.background)
-        {
-            ui.painter().rect_filled(
-                background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point()),
-                0.,
-                egui::Color32::from_rgb(bg.r, bg.g, bg.b),
-            );
+            .map(|bg| egui::Color32::from_rgb(bg.r, bg.g, bg.b));
+        let bounds = background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point());
+        if let Some(background) = background {
+            ui.painter().rect_filled(bounds, 0., background);
         }
-        self.hub
+        let shown = self
+            .hub
             .0
             .borrow_mut()
-            .show(ui, area, Some(id), tab, n, draw)
+            .show(ui, area, Some(id), tab, n, draw);
+        if let Some(background) = background
+            && dim::steps_back(&draw.state.view, id)
+        {
+            dim::scrim(ui, bounds, background);
+        }
+        shown
     }
 }
 

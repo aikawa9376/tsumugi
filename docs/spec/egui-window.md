@@ -137,6 +137,10 @@ console keeps, in light and dark themes and for any colour a program names;
 it is off until chosen in Settings. Faint text stays fainter than the rest,
 and box drawing and text hidden in its background's colour are left alone.
 
+Where a tab shows two or more panes, the consoles beside the one with the keys
+fade a little, unless `console.dim_unfocused` is off. None fades while a pane
+is zoomed, or while the sidebar, the details or an overlay has the keys.
+
 Each pane remembers the directory reported by OSC 7, keeping directories on
 other hosts distinct from local paths.
 
