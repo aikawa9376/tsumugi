@@ -124,7 +124,7 @@ private fun ProjectCard(project: ProjectStatus, muted: Boolean, onClick: () -> U
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = height)
-                .padding(horizontal = TsumugiSpacing.cardInset, vertical = if (muted) 10.dp else TsumugiSpacing.lg),
+                .padding(horizontal = TsumugiSpacing.cardInset, vertical = if (muted) TsumugiSpacing.md else TsumugiSpacing.lg),
             horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
