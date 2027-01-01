@@ -1312,7 +1312,9 @@ impl pane_router::Pane for Pane {
         }
         let across = page.across;
         let stream = ui.available_rect_before_wrap();
+        let focus = state.focus_for(tsumugi_core::content::Area::Console, Some(id));
         let laid = |i: usize| render::Laid {
+            focus,
             by: cache.by.get(i).and_then(Option::as_deref),
             marks: cache.word_marks.get(i).map_or(&[][..], Vec::as_slice),
             breaks: cache.breaks.get(i).map_or(&[][..], Vec::as_slice),

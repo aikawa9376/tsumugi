@@ -331,6 +331,7 @@ pub(super) const GUTTER_ONE: f32 = 52.;
 /// is scrolled across.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Laid<'a> {
+    pub focus: Option<&'a crate::focus_trail::Frame>,
     pub marks: &'a [(usize, usize)],
     pub breaks: &'a [usize],
     pub across: f32,
@@ -353,6 +354,11 @@ pub(super) fn diff_line(
     // The keys of the review move among the lines, not Tab.
     let (rect, r) = ui.allocate_exact_size(size, Sense::CLICK);
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    if look.lead
+        && let Some(focus) = laid.focus
+    {
+        focus.row(ui, pos2(rect.left() + 16., rect.center().y));
+    }
     let ink = theme.var(match of.kind {
         DiffKind::Added => "--done",
         DiffKind::Removed => "--fail",

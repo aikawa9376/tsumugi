@@ -1761,11 +1761,7 @@ fn cursor_trail_is_on_by_default_and_only_written_when_disabled() {
 fn focus_trail_defaults_on_and_only_saves_the_opt_out() {
     let settings = Settings::parse("").unwrap();
     assert!(settings.focus_trail);
-    assert!(
-        !toml::to_string(&settings)
-            .unwrap()
-            .contains("focus_trail")
-    );
+    assert!(!toml::to_string(&settings).unwrap().contains("focus_trail"));
     let off = Settings::parse("focus_trail = false").unwrap();
     assert!(!written_and_read(&off).focus_trail);
 }

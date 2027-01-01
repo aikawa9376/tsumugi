@@ -197,6 +197,9 @@ impl crate::pane_router::Pane for Pane {
         if !body.is_positive() {
             return true;
         }
+        if let Some(focus) = client.focus_for(content::Area::Console, Some(id)) {
+            focus.conversation(body);
+        }
         let mut history = ui.new_child(egui::UiBuilder::new().id_salt("history").max_rect(body));
         history.shrink_clip_rect(body);
         let ui = &mut history;
@@ -543,6 +546,7 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
     if !foot.is_positive() {
         return rect;
     }
+    client.focus_frame.dock(state, pane.map(|(id, _)| id), foot);
     let mut bottom = ui.new_child(egui::UiBuilder::new().id_salt("compose").max_rect(foot));
     bottom.shrink_clip_rect(foot);
     if state.content.focus == content::Area::Console

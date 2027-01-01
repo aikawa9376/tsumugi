@@ -79,6 +79,11 @@ impl Line {
         });
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if selected {
+            draw.state.focus_row(
+                ui,
+                tsumugi_core::content::Area::Details,
+                pos2(rect.left() + 17., rect.center().y),
+            );
             crate::motion::Selection::row(
                 ui,
                 egui::Id::unique((&self.name, &self.title)),

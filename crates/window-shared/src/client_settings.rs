@@ -772,11 +772,7 @@ mod tests {
     fn focus_trail_is_a_window_preference() {
         let mut work = Settings::default();
         let mut prefs = Preferences::of(&work);
-        assert!(
-            !toml::to_string(&prefs)
-                .unwrap()
-                .contains("focus_trail")
-        );
+        assert!(!toml::to_string(&prefs).unwrap().contains("focus_trail"));
         prefs.focus_trail = false;
         let saved = toml::to_string(&prefs).unwrap();
         toml::from_str::<Preferences>(&saved)

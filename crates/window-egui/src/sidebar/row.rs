@@ -422,6 +422,12 @@ impl Row {
             } * 0.5,
         ));
         if selected {
+            let y = rect.top() + if self.meta.is_some() { 18. } else { 15. };
+            draw.state.focus_row(
+                ui,
+                tsumugi_core::content::Area::Sidebar,
+                pos2(ground.left() + 17., y),
+            );
             let item = match &self.target {
                 Target::Tree(item) => egui::Id::unique(item),
                 Target::Agent(key) => match &key.identity {

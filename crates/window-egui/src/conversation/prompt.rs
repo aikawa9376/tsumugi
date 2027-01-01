@@ -412,16 +412,35 @@ impl Editor {
                 );
             }
         }
-        let response = ui.add_enabled(
-            !busy,
-            TextEdit::multiline(&mut self.text)
+        let response = ui.add_enabled(!busy, |ui: &mut Ui| {
+            let output = TextEdit::multiline(&mut self.text)
                 .id(field)
                 .desired_rows(rows)
                 .font(egui::FontId::monospace(13.))
                 .frame(egui::Frame::NONE)
                 .desired_width(f32::INFINITY)
-                .hint_text("Message"),
-        );
+                .hint_text("Message")
+                .show(ui);
+            if let Some(focus) = state.focus_for(Area::Prompt, pane.map(|(id, _)| id)) {
+                let caret = output
+                    .cursor_range
+                    .map(|c| {
+                        output
+                            .galley
+                            .pos_from_cursor(c.primary)
+                            .translate(output.galley_pos.to_vec2())
+                    })
+                    .filter(|r| output.text_clip_rect.contains(r.center()))
+                    .unwrap_or_else(|| {
+                        egui::Rect::from_min_size(
+                            output.response.rect.min + vec2(12., 10.),
+                            vec2(3., 18.),
+                        )
+                    });
+                focus.cursor(ui, caret);
+            }
+            output.response.response
+        });
         crate::a11y::prompt(&response, !busy, None);
         track(ui, &response);
         if response.changed() && matches!(self.text.as_str(), "/" | "$") {

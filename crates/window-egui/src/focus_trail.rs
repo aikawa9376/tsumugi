@@ -117,7 +117,50 @@ pub(crate) struct Frame {
     dragging: Cell<bool>,
     exact: Cell<Option<Anchor>>,
 }
+impl crate::client::State {
+    pub(crate) fn focus_for(&self, area: Area, window: Option<WindowId>) -> Option<&Frame> {
+        let content = &self.view.content;
+        (!self.view.floating.focused
+            && area == content.focus
+            && window == content.windows.focused_window())
+        .then_some(&self.focus_frame)
+    }
+    pub(crate) fn focus_row(&self, ui: &egui::Ui, area: Area, at: Pos2) {
+        if !self.view.floating.focused && self.view.content.focus == area {
+            self.focus_frame.row(ui, at);
+        }
+    }
+}
 impl Frame {
+    pub fn row(&self, ui: &egui::Ui, at: Pos2) {
+        if ui.clip_rect().contains(at) {
+            self.exact.set(Some(Anchor::row(at)));
+        }
+    }
+    pub fn conversation(&self, body: Rect) {
+        let at = pos2(
+            body.left() + 16.,
+            (body.bottom() - 28.).max(body.top() + 12.),
+        );
+        self.exact.set(Some(Anchor {
+            kind: Kind::PaneEdge,
+            rect: Rect::from_min_size(at, vec2(18., 18.)),
+        }));
+    }
+    pub fn dock(&self, view: &ViewState, id: Option<WindowId>, foot: Rect) {
+        if !view.floating.focused && view.content.windows.focused_window() == id {
+            match view.content.focus {
+                Area::Prompt => self.split.set(Some(foot)),
+                Area::Console => {
+                    if let Some(pane) = self.split.get() {
+                        self.split.set(Some(pane.with_max_y(foot.top())));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub fn begin(&self) {
         self.panes.take();
         self.split.set(None);
@@ -132,8 +175,10 @@ impl Frame {
         self.floating.set(Some(rect));
         self.dragging.set(dragging);
     }
-    pub fn cursor(&self,ui:&egui::Ui,rect:Rect){
-        if ui.clip_rect().contains(rect.center()){self.exact.set(Some(Anchor::cursor(rect)));}
+    pub fn cursor(&self, ui: &egui::Ui, rect: Rect) {
+        if ui.clip_rect().contains(rect.center()) {
+            self.exact.set(Some(Anchor::cursor(rect)));
+        }
     }
     fn sample(&self, view: &ViewState, keys: Rect, screen: Rect) -> Option<Sample> {
         let area = view.content.focus;
@@ -384,6 +429,12 @@ mod tests {
             None,
             None
         ));
+    }
+    #[test]
+    fn conversation_anchors_stay_by_the_prompt() {
+        let frame = Frame::default();
+        frame.conversation(Rect::from_min_size(pos2(30., 50.), vec2(400., 300.)));
+        assert_eq!(frame.exact.get().unwrap().rect.min, pos2(46., 322.));
     }
     #[test]
     fn compact_targets() {
