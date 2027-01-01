@@ -6,10 +6,10 @@ use eframe::egui::{self, RichText, Ui};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::mpsc,
 };
 use tsumugi_core::{
     agent_pages::{self, AgentPage},
+    msg::Msg,
     profiles::{self, Login, LoginFolder},
     settings::Settings,
 };
@@ -19,35 +19,8 @@ use tsumugi_model::{
     paths::{home, tilde},
     profile::{AgentProfile, LoginStanding, ProfileId},
 };
-use tsumugi_protocol::{Answer, Ask, Request};
+use tsumugi_protocol::{Ask, Request};
 use tsumugi_window_shared::{environments::work_data_dir, logins};
-
-/// A login is asked by the profile and the folder it keeps its login in, so
-/// that one whose login changes is asked anew.
-type Key = (ProfileId, Option<PathBuf>);
-
-#[derive(Clone, PartialEq)]
-enum Probed {
-    Asking,
-    /// Its login terminal is open; it is asked again once that ends.
-    LoggingIn(u128),
-    Is(LoginStanding),
-    Failed(String),
-}
-
-impl Probed {
-    fn waiting(&self) -> Option<u128> {
-        match self {
-            Probed::LoggingIn(terminal) => Some(*terminal),
-            _ => None,
-        }
-    }
-}
-
-enum Answered {
-    Standing(Key, Option<u128>, Answer),
-    Terminal(Key, Answer),
-}
 
 /// The profile being deleted, and whether its folder is to go too.
 struct Deleting {
@@ -56,10 +29,9 @@ struct Deleting {
     pending: Pending,
 }
 
+#[derive(Default)]
 pub struct Agents {
     pub chosen: Option<AgentPage>,
-    probes: HashMap<Key, Probed>,
-    answers: (mpsc::Sender<Answered>, mpsc::Receiver<Answered>),
     /// The folder of its own each profile had before it was given its
     /// terminal's login, to take again when its own is chosen back.
     left: HashMap<ProfileId, PathBuf>,
@@ -74,24 +46,6 @@ pub struct Agents {
     agent: Option<Agent>,
     /// Where the work keeps its data, read once.
     data: Option<Result<PathBuf, String>>,
-}
-
-impl Default for Agents {
-    fn default() -> Self {
-        Self {
-            chosen: None,
-            probes: HashMap::new(),
-            answers: mpsc::channel(),
-            left: HashMap::new(),
-            deleting: None,
-            refused: None,
-            reset: None,
-            told: None,
-            name: String::new(),
-            agent: None,
-            data: None,
-        }
-    }
 }
 
 /// The folders that exist, written as the system writes them through links.
@@ -146,7 +100,6 @@ impl Agents {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
-        self.receive(cx);
         let theme = cx.theme();
         let page = self.page(now);
         if let Some((on, said)) = &self.told
@@ -404,15 +357,13 @@ impl Agents {
     ) {
         let theme = cx.theme();
         let agent = profile.agent();
-        let key: Key = (profile.id.clone(), profile.home.clone());
-        if !self.probes.contains_key(&key) && cx.draw.state.connected_in(cx.env) {
-            self.probe(cx, key.clone(), None);
-        }
-        let known = self.probes.get(&key).cloned();
-        let (chip, ink) = match &known {
-            None | Some(Probed::Asking) => ("Checking…", "--text-3"),
-            Some(Probed::LoggingIn(_)) => ("Waiting for login…", "--text-3"),
-            Some(Probed::Is(standing)) => (
+        let state = cx.draw.state;
+        let known = crate::logins::watch(state, cx.env, profile);
+        let remote = state.is_remote(cx.env);
+        let standing = known.standing;
+        let (chip, ink) = match standing {
+            _ if known.terminal.is_some() => ("Waiting for login…", "--text-3"),
+            Some(standing) => (
                 standing.label(),
                 match standing {
                     LoginStanding::LoggedIn => "--done",
@@ -421,23 +372,25 @@ impl Agents {
                     LoginStanding::Missing => "--fail",
                 },
             ),
-            Some(Probed::Failed(_)) => ("Unknown", "--text-3"),
+            None if known.failed.is_some() => ("Unknown", "--text-3"),
+            None => ("Checking…", "--text-3"),
         };
-        let said = match &known {
-            Some(Probed::Is(LoginStanding::Missing)) => format!(
+        let said = match (&known.failed, standing) {
+            (Some(why), _) => why.clone(),
+            (None, Some(LoginStanding::Missing)) => format!(
                 "{} isn't installed. Install it, or set the agent setup's launch command.",
                 agent.label()
             ),
-            Some(Probed::Is(LoginStanding::Unknown)) => {
+            (None, Some(LoginStanding::Unknown)) => {
                 format!("{} didn't say whether it is logged in.", agent.label())
             }
-            Some(Probed::Failed(why)) => why.clone(),
-            Some(Probed::Is(LoginStanding::LoggedOut)) => {
+            (None, Some(LoginStanding::LoggedOut)) => {
                 logins::without_login(agent).unwrap_or_default().to_string()
             }
             _ => String::new(),
         };
         let whose = match &profile.home {
+            _ if remote => "This login belongs to the work machine. Log in there using this profile's CLI and account. Login selection and interactive login terminals are unavailable from a remote window.".to_string(),
             None => format!(
                 "{} as it runs in your terminal: logging in or out there changes it here too.",
                 agent.label()
@@ -451,7 +404,7 @@ impl Agents {
         let hint = format!("{whose} {said}");
         let own = profile.home.is_some();
         let mut chosen = own;
-        let (mut again, mut open, mut cancel) = (false, false, None);
+        let (mut again, mut open, mut cancel) = (false, false, false);
         let choices: &[(bool, &str)] = if matches!(agent, Agent::Antigravity | Agent::Generic) {
             &[(false, profiles::TERMINAL)]
         } else {
@@ -459,18 +412,15 @@ impl Agents {
         };
         parts::row(ui, theme, "Login", hint.trim(), |_| {});
         ui.horizontal(|ui| {
-            ui.scope(|ui| {
+            ui.add_enabled_ui(!remote, |ui| {
                 let choices = choices.iter().map(|(v, name)| (*v, name.to_string()));
                 parts::select(ui, theme, &mut false, "login", &mut chosen, choices);
             });
-            let busy = matches!(known, None | Some(Probed::Asking));
-            if let Some(terminal) = known.as_ref().and_then(Probed::waiting) {
-                if button(ui, theme, Weight::Plain, "Cancel", true) {
-                    cancel = Some(terminal);
-                }
-            } else {
-                let logged_out = known == Some(Probed::Is(LoginStanding::LoggedOut));
-                let weight = if logged_out {
+            let busy = known.busy();
+            if known.terminal.is_some() {
+                cancel = button(ui, theme, Weight::Plain, "Cancel", true);
+            } else if logins::login_terminal(remote).is_ok() {
+                let weight = if standing == Some(LoginStanding::LoggedOut) {
                     Weight::Primary
                 } else {
                     Weight::Plain
@@ -482,23 +432,16 @@ impl Agents {
         });
         ui.add_space(8.);
         if again {
-            self.probe(cx, key.clone(), None);
+            crate::logins::check(state, cx.env, profile);
         }
         if open {
-            let send = self.answers.0.clone();
-            let ask = Ask::OpenLogin {
+            cx.draw.out.push(Msg::OpenLogin {
+                environment: cx.env.clone(),
                 profile: profile.id.clone(),
-                cols: 0,
-                rows: 0,
-            };
-            let key = key.clone();
-            cx.draw.state.ask_in(cx.env, ask, move |answer| {
-                let _ = send.send(Answered::Terminal(key, answer));
-                Vec::new()
             });
         }
-        if let Some(terminal) = cancel
-            && let Some(link) = cx.draw.state.link_in(cx.env)
+        if let Some(terminal) = known.terminal.filter(|_| cancel)
+            && let Some(link) = state.link_in(cx.env)
         {
             link.send(Request::EndTerminal { id: terminal });
         }
@@ -535,52 +478,6 @@ impl Agents {
                 self.left.remove(id);
             }
             _ => {}
-        }
-    }
-
-    /// Asks whether the profile of `key` is logged in, once the terminal
-    /// `after` has ended when one is named.
-    fn probe(&mut self, cx: &Cx<'_, '_>, key: Key, after: Option<u128>) {
-        let waiting = self.probes.get(&key).and_then(Probed::waiting);
-        let now = logins::waited(waiting, after).map_or(Probed::Asking, Probed::LoggingIn);
-        self.probes.insert(key.clone(), now);
-        let ask = Ask::LoginStanding {
-            profile: key.0.clone(),
-            after,
-        };
-        let send = self.answers.0.clone();
-        cx.draw.state.ask_in(cx.env, ask, move |answer| {
-            let _ = send.send(Answered::Standing(key, after, answer));
-            Vec::new()
-        });
-    }
-
-    fn receive(&mut self, cx: &Cx<'_, '_>) {
-        while let Ok(answered) = self.answers.1.try_recv() {
-            match answered {
-                Answered::Standing(key, after, answer) => {
-                    let (got, standing) = match answer {
-                        Answer::LoginStanding { standing } => {
-                            (Probed::Is(standing), Some(standing))
-                        }
-                        answer => (
-                            Probed::Failed(tsumugi_window_shared::link::refusal(answer)),
-                            None,
-                        ),
-                    };
-                    let waiting = self.probes.get(&key).and_then(Probed::waiting);
-                    if logins::still_waited(waiting, after, standing).is_none() {
-                        self.probes.insert(key, got);
-                    }
-                }
-                Answered::Terminal(key, Answer::Terminal { terminal }) => {
-                    self.probe(cx, key, Some(terminal.id));
-                }
-                Answered::Terminal(key, answer) => {
-                    let why = tsumugi_window_shared::link::refusal(answer);
-                    self.probes.insert(key, Probed::Failed(why));
-                }
-            }
         }
     }
 

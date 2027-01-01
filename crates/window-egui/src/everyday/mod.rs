@@ -80,14 +80,18 @@ impl Part for Stage {
                     )));
                 } else {
                     let env = environment.clone();
+                    let logins = state.logins.clone();
                     state.ask_in(
                         &env,
                         Ask::OpenLogin {
-                            profile,
+                            profile: profile.clone(),
                             cols: 100,
                             rows: 30,
                         },
-                        move |answer| crate::terminal::started(environment, false, answer),
+                        move |answer| {
+                            logins.opened(&environment, &profile, &answer);
+                            crate::terminal::started(environment, false, answer)
+                        },
                     );
                 }
             }

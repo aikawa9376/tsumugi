@@ -1,6 +1,11 @@
 //! A session not started yet: where it starts and what it starts as. The
 //! prompt written below starts it.
-use crate::{client::State, sidebar::Draw};
+use crate::{
+    client::State,
+    forms::parts::{Weight, button},
+    logins::{self, Notice},
+    sidebar::Draw,
+};
 use eframe::egui::{self, Rect, RichText};
 use std::sync::mpsc;
 use tsumugi_core::{
@@ -188,6 +193,7 @@ pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>,
                     );
                     ui.end_row();
                     options(ui, draw, tab, &current, field_width);
+                    login(ui, draw, tab, &current, field_width);
                 });
         });
 }
@@ -279,6 +285,72 @@ fn options(
             options: next,
         });
     }
+}
+
+/// What to do before a session can start, when the login of `profile` says
+/// there is something.
+fn login(
+    ui: &mut egui::Ui,
+    draw: &mut Draw<'_>,
+    tab: Option<&Tab>,
+    profile: &ProfileId,
+    field_width: f32,
+) {
+    let state = draw.state;
+    let theme = draw.theme;
+    let environment = state.view.hosts.environment_of(tab);
+    let settings = state
+        .view
+        .hosts
+        .settings(environment, &state.view.config.settings);
+    let Some(profile) = settings.profiles.iter().find(|p| p.id == *profile) else {
+        return;
+    };
+    let known = crate::logins::watch(state, environment, profile);
+    let remote = state.is_remote(environment);
+    let Some(notice) = logins::notice(&known, profile.agent(), remote) else {
+        return;
+    };
+    ui.label(
+        RichText::new("Login")
+            .size(12.)
+            .color(theme.var("--text-3")),
+    );
+    ui.vertical(|ui| {
+        ui.set_width(field_width);
+        let said = match &notice {
+            Notice::Waiting(_) => "Waiting for login…",
+            Notice::LoggedOut(said, _) | Notice::Missing(said) => said,
+        };
+        ui.add(egui::Label::new(RichText::new(said).size(12.).color(theme.var("--text-2"))).wrap());
+        ui.horizontal_wrapped(|ui| match &notice {
+            Notice::Waiting(terminal) => {
+                if button(ui, theme, Weight::Plain, "Check again", true) {
+                    crate::logins::check(state, environment, profile);
+                }
+                if button(ui, theme, Weight::Plain, "Cancel", true)
+                    && let Some(link) = state.link_in(environment)
+                {
+                    link.send(Request::EndTerminal { id: *terminal });
+                }
+            }
+            Notice::LoggedOut(_, true) => {
+                if button(ui, theme, Weight::Primary, "Open login terminal", true) {
+                    draw.out.push(Msg::OpenLogin {
+                        environment: environment.clone(),
+                        profile: profile.id.clone(),
+                    });
+                }
+            }
+            Notice::LoggedOut(_, false) => {}
+            Notice::Missing(_) => {
+                if button(ui, theme, Weight::Plain, "Check again", !known.asking) {
+                    crate::logins::check(state, environment, profile);
+                }
+            }
+        });
+    });
+    ui.end_row();
 }
 
 /// Asks the host to start what `start` says.

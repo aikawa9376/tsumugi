@@ -29,7 +29,6 @@ mod tests;
 #[derive(Default)]
 struct Stage {
     previous: extras::Previous,
-    agents: extras::Agents,
     scroll: Option<Scroll>,
     cursor: Option<(usize, usize)>,
     readiness: Option<Checks>,
@@ -439,7 +438,7 @@ impl Stage {
                                 rows::part(ui, draw, p, selected, follow, now);
                                 let folded = matches!(p.rows.first(), None | Some(Entry::Heading { folded: true, .. }));
                                 if !folded {
-                                    self.agents.show(ui, draw, now);
+                                    extras::agents(ui, draw, now);
                                 }
                                 skip_rows = true;
                             }
