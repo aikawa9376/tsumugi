@@ -1139,18 +1139,18 @@ async fn serve(
             Incoming::Control(ConnToClientMsg::Error { .. }) => break,
             _ => continue,
         };
-        let mut s = reading.lock().unwrap();
-        let ok = s.take(id, &mut conn.driver, &p);
-        let drawn = !s.shadow.is_rehydrating();
-        if ok
-            && drawn
-            && let Some(wake) = s.grid_wake.upgrade()
-        {
-            wake.notify_one();
-        }
-        let signal = s.signal_waker();
-        let surplus = s.search.surplus();
-        drop(s);
+        let (ok, drawn, signal, surplus) = {
+            let mut s = reading.lock().unwrap();
+            let ok = s.take(id, &mut conn.driver, &p);
+            let drawn = !s.shadow.is_rehydrating();
+            if ok
+                && drawn
+                && let Some(wake) = s.grid_wake.upgrade()
+            {
+                wake.notify_one();
+            }
+            (ok, drawn, s.signal_waker(), s.search.surplus())
+        };
         if let Some(stream) = surplus
             && !search::cancel(&mut conn, stream).await
         {
