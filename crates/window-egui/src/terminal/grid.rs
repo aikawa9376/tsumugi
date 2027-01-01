@@ -39,7 +39,7 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
             let mut flags = AttrFlags::empty();
             flags.set(AttrFlags::BOLD, s.bold);
             flags.set(AttrFlags::ITALIC, s.italic);
-            flags.set(AttrFlags::UNDERLINE, s.underline);
+            flags.set(AttrFlags::UNDERLINE, s.underline());
             flags.set(AttrFlags::STRIKETHROUGH, s.strike);
             let style = grid.style_table_mut().intern(Attributes {
                 fg: if s.fg == palette.foreground {
@@ -49,7 +49,8 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
                 },
                 bg: s.bg.map_or(Color::Default, rgb),
                 flags,
-                ..Default::default()
+                underline_style: s.underline_style.unwrap_or_default(),
+                underline_color: s.underline_color.map_or(Color::Default, rgb),
             });
             let end = (col + run.width).min(grid.cols() as usize);
             for g in run.text.graphemes(true) {
@@ -183,7 +184,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
             strike: false,
         };
         let screen = Screen {
@@ -215,7 +217,7 @@ mod tests {
                             bg: Some(Rgb::new(1, 2, 3)),
                             bold: true,
                             italic: true,
-                            underline: true,
+                            underline_style: Some(tsumugi_term::UnderlineStyle::Single),
                             ..style
                         },
                     },

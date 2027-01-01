@@ -126,7 +126,7 @@ fn run_style(run: &tsumugi_term::Run, cw: f64, ch: f64) -> String {
     if s.italic {
         out.push_str(";font-style:italic");
     }
-    match (s.underline, s.strike) {
+    match (s.underline(), s.strike) {
         (true, true) => out.push_str(";text-decoration:underline line-through"),
         (true, false) => out.push_str(";text-decoration:underline"),
         (false, true) => out.push_str(";text-decoration:line-through"),
@@ -180,7 +180,8 @@ mod tests {
                 bg: None,
                 bold: false,
                 italic: false,
-                underline: false,
+                underline_style: None,
+                underline_color: None,
                 strike: false,
             },
         }

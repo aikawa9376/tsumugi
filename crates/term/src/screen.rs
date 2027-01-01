@@ -128,8 +128,15 @@ pub struct Style {
     pub bg: Option<Rgb>,
     pub bold: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline_style: Option<felis_grid::UnderlineStyle>,
+    pub underline_color: Option<Rgb>,
     pub strike: bool,
+}
+
+impl Style {
+    pub fn underline(&self) -> bool {
+        self.underline_style.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,7 +284,10 @@ impl Colours {
             bg,
             bold: f.contains(AttrFlags::BOLD),
             italic: f.contains(AttrFlags::ITALIC),
-            underline: f.contains(AttrFlags::UNDERLINE),
+            underline_style: f
+                .contains(AttrFlags::UNDERLINE)
+                .then_some(attrs.underline_style),
+            underline_color: self.resolve(attrs.underline_color),
             strike: f.contains(AttrFlags::STRIKETHROUGH),
         }
     }
@@ -686,7 +696,7 @@ pub(crate) mod tests {
     fn bold_italic_underline_and_strike_are_reported() {
         let s = screen(4, 1, b"\x1b[1;3;4;9mx");
         let st = s.lines[0].runs[0].style;
-        assert!(st.bold && st.italic && st.underline && st.strike);
+        assert!(st.bold && st.italic && st.underline() && st.strike);
     }
 
     #[test]

@@ -354,7 +354,7 @@ fn frame(screen: &Screen) -> String {
             for (on, code) in [
                 (style.bold, 1),
                 (style.italic, 3),
-                (style.underline, 4),
+                (style.underline(), 4),
                 (style.strike, 9),
             ] {
                 if on {
@@ -684,7 +684,8 @@ mod tests {
                         bg: None,
                         bold: true,
                         italic: false,
-                        underline: false,
+                        underline_style: None,
+                        underline_color: None,
                         strike: false,
                     },
                 }],

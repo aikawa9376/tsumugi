@@ -3,6 +3,7 @@
 //! copying with the user's own Vim keys.
 
 use rmpv::Value;
+use tsumugi_term::{Rgb, UnderlineStyle};
 
 use crate::embed::{Embedded, Error, Event, Launch};
 use crate::{Role, Theme};
@@ -25,7 +26,8 @@ pub struct Mark {
     pub bg: Option<String>,
     pub bold: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline_style: Option<UnderlineStyle>,
+    pub underline_color: Option<Rgb>,
 }
 
 /// The text and colours the reader was given last.
@@ -99,7 +101,8 @@ impl Held {
                         Value::from(m.bg.as_deref().unwrap_or("")),
                         Value::from(m.bold),
                         Value::from(m.italic),
-                        Value::from(m.underline),
+                        Value::from(m.underline_key()),
+                        Value::from(m.underline_color.map(Rgb::hex).unwrap_or_default()),
                     ])
                 })
                 .collect(),
@@ -137,18 +140,30 @@ impl Mark {
             && self.bg == other.bg
             && self.bold == other.bold
             && self.italic == other.italic
-            && self.underline == other.underline
+            && self.underline_style == other.underline_style
+            && self.underline_color == other.underline_color
+    }
+
+    fn underline_key(&self) -> &'static str {
+        crate::ui::UNDERLINES
+            .into_iter()
+            .find_map(|(kind, key)| (Some(kind) == self.underline_style).then_some(key))
+            .unwrap_or("")
     }
 
     /// The highlight group the mark is drawn with, one for each look.
     fn group(&self) -> String {
         format!(
-            "TsumugiConsole_{}_{}_{}{}{}",
+            "TsumugiConsole_{}_{}_{}{}_{}_{}",
             self.fg.trim_start_matches('#'),
             self.bg.as_deref().unwrap_or("none").trim_start_matches('#'),
             u8::from(self.bold),
             u8::from(self.italic),
-            u8::from(self.underline)
+            self.underline_key(),
+            self.underline_color
+                .map(Rgb::hex)
+                .unwrap_or_default()
+                .trim_start_matches('#')
         )
     }
 }
@@ -350,12 +365,12 @@ mod tests {
             e.show(lines(&["x"]), vec![m.clone()], 30, (0, 0), true, "#101010")
                 .await
                 .unwrap();
-            let attr = |key: &str| format!("synIDattr(hlID('{}'), '{key}', 'gui')", m.group());
-            assert_eq!(e.eval(&attr("undercurl")).await, Value::from("1"));
+            let look = format!("nvim_get_hl(0, {{'name': '{}'}})", m.group());
             assert_eq!(
-                e.eval(&attr("sp#")).await,
-                Value::from(format!("#00000{blue}"))
+                e.eval(&format!("{look}.undercurl")).await,
+                Value::from(true)
             );
+            assert_eq!(e.eval(&format!("{look}.sp")).await, Value::from(blue));
         }
     }
 
@@ -368,7 +383,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         }
     }
 
@@ -811,7 +827,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         };
         let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
         e.show(lines(&["x"]), vec![mark], 30, (0, 0), true, "#101010")
@@ -834,7 +851,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         };
         e.show(
             lines(&["one"]),
@@ -951,7 +969,8 @@ mod tests {
             bg: None,
             bold,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         };
         assert_ne!(m("#ff0000", false).group(), m("#ff0000", true).group());
         assert_ne!(m("#ff0000", false).group(), m("#00ff00", false).group());
