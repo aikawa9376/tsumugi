@@ -324,7 +324,7 @@ impl Field {
             rect,
             source,
             focused,
-            settings.console.cursor_blink,
+            &settings.console,
             self.preedit_cursor,
         ) {
             ui.label(err);

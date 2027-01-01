@@ -1745,3 +1745,12 @@ fn only_unchanged_picker_scopes_gain_terminals_when_settings_are_read_again() {
             .contains("[[picker.scopes]]")
     );
 }
+
+#[test]
+fn cursor_trail_is_on_by_default_and_only_written_when_disabled() {
+    let default = Settings::parse("").unwrap();
+    assert!(default.console.cursor_trail);
+    assert!(!toml::to_string(&default).unwrap().contains("cursor_trail"));
+    let off = Settings::parse("[console]\ncursor_trail = false").unwrap();
+    assert!(!written_and_read(&off).console.cursor_trail);
+}

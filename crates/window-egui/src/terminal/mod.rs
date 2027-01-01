@@ -23,6 +23,7 @@ mod signals;
 mod start;
 #[cfg(test)]
 mod tests;
+mod trail;
 mod wake;
 use crate::{client::State, pane_router};
 use eframe::{
@@ -179,6 +180,17 @@ impl Hub {
         if !store.ready.contains_key(&tab) && !store.entries.contains_key(&tab) {
             store.held.insert(tab);
         }
+    }
+    pub(crate) fn floating_input_pane(&self, tab: &Tab) -> Option<Arc<Pane>> {
+        let pane = self.live(tab)?;
+        self.0
+            .borrow_mut()
+            .entries
+            .get_mut(tab)?
+            .display
+            .trail
+            .record_input();
+        Some(pane)
     }
     pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
         self.0
@@ -653,7 +665,7 @@ impl Store {
             rect,
             source,
             focused,
-            settings.console.cursor_blink,
+            &settings.console,
             e.preedit_cursor,
         ) {
             e.fail(err);

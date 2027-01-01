@@ -210,6 +210,9 @@ pub struct ConsoleSettings {
     pub option_as_alt: OptionAsAlt,
     /// Whether the cursor blinks when the program lets it.
     pub cursor_blink: bool,
+    /// Show a brief trail behind the console and Neovim cursor when it jumps across cells.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub cursor_trail: bool,
     /// Terminal clipboard access in the egui window: `write` (default, text up to 1 MiB) or `disabled`. Never grants reads.
     #[serde(skip_serializing_if = "Osc52::is_write")]
     pub osc52: Osc52,
@@ -285,6 +288,7 @@ impl Default for ConsoleSettings {
         Self {
             option_as_alt: OptionAsAlt::default(),
             cursor_blink: false,
+            cursor_trail: true,
             osc52: Osc52::default(),
             ligatures: true,
             font_features: Vec::new(),

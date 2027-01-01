@@ -12,7 +12,10 @@ Every UI change follows this document. When a better pattern replaces a rule her
 2. **Preserve meaningful visual anchors.** Never remove bot portraits, entity kind icons or icon-first Details tabs in the name of minimalism. A quiet shell makes those small anchors scan instantaneously.
 3. **Never drop capabilities or Vim ergonomics.** Vim navigation, embedded Neovim, Project vs Repository boundaries and user custom keybindings are non-negotiable.
 4. **One semantic role per color.** Surfaces and UI chrome stay neutral. Chromatic colors are reserved strictly for the **6 status tones** and **6 entity kinds**.
-5. **Calm motion, zero idle cost.** Only `Working` indicators animate (breathing dot/ripple). `Attention` never pulses. Backgrounded windows, off-screen marks and zero-working states trigger **0 redraws** and **0 polling**.
+5. **Calm motion, zero idle cost.** Among status marks only `Working` animates (breathing dot or ripple). `Attention` never blinks.
+   - On PC egui, only user cursor and selection moves may trigger brief spatial motion (console and Neovim cursor trails, selection highlights and tab underlines). Show input and text unobscured on frame zero.
+   - Use exponential or critical damping. Snap exactly within 0.5pt or at 160ms, whichever comes first. Snap immediately on first paint, scroll, resize, tab or pane switch, alternate screen change or IME composition.
+   - Stop requesting repaints on the settling frame. Background, unfocused, off-screen, disabled (including `animation_time <= 0`) and resting motion costs **0 redraws and 0 polls**.
 6. **No magic numbers.** Use named tokens (`crates/window-egui/src/tokens.rs` on PC; `Theme.kt` / `TsumugiSpacing` on Android) rather than scattering literal floats or `dp` values.
 
 ---
@@ -205,7 +208,8 @@ has an exclamation ring.
 - Destructive buttons filled with solid `--fail`, or dark keycap boxes inside a button.
 - `Icon::PlayerStop` alone in a confirmation: its outline reads as a missing glyph (`□`).
 - `egui::Frame::popup` for a modal.
-- Continuous repaints or polling when unfocused, off-screen or zero sessions are working.
+- Continuous repaints or polling when unfocused, off-screen or at rest.
+- Delayed pointer hover, bounce or overshoot.
 
 ---
 

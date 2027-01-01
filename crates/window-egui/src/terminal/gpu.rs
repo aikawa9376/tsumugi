@@ -102,6 +102,7 @@ fn features(settings: &Settings) -> Vec<String> {
 
 pub(crate) struct Display {
     editor: Option<Arc<Screen>>,
+    pub(super) trail: trail::Trail,
     gpu: RenderState,
     renderer: Renderer,
     pub(super) images: ImageFrame,
@@ -177,6 +178,7 @@ impl Display {
         Ok(Self {
             gpu: gpu.clone(),
             editor: None,
+            trail: trail::Trail::default(),
             renderer,
             images: ImageFrame::default(),
             texture: None,
@@ -272,7 +274,7 @@ impl Display {
         rect: Rect,
         source: Source<'_>,
         focused: bool,
-        blink: bool,
+        console: &tsumugi_core::settings::ConsoleSettings,
         preedit_cursor: Option<(usize, usize)>,
     ) -> Result<(), String> {
         let selection = match &source {
@@ -286,6 +288,9 @@ impl Display {
             || self.preedit_cursor != preedit_cursor;
         if switch {
             self.previous = None;
+        }
+        if self.previous.is_none() {
+            self.trail = trail::Trail::default();
         }
         let cell = self.cell_px();
         let prior = self.previous.as_ref().filter(|_| !force);
@@ -344,7 +349,7 @@ impl Display {
             return Ok(());
         };
         let mut visible = true;
-        if blink
+        if console.cursor_blink
             && focused
             && frame.viewport == 0
             && frame.screen.cursor_blink()
@@ -377,6 +382,13 @@ impl Display {
             rect,
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
             egui::Color32::WHITE,
+        );
+        self.trail.paint(
+            ui,
+            rect,
+            frame,
+            focused && preedit_cursor.is_none() && crate::motion::enabled(ui, console.cursor_trail),
+            self.editor.is_none(),
         );
         Ok(())
     }
