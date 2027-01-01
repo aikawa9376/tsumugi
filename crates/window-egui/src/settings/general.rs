@@ -2,7 +2,7 @@
 use super::widgets::Cx;
 use crate::forms::parts::section;
 use eframe::egui::Ui;
-use tsumugi_core::settings::Settings;
+use tsumugi_core::settings::{RestoreSessions, Settings};
 
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     let theme = cx.theme();
@@ -39,6 +39,36 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         "Close tabs and splits when a command finishes successfully. Its output stays available from the tree. Turn off to keep its windows open.",
         now.close_successful_commands,
         |s, on| s.close_successful_commands = on,
+    );
+    cx.text(
+        ui,
+        "Floating terminal folder",
+        "Where the shells of the floating terminal start; empty for the home folder.",
+        &now.floating_terminal.directory,
+        1,
+        "~",
+        |s, v| s.floating_terminal.directory = v.trim().to_string(),
+    );
+    section(ui, theme, "Keeping sessions");
+    let restores = [
+        (RestoreSessions::Ask, "Ask"),
+        (RestoreSessions::Always, "Always"),
+        (RestoreSessions::Never, "Never"),
+    ];
+    cx.choice(
+        ui,
+        "Bring back interrupted sessions",
+        "What becomes of the sessions and terminals that stopped as the terminal host or the machine went down. Ask offers them in the window.",
+        now.restore_sessions,
+        restores.map(|(restore, name)| (restore, name.to_string())),
+        |s, restore| s.restore_sessions = restore,
+    );
+    cx.number(
+        ui,
+        "Minutes before a session sleeps",
+        "A session left alone and out of view this long after its turn stops its program, and wakes with its conversation when shown or written to. 0 never does.",
+        now.hibernate_after,
+        |s, n| s.hibernate_after = n,
     );
     section(ui, theme, "Starting sessions");
     cx.text(

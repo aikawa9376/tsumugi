@@ -14,6 +14,10 @@ pub mod radius {
     pub const MD: f32 = 6.;
     pub const LG: f32 = 10.;
 }
+pub mod opacity {
+    /// The background over a console beside the one with the keys.
+    pub const UNFOCUSED: f32 = 0.25;
+}
 pub mod height {
     pub const HEADER: f32 = 34.;
     pub const TAB_BAR: f32 = 34.;

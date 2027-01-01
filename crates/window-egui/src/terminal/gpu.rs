@@ -105,6 +105,7 @@ pub(crate) struct Display {
     weight: u16,
     ligatures: bool,
     tags: Vec<String>,
+    contrast: f32,
     pub changed: bool,
     pub(super) previous: Option<GridFrame>,
     focused: bool,
@@ -158,6 +159,7 @@ impl Display {
                     .iter()
                     .map(|family| felis_render_wgpu::FaceSpec::named(*family))
                     .collect(),
+                hide_scrollbar: true,
                 ..Default::default()
             },
             &primary,
@@ -175,6 +177,7 @@ impl Display {
             weight: settings.font_weight,
             ligatures: settings.console.ligatures,
             tags: settings.console.font_features.clone(),
+            contrast: 1.,
             changed: true,
             previous: None,
             focused: false,
@@ -184,6 +187,15 @@ impl Display {
             visible: true,
             submissions: 0,
         })
+    }
+    /// Takes the contrast to keep; every row is painted anew for another one.
+    pub fn keep_contrast(&mut self, settings: &Settings) {
+        let ratio = settings.console.minimum_contrast as f32;
+        if self.contrast != ratio {
+            self.contrast = ratio;
+            self.renderer.set_minimum_contrast(ratio);
+            self.previous = None;
+        }
     }
     pub fn resize(&mut self, rect: Rect, scale: f32, font: f32) -> Size {
         let pixels = [rect.width(), rect.height()].map(|v| (v * scale).round().max(1.) as u32);

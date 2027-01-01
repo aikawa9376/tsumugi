@@ -239,7 +239,7 @@ Claude Code、Codex、Pi、OpenCode、Cursor CLI、Antigravity の会話が、�
 
 マシンの負荷を減らすため、放置したセッションのプログラムを止められます。
 
-1. `settings.toml` に `hibernate_after = 30` のように分数を書く（既定の `0` は眠らせない）。
+1. Settings → **General** → **Minutes before a session sleeps** に分数を入れる（既定の `0` は眠らせない）。`settings.toml` の `hibernate_after` でも同じです。
 2. ターンが終わり、見られず触られないまま、その時間がたったセッションが眠ります。
 3. 行とタブは「hibernated」として残ります。フォーカスするかメッセージを送ると、会話付きで起きます。
 

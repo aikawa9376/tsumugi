@@ -129,9 +129,27 @@ A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
 its tab until that pane receives focus. Agent sessions keep their own status.
 These signals never raise a desktop notification.
 
+## Terminal scrollback
+
+A live console with lines scrolled off its screen has a thin scrollbar beside
+its text while the pointer is over the console or the view is scrolled back.
+Drag the thumb, or press anywhere beside it, to go to that place. The bar takes
+no column from the program, and a press on it never reaches the program nor
+starts a selection.
+
 Programs can copy text to the system clipboard with OSC 52. Set
 `console.osc52` to `"disabled"` to turn this off. Queries never read the
 system clipboard. Reconnecting neither copies old text nor repeats alerts.
+
+Themes and programs can pick text colours that are hard to read on the
+console's background. `console.minimum_contrast` sets the contrast every
+console keeps, in light and dark themes and for any colour a program names;
+it is off until chosen in Settings. Faint text stays fainter than the rest,
+and box drawing and text hidden in its background's colour are left alone.
+
+Where a tab shows two or more panes, the consoles beside the one with the keys
+fade a little, unless `console.dim_unfocused` is off. None fades while a pane
+is zoomed, or while the sidebar, the details or an overlay has the keys.
 
 Each pane remembers the directory reported by OSC 7, keeping directories on
 other hosts distinct from local paths.
