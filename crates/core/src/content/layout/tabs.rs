@@ -121,27 +121,22 @@ impl<T: Clone + PartialEq> Content<T> {
 
     /// Everything some window shows, in any tab.
     pub fn shown(&self) -> Vec<&T> {
+        self.distinct(ContentTab::windows)
+    }
+
+    /// What the host keeps watching across tabs, excluding panes hidden by zoom.
+    pub(crate) fn in_sight(&self) -> Vec<&T> {
+        self.distinct(ContentTab::visible_windows)
+    }
+
+    fn distinct<'a>(&'a self, of: impl Fn(&'a ContentTab<T>) -> Vec<&'a Window<T>>) -> Vec<&'a T> {
         let mut out: Vec<&T> = Vec::new();
-        for w in self
-            .tabs
-            .iter()
-            .chain(&self.preview)
-            .flat_map(|t| t.windows())
-        {
+        for w in self.tabs.iter().chain(&self.preview).flat_map(of) {
             if !out.contains(&&w.shows) {
                 out.push(&w.shows);
             }
         }
         out
-    }
-
-    /// What the host keeps watching across tabs, excluding panes hidden by zoom.
-    pub(crate) fn in_sight(&self) -> impl Iterator<Item = &T> {
-        self.tabs
-            .iter()
-            .chain(&self.preview)
-            .flat_map(|t| t.visible_windows())
-            .map(|w| &w.shows)
     }
 
     /// Whether some window of any tab shows `thing`.

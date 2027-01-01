@@ -711,6 +711,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .content
             .windows
             .in_sight()
+            .into_iter()
             .filter(|tab| !state.content.conversation(tab))
             .filter_map(|tab| match tab {
                 Tab::Session(e, id) if e == environment => Some(id.clone()),
@@ -721,6 +722,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
             .content
             .windows
             .in_sight()
+            .into_iter()
             .filter(|tab| state.content.conversation(tab))
             .filter_map(|tab| match tab {
                 Tab::Session(e, id) if e == environment => Some(id.clone()),
@@ -732,6 +734,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
                     .content
                     .windows
                     .in_sight()
+                    .iter()
                     .any(|tab| matches!(tab, Tab::Board(_)))
                     .then(|| board_sessions(state, environment))
                     .into_iter()
