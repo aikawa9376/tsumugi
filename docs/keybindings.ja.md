@@ -345,8 +345,8 @@
 | --- | --- |
 | `Space` | 選ぶ / 外す |
 | `*` | 同じまとまりの、見えている issue を全部選ぶ |
-| `F2` | 選んだ issue への操作を開く |
-| `Esc` | 選択を解く |
+| `F2` | 選んだ issue へのメニューを開く。`j` / `k` か矢印で選び、`Enter` か `Space` で実行 |
+| `Esc` | 選択を解く。メニューが開いていれば、選択を残してメニューだけ閉じる |
 
 ### Agents だけ
 
@@ -617,6 +617,26 @@
 割り当ては Settings の **Keys** で変えられます。ファイルで変えるときは `~/.config/tsumugi/keys.toml`
 （`$TSUMUGI_KEYS` があればそちら）に書きます。保存すると自動で読み直されます。
 入力欄の Neovim のキーは、Neovim の設定で変えます。
+
+### 標準では空の領域と操作
+
+自分の割り当てのために、標準のキーを入れていない領域です。
+
+| `keys.toml` の見出し | 効く場面 |
+| --- | --- |
+| `[terminal]` | シェル・コマンド・Neovim の端末にキーが届く間。エージェントには効かない |
+| `[terminal.broot]` など | その名前のプログラムが端末の前面にある間だけ、`[terminal]` より先に |
+| `[prompt.normal]` | 入力欄が通常モードで、コマンドの途中ではない間 |
+
+次の操作も標準のキーはなく、ピッカーの `>` からは名前で実行できます。
+
+| 操作 | 動き |
+| --- | --- |
+| `place.next` / `place.prev` | タブが開いている次 / 前の場所（プロジェクトなど）へ、サイドバーの順に移る |
+| `place.last` | 直前にいた場所と行き来する |
+
+`[global]` には、`Alt+Space n` のように Alt で始まる続きのあるキーも書けます。入力中でも効きます。
+古いバージョンは知らない領域が 1 つでもあると `keys.toml` 全体を読まず、標準のキーで動きます。
 
 この一覧の元は `crates/core/src/keymap/defaults.toml`（全体）、`crates/nvim/lua/tsumugi/keys.lua`（入力欄）、
 `crates/core/src/console/reader.rs`（出力を読む）、`crates/core/src/picker.rs` と `picker/`（一覧）、

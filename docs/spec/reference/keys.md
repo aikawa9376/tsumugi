@@ -6,6 +6,8 @@ Every action a binding can name, what it does, what the menu bar calls it,
 and the keys Tsumugi binds it to in each area before a file of bindings
 changes them ([keys](../keys.md)).
 
+The areas `terminal`, `terminal.<program>` and `prompt.normal` have no default bindings.
+
 ## Actions
 
 | Action | Menu bar | Does | Default keys |
@@ -83,6 +85,9 @@ changes them ([keys](../keys.md)).
 | `session.prev` | Previous Session | open the session before the one shown, in the tree's order over every session, folded away or filtered out too, going round at the start, as `cursor.go` does; the keys stay in the area they are in; repeats ([keys](../keys.md#repeating)) |  |
 | `workspace.next` | Next Workspace | open a session of the workspace after the one shown, in the tree's order over every workspace holding a session, folded away or filtered out too, going round at the end: the session last shown there since the window opened, or else its first, as `cursor.go` does; the keys stay in the area they are in; repeats ([keys](../keys.md#repeating)) | `global`: `Ctrl+q }`<br>`tree`: `}` |
 | `workspace.prev` | Previous Workspace | open a session of the workspace before the one shown, as `workspace.next` does, going round at the start; repeats ([keys](../keys.md#repeating)) | `global`: `Ctrl+q {`<br>`tree`: `{` |
+| `place.next` | Next Place | switch to the next group with open tabs in sidebar order across connected machines, wrapping at the end and restoring its focused pane; repeats ([keys](../keys.md#repeating)) |  |
+| `place.prev` | Previous Place | switch to the previous group with open tabs as `place.next` does, wrapping at the start; repeats ([keys](../keys.md#repeating)) |  |
+| `place.last` | Last Place | return to the most recently visited group still available with open tabs, alternating between the two places on successive presses |  |
 | `session.pick` | Go to or Start Session… | open the picker, to go to a session or choose where a new one works ([details](../tree.md#going-to-a-session-or-starting-one)) | `global`: `Mod+p`<br>`tree`: `w`<br>`agents`: `w` |
 | `session.new` | New Session | start a session, with the prompt ready to write its first message: in the selected row's worktree or directory from the tree, in the one the focused window shows from elsewhere | `global`: `Mod+t`<br>`tree`: `n`<br>`agents`: `n` |
 | `session.scratch` | New Scratch Session | start a scratch session, with the prompt ready: one that runs in the scratch folder, for talking about something no project holds ([details](../tree.md#scratch-sessions)) |  |
@@ -193,7 +198,7 @@ changes them ([keys](../keys.md)).
 | `console.read_last_output` |  | read the last command output in Neovim using OSC 133 marks in the egui console | `global`: `Ctrl+q g O` |
 | `console.read` |  | read the console with Vim's keys, to move, search, select and yank in it, whatever it shows: a shell or a session showing a dialog too, whose keys are otherwise all its own; from a session's prompt, read the console above it | `global`: `Ctrl+q [` |
 | `prompt.focus` | Prompt | give the prompt the keys |  |
-| `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
+| `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O`<br>`console.claude`: `Tab` |
 | `prompt.side_chat` |  | start a side chat with the working bot | `prompt`: `Mod+Alt+s` |
 | `prompt.send` | Send Prompt | send what the prompt holds |  |
 | `prompt.images` | Select Attached Image | select an attached image | `prompt`: `Mod+i` |

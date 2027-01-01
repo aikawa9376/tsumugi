@@ -439,10 +439,8 @@ impl Bulk {
                     pressed = Some(Foot::Confirm);
                 }
             }
-            Screen::Results(_) => {
-                if button(ui, plain, "Dismiss", true) {
-                    pressed = Some(Foot::Dismiss);
-                }
+            Screen::Results(_) if button(ui, plain, "Dismiss", true) => {
+                pressed = Some(Foot::Dismiss);
             }
             _ => {}
         }

@@ -1553,6 +1553,7 @@ mod tests {
         round_trips(Request::Watch(Box::default()));
         round_trips(Request::ReadAgain);
         round_trips(Request::Watch(Box::new(Sight {
+            carries: true,
             tails: [("a".to_string(), 200)].into(),
             ports: true,
             all_ports: true,

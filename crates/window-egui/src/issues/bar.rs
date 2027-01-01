@@ -47,11 +47,11 @@ pub(super) fn scroll(
     let ground = theme.var(if sidebar { "--panel" } else { "--raised" });
     let width = space::XL.min(rect.width() / 2.);
     for (x, dx, more) in [
-        (rect.left(), width, out.state.offset.x > 0.),
+        (rect.left(), width, out.state.clamped_offset().x > 0.),
         (
             rect.right(),
             -width,
-            out.state.offset.x + out.inner_rect.width() < out.content_size.x,
+            out.state.clamped_offset().x + out.inner_rect.width() < out.content_size.x,
         ),
     ] {
         if more {
@@ -95,7 +95,7 @@ pub(crate) fn selection(
         text.size(),
     );
     let response = ui.interact(label, ui.scope_id().with("selection-count"), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &name));
     ui.painter().galley(label.min, text, ink);
     let mut end = rect;
     end.min.x = rect.right() - action_width;
