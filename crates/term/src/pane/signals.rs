@@ -43,13 +43,18 @@ impl State {
     }
 
     pub(super) fn signal_waker(&mut self) -> Option<Wake> {
-        if self.signals.attention || self.signals.clipboard.is_some() || self.signals.cwd.is_some()
-        {
-            self.signal_wake.take()
-        } else if self.signals.title.is_some() {
-            self.title_wake.take()
-        } else {
-            None
+        let s = &self.signals;
+        let signal = (s.attention || s.clipboard.is_some() || s.cwd.is_some())
+            .then(|| self.signal_wake.take())
+            .flatten();
+        // A prompt sets folder and title in one go: neither may hide the other.
+        let title = s.title.is_some().then(|| self.title_wake.take()).flatten();
+        match (signal, title) {
+            (Some(signal), Some(title)) => Some(Box::new(move || {
+                signal();
+                title();
+            })),
+            (signal, title) => signal.or(title),
         }
     }
 

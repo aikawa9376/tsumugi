@@ -410,13 +410,14 @@ async fn execute(
                 .map(|t| t.name)
                 .collect();
             let names: Vec<_> = taken.iter().map(String::as_str).collect();
+            let name_given = name.is_some();
             let base = name.unwrap_or_else(|| base_name(program, &command));
             let name = crate::content::fresh_name(&base, &names);
             let terminal = start(
                 daemon,
                 &crate::settings::current(),
                 TerminalStartRequest {
-                    name_given: false,
+                    name_given,
                     floating: false,
                     name,
                     cwd,

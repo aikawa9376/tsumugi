@@ -25,6 +25,19 @@ impl Default for Watch {
 }
 
 impl Watch {
+    /// Whether the next title may be shown; egui wakes a little before the time
+    /// it is asked for, so a pass that comes too early asks again.
+    fn due(&self, ctx: &egui::Context, now: Instant) -> bool {
+        let left = self
+            .next
+            .get()
+            .map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
+        if !left.is_zero() {
+            ctx.request_repaint_after(left);
+        }
+        left.is_zero()
+    }
+
     fn receive(
         &self,
         ctx: &egui::Context,
@@ -36,12 +49,13 @@ impl Watch {
     ) {
         let now = Instant::now();
         let title = if let Tab::Terminal(env, id) = tab
+            && self.title.load(Ordering::Relaxed)
             && !tsumugi_core::tree::terminals(view.hosts.work(env))
                 .iter()
                 .any(|t| t.id == *id && t.name_given)
-            && self.next.get().is_none_or(|next| now >= next)
-            && self.title.swap(false, Ordering::Relaxed)
+            && self.due(ctx, now)
         {
+            self.title.store(false, Ordering::Relaxed);
             let pending = self.title.clone();
             let wake = ctx.clone();
             let next = now + Duration::from_millis(250);

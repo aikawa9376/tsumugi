@@ -250,6 +250,7 @@ fn chosen(found: &[Choice]) -> Vec<String> {
         .map(|c| match c {
             Choice::Scratch => "scratch".into(),
             Choice::Session(s) => s.id.clone(),
+            Choice::Terminal(t) => format!("terminal {}", t.name),
             Choice::Directory(d) => d.path.display().to_string(),
             Choice::Clone(c) => format!("clone {}", c.target.path),
             Choice::Owner(o) => format!("owner {o}"),

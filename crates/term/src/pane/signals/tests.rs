@@ -127,3 +127,25 @@ fn rehydrated_titles_are_bounded_clean_and_can_be_cleared() {
     }));
     assert_eq!(state.signals.title.as_deref(), Some(""));
 }
+
+#[test]
+fn a_folder_and_a_title_told_together_wake_for_both() {
+    use std::sync::{Arc, Mutex};
+    let mut state = pane();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let wake = |what: &'static str| -> super::Wake {
+        let told = told.clone();
+        Box::new(move || told.lock().unwrap().push(what))
+    };
+    state.signal_wake = Some(wake("folder"));
+    state.title_wake = Some(wake("title"));
+    assert!(state.grid(&GridMsg::Cwd {
+        value: "file:///work".into()
+    }));
+    state.signal_waker().unwrap()();
+    assert!(state.grid(&GridMsg::Title {
+        value: "make".into()
+    }));
+    state.signal_waker().unwrap()();
+    assert_eq!(*told.lock().unwrap(), ["folder", "title"]);
+}

@@ -524,7 +524,13 @@ pub(crate) fn perform(
                     Some((e.clone(), RenameTarget::Session(id.clone())))
                 }
                 Some(Item::Terminal(e, id)) => Some((e.clone(), RenameTarget::Terminal(*id))),
-                _ => None,
+                None if state.sidebar.panel == crate::sidebar::Panel::Agents => None,
+                _ => match &thing {
+                    Some(Tab::Session(e, id)) => {
+                        Some((e.clone(), RenameTarget::Session(id.clone())))
+                    }
+                    _ => None,
+                },
             };
             let (environment, id, place) = if state.floating.focused {
                 let Some(Tab::Terminal(env, id)) = crate::floating::shown(state) else {

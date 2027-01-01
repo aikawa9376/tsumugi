@@ -131,11 +131,12 @@ pub(crate) fn start_rename(
                 .iter()
                 .find(|t| t.id == *number)
             {
+                let was = state.content.terminal_signals.name(environment, t);
                 state.overlays.rename = Some(Rename {
                     environment: environment.clone(),
                     id: id.clone(),
-                    was: t.name.clone(),
-                    text: t.name.clone(),
+                    text: was.clone(),
+                    was,
                     place,
                 });
             }
@@ -200,10 +201,9 @@ pub(crate) fn end_rename(
                 .rename_tab(key, (!empty).then(|| r.text.trim().to_owned()));
             return Vec::new();
         }
-        Target::Terminal(id) => Request::RenameTerminal {
-            id,
-            name: (!empty).then(|| r.text.trim().to_owned()),
-        },
+        // Left as it was shown, it goes on following the shell.
+        Target::Terminal(_) if name.is_none() && !empty => return Vec::new(),
+        Target::Terminal(id) => Request::RenameTerminal { id, name },
         Target::Session(id) => match name {
             Some(name) => {
                 let tab = Tab::Session(r.environment.clone(), id.clone());

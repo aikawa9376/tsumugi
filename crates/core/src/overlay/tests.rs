@@ -934,7 +934,11 @@ fn what_did_not_come_back_is_said_with_why() {
 #[test]
 fn a_shell_rename_only_asks_for_metadata_and_blank_returns_control_to_the_shell() {
     use super::rename::Target;
-    for (text, expected) in [(" build ", Some("build")), ("  ", None)] {
+    for (text, expected) in [
+        (" build ", Some(Some("build"))),
+        ("  ", Some(None)),
+        ("make", None),
+    ] {
         let run = Scenario::new()
             .event(
                 crate::testing::snapshot().listed(
@@ -947,6 +951,13 @@ fn a_shell_rename_only_asks_for_metadata_and_blank_returns_control_to_the_shell(
                 here(),
                 7,
             )))
+            .send(Msg::TerminalSignal {
+                tab: crate::content::Tab::Terminal(here(), 7),
+                title: Some("make".into()),
+                cwd: None,
+                machine: None,
+                attention: false,
+            })
             .send(Msg::Focus(Area::Console))
             .send(Msg::Perform {
                 action: Action::TerminalRename,
@@ -965,8 +976,13 @@ fn a_shell_rename_only_asks_for_metadata_and_blank_returns_control_to_the_shell(
                 place: RenamePlace::Tab,
                 commit: true,
             });
-        assert!(
-            matches!(run.last_effects().first(), Some(Effect::Host { request: Request::RenameTerminal { id: 7, name }, .. }) if name.as_deref() == expected)
-        );
+        let asked = run.last_effects().iter().find_map(|e| match e {
+            Effect::Host {
+                request: Request::RenameTerminal { id: 7, name },
+                ..
+            } => Some(name.as_deref()),
+            _ => None,
+        });
+        assert_eq!(asked, expected, "{text:?}");
     }
 }
