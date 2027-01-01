@@ -4,6 +4,7 @@
 use crate::{client::State, sidebar::Draw, terminal::gpu};
 use eframe::egui::{self, Rect, Ui, vec2};
 use std::{
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
@@ -12,7 +13,7 @@ use tokio::{
     task::JoinHandle,
 };
 use tsumugi_core::{effect::Effect, msg::Msg};
-use tsumugi_nvim::{Candidate, Embedded, Event, Popup, notation};
+use tsumugi_nvim::{Candidate, Embedded, Event, Popup, Theme, notation};
 use tsumugi_protocol::{Answer, Ask, HostPath};
 use tsumugi_term::{Palette, Rgb, Screen, Size};
 use tsumugi_window_shared::{
@@ -71,6 +72,24 @@ pub struct Field {
     size: (u16, u16),
     pub cell: f32,
     pub used: Instant,
+    /// The colours last written for its Neovim.
+    palette: Palette,
+}
+
+/// The colours the prompt is drawn in, for its Neovim's colorscheme to read:
+/// not the work host's file, as the prompt's ground is its own.
+fn theme_file() -> PathBuf {
+    tsumugi_model::paths::instance_state()
+        .join("theme")
+        .join("prompt")
+}
+
+/// A Neovim that cannot be told keeps drawing the colours it has.
+fn write_theme(file: &Path, palette: &Palette) {
+    if let Some(folder) = file.parent() {
+        let _ = std::fs::create_dir_all(folder);
+        let _ = tsumugi_sys::fs::replace(file, palette.to_ghostty(), 0o600);
+    }
 }
 
 impl Field {
@@ -85,12 +104,19 @@ impl Field {
         let (send, commands) = unbounded_channel();
         let (tx, updates) = mpsc::channel();
         let ctx = ctx.clone();
+        let theme = Theme {
+            site: tsumugi_model::paths::nvim_site(),
+            file: Some(theme_file()),
+            follow: state.view.config.settings.neovim.follow_theme,
+        };
+        write_theme(&theme_file(), &palette);
+        let shown = palette.clone();
         runtime.spawn(async move {
             let tell = |update| {
                 let _ = tx.send(update);
                 ctx.request_repaint();
             };
-            let ended = run(link, text, palette, commands, &tell).await;
+            let ended = run(link, text, palette, theme, commands, &tell).await;
             tell(Update::Ended(ended.err().unwrap_or_default()));
         });
         Some(Self {
@@ -103,6 +129,7 @@ impl Field {
             size: (0, 0),
             cell: 17.,
             used: Instant::now(),
+            palette: shown,
         })
     }
 
@@ -191,6 +218,10 @@ impl Field {
         focused: bool,
         palette: &Palette,
     ) -> egui::Response {
+        if self.palette != *palette {
+            self.palette = palette.clone();
+            write_theme(&theme_file(), palette);
+        }
         let settings = &draw.state.view.config.settings;
         let scale = ui.ctx().pixels_per_point();
         let snap = |v: f32| (v * scale).round() / scale;
@@ -284,12 +315,13 @@ async fn run(
     link: Link,
     text: String,
     palette: Palette,
+    theme: Theme,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     tell: &(impl Fn(Update) + Sync),
 ) -> Result<(), String> {
     let (events, mut rx) = unbounded_channel();
     let program = tsumugi_nvim::program();
-    let nvim = Embedded::spawn(&program, &[], 80, 1, move |event| {
+    let nvim = Embedded::spawn_themed(&program, &[], 80, 1, Some(theme), move |event| {
         let _ = events.send(event);
     })
     .await

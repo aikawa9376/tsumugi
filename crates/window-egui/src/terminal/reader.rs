@@ -81,7 +81,8 @@ impl Reader {
             let publish=|ev|{let _=tx.send(ev);ctx.request_repaint();};
             let (events,mut rx)=unbounded_channel();
             let run=async{
-                let n=Embedded::spawn_reader(&tsumugi_nvim::program(),&[],dims.0,dims.1,move|e|{let _=events.send(e);}).await.map_err(|e|e.to_string())?;
+                let theme=tsumugi_nvim::Theme{site:tsumugi_model::paths::nvim_site(),file:None,follow:false};
+                let n=Embedded::spawn_reader_themed(&tsumugi_nvim::program(),&[],dims.0,dims.1,Some(theme),move|e|{let _=events.send(e);}).await.map_err(|e|e.to_string())?;
                 let wake=Arc::new(Notify::new());
                 p.watch_grid(Some(&wake));
                 publish(Update::Lines(refresh(&n,&p,&daemon,true).await?));
