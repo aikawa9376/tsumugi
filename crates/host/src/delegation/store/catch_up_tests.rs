@@ -503,6 +503,7 @@ fn a_held_start_that_asks_is_a_question_of_its_issues_project() {
         left: 14,
         resets_ms: None,
         paused,
+        no_configured_fallbacks: false,
         question: tsumugi_protocol::QuestionRead {
             wait: 1,
             questions: Vec::new(),

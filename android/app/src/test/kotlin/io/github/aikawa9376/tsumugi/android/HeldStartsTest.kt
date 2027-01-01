@@ -21,7 +21,8 @@ class HeldStartsTest {
 
     private fun held(key: Int, paused: Boolean = false, issue: String? = null, opener: String? = null) = HeldStartEntry(
         id = "held-$key", name = "Fix the login", profile = "Main", agentKey = "claude",
-        reading = "Session 14% left", resetsMs = 6_660_000uL, paused = paused, issue = issue, opener = opener,
+        reading = "Session 14% left", resetsMs = 6_660_000uL, paused = paused, noConfiguredFallbacks = false,
+        issue = issue, opener = opener,
         wait = key.toULong(), questions = listOf(question),
     )
 

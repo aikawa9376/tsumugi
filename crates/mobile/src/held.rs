@@ -20,6 +20,8 @@ pub struct HeldStartEntry {
     pub resets_ms: Option<u64>,
     /// Whether it waits for the reset rather than for the user.
     pub paused: bool,
+    /// Whether no configured fallback is among the choices.
+    pub no_configured_fallbacks: bool,
     /// The issue it starts; none for a session another opens.
     pub issue: Option<String>,
     /// The session that opens it.
@@ -38,6 +40,7 @@ impl From<&HeldStart> for HeldStartEntry {
             reading: held.reading(),
             resets_ms: held.resets_ms,
             paused: held.paused,
+            no_configured_fallbacks: held.no_configured_fallbacks,
             issue: held.issue.clone(),
             opener: held.opener.clone(),
             wait: held.question.wait,
@@ -74,6 +77,7 @@ pub(crate) mod tests {
             left: 14,
             resets_ms: Some(9),
             paused: false,
+            no_configured_fallbacks: false,
             question: QuestionRead {
                 wait: 3,
                 questions: vec![ChoiceQuestion {
@@ -100,5 +104,8 @@ pub(crate) mod tests {
         assert_eq!((read[0].id.as_str(), read[0].wait), ("held-3", 3));
         assert_eq!(read[0].questions[0].options[0].label, "Start it as it is");
         assert!(!read[0].questions[0].allows_own);
+        assert!(!read[0].no_configured_fallbacks);
+        work.tree.held_starts[0].no_configured_fallbacks = true;
+        assert!(entries(&work)[0].no_configured_fallbacks);
     }
 }

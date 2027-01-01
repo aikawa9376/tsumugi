@@ -315,6 +315,7 @@ fn nothing_is_looked_at_while_lessons_are_off_or_the_usage_guard_would_hold_the_
                 effort: None,
                 profile: ProfileId::builtin(Agent::Codex),
                 label: "Codex".into(),
+                automatic: false,
             },
             from: short,
         }),

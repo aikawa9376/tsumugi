@@ -2724,6 +2724,7 @@ fn a_held_start_is_told_only_to_clients_that_can_read_it() {
         left: 14,
         resets_ms: None,
         paused,
+        no_configured_fallbacks: false,
         question: QuestionRead {
             wait: 1,
             questions: Vec::new(),
