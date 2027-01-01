@@ -92,6 +92,10 @@ fn opening_the_window_says_hello_in_every_version_it_speaks_to_its_own_environme
             versions: tsumugi_protocol::SPOKEN.to_vec(),
         },
     }));
+    assert!(run.last_effects().iter().any(|effect| matches!(effect,
+        Effect::Host { environment, request: Request::Watch(sight) }
+            if environment == &there() && sight.carries
+    )));
     assert_eq!(run.state().hosts.environment, there());
     assert_eq!(run.state().hosts.own().link, Link::Opening);
 }
@@ -102,15 +106,11 @@ fn opening_another_environment_greets_its_host_once_and_names_it() {
         environment: there(),
         name: "Work machine".into(),
     });
-    assert_eq!(
-        run.last_effects(),
-        [Effect::Host {
-            environment: there(),
-            request: Request::Hello {
-                versions: tsumugi_protocol::SPOKEN.to_vec(),
-            },
-        }]
-    );
+    assert!(matches!(run.last_effects(), [
+        Effect::Host { environment, request: Request::Hello { versions } },
+        Effect::Host { environment: watched, request: Request::Watch(sight) }
+    ] if environment == &there() && watched == environment &&
+        versions == tsumugi_protocol::SPOKEN && sight.carries));
     assert_eq!(
         run.state().hosts.get(&there()).map(|h| &h.link),
         Some(&Link::Opening)

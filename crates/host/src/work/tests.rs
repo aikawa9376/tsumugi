@@ -1819,14 +1819,86 @@ fn the_configuration_read_reaches_every_window_once_whatever_it_shows() {
 }
 
 #[tokio::test]
+async fn a_browser_command_skips_a_phone_that_connected_before_the_window() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[109]));
+    host.handle(A, Request::Watch(Box::default()));
+    host.handle(B, hello(&[109]));
+    host.handle(
+        B,
+        Request::Watch(Box::new(Sight {
+            carries: true,
+            ..Default::default()
+        })),
+    );
+    let relay = host.browser();
+    relay
+        .call(
+            host.command_window(),
+            |window, event| {
+                assert_eq!(window, B);
+                let Event::Browser(call) = event else {
+                    panic!()
+                };
+                assert!(relay.answered(
+                    call.call,
+                    tsumugi_protocol::BrowserResult::Done {
+                        value: serde_json::Value::Null,
+                    }
+                ));
+            },
+            "/work".into(),
+            tsumugi_protocol::BrowserCommand::TabList,
+            std::time::Duration::ZERO,
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_browser_command_with_only_a_phone_fails_without_sending() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[109]));
+    host.handle(A, Request::Watch(Box::default()));
+    let failed = host
+        .browser()
+        .call(
+            host.command_window(),
+            |_, _| panic!("sent to phone"),
+            "/work".into(),
+            tsumugi_protocol::BrowserCommand::TabList,
+            std::time::Duration::ZERO,
+        )
+        .await
+        .unwrap_err();
+    assert!(failed.contains("No Tsumugi window is open"));
+}
+
+#[test]
+fn a_legacy_window_is_only_a_fallback_for_commands() {
+    let mut host = Host::default();
+    host.handle(A, hello(&[108]));
+    host.handle(B, hello(&[109]));
+    assert_eq!(host.command_window(), Some(A));
+    host.handle(
+        B,
+        Request::Watch(Box::new(Sight {
+            carries: true,
+            ..Default::default()
+        })),
+    );
+    assert_eq!(host.command_window(), Some(B));
+}
+
+#[tokio::test]
 async fn a_window_that_leaves_fails_the_browser_command_it_was_handed() {
     let mut host = two_windows("a", "b");
-    let (relay, windows) = (host.browser(), host.windows());
-    assert_eq!(windows, [A, B]);
+    let (relay, window) = (host.browser(), host.command_window());
+    assert_eq!(window, Some(A));
     let asked = tokio::spawn(async move {
         relay
             .call(
-                &windows,
+                window,
                 |_, _| {},
                 "/work".into(),
                 tsumugi_protocol::BrowserCommand::TabList,
