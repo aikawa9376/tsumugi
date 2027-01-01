@@ -132,6 +132,9 @@ impl Frame {
         self.floating.set(Some(rect));
         self.dragging.set(dragging);
     }
+    pub fn cursor(&self,ui:&egui::Ui,rect:Rect){
+        if ui.clip_rect().contains(rect.center()){self.exact.set(Some(Anchor::cursor(rect)));}
+    }
     fn sample(&self, view: &ViewState, keys: Rect, screen: Rect) -> Option<Sample> {
         let area = view.content.focus;
         let floating = view.floating.focused;

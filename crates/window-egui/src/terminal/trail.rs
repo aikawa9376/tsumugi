@@ -97,12 +97,13 @@ impl Trail {
         frame: &GridFrame,
         enabled: bool,
         live: bool,
+        focus: Option<&crate::focus_trail::Frame>,
     ) {
         let grid = &frame.screen;
         let c = grid.cursor();
         let now = Instant::now();
         let sample = eligible(
-            enabled && ui.is_rect_visible(rect),
+            (enabled || focus.is_some()) && ui.is_rect_visible(rect),
             c.visible,
             frame.viewport,
             !frame.composed.is_empty(),
@@ -121,6 +122,11 @@ impl Trail {
                     .is_some_and(|cell| cell.grapheme == Grapheme::Spacer),
             frame: ui.ctx().cumulative_frame_nr(),
         });
+        if let (Some(focus),Some(cursor))=(focus,sample){
+            let corners=cursor.corners();
+            focus.cursor(ui,Rect::from_min_max(corners[0],corners[2]));
+        }
+        let sample=sample.filter(|_|enabled);
         if !self.step(sample, now, motion::dt(ui), !live || fresh(now, self.input)) {
             return;
         }

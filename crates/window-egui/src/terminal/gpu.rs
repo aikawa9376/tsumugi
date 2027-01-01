@@ -273,10 +273,11 @@ impl Display {
         ui: &egui::Ui,
         rect: Rect,
         source: Source<'_>,
-        focused: bool,
+        focus: Option<&crate::focus_trail::Frame>,
         console: &tsumugi_core::settings::ConsoleSettings,
         preedit_cursor: Option<(usize, usize)>,
     ) -> Result<(), String> {
+        let focused = focus.is_some();
         let selection = match &source {
             Source::Live(_, sel) => *sel,
             Source::Editor(..) => None,
@@ -389,6 +390,7 @@ impl Display {
             frame,
             focused && preedit_cursor.is_none() && crate::motion::enabled(ui, console.cursor_trail),
             self.editor.is_none(),
+            focus,
         );
         Ok(())
     }
