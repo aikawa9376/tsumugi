@@ -334,4 +334,38 @@ mod tests {
         );
         assert_eq!(shell_directory(None, None, None, root), root);
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_splits_and_tabs_use_the_report_but_tree_launches_keep_their_place() {
+        let mut view = ViewState::default();
+        let env = view.hosts.environment.clone();
+        let tab = Tab::Terminal(env.clone(), 1);
+        view.content.windows.open_tab(tab.clone());
+        let id = view.content.windows.focused_window().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = root.join("src");
+        view.content
+            .terminal_signals
+            .set_cwd(&tab, &format!("file://{}", dir.display()), None);
+        let mut ask = TerminalAsk {
+            place: tree::Place::at(&env, root),
+            runs: tsumugi_model::TerminalProgram::Shell,
+            file: None,
+            opening: content::Opening::Existing,
+            focus: true,
+        };
+        assert_eq!(start_directory(&view, &ask), root);
+        ask.opening = content::Opening::Tab;
+        assert_eq!(start_directory(&view, &ask), dir);
+        ask.opening = content::Opening::Beside(id, content::Axis::Row);
+        view.content.windows.open_tab(Tab::Terminal(env, 2));
+        assert_eq!(start_directory(&view, &ask), dir);
+        view.content.terminal_signals.set_cwd(
+            &tab,
+            &format!("file://remote{}", dir.display()),
+            None,
+        );
+        assert_eq!(start_directory(&view, &ask), root);
+    }
 }

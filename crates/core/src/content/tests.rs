@@ -2973,3 +2973,20 @@ fn shell_splits_capture_the_window_and_its_place_even_with_the_tree_focused() {
         );
     }
 }
+
+#[test]
+fn a_shell_tab_follows_the_terminal_only_when_opened_from_the_content() {
+    for (area, opening, path) in [
+        (Area::Console, Opening::Tab, "/r/a"),
+        (Area::Sidebar, Opening::Existing, "/r/b"),
+    ] {
+        let run = two_worktrees()
+            .send(show_at(Tab::Terminal(here(), 1), "/r/a"))
+            .send(Msg::TreeSelect(Some(Item::Session(here(), "b".into()))))
+            .send(Msg::Focus(area))
+            .send(Msg::Window(Action::ShellOpen));
+        assert!(run.last_effects().iter().any(|effect| matches!(effect,
+            Effect::StartTerminal(ask) if ask.opening == opening && ask.place == Place::at(&here(), path)
+        )));
+    }
+}
