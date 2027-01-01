@@ -239,7 +239,7 @@ impl BrowserSettings {
 }
 
 /// How the console is drawn and takes keys.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConsoleSettings {
     /// Console display: `builtin`, `vte` for Linux terminal tabs with GTK3 VTE,
@@ -253,6 +253,24 @@ pub struct ConsoleSettings {
     pub option_as_alt: OptionAsAlt,
     /// Whether the cursor blinks when the program lets it.
     pub cursor_blink: bool,
+    /// Enable console ligatures and OpenType features in the egui window (default true).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ligatures: bool,
+    /// Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub font_features: Vec<String>,
+}
+
+impl Default for ConsoleSettings {
+    fn default() -> Self {
+        Self {
+            renderer: TerminalRenderer::default(),
+            option_as_alt: OptionAsAlt::default(),
+            cursor_blink: false,
+            ligatures: true,
+            font_features: Vec::new(),
+        }
+    }
 }
 
 /// Remove retired external-display preferences from work settings, recorded
@@ -814,6 +832,11 @@ impl Settings {
             .filter(|t| !t.trim().is_empty())
             .map(|t| named(&t, DARK_THEME));
         self.font_size = self.font_size.clamp(8.0, 32.0);
+        self.console.font_features.retain_mut(|entry| {
+            *entry = entry.trim().to_owned();
+            let tag = entry.strip_prefix('-').unwrap_or(entry);
+            tag.len() == 4 && tag.bytes().all(|b| b.is_ascii_alphanumeric())
+        });
         self.font_weight = (self.font_weight.clamp(100, 900) + 50) / 100 * 100;
         let words = |c: Vec<String>| -> Vec<String> {
             c.into_iter()

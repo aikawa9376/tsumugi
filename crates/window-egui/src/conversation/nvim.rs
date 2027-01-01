@@ -241,9 +241,9 @@ impl Field {
         if self
             .display
             .as_ref()
-            .is_none_or(|d| d.family != settings.font_family)
+            .is_none_or(|d| !d.matches_font(settings))
         {
-            self.display = gpu::Display::new(gpu, font, &settings.font_family).ok();
+            self.display = gpu::Display::new(gpu, font, settings).ok();
         }
         let (Some(display), Some(frame)) = (&mut self.display, &self.frame) else {
             return response;

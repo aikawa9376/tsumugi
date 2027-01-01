@@ -374,10 +374,10 @@ impl Store {
         }
         let settings = &view.config.settings;
         let font = settings.font_size as f32 * scale;
-        let family = &settings.font_family;
-        if entries.get(tab).is_some_and(|e| {
-            e.display.family != *family || e.error.is_some() && Instant::now() >= e.retry
-        }) {
+        if entries
+            .get(tab)
+            .is_some_and(|e| e.error.is_some() && Instant::now() >= e.retry)
+        {
             entries.remove(tab);
         }
         if !entries.contains_key(tab) {
@@ -392,7 +392,7 @@ impl Store {
                 n,
                 rect,
                 font,
-                family,
+                settings,
                 ready.remove(tab),
             ) {
                 Ok(e) => {
@@ -405,6 +405,15 @@ impl Store {
             }
         }
         let e = entries.get_mut(tab).unwrap();
+        if !e.display.matches_font(settings) {
+            match gpu::Display::new(&s.gpu, font, settings) {
+                Ok(display) => e.display = display,
+                Err(err) => {
+                    ui.label(err);
+                    return true;
+                }
+            }
+        }
         e.seen = true;
         e.visible.store(true, Ordering::Relaxed);
         if let Ok(result) = e.attached.try_recv() {
@@ -541,10 +550,10 @@ impl Entry {
         id: u128,
         rect: Rect,
         font: f32,
-        family: &str,
+        settings: &tsumugi_core::settings::Settings,
         ready: Option<start::Ready>,
     ) -> Result<Self, String> {
-        let mut display = gpu::Display::new(&s.gpu, font, family)?;
+        let mut display = gpu::Display::new(&s.gpu, font, settings)?;
         let size = display.resize(rect, ctx.pixels_per_point(), font);
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();

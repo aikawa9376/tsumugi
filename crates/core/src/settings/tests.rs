@@ -1680,6 +1680,9 @@ fn console_ligatures_default_on_and_only_nondefault_options_are_written() {
         "[console]\nligatures = false\nfont_features = [' calt ', 'liga', '-clig', 'ss01', 'bad', 'longer', '絵']",
     ).unwrap();
     assert!(!settings.console.ligatures);
-    assert_eq!(settings.console.font_features, ["calt", "liga", "-clig", "ss01"]);
+    assert_eq!(
+        settings.console.font_features,
+        ["calt", "liga", "-clig", "ss01"]
+    );
     assert_eq!(written_and_read(&settings).console, settings.console);
 }

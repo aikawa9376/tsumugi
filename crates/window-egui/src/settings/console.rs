@@ -109,6 +109,22 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         WEIGHTS.map(|(w, name)| (w, name.to_string())),
         |s, w| s.font_weight = w,
     );
+    cx.toggle(
+        ui,
+        "Ligatures",
+        "Join operators such as -> and => when the font supports it.",
+        now.console.ligatures,
+        |s, on| s.console.ligatures = on,
+    );
+    cx.text(
+        ui,
+        "OpenType features",
+        "With ligatures on, use these four-character tags. Prefix a tag with - to disable it. Leave blank for calt and liga.",
+        &now.console.font_features.join(", "),
+        1,
+        "calt, liga, ss01",
+        |s, text| s.console.font_features = text.split([',', ' ']).map(str::to_owned).collect(),
+    );
     super::neovim::show(ui, cx, "console");
     section(ui, theme, "Prompt");
     cx.number(

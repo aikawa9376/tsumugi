@@ -8,6 +8,7 @@ use felis_render_core::{
     palette::{Theme, srgb_to_linear_rgba},
 };
 use felis_render_wgpu::{Renderer, RendererConfig};
+use tsumugi_core::settings::Settings;
 use tsumugi_term::{GridFrame, Rgb};
 struct NoImages;
 impl ImageSource for NoImages {
@@ -40,6 +41,17 @@ pub(crate) enum Source<'a> {
     Editor(Arc<Screen>, &'a Palette, &'a str),
 }
 
+fn features(settings: &Settings) -> Vec<String> {
+    let console = &settings.console;
+    if !console.ligatures {
+        Vec::new()
+    } else if console.font_features.is_empty() {
+        vec!["calt".into(), "liga".into()]
+    } else {
+        console.font_features.clone()
+    }
+}
+
 pub(crate) struct Display {
     editor: Option<Arc<Screen>>,
     gpu: RenderState,
@@ -47,7 +59,9 @@ pub(crate) struct Display {
     texture: Option<egui::TextureId>,
     pixels: [u32; 2],
     font: f32,
-    pub family: String,
+    family: String,
+    ligatures: bool,
+    tags: Vec<String>,
     pub changed: bool,
     pub(super) previous: Option<GridFrame>,
     focused: bool,
@@ -64,13 +78,21 @@ impl Drop for Display {
     }
 }
 impl Display {
-    pub fn new(gpu: &RenderState, font: f32, family: &str) -> Result<Self, String> {
+    pub fn matches_font(&self, settings: &Settings) -> bool {
+        self.family == settings.font_family
+            && self.ligatures == settings.console.ligatures
+            && (!self.ligatures || self.tags == settings.console.font_features)
+    }
+
+    pub fn new(gpu: &RenderState, font: f32, settings: &Settings) -> Result<Self, String> {
+        let family = &settings.font_family;
         let renderer = Renderer::new_shared(
             gpu.device.clone(),
             gpu.queue.clone(),
             1,
             1,
             RendererConfig {
+                font_features: features(settings),
                 font_family: (!family.is_empty()).then(|| family.to_owned()),
                 font_size_physical_px: Some(font),
                 font_fallbacks: tsumugi_window_shared::installed_fonts::CONSOLE_FALLBACKS
@@ -88,7 +110,9 @@ impl Display {
             texture: None,
             pixels: [0; 2],
             font,
-            family: family.into(),
+            family: family.clone(),
+            ligatures: settings.console.ligatures,
+            tags: settings.console.font_features.clone(),
             changed: true,
             previous: None,
             focused: false,
