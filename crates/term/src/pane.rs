@@ -144,6 +144,7 @@ struct State {
     shadow: ShadowScreen,
     mouse_protocol: MouseProtocol,
     focused: bool,
+    jumped: bool,
     images: ImageShadow,
     layout: ImageLayout,
     overrides: Overrides,
@@ -743,9 +744,24 @@ impl Pane {
         }
     }
 
+    pub fn jump_prompt(&self, direction: crate::PromptJump) {
+        if self.send(InputMsg::JumpPrompt { direction }) {
+            self.state.lock().unwrap().jumped = true;
+        }
+    }
+
+    pub async fn region(&self, daemon: &Daemon, source: crate::RegionSource) -> Result<String> {
+        daemon.region(self.id, source).await
+    }
+
     /// Show the bottom again, as a terminal does when typed into.
     fn to_bottom(&self) {
-        if self.state.lock().unwrap().shadow.viewport() > 0 {
+        // A key can follow a jump before its viewport reaches the shadow.
+        let return_live = {
+            let mut state = self.state.lock().unwrap();
+            std::mem::take(&mut state.jumped) || state.shadow.viewport() > 0
+        };
+        if return_live {
             self.send(InputMsg::Viewport {
                 lines_from_bottom: 0,
                 anchor: None,
@@ -1010,6 +1026,7 @@ impl State {
             grid_wake: Default::default(),
             mouse_protocol: MouseProtocol::Off,
             focused: false,
+            jumped: false,
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
             layout: ImageLayout::new(),
@@ -1580,7 +1597,10 @@ mod osc133_tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn command_regions_join_soft_wraps_and_keep_real_newlines() {
-        let dir = tempfile::Builder::new().prefix("tsumugi-").tempdir_in(tsumugi_sys::local::temp_dir()).unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("tsumugi-")
+            .tempdir_in(tsumugi_sys::local::temp_dir())
+            .unwrap();
         let d = tests::daemon(dir.path()).await;
         let id = d.spawn(Spawn {
             program: "/bin/sh".into(),
@@ -1590,14 +1610,24 @@ mod osc133_tests {
             rows: 8,
             ..Spawn::default()
         }).await.unwrap();
-        let pane = Pane::attach(&d, id, Size::new(12, 8), &Palette::default(), || {}).await.unwrap();
+        let pane = Pane::attach(&d, id, Size::new(12, 8), &Palette::default(), || {})
+            .await
+            .unwrap();
         for _ in 0..100 {
-            if pane.screen().text().iter().any(|s| s.contains("ready")) { break; }
+            if pane.screen().text().iter().any(|s| s.contains("ready")) {
+                break;
+            }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
         let output = "abcdefghijklmnopqrstuvwxyz\nend\n";
-        assert_eq!(pane.region(&d, RegionSource::CommandOutput).await.unwrap(), output);
-        assert_eq!(pane.region(&d, RegionSource::LastCommand).await.unwrap(), format!("cmd\n{output}"));
+        assert_eq!(
+            pane.region(&d, RegionSource::CommandOutput).await.unwrap(),
+            output
+        );
+        assert_eq!(
+            pane.region(&d, RegionSource::LastCommand).await.unwrap(),
+            format!("cmd\n{output}")
+        );
         d.end(id).await.unwrap();
     }
 }
