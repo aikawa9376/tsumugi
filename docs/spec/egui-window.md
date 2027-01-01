@@ -117,8 +117,11 @@ without a daemon none is shown.
 
 Local Issues, New Task and the environment's schedules are sheets. The list finds issues by words or `#number`, narrows them
 by state and shows hidden ones on request. `j` and `k` move, `Enter` opens the
-issue under the cursor, `Space` and `*` select, and `F2` opens what can be done
-of the selection; from a field, `F2` gives the keys back to the list. Ask a bot to work on the selected issues.
+issue under the cursor, `Space` and `*` select, and `F2` opens the selection menu
+at Actions in either list, or at the cursor row if Actions is out of view.
+From a field, `F2` gives the keys back to the list. Choose priority in place
+or go back. Confirmation reflects changes since the menu opened. The
+confirmation and result controls stay visible as you scroll. Ask a bot to work on the selected issues.
 The selection count and the actions menu stay in reach even when you have to scroll sideways for other selection controls in the list or sidebar.
 
 Settings open in a window of their own, with the pages at its left. Each

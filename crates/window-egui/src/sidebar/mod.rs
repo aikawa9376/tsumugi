@@ -166,9 +166,8 @@ impl Sidebar {
     /// Keys for sidebar multi-selection (`Space`, `*`, `Escape`, `F2`) and
     /// while the sidebar's bulk dialog is open.
     pub fn input(&mut self, state: &State, event: &egui::Event) -> bool {
-        let pressed = |wanted: egui::Key| matches!(event, egui::Event::Key { key, pressed: true, .. } if *key == wanted);
-        if self.bulk_dialog.is_some() {
-            if pressed(egui::Key::Escape) && self.bulk_dialog.as_ref().is_some_and(Bulk::closes) {
+        if let Some(dialog) = &mut self.bulk_dialog {
+            if dialog.input(event) {
                 self.bulk_dialog = None;
             }
             return matches!(event, egui::Event::Key { .. } | egui::Event::Text(_));
@@ -342,6 +341,9 @@ impl Sidebar {
                     if bar.actions.clicked() {
                         self.bulk_dialog =
                             Bulk::of_group(&self.bulk_tree, group.clone(), &self.bulk_rows.rows);
+                    }
+                    if let Some(dialog) = &mut self.bulk_dialog {
+                        dialog.anchor = bar.actions.rect;
                     }
                 } else {
                     let width = ui.available_width();

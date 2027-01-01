@@ -101,8 +101,9 @@ With a local issue at the cursor, Space toggles its selection. In the Local
 Issues sheet, focus the issue list and move its cursor with `j` and `k`. In
 either list, `*` selects the visible issues in the checked group, or the
 cursor's group when the selection is empty. Escape clears the selection first,
-and F2 opens its actions. The action choices and confirmation use the
-dialog's own controls. Dismissing the actions returns the keys to the list.
+and F2 opens the selection menu. While it is open, only the menu takes
+list keys. Move with `j`/`k` or Down/Up and choose with Enter or Space.
+Escape closes the menu and returns the keys to the list with the selection intact.
 F2 in the new-issue form focuses the issue list.
 
 Keys go where the mode chip at the bottom left says, whatever in the window a
