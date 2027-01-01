@@ -1,0 +1,76 @@
+use super::*;
+use crate::Palette;
+use felis_protocol::messages::{AttentionSource, ClipboardSelection, ClipboardWrite, GridDims};
+
+fn pane() -> State {
+    State::new(
+        GridDims {
+            rows: 4,
+            cols: 8,
+            pixel_w: 0,
+            pixel_h: 0,
+        },
+        Palette::default(),
+        false,
+        (8., 16.),
+    )
+}
+
+fn copy(data: Vec<u8>) -> GridMsg {
+    GridMsg::ClipboardSet {
+        write: ClipboardWrite {
+            selection: ClipboardSelection::CLIPBOARD,
+            data,
+        },
+    }
+}
+
+#[test]
+fn rehydration_restores_the_directory_without_copying_or_ringing() {
+    let mut state = pane();
+    for msg in [
+        GridMsg::RehydrateBegin,
+        GridMsg::Cwd {
+            value: "file:///tmp".into(),
+        },
+        copy(b"old".to_vec()),
+        GridMsg::Attention {
+            source: AttentionSource::Bell,
+        },
+        GridMsg::RehydrateEnd,
+    ] {
+        assert!(state.grid(&msg));
+    }
+    let signals = state.take_signals();
+    assert_eq!(signals.cwd.as_deref(), Some("file:///tmp"));
+    assert!(!signals.attention);
+    assert!(signals.clipboard.is_none());
+    assert!(state.take_signals().cwd.is_none());
+}
+
+#[test]
+fn live_bells_and_notifications_are_taken_once() {
+    let mut state = pane();
+    for source in [AttentionSource::Bell, AttentionSource::Notification] {
+        assert!(state.grid(&GridMsg::Attention { source }));
+        assert!(state.take_signals().attention);
+        assert!(!state.take_signals().attention);
+    }
+}
+
+#[test]
+fn osc52_accepts_only_text_up_to_one_mib_and_keeps_the_last_write() {
+    let mut state = pane();
+    let limit = 1024 * 1024;
+    for data in [vec![0xff], vec![b'a'; limit + 1], b"a\0b".to_vec()] {
+        assert!(state.grid(&copy(data)));
+        assert!(state.take_signals().clipboard.is_none());
+    }
+    assert!(state.grid(&copy(vec![b'a'; limit])));
+    assert_eq!(state.take_signals().clipboard.unwrap().len(), limit);
+    for text in ["one", "two"] {
+        assert!(state.grid(&copy(text.as_bytes().to_vec())));
+    }
+    assert_eq!(state.take_signals().clipboard.as_deref(), Some("two"));
+    assert!(state.take_signals().clipboard.is_none());
+}

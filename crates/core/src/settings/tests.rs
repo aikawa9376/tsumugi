@@ -1694,3 +1694,15 @@ fn console_feature_tags_are_checked_even_when_read_as_window_preferences() {
     assert_eq!(console.font_features, ["zero", "-liga"]);
     assert!(console.ligatures);
 }
+
+#[test]
+fn osc52_defaults_to_write_only_and_can_be_disabled() {
+    for text in ["[console]", "[console]\nosc52 = 'write'"] {
+        let settings = Settings::parse(text).unwrap();
+        assert_eq!(settings.console.osc52, Osc52::Write);
+        assert!(!toml::to_string(&settings).unwrap().contains("osc52"));
+    }
+    let settings = Settings::parse("[console]\nosc52 = 'disabled'").unwrap();
+    assert_eq!(written_and_read(&settings).console.osc52, Osc52::Disabled);
+    assert!(Settings::parse("[console]\nosc52 = 'read'").is_err());
+}
