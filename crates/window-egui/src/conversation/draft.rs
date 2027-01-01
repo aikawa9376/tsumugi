@@ -8,6 +8,7 @@ use crate::{
 };
 use eframe::egui::{self, Rect, RichText};
 use std::sync::mpsc;
+use tsumugi_connect::journal::PromptContext;
 use tsumugi_core::{
     content::{Tab, fresh_name, label_from},
     msg::Msg,
@@ -18,7 +19,10 @@ use tsumugi_core::{
 };
 use tsumugi_model::{AgentPermissions, EnvironmentId, profile::ProfileId};
 use tsumugi_protocol::{Answer, Ask, HostPath, Request, SessionStart};
-use tsumugi_window_shared::launch::{effort_choices, kept_effort, models_of};
+use tsumugi_window_shared::{
+    launch::{effort_choices, kept_effort, models_of},
+    unsettled,
+};
 
 /// What became of a session asked to start: its draft and its id, or why not.
 pub type Started = Result<(Tab, String), String>;
@@ -365,7 +369,8 @@ pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui
         return;
     };
     let environment = environment.clone();
-    let ask = Box::new(SessionStart {
+    let written = unsettled::context(&start.draft, &start.taken.text, &start.taken.images);
+    let ask = SessionStart {
         agent: start.taken.agent,
         profile: start.options.preset.is_none().then_some(start.profile),
         preset: start.options.preset,
@@ -384,9 +389,9 @@ pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui
         pull_request_comments_draft: start.claim,
         cols: 120,
         rows: 40,
-    });
+    };
     let draft = start.draft;
-    launch(state, &environment, *ask, ctx, move |started| {
+    launch(state, &environment, ask, written, ctx, move |started| {
         let _ = tell.send(started.map(|id| (draft, id)));
     });
 }
@@ -416,7 +421,7 @@ pub fn resume(
         ..Default::default()
     };
     let env = environment.clone();
-    launch(state, &env, start, ctx, move |started| {
+    launch(state, &env, start, None, ctx, move |started| {
         let _ = tell.send(match started {
             Ok(id) => vec![
                 Msg::Relist,
@@ -436,6 +441,7 @@ fn launch(
     state: &State,
     environment: &EnvironmentId,
     start: SessionStart,
+    written: Option<PromptContext>,
     ctx: egui::Context,
     tell: impl FnOnce(Result<String, String>) + Send + 'static,
 ) {
@@ -444,7 +450,8 @@ fn launch(
     };
     let name = start.name.clone();
     if start.preset.is_some() && !state.view.hosts.get(environment).is_some_and(|host|matches!(&host.link,tsumugi_core::host::Link::Ready{version} if *version>=tsumugi_protocol::PRESETS)){return tell(Err("Update the work host to use presets".into()));}
-    let answer = link.ask(Ask::StartSession(Box::new(start)));
+    let ask = Ask::StartSession(Box::new(start));
+    let answer = state.ask_prompt(environment, ask, written);
     runtime.spawn(async move {
         let started = match answer.await {
             Answer::Session { id } => Ok(id),

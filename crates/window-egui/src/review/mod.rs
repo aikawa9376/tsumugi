@@ -19,6 +19,7 @@ use tsumugi_model::{
     review::{self as notes, Freshness, Judged},
 };
 use tsumugi_protocol::{Answer, Ask, GitOp};
+use tsumugi_window_shared::unsettled;
 
 mod cards;
 mod effects;
@@ -1206,17 +1207,21 @@ impl pane_router::Pane for Pane {
                         .get(preview.choice)
                         .filter(|s| !s.state.takes_every_key())
                     {
-                        let rx = ask(
-                            state,
-                            environment,
-                            Ask::SubmitPrompt {
-                                session: s.id.clone(),
-                                agent: s.agent,
-                                text: preview.text.clone(),
-                                images: vec![],
-                                wait: None,
-                            },
-                        );
+                        let to = Tab::Session(environment.clone(), s.id.clone());
+                        let written = unsettled::context(&to, &preview.text, &[]);
+                        let request = Ask::SubmitPrompt {
+                            session: s.id.clone(),
+                            agent: s.agent,
+                            text: preview.text.clone(),
+                            images: vec![],
+                            wait: None,
+                        };
+                        let (tx, rx) = mpsc::channel();
+                        let answer = state.ask_prompt(environment, request, written);
+                        state.background(async move {
+                            let _ = tx.send(answer.await);
+                            Vec::new()
+                        });
                         page.sent = Some((rx, preview.clone()));
                         preview.busy = true;
                     } else {

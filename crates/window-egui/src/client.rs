@@ -529,12 +529,7 @@ impl State {
                     self.compose = None;
                     if let Some((ctx, ..)) = &self.home {
                         let (tx, rx) = mpsc::channel();
-                        let begin = if self.is_remote(start.draft.environment()) {
-                            crate::conversation::remote::start
-                        } else {
-                            crate::conversation::draft::start
-                        };
-                        begin(self, *start, tx, ctx.clone());
+                        crate::conversation::draft::start(self, *start, tx, ctx.clone());
                         self.started = Some(rx);
                     }
                 }

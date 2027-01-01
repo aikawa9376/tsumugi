@@ -7,7 +7,6 @@ pub mod inline;
 mod keep;
 mod nvim;
 mod prompt;
-pub(crate) mod remote;
 mod rows;
 #[cfg(test)]
 mod tests;
