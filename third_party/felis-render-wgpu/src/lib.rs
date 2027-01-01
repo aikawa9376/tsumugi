@@ -287,6 +287,7 @@ pub struct Renderer {
     selection: Option<SelectionRange>,
     preedit: Option<PreeditOverlay>,
     search: Option<SearchOverlay>,
+    search_colors: Option<[[f32; 4]; 2]>,
     confirm: Option<ConfirmOverlay>,
     link_preview: Option<LinkPreviewOverlay>,
     hide_scrollbar: bool,
@@ -855,6 +856,7 @@ impl Renderer {
             selection: None,
             preedit: None,
             search: None,
+            search_colors: None,
             confirm: None,
             link_preview: None,
             hide_scrollbar: cfg.hide_scrollbar,
@@ -1141,6 +1143,11 @@ impl Renderer {
         self.search = overlay;
     }
 
+    /// The colours under a match and under the current one, linear.
+    pub fn set_search_colors(&mut self, colors: Option<[[f32; 4]; 2]>) {
+        self.search_colors = colors;
+    }
+
     pub fn set_confirm_overlay(&mut self, overlay: Option<ConfirmOverlay>) {
         self.confirm = overlay;
     }
@@ -1393,6 +1400,7 @@ impl Renderer {
             atlas_generation: self.glyphs.atlas_resets(),
             preedit: self.preedit.as_ref(),
             search: self.search.as_ref(),
+            search_colors: self.search_colors,
             confirm: self.confirm.as_ref(),
             link_preview: self.link_preview.as_ref(),
             scrollbar: !self.hide_scrollbar,

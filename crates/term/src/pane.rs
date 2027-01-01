@@ -1,7 +1,9 @@
 //! A window onto one session in the daemon: the screen and images it sends,
 //! mirrored as they change, and the input sent to it.
 
+mod search;
 mod signals;
+pub use search::{Found, HitSpan, SearchQuery};
 pub use signals::PaneSignals;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -17,8 +19,8 @@ use felis_grid::image_layout::ImageDraw;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
     ConnToClientMsg, GridDims, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction,
-    MouseButton, MouseEvent, MouseProtocol, PushMsg, RequestedDims, SessionInfo,
-    SessionToDaemonMsg, ThemeChannel, ViewportAnchor,
+    MouseButton, MouseEvent, MouseProtocol, PushMsg, RequestedDims, SearchToClientMsg,
+    SearchToDaemonMsg, SessionInfo, SessionToDaemonMsg, Subject, ThemeChannel, ViewportAnchor,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{ClientDriver, Delivery, Incoming, Payload};
@@ -223,6 +225,7 @@ pub struct GridFrame {
 }
 
 struct State {
+    search: search::Search,
     signals: PaneSignals,
     signal_wake: Option<signals::Wake>,
     composed: String,
@@ -281,6 +284,8 @@ enum WriteRequest {
         input: Option<u64>,
     },
     Fence(tokio::sync::oneshot::Sender<std::result::Result<(), String>>),
+    /// The search of that number, or the end of any.
+    Search(u64, Option<SearchToDaemonMsg>),
 }
 
 struct QueuedWrite {
@@ -1096,6 +1101,9 @@ async fn serve(
                         let _ = reply.send(result);
                         !failed
                     }
+                    WriteRequest::Search(number, query) => {
+                        search::open(&mut conn, &reading, number, query).await
+                    }
                 }
                 }).await;
                 if !matches!(written, Ok(true)) { break; }
@@ -1113,6 +1121,21 @@ async fn serve(
         };
         let p = match incoming {
             Incoming::Payload(p) => p,
+            Incoming::Control(ConnToClientMsg::End { stream_id, .. }) => {
+                reading.lock().unwrap().search_ended(stream_id, None);
+                waker();
+                continue;
+            }
+            // Only a search opens streams here, and one that fails ends alone.
+            Incoming::Control(ConnToClientMsg::Error {
+                subject: Subject::Stream(id),
+                detail,
+                ..
+            }) => {
+                reading.lock().unwrap().search_ended(id, Some(&detail));
+                waker();
+                continue;
+            }
             Incoming::Control(ConnToClientMsg::Error { .. }) => break,
             _ => continue,
         };
@@ -1126,7 +1149,13 @@ async fn serve(
             wake.notify_one();
         }
         let signal = s.signal_waker();
+        let surplus = s.search.surplus();
         drop(s);
+        if let Some(stream) = surplus
+            && !search::cancel(&mut conn, stream).await
+        {
+            break;
+        }
         if let Some(wake) = signal {
             wake();
         }
@@ -1144,6 +1173,7 @@ async fn serve(
 impl State {
     fn new(dims: GridDims, palette: Palette, exited: bool, cell: (f32, f32)) -> Self {
         Self {
+            search: Default::default(),
             signals: PaneSignals::default(),
             signal_wake: None,
             composed: String::new(),
@@ -1182,6 +1212,14 @@ impl State {
                 Ok(_) => true,
                 Err(_) => false,
             },
+            MessageKind::Search => match driver.decode::<SearchToClientMsg>(payload) {
+                Ok(Delivery::Deliver(d)) => {
+                    self.search_match(d.stream(), d.msg);
+                    true
+                }
+                Ok(_) => true,
+                Err(_) => false,
+            },
             MessageKind::Notify => {
                 match driver.decode::<felis_protocol::messages::NotifyToClientMsg>(payload) {
                     Ok(Delivery::Deliver(d)) => {
@@ -1213,6 +1251,7 @@ impl State {
             return false;
         }
         self.signal(msg);
+        self.search_moved(msg);
         // ShadowScreen exposes only whether tracking is on.
         if let GridMsg::ModeFlags { mouse_protocol, .. } = msg {
             self.mouse_protocol = *mouse_protocol;
@@ -1375,6 +1414,7 @@ mod tests {
     use crate::held::gated;
 
     mod osc133_tests;
+    mod search_tests;
 
     fn queued_pane() -> (Pane, mpsc::UnboundedReceiver<QueuedWrite>) {
         let dims = GridDims {

@@ -21,6 +21,9 @@ Only the egui preview uses this copy. The default desktop uses upstream.
   once no picture is placed. Upstream allocates the largest at once and
   keeps it, which each pane would pay for.
 
+- `set_search_colors` replaces the fixed dark colours under the search's
+  matches, on which a light theme's text cannot be read.
+
 - `RendererConfig::hide_scrollbar` leaves out the scrollbar lane, whose
   fixed dark colours cover the last column. The window draws its own.
 

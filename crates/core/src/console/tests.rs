@@ -1291,6 +1291,58 @@ fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys() {
 }
 
 #[test]
+fn the_filter_key_searches_the_console_that_has_the_keys() {
+    let filter = |key: Option<Key>, pane| Msg::Perform {
+        action: Action::Filter,
+        key,
+        probe: Box::new(Probe {
+            pane,
+            ..Default::default()
+        }),
+    };
+    let chord = Key::new("F").ctrl().shift();
+    let shell = || window().send(show(Tab::Terminal(here(), 1)));
+    let prompt = || window().send(Msg::Focus(Area::Prompt));
+    for run in [window(), shell(), prompt()] {
+        let run = run.send(filter(Some(chord.clone()), true));
+        assert_eq!(run.last_effects().last(), Some(&Effect::ConsoleSearch));
+        assert_eq!(run.state().content.focus, Area::Console);
+    }
+    let tree = window().send(Msg::Focus(Area::Sidebar));
+    for run in [
+        tree.send(filter(Some(chord.clone()), true)),
+        window().send(filter(Some(chord), false)),
+        window().send(filter(None, true)),
+    ] {
+        assert_eq!(run.last_effects().last(), Some(&Effect::FilterFocus(true)));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+    }
+}
+
+#[test]
+fn the_search_sequence_works_while_a_shell_takes_the_keys() {
+    let run = window()
+        .send(show(Tab::Terminal(here(), 1)))
+        .send_all([ctrl_q(), key("/")]);
+    assert_eq!(
+        run.last_effects(),
+        [Effect::PerformKey(Action::ConsoleSearch, Key::new("/"))]
+    );
+}
+
+#[test]
+fn a_search_leaves_the_reader_and_gives_the_console_the_keys() {
+    let run = window().send(Msg::ReadingStarted).send(Msg::Perform {
+        action: Action::ConsoleSearch,
+        key: None,
+        probe: Box::default(),
+    });
+    assert!(!run.state().console.reading);
+    assert_eq!(run.state().content.focus, Area::Console);
+    assert_eq!(run.last_effects().last(), Some(&Effect::ConsoleSearch));
+}
+
+#[test]
 fn osc133_shell_keys_never_reach_the_program() {
     let shell = || window().send(show(Tab::Terminal(here(), 1)));
     for (name, action) in [

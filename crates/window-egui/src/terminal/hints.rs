@@ -177,6 +177,7 @@ impl Hub {
         let tab = keys::target(view)?;
         let mut store = self.0.borrow_mut();
         store.hints = None;
+        store.end_search();
         let e = store.entries.get(tab)?;
         e.pane.as_ref().filter(|p| !p.exited())?;
         #[cfg(unix)]

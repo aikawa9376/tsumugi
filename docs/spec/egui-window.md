@@ -33,6 +33,23 @@ and with the last one the hints end: output elsewhere does not disturb them.
 Opening a hash copies it. Local files open at the indicated line where
 supported. Remote paths are available for copying and pasting only.
 
+`Ctrl+q /` searches a live console without leaving it, and so does `Mod+f`
+(Ctrl+Shift+F, or Cmd+F on macOS) while the console, its prompt or the floating
+terminal has the keys; elsewhere that key filters the sidebar. It covers the
+screen and everything scrolled off, as plain text or as a regular expression,
+with or without regard to case. A bar at the pane's top right takes the keys,
+the input method and pastes, and none of them reaches the program. The matches
+in view are marked, the newest one is shown first, and Enter goes on to older
+ones, Shift+Enter back to newer ones. Alt+C minds case and Alt+R reads the text
+as a regular expression. A pattern that cannot be read is said so in the bar and
+harms nothing else. Escape closes the bar and leaves the view where it is. A
+click into the console keeps the marks and gives the keys back to the program.
+The first ten thousand matches are kept, counted from the newest; the bar says
+when there are more. New output is searched as it comes. A program on the
+alternate screen has no scrollback to search, and an embedded Neovim searches
+itself. Searching ends the console's reading and hints, and either of them ends
+the search.
+
 Hold Ctrl or Command to preview a link or local file and click to open it.
 Add Shift when the program takes the mouse.
 

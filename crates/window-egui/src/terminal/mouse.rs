@@ -346,6 +346,11 @@ pub(super) struct Pointer {
 }
 
 impl Pointer {
+    /// Whether a press in the console is not released yet.
+    pub(super) fn held(&self) -> bool {
+        self.local.is_some() || !self.held.is_empty()
+    }
+
     pub(super) fn leave(&mut self) {
         self.cell = None;
     }

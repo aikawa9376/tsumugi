@@ -15,6 +15,7 @@ mod mouse;
 mod nvim;
 mod reader;
 mod scrollbar;
+mod search;
 mod selection;
 mod shell;
 mod signals;
@@ -58,6 +59,7 @@ type Checks = (
 #[derive(Default)]
 struct Store {
     hints: Option<hints::Mode>,
+    search: Option<search::Bar>,
     wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
@@ -280,6 +282,11 @@ impl Hub {
         {
             store.hints = None;
         }
+        if let Some(bar) = &store.search
+            && !store.entries.get(&bar.tab).is_some_and(|e| e.seen)
+        {
+            store.end_search();
+        }
         for (tab, e) in &mut store.entries {
             if !e.seen && !e.visible.swap(false, Ordering::Relaxed) {
                 continue;
@@ -308,6 +315,11 @@ pub struct Viewer {
     paired_text: bool,
 }
 impl pane_router::Pane for Viewer {
+    fn editing(&self, ctx: &egui::Context) -> bool {
+        let store = self.hub.0.borrow();
+        store.search.as_ref().is_some_and(|bar| bar.typing(ctx))
+    }
+
     fn input(&mut self, state: &State, tab: &Tab, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
         keys::input(state, tab, event, out, &mut self.paired_text)
     }
@@ -573,8 +585,18 @@ impl Store {
             editor.cursor(line, col);
         }
         let hinting = focused && self.hints.as_ref().is_some_and(|mode| &mode.tab == tab);
-        let focused = focused && !hinting;
-        if !hinting {
+        #[cfg(unix)]
+        let unread = e.reader.is_none() && e.editor.is_none();
+        #[cfg(not(unix))]
+        let unread = e.reader.is_none();
+        if !unread && self.search.take_if(|bar| &bar.tab == tab).is_some() {
+            p.end_search();
+        }
+        let mut bar = self.search.as_mut().filter(|bar| &bar.tab == tab);
+        let typing = bar.as_ref().is_some_and(|bar| bar.typing(ui.ctx()));
+        let focused = focused && !hinting && !typing;
+        let under = !e.mouse.held() && bar.as_ref().is_some_and(|bar| bar.under(ui));
+        if !hinting && !under {
             e.pointer(ui, rect, id, tab, view, out, &p, size);
         }
         #[cfg(unix)]
@@ -598,6 +620,8 @@ impl Store {
                 }),
             ),
         };
+        let hits = bar.as_mut().map(|bar| bar.search(ui.ctx(), &p));
+        e.display.mark(hits.unwrap_or_default());
         if let Err(err) = e.display.paint(
             ui,
             rect,
@@ -633,6 +657,23 @@ impl Store {
             e.scrollbar(ui, rect, &p, draw.theme, size);
         } else {
             e.bar = Default::default();
+        }
+        if let Some(bar) = bar {
+            let cell = size.cell_height as f32;
+            let used = bar.show(ui, rect, cell, &p, draw.theme, draw.pictures);
+            if used.pressed {
+                out.extend(match id {
+                    // A session's prompt has the keys when its window is chosen.
+                    Some(id) => vec![Msg::WindowFocus(id), Msg::Focus(Area::Console)],
+                    None => vec![Msg::FloatingFocus],
+                });
+            }
+            if used.closed {
+                p.end_search();
+                self.search = None;
+                ui.memory_mut(|m| m.surrender_focus(search::field()));
+                ui.ctx().request_repaint();
+            }
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {

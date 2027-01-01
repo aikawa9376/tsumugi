@@ -87,6 +87,7 @@ fn paint(s: &Scenario) -> InstanceBuffers {
         atlas_generation: index.atlas_resets(),
         preedit: s.preedit.as_ref(),
         search: s.search.as_ref(),
+        search_colors: None,
         confirm: s.confirm.as_ref(),
         link_preview: s.link_preview.as_ref(),
         scrollbar: true,

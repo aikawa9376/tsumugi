@@ -44,6 +44,13 @@ pub(crate) fn perform(
     key: Option<Key>,
     probe: &Probe,
 ) -> Vec<Effect> {
+    // A console has no list to filter; the key searches it. Chosen by name,
+    // the action still filters.
+    let action = if action == Action::Filter && key.is_some() && searchable(state, probe) {
+        Action::ConsoleSearch
+    } else {
+        action
+    };
     crate::floating::leave_for(state, &action);
     let area = state.content.focus;
     let pane = probe.pane
@@ -327,6 +334,18 @@ pub(crate) fn perform(
                 Action::ConsoleHintsInsert => HintAction::Insert,
                 _ => HintAction::Open,
             }));
+            effects
+        }
+        Action::ConsoleSearch if state.floating.focused => vec![Effect::ConsoleSearch],
+        Action::ConsoleSearch => {
+            if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))
+                || state.content.reading_conversation()
+            {
+                return Vec::new();
+            }
+            let mut effects = leave_reader(state);
+            effects.extend(step(state, Msg::Focus(Area::Console)));
+            effects.push(Effect::ConsoleSearch);
             effects
         }
         Action::ConsoleRead if pane => {
@@ -1143,6 +1162,18 @@ pub(crate) fn perform(
             effects
         }
     }
+}
+
+/// Whether a live console, its prompt or the floating terminal has the keys.
+fn searchable(state: &ViewState, probe: &Probe) -> bool {
+    state.floating.focused
+        || (probe.pane
+            && matches!(state.content.focus, Area::Console | Area::Prompt)
+            && matches!(
+                state.content.active(),
+                Some(Tab::Terminal(..) | Tab::Session(..))
+            )
+            && !state.content.reading_conversation())
 }
 
 /// The key on the details panel's list `action` presses: the tree's ways of
