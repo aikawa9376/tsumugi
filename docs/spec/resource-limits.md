@@ -69,6 +69,15 @@ the new run when it has enough history for that model and effort.
 If all are short, `fallback` asks and the wait uses the earliest reset
 that clears an account’s short windows.
 
+When none of those can be offered to a question, because none is set or each
+is short, of the same account or unable to run the work, the question offers
+your other profiles instead: those of another account that can run it and
+have enough left, the most left first, then those whose usage is not known.
+A profile whose usage is still being read is left out until it is read. Such a
+profile starts with its own model and effort, and only at your choice:
+`fallback` never moves a start to it. The card of such a start, opened, links
+to the Usage guard settings as **Configure fallbacks**.
+
 A start that waits goes on by itself once its account has enough left again. A
 queued issue keeps its place while it waits, and cancelling it withdraws the
 question. A session that opens another is told that the start is held and why,
@@ -133,6 +142,12 @@ the tree where the loss is told
 - `each_action_holds_or_moves_a_short_start_as_it_says`
 - `a_fallback_that_is_short_itself_asks_instead_of_going_round`
 - `a_fallback_of_the_same_account_is_not_offered`
+- `with_no_fallback_the_other_profiles_with_room_are_offered_the_most_left_first`
+- `an_automatic_candidate_is_offered_to_choose_and_never_moved_to`
+- `a_configured_fallback_that_can_be_offered_brings_no_other_profile`
+- `another_order_of_automatic_candidates_does_not_ask_anew`
+- `a_held_start_says_when_no_configured_fallback_could_be_offered_and_old_data_reads_without`
+- `a_held_card_links_to_the_settings_only_opened_and_without_a_configured_fallback`
 - `each_answer_lets_the_start_go_or_waits`
 - `with_nothing_left_waiting_comes_before_a_start_that_would_stop`
 - `a_held_start_outlives_the_store_being_opened_again`
