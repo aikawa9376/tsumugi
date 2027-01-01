@@ -71,6 +71,7 @@ pub fn press(picking: &Picking, key: tsumugi_model::Key) -> Option<Msg> {
 
 fn mark(mark: Mark) -> (Icon, Option<&'static str>) {
     match mark {
+        Mark::Terminal => (Icon::Terminal2, None),
         Mark::Session => (Icon::Message, Some("--hue-session")),
         Mark::Directory => (Icon::Folder, Some("--hue-repo")),
         Mark::Clone => (Icon::FolderDown, Some("--hue-repo")),
@@ -357,7 +358,7 @@ fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Ch
     ui.spacing_mut().item_spacing.y = 0.;
     let view = &draw.state.view;
     let query = Query::new(&Narrowing::new(picker.aim().query).text);
-    let choices = go_rows(picker, &view.picker.home, &view.hosts, &view.tree);
+    let choices = go_rows(picker, view);
     let rows = labelled_lines(&choices, &view.picker.home, |env| {
         (*env != view.hosts.environment).then(|| view.hosts.name(env))
     });

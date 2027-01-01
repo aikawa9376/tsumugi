@@ -936,11 +936,18 @@ fn a_shell_rename_only_asks_for_metadata_and_blank_returns_control_to_the_shell(
     use super::rename::Target;
     for (text, expected) in [(" build ", Some("build")), ("  ", None)] {
         let run = Scenario::new()
-            .event(listing([session("a")]).terminal(tsumugi_model::testing::shell(7, "/r/a")))
+            .event(
+                crate::testing::snapshot().listed(
+                    crate::testing::listed()
+                        .session(session("a"))
+                        .terminal(crate::testing::shell(7, "/r/a")),
+                ),
+            )
             .send(crate::testing::show(crate::content::Tab::Terminal(
                 here(),
                 7,
             )))
+            .send(Msg::Focus(Area::Console))
             .send(Msg::Perform {
                 action: Action::TerminalRename,
                 key: None,

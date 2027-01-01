@@ -602,6 +602,7 @@ fn the_picker_starts_with_one_scope_going_to_sessions_bots_and_directories_and_o
         first.sources,
         [
             PickerSource::Sessions,
+            PickerSource::Terminals,
             PickerSource::Projects,
             PickerSource::Bots,
             PickerSource::Directories
@@ -1724,4 +1725,23 @@ fn floating_shells_follow_the_pane_only_by_choice_and_omit_the_default() {
     assert!(!toml::to_string(&settings).unwrap().contains("follow_cwd"));
     let enabled = Settings::parse("[floating_terminal]\nfollow_cwd = true").unwrap();
     assert!(written_and_read(&enabled).floating_terminal.follow_cwd);
+}
+
+#[test]
+fn only_unchanged_picker_scopes_gain_terminals_when_settings_are_read_again() {
+    let mut old = Settings::default();
+    for scope in &mut old.picker.scopes {
+        scope.sources.retain(|s| *s != PickerSource::Terminals);
+    }
+    assert_eq!(
+        written_and_read(&old).picker.scopes,
+        PickerScope::defaults()
+    );
+    old.picker.scopes[0].name = "Jump".into();
+    assert_eq!(written_and_read(&old).picker.scopes, old.picker.scopes);
+    assert!(
+        !toml::to_string(&Settings::default())
+            .unwrap()
+            .contains("[[picker.scopes]]")
+    );
 }

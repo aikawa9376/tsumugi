@@ -15,9 +15,9 @@ use crate::keymap::{Context, Step};
 use crate::msg::Msg;
 use crate::settings::{PickerScope, PickerSource};
 use crate::state::ViewState;
+use crate::tree;
 use crate::tree::Place;
 use crate::tree::nav;
-use crate::tree::{self, TreeView};
 use crate::update::step;
 
 mod choices;
@@ -185,7 +185,8 @@ fn listed_dirs(work: Option<&WorkSnapshot>, dir: &Path) -> Option<Vec<PathBuf>> 
 /// `hosts` holds, best first for what is typed, each session standing as
 /// `tree` shows it; the directories alone while it adds to the tree. Each
 /// source of the scope searched lists its rows in turn.
-pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -> Vec<Choice> {
+pub fn go_rows(picker: &GoPicker, state: &ViewState) -> Vec<Choice> {
+    let (home, hosts, tree) = (state.picker.home.as_path(), &state.hosts, &state.tree);
     if matches!(picker.purpose, Purpose::AttachIssue(_)) {
         let Some(work) = hosts.work(&picker.environment) else {
             return Vec::new();
@@ -267,6 +268,11 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
                     );
                 } else {
                     rows.extend(session_rows(&offers, query, cap));
+                }
+            }
+            PickerSource::Terminals => {
+                if picker.purpose == Purpose::Go {
+                    rows.extend(choices::terminals(state, limit, query, cap));
                 }
             }
             PickerSource::Projects => {
@@ -368,8 +374,9 @@ pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -
 
 /// The rows of [`go_rows`] as drawn: each session and directory of a work
 /// machine names the machine it is on.
-pub fn go_lines(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -> Vec<Line> {
-    labelled_lines(&go_rows(picker, home, hosts, tree), home, |environment| {
+pub fn go_lines(picker: &GoPicker, state: &ViewState) -> Vec<Line> {
+    let hosts = &state.hosts;
+    labelled_lines(&go_rows(picker, state), &state.picker.home, |environment| {
         (*environment != hosts.environment).then(|| hosts.name(environment))
     })
 }
@@ -679,7 +686,7 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         && !matches!(open, Picking::Go(p) if p.mode == Mode::Tree)
         && !matches!(open, Picking::Commands(c) if c.stage != commands::Stage::List)
     {
-        let len = rows_len(&state.picker, &state.hosts, &state.tree, &state.notices);
+        let len = rows_len(state);
         let delta = if key.key == "PageDown" { 10 } else { -10 };
         let cursor = crate::cursor::clamp(open.cursor(), delta, len);
         if let Some(open) = &mut state.picker.open {
@@ -722,6 +729,28 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
             None => Vec::new(),
         };
     }
+    if ctrl
+        && (key.key == "o" || !key.shift && key.key == "Enter")
+        && let Some(Picking::Go(p)) = &state.picker.open
+        && p.mode == Mode::List
+    {
+        return match go_rows(p, state).into_iter().nth(p.list.cursor) {
+            Some(Choice::Project(project)) if key.key == "Enter" => {
+                let effects = step(state, Msg::PickerClose);
+                crate::form_drafts::open_task(state, project.environment, project.id, true);
+                effects
+            }
+            Some(Choice::Branch(b)) if key.key == "o" => {
+                close(&mut state.picker);
+                vec![Effect::SwitchBranch {
+                    environment: b.environment,
+                    worktree: b.worktree,
+                    to: b.point,
+                }]
+            }
+            _ => Vec::new(),
+        };
+    }
     let Some(open) = &mut state.picker.open else {
         return Vec::new();
     };
@@ -731,34 +760,6 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         Picking::Go(p) if ctrl && key.shift && key.key.eq_ignore_ascii_case("f") => {
             p.toggle_mode();
             return Vec::new();
-        }
-        Picking::Go(p) if ctrl && !key.shift && key.key == "Enter" && p.mode == Mode::List => {
-            if let Some(Choice::Project(project)) =
-                go_rows(p, &state.picker.home, &state.hosts, &state.tree)
-                    .into_iter()
-                    .nth(p.list.cursor)
-            {
-                let effects = step(state, Msg::PickerClose);
-                crate::form_drafts::open_task(state, project.environment, project.id, true);
-                return effects;
-            }
-            return Vec::new();
-        }
-        Picking::Go(p) if ctrl && key.key == "o" && p.mode == Mode::List => {
-            let under = go_rows(p, &state.picker.home, &state.hosts, &state.tree)
-                .into_iter()
-                .nth(p.list.cursor);
-            return match under {
-                Some(Choice::Branch(b)) => {
-                    close(&mut state.picker);
-                    vec![Effect::SwitchBranch {
-                        environment: b.environment,
-                        worktree: b.worktree,
-                        to: b.point,
-                    }]
-                }
-                _ => Vec::new(),
-            };
         }
         Picking::Go(p) if ctrl && key.key.eq_ignore_ascii_case("g") && p.mode == Mode::List => {
             p.step_scope(if key.shift { -1 } else { 1 });
@@ -798,21 +799,17 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         Some(Action::OverlayUp) => -1,
         _ => return Vec::new(),
     };
-    let len = rows_len(&state.picker, &state.hosts, &state.tree, &state.notices);
+    let len = rows_len(state);
     if let Some(open) = &mut state.picker.open {
         open.list_mut().step(delta, len);
     }
     Vec::new()
 }
 
-fn rows_len(
-    view: &PickerView,
-    hosts: &Hosts,
-    tree: &TreeView,
-    notices: &crate::notices::NoticeView,
-) -> usize {
+fn rows_len(state: &ViewState) -> usize {
+    let (view, hosts, notices) = (&state.picker, &state.hosts, &state.notices);
     match &view.open {
-        Some(Picking::Go(p)) => go_rows(p, &view.home, hosts, tree).len(),
+        Some(Picking::Go(p)) => go_rows(p, state).len(),
         Some(Picking::Resume(r)) => {
             resume::rows(r, &view.home, hosts.work(&r.environment)).map_or(0, |r| r.len())
         }
@@ -872,9 +869,7 @@ fn enter(picker: &mut GoPicker, work: Option<&WorkSnapshot>) {
 /// The row `at` chosen, by its place among those drawn.
 pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
     let chosen = match &state.picker.open {
-        Some(Picking::Go(p)) => go_rows(p, &state.picker.home, &state.hosts, &state.tree)
-            .into_iter()
-            .nth(at),
+        Some(Picking::Go(p)) => go_rows(p, state).into_iter().nth(at),
         Some(Picking::Resume(_)) => return resume::choose(state, at),
         Some(Picking::Interrupted(_)) => return interrupted::choose(state, at),
         Some(Picking::Commands(_)) => return commands::choose(state, at),
@@ -914,6 +909,26 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
                 _ => Then::Start,
             };
             clone(state, offer, then)
+        }
+        Some(Choice::Terminal(t)) => {
+            close(&mut state.picker);
+            if t.floating {
+                state.floating.open = true;
+                crate::floating::select(state, t.environment, t.id);
+                Vec::new()
+            } else {
+                let place = Place::at(&t.environment, t.cwd);
+                let mut effects = step(
+                    state,
+                    Msg::Show {
+                        thing: content::Tab::Terminal(t.environment, t.id),
+                        place: Some(place),
+                        how: None,
+                    },
+                );
+                effects.extend(step(state, Msg::Focus(content::Area::Console)));
+                effects
+            }
         }
         Some(Choice::Session(s)) => {
             close(&mut state.picker);
@@ -1238,10 +1253,7 @@ fn under_cursor(state: &ViewState) -> Option<(EnvironmentId, PathBuf)> {
     if p.mode == Mode::Tree {
         return Some((p.environment.clone(), p.filer.cursor()?.path.clone()));
     }
-    match go_rows(p, &state.picker.home, &state.hosts, &state.tree)
-        .into_iter()
-        .nth(p.list.cursor)?
-    {
+    match go_rows(p, state).into_iter().nth(p.list.cursor)? {
         Choice::Scratch => {
             let environment = browsed(state);
             let scratch = scratch_of(state, &environment);
@@ -1252,6 +1264,7 @@ fn under_cursor(state: &ViewState) -> Option<(EnvironmentId, PathBuf)> {
             let (worktree, _) = tree::nav::find(tree, &s.id)?;
             Some((s.environment.clone(), worktree.to_path_buf()))
         }
+        Choice::Terminal(t) => Some((t.environment, t.cwd)),
         Choice::Directory(c) => Some((c.environment, c.path)),
         Choice::Worktree(w) => Some((w.environment, w.path)),
         Choice::Branch(b) => b.checked_out.map(|path| (b.environment, path)),
@@ -1278,10 +1291,7 @@ fn clone_under_cursor(state: &ViewState) -> Option<CloneOffer> {
     if p.mode == Mode::Tree {
         return None;
     }
-    match go_rows(p, &state.picker.home, &state.hosts, &state.tree)
-        .into_iter()
-        .nth(p.list.cursor)?
-    {
+    match go_rows(p, state).into_iter().nth(p.list.cursor)? {
         Choice::Clone(offer) => Some(offer),
         _ => None,
     }
@@ -1404,16 +1414,18 @@ pub(crate) fn take_offers(view: &mut PickerView, hosts: &Hosts) {
 /// sessions change state or a host offers more, not on whatever comes to sit
 /// at its place; on the first row once that row is gone. Moving it, or
 /// typing, puts it where that says.
-pub(crate) fn keep_cursor(view: &mut PickerView, hosts: &Hosts, tree: &TreeView) {
-    let PickerView { home, open, .. } = view;
-    if let Some(Picking::CatchUp(catch_up)) = open {
-        crate::catch_up::keep_cursor(catch_up, hosts.work(&catch_up.environment));
+pub(crate) fn keep_cursor(state: &mut ViewState) {
+    if let Some(Picking::CatchUp(catch_up)) = &mut state.picker.open {
+        crate::catch_up::keep_cursor(catch_up, state.hosts.work(&catch_up.environment));
         return;
     }
-    let Some(Picking::Go(picker)) = open else {
+    let Some(Picking::Go(picker)) = &state.picker.open else {
         return;
     };
-    let rows = go_rows(picker, home, hosts, tree);
+    let rows = go_rows(picker, state);
+    let Some(Picking::Go(picker)) = &mut state.picker.open else {
+        return;
+    };
     if let Some((list, on)) = &picker.held
         && *list == picker.list
         && rows.get(picker.list.cursor).is_none_or(|c| !c.same_row(on))

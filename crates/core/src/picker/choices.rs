@@ -34,6 +34,7 @@ pub struct Line {
 pub enum Mark {
     Scratch,
     Session,
+    Terminal,
     /// A path, drawn in a fixed-width face.
     Directory,
     /// A repository to clone.
@@ -93,6 +94,7 @@ pub enum Choice {
     Scratch,
     /// A session to open.
     Session(SessionOffer),
+    Terminal(TerminalOffer),
     /// A directory to start a session in.
     Directory(Candidate),
     /// A repository to clone, then take as a directory chosen.
@@ -129,6 +131,9 @@ impl Choice {
         match (self, other) {
             (Choice::Scratch, Choice::Scratch) => true,
             (Choice::Session(a), Choice::Session(b)) => {
+                a.environment == b.environment && a.id == b.id
+            }
+            (Choice::Terminal(a), Choice::Terminal(b)) => {
                 a.environment == b.environment && a.id == b.id
             }
             (Choice::Directory(a), Choice::Directory(b)) => {
@@ -253,6 +258,73 @@ pub fn clone_offer(
         environment: environment.clone(),
         target,
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalOffer {
+    pub environment: EnvironmentId,
+    pub id: u128,
+    pub name: String,
+    pub cwd: PathBuf,
+    pub floating: bool,
+    pub place: String,
+}
+
+pub(super) fn terminals(
+    state: &crate::state::ViewState,
+    limit: Option<&super::go::CurrentProject>,
+    query: &str,
+    cap: usize,
+) -> Vec<Choice> {
+    let shown = crate::floating::environment(state);
+    let query = Query::new(query);
+    let mut ranked = Vec::new();
+    for (environment, host) in state.hosts.each() {
+        let work = host.work.as_ref();
+        let tree = crate::tree::listed(work);
+        for terminal in crate::tree::terminals(work).iter().filter(|t| t.running()) {
+            let floating = state.floating.is_floating(environment, terminal);
+            if floating && *environment != shown {
+                continue;
+            }
+            let location = tree.terminal(terminal.id);
+            if let Some(project) = limit {
+                let belongs = match location {
+                    Some((ws, _, _)) => project.contains(environment, &ws.root),
+                    None => project.roots.iter().any(|root| {
+                        root.environment == *environment && terminal.cwd.starts_with(&root.worktree)
+                    }),
+                };
+                if !belongs {
+                    continue;
+                }
+            }
+            let name = state.content.terminal_signals.name(environment, terminal);
+            let cwd = terminal.cwd.display();
+            let place = match location {
+                Some((ws, wt, _)) => match &wt.worktree.branch {
+                    Some(branch) => format!("{} › {branch} · {cwd}", ws.name),
+                    None => format!("{} · {cwd}", ws.name),
+                },
+                None => cwd.to_string(),
+            };
+            let badge = if floating { "floating" } else { "" };
+            if let Some(rank) = query.rank_named(&format!("{name} {place} {badge}"), &name) {
+                ranked.push((
+                    rank,
+                    Choice::Terminal(TerminalOffer {
+                        environment: environment.clone(),
+                        id: terminal.id,
+                        name,
+                        cwd: terminal.cwd.clone(),
+                        floating,
+                        place,
+                    }),
+                ));
+            }
+        }
+    }
+    best(ranked, cap)
 }
 
 /// What one environment's host offers of GitHub: whether it clones, what
@@ -602,6 +674,24 @@ pub fn labelled_lines(
                         }),
                         badge: s.state.into(),
                         mark: Mark::Session,
+                    },
+                ),
+                Choice::Terminal(t) => (
+                    Some(PickerSource::Terminals.heading()),
+                    Line {
+                        bot: None,
+                        heading: None,
+                        name: t.name.clone(),
+                        place: Some(match label(&t.environment) {
+                            Some(environment) => format!("{environment} · {}", t.place),
+                            None => t.place.clone(),
+                        }),
+                        badge: if t.floating {
+                            "floating".into()
+                        } else {
+                            String::new()
+                        },
+                        mark: Mark::Terminal,
                     },
                 ),
                 Choice::Directory(d) => (

@@ -651,6 +651,7 @@ pub struct PickerSettings {
     /// others, and a scope with a `prefix` is entered by typing it first.
     /// Writing any replaces those the picker starts with
     /// ([picker](../tree.md#searching-more-than-sessions-and-directories)).
+    #[serde(skip_serializing_if = "PickerScope::is_default_set")]
     pub scopes: Vec<PickerScope>,
 }
 
@@ -664,7 +665,7 @@ impl Default for PickerSettings {
     }
 }
 
-/// Where the picker's rows come from: `sessions`, `projects`, `directories`,
+/// Where the picker's rows come from: `sessions`, `terminals`, `projects`, `directories`,
 /// `worktrees`, `resources`, `files`, `actions`, `branches`,
 /// `conversations` or `bots`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -672,6 +673,7 @@ impl Default for PickerSettings {
 pub enum PickerSource {
     // The sessions, and the scratch session.
     Sessions,
+    Terminals,
     Projects,
     // The directories to start a session in, and repositories to clone.
     Directories,
@@ -697,6 +699,7 @@ impl PickerSource {
     pub fn heading(self) -> &'static str {
         match self {
             PickerSource::Sessions => "Sessions",
+            PickerSource::Terminals => "Terminals",
             PickerSource::Projects => "Projects",
             PickerSource::Directories => "Start in",
             PickerSource::Worktrees => "Worktrees",
@@ -721,7 +724,7 @@ pub struct PickerScope {
     pub prefix: String,
     /// The sources it mixes, their rows listed in this order.
     pub sources: Vec<PickerSource>,
-    /// Limit sessions, bots, worktrees, resources and files to the current project or workspace.
+    /// Limit sessions, terminals, bots, worktrees, resources and files to the current project or workspace.
     #[serde(default)]
     pub current_project: bool,
 }
@@ -767,14 +770,14 @@ impl PickerScope {
             kept[0].sources.retain(|source| *source != Bots);
             kept
         };
-        scopes == full
+        scopes == Self::before_terminals()
+            || scopes == full
             || scopes == without(&["Bots"])
             || scopes == without(&["Bots", "Conversations"])
             || scopes == without(&["Bots", "Conversations", "Branches"])
     }
 
-    /// The scopes used when the settings list none.
-    pub fn defaults() -> Vec<Self> {
+    fn before_terminals() -> Vec<Self> {
         use PickerSource::*;
         vec![
             Self::of("Go", "", &[Sessions, Projects, Bots, Directories]),
@@ -794,6 +797,21 @@ impl PickerScope {
             },
             Self::of("Bots", "%", &[Bots]),
         ]
+    }
+
+    fn is_default_set(scopes: &[Self]) -> bool {
+        scopes == Self::defaults()
+    }
+
+    /// The scopes used when the settings list none.
+    pub fn defaults() -> Vec<Self> {
+        let mut scopes = Self::before_terminals();
+        for scope in &mut scopes {
+            if scope.sources.first() == Some(&PickerSource::Sessions) {
+                scope.sources.insert(1, PickerSource::Terminals);
+            }
+        }
+        scopes
     }
 
     /// The scope made sensible: its words trimmed, a source listed once.

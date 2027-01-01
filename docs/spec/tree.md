@@ -823,6 +823,9 @@ session or starts one as above. The sources are:
 - **sessions**, with the scratch row, **projects**, the named projects,
   and **directories**, with the rows
   that clone, as above;
+- **terminals**, running terminals by name, directory or worktree. Choosing
+  one focuses its pane. Floating shells of the machine on display appear
+  with a floating badge and open in their panel.
 - **worktrees**, every worktree the tree lists, by its branch and workspace.
   A name no worktree has is offered last as **Create worktree**, which opens
   the dialog for a new worktree ([worktrees](#making-and-deleting-worktrees))
@@ -872,9 +875,9 @@ round, and the scopes are listed above the rows, where a click goes to one.
 What is typed stays. A scope with a prefix is entered by typing the prefix
 first, and what follows is what is searched for, as `>` for the actions: the
 prefix wins over the scope stepped to. A prefix of letters stands alone as a
-word. Go lists sessions, named projects, bots and directories. Each other
+word. Go lists sessions, terminals, named projects, bots and directories. Each other
 source has its own scope, including branches (`!`). Project (`&`) searches
-sessions, bots, worktrees, resources and files within the project followed
+sessions, terminals, bots, worktrees, resources and files within the project followed
 when the picker opened, or just the current workspace outside a named
 project. Set `current_project = true` to apply this limit to these sources
 in a custom scope. The settings replace the scopes with any mix and any
