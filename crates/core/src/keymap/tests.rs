@@ -144,7 +144,7 @@ fn the_start_of_a_sequence_waits_for_the_rest() {
 #[test]
 fn a_key_bound_nowhere_in_the_areas_does_nothing() {
     let map = Keymap::defaults();
-    assert_eq!(step(&map, &[Context::Tree], &[], "z"), Step::Nothing);
+    assert_eq!(step(&map, &[Context::Tree], &[], "~"), Step::Nothing);
 }
 
 #[test]
@@ -906,6 +906,8 @@ fn ctrl_q_splits_closes_moves_and_resizes_the_content_s_windows_in_every_area() 
         for (key, action) in [
             ("v", Action::WindowVsplit),
             ("s", Action::WindowSplit),
+            ("V", Action::ShellVsplit),
+            ("S", Action::ShellSplit),
             ("n", Action::WindowNew),
             ("c", Action::WindowQuit),
             ("o", Action::WindowOnly),
@@ -922,6 +924,7 @@ fn ctrl_q_splits_closes_moves_and_resizes_the_content_s_windows_in_every_area() 
             ("-", Action::WindowShorter),
             ("_", Action::WindowMaximizeHeight),
             ("|", Action::WindowMaximizeWidth),
+            ("z", Action::WindowZoomToggle),
             ("T", Action::WindowToTab),
             ("e", Action::WindowEdit),
             ("1", Action::TabGo(1)),
@@ -1059,4 +1062,22 @@ fn side_chat_has_a_prompt_shortcut() {
         ),
         Step::Run(Action::PromptSideChat)
     );
+}
+
+#[test]
+fn z_folds_the_top_level_rows_of_the_tree_and_of_agents() {
+    let map = Keymap::defaults();
+    for context in [Context::Tree, Context::Agents] {
+        for (keys, action) in [
+            ("z O", Action::TreeFoldOthers),
+            ("z M", Action::TreeFoldAll),
+            ("z R", Action::TreeUnfoldAll),
+        ] {
+            assert_eq!(
+                map.keys_for(context, &action),
+                Some(keys.into()),
+                "{action}"
+            );
+        }
+    }
 }

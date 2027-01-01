@@ -52,7 +52,17 @@ internal fun ReplyDismissHost(screen: Screen, model: WorkModel, content: @Compos
             model.dismissReplyWait(session) { why -> scope.launch { notices.showSnackbar(why) } }
         }
     }
-    CompositionLocalProvider(LocalReplyDismissals provides actions) {
+    val nudge: ((String, Boolean) -> Unit)? = if (screen.standing != Standing.Live) null else ({ session, enabled ->
+        model.setAutoNudge(session, enabled) { why -> scope.launch { notices.showSnackbar(why) } }
+    })
+    val cancelWake: ((String) -> Unit)? = if (screen.standing != Standing.Live) null else ({ id ->
+        model.cancelWake(id) { why -> scope.launch { notices.showSnackbar(why) } }
+    })
+    CompositionLocalProvider(
+        LocalReplyDismissals provides actions,
+        LocalAutoNudge provides nudge,
+        LocalCancelWake provides cancelWake,
+    ) {
         Box(Modifier.fillMaxSize()) {
             content()
             SnackbarHost(notices, Modifier.align(Alignment.TopCenter))

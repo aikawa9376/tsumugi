@@ -45,6 +45,8 @@ const GROUPS: &[(&str, &[&[Action]])] = &[
             &[A::PromptSend, A::PromptImages, A::AttachMenu],
             &[
                 A::ShellOpen,
+                A::ShellVsplit,
+                A::ShellSplit,
                 A::NeovimOpen,
                 A::BrowserOpen,
                 A::TerminalStop,
@@ -110,6 +112,7 @@ const GROUPS: &[(&str, &[&[Action]])] = &[
             ],
             &[
                 A::WindowEqualize,
+                A::WindowZoomToggle,
                 A::WindowWider,
                 A::WindowNarrower,
                 A::WindowTaller,

@@ -79,6 +79,7 @@ fn mark(mark: Mark) -> (Icon, Option<&'static str>) {
         Mark::Project => (Icon::LayoutDashboard, Some("--hue-project")),
         Mark::Bot => (Icon::Message, Some("--hue-bot")),
         Mark::Resource => (Icon::Link, Some("--hue-port")),
+        Mark::Issue(_) => (Icon::FileText, None),
         Mark::Scratch => (Icon::Notes, None),
         Mark::Owner => (Icon::BrandGithub, None),
         Mark::Help => (Icon::InfoCircle, None),
@@ -106,13 +107,15 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
         return;
     };
     let room = ctx.content_rect().size();
-    let response = egui::Modal::new(egui::Id::unique("picker"))
-        .frame(super::sheets::frame(draw.theme).inner_margin(egui::Margin {
-            left: 8,
-            right: 8,
-            top: 16,
-            bottom: 8,
-        }))
+    let response = crate::forms::parts::modal(draw.theme, "picker")
+        .frame(
+            crate::forms::parts::modal_frame(draw.theme).inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 16,
+                bottom: 8,
+            }),
+        )
         .show(ctx, |ui| {
             let limit = if matches!(picking, Picking::CatchUp(_)) {
                 740.
@@ -177,6 +180,7 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Choic
         Purpose::Shell => "Open a shell in a directory",
         Purpose::Neovim => "Open Neovim in a directory",
         Purpose::Attach(_) => "Attach a file of the worktree or a resource",
+        Purpose::AttachIssue(_) => "Insert an issue",
     };
     self::title(ui, title);
     if picker.mode == Mode::List {
@@ -407,7 +411,10 @@ fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Dr
         Align2::RIGHT_CENTER,
         &row.badge,
         FontId::proportional(12.),
-        theme.quiet,
+        match row.mark {
+            Mark::Issue(state) => theme.tone(tsumugi_core::tone::local_issue_state(state)),
+            _ => theme.quiet,
+        },
     );
     let mut job = LayoutJob::default();
     let mut say = |text: &str, ink: Color32, font: FontId| {
@@ -422,8 +429,16 @@ fn paint(ui: &mut egui::Ui, rect: Rect, row: &Line, query: &Query, draw: &mut Dr
         Mark::Directory | Mark::Clone | Mark::File => FontId::monospace(13.),
         _ => FontId::proportional(13.),
     };
+    if matches!(row.mark, Mark::Issue(_))
+        && let Some(number) = &row.place
+    {
+        say(number, theme.quiet, FontId::monospace(13.));
+        say("  ", ink, FontId::proportional(12.));
+    }
     say(&crate::emoji::plain(&row.name), ink, font);
-    if let Some(place) = &row.place {
+    if !matches!(row.mark, Mark::Issue(_))
+        && let Some(place) = &row.place
+    {
         say("  ", ink, FontId::proportional(12.));
         say(place, theme.quiet, FontId::proportional(12.));
     }
@@ -509,4 +524,20 @@ fn text_editing_leaves_picker_shortcuts_and_resume_select_all_to_core() {
     }
     picker.toggle_mode();
     assert!(!types(&Picking::Go(Box::new(picker)), Key::V, ctrl));
+}
+
+#[test]
+fn a_picker_s_shifted_actions_are_not_typed_into_its_field() {
+    let held = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    let go = Picking::Go(Box::default());
+    for picking in [
+        go,
+        Picking::Resume(Default::default()),
+        Picking::Notices(Default::default()),
+    ] {
+        for key in [Key::D, Key::E, Key::L, Key::M, Key::N, Key::Y] {
+            assert!(!types(&picking, key, held), "{key:?}");
+        }
+    }
+    assert!(types(&Picking::Go(Box::default()), Key::A, held));
 }

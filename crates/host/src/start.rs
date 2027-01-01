@@ -12,7 +12,7 @@ use crate::delegation::budget::Limits;
 use crate::scratch;
 use crate::starting;
 
-const USAGE: &str = "usage: tsumugi session start [--dir <path>] [--worktree [--base <rev>]] [--name <name>] [--background] [--supervised [--max-turns <n>] [--max-tokens <n>] [--max-cost-usd <usd>]] [--permissions <default|read_only> | --permissions-file <path>] [--agent <claude|codex|pi|opencode|cursor|antigravity>] [--profile <id>] [--model <model>] [-- <prompt>]";
+const USAGE: &str = "usage: tsumugi session start [--dir <path>] [--worktree [--base <rev>]] [--name <name>] [--background] [--supervised [--max-turns <n>] [--max-tokens <n>] [--max-cost-usd <usd>]] [--permissions <default|read_only> | --permissions-file <path>] [--agent <claude|codex|pi|opencode|cursor|antigravity>] [--preset <name> | --tier <name>] [--profile <id>] [--model <model>] [-- <prompt>]";
 
 /// What `tsumugi session start` was asked for.
 #[derive(Debug, Default, PartialEq)]
@@ -25,6 +25,7 @@ struct Asked {
     permissions_file: Option<PathBuf>,
     agent: Option<tsumugi_model::Agent>,
     profile: Option<tsumugi_model::profile::ProfileId>,
+    preset: Option<String>,
     model: Option<String>,
     effort: Option<String>,
     /// Only listed, never opened in a window.
@@ -65,6 +66,13 @@ fn parse(args: &[String]) -> Option<Asked> {
             }
             "--agent" => asked.agent = Some(tsumugi_model::Agent::parse(rest.next()?)?),
             "--profile" => asked.profile = Some(rest.next()?.parse().ok()?),
+            "--preset" | "--tier" if asked.preset.is_none() => {
+                let name = rest.next()?.trim();
+                if name.is_empty() {
+                    return None;
+                }
+                asked.preset = Some(name.into());
+            }
             "--model" => {
                 let model = rest.next()?.trim();
                 if model.is_empty() {
@@ -86,12 +94,56 @@ fn parse(args: &[String]) -> Option<Asked> {
             _ => return None,
         }
     }
-    (asked.limits.valid()
+    ((asked.preset.is_none()
+        || (asked.profile.is_none() && asked.agent.is_none() && asked.model.is_none()))
+        && asked.limits.valid()
         && (asked.limits.is_empty() || asked.supervised)
         && (asked.worktree || asked.base.is_none()))
     .then_some(asked)
 }
 
+pub(crate) async fn resolve_preset(
+    watched: &crate::watch::Watched,
+    settings: &crate::settings::Settings,
+    name: &str,
+    effort: Option<String>,
+) -> Result<tsumugi_core::settings::AgentPreset, String> {
+    use crate::usage_guard::{self, Verdict};
+    let mut p = settings
+        .presets
+        .iter()
+        .find(|p| p.name == name)
+        .cloned()
+        .ok_or_else(|| format!("Unknown preset: {name}"))?;
+    if let Some(e) = effort {
+        p.effort = e;
+    }
+    let chosen = crate::programs::starting(settings, None, p.profile.as_ref())?;
+    match usage_guard::settled(
+        watched,
+        &crate::delegation::app::root(),
+        settings,
+        (
+            &chosen.profile,
+            (!p.model.is_empty()).then_some(p.model.as_str()),
+        ),
+        Some(name),
+        |_| true,
+        std::time::Instant::now() + usage_guard::REQUEST_PATIENCE,
+    )
+    .await
+    {
+        Verdict::Move(moved) => {
+            let launch = moved.launch();
+            p.profile = Some(moved.to.profile);
+            p.model = launch.model.unwrap_or_default();
+            p.effort = launch.effort.unwrap_or_default();
+        }
+        Verdict::Hold { short, .. } => return Err(short.says()),
+        Verdict::Go | Verdict::Unread => {}
+    }
+    Ok(p)
+}
 /// Starts the session `asked` for as the user's own, beside the sessions
 /// `listed`.
 async fn start(
@@ -159,7 +211,7 @@ async fn start_as(
             profile: asked.profile.clone(),
             model: asked.model.clone(),
             effort: asked.effort.clone(),
-            tier: None,
+            preset: asked.preset.clone(),
             permissions: Some(asked.permissions.clone()),
             name: asked.name.clone(),
             background: asked.background,
@@ -214,6 +266,11 @@ fn explain_cli(args: &[String], rest: &[String]) -> i32 {
 
 /// `tsumugi session <args>`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
+    if args.first().is_some_and(|op| op == "auto-nudge") {
+        let mut command = vec!["session".to_string()];
+        command.extend_from_slice(args);
+        return crate::work_host::run_command(command, None);
+    }
     // Read before the environment is cleared of the session's marks below.
     let acting_as = std::env::var(crate::delegation::launch::TOKEN_ENV)
         .ok()
@@ -362,15 +419,52 @@ fn prepared(
     Ok(Prepared { asked, dir, prompt })
 }
 
+fn auto_nudge(args: &[String]) -> Option<(bool, u32, u32)> {
+    let (switch, rest) = args.split_first()?;
+    if switch == "--off" && rest.is_empty() {
+        return Some((false, 10, 3));
+    }
+    if switch != "--on" {
+        return None;
+    }
+    let (mut minutes, mut max) = (None, None);
+    let mut args = rest.iter();
+    while let Some(flag) = args.next() {
+        let value = args.next()?.parse::<u32>().ok().filter(|v| *v > 0)?;
+        match flag.as_str() {
+            "--idle-minutes" if minutes.is_none() => minutes = Some(value),
+            "--max" if max.is_none() => max = Some(value),
+            _ => return None,
+        }
+    }
+    Some((true, minutes.unwrap_or(10), max.unwrap_or(3)))
+}
+
 /// `tsumugi session <args>` as the work host runs it for a command run in
 /// `cwd` with `input` on its standard input: what it prints, or why it
 /// failed, with its exit code.
 pub(crate) async fn run(
+    watched: Option<&crate::watch::Watched>,
     args: &[String],
     cwd: &std::path::Path,
     input: Option<String>,
 ) -> crate::command::Output {
     use crate::command::Output;
+    if let [op, session, rest @ ..] = args
+        && op == "auto-nudge"
+    {
+        let Some((enabled, minutes, max)) = auto_nudge(rest) else {
+            return Output{wrote:Err("usage: tsumugi session auto-nudge <session> --on [--idle-minutes 10] [--max 3] | --off".into()),code:2,effects_possible:false};
+        };
+        let wrote = crate::watch::auto_nudge::set(session, enabled, minutes, max)
+            .await
+            .map(|()| String::new());
+        return Output {
+            code: i32::from(wrote.is_err()),
+            wrote,
+            effects_possible: false,
+        };
+    }
     if let [op, rest @ ..] = args
         && op == "explain"
     {
@@ -383,7 +477,7 @@ pub(crate) async fn run(
             effects_possible: false,
         };
     };
-    let prepared = match prepared(asked, input, cwd) {
+    let mut prepared = match prepared(asked, input, cwd) {
         Ok(prepared) => prepared,
         Err(failure) => {
             return Output {
@@ -394,6 +488,20 @@ pub(crate) async fn run(
         }
     };
     let started = async {
+        let settings = crate::settings::current();
+        if let Some(name) = prepared.asked.preset.as_deref() {
+            let p = resolve_preset(
+                watched.ok_or("No work host")?,
+                &settings,
+                name,
+                prepared.asked.effort.take(),
+            )
+            .await?;
+            prepared.prompt = p.instructions(&prepared.prompt);
+            prepared.asked.profile = p.profile;
+            prepared.asked.model = (!p.model.is_empty()).then_some(p.model);
+            prepared.asked.effort = (!p.effort.is_empty()).then_some(p.effort);
+        }
         let daemon = crate::daemon::daemon();
         let listed = daemon
             .sessions()
@@ -401,7 +509,7 @@ pub(crate) async fn run(
             .map_err(|e| format!("cannot reach the daemon: {e}"))?;
         start(
             &daemon,
-            &crate::settings::current(),
+            &settings,
             &prepared.asked,
             prepared.dir,
             &prepared.prompt,
@@ -434,6 +542,18 @@ mod tests {
     }
 
     #[test]
+    fn presets_and_tiers_are_exclusive_launch_choices() {
+        for key in ["--tier", "--preset"] {
+            assert_eq!(
+                parse(&args(&[key, "review"])).unwrap().preset.as_deref(),
+                Some("review")
+            );
+            for other in ["--profile", "--model", "--tier", "--preset"] {
+                assert!(parse(&args(&[key, "review", other, "x"])).is_none());
+            }
+        }
+    }
+    #[test]
     fn the_prompt_follows_the_options_after_a_double_dash() {
         assert_eq!(
             parse(&args(&[
@@ -456,6 +576,7 @@ mod tests {
                 permissions_file: None,
                 agent: None,
                 profile: None,
+                preset: None,
                 model: None,
                 effort: None,
                 background: false,
@@ -488,6 +609,23 @@ mod tests {
         );
         assert!(parse(&args(&["--max-tokens", "100"])).is_none());
         assert!(parse(&args(&["--supervised", "--max-cost-usd", "nan"])).is_none());
+    }
+
+    #[test]
+    fn auto_nudge_cli_defaults_and_rejections() {
+        let parse =
+            |s: &str| auto_nudge(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+        assert_eq!(parse("--on"), Some((true, 10, 3)));
+        assert_eq!(parse("--off"), Some((false, 10, 3)));
+        assert_eq!(parse("--on --max 2 --idle-minutes 5"), Some((true, 5, 2)));
+        for invalid in [
+            "--on --max 0",
+            "--off --max 1",
+            "--on --off",
+            "--on --idle-minutes",
+        ] {
+            assert_eq!(parse(invalid), None);
+        }
     }
 
     #[test]

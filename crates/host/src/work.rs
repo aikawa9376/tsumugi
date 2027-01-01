@@ -153,6 +153,10 @@ impl Work {
             .tree
             .sessions()
             .map(|(_, session)| SessionState {
+                auto_nudge_notice: tsumugi_model::Notice::auto_nudge_id(
+                    &self.0.tree.notices,
+                    &session.id,
+                ),
                 id: session.id.clone(),
                 name: session.name.clone(),
                 state: session.state.clone(),
@@ -1058,9 +1062,12 @@ impl Host {
             && changes
                 .iter()
                 .any(|change| matches!(change, Change::Details(DetailsChange::Question { .. })));
+        let notices_changed = shared
+            .iter()
+            .any(|c| matches!(c, Change::Tree(TreeChange::Notices { .. })));
         let previous_states = (!self.session_watchers.is_empty()
-            && (relisted || waits_changed || questions_changed || held_changed))
-            .then(|| self.session_states(tsumugi_protocol::HELD_STARTS));
+            && (relisted || waits_changed || questions_changed || held_changed || notices_changed))
+            .then(|| self.session_states(tsumugi_protocol::AUTO_NUDGE));
         let before_comments = (self
             .session_watchers
             .values()

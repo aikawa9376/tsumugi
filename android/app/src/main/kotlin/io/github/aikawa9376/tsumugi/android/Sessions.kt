@@ -244,11 +244,12 @@ internal fun WorkScreen(
             if (app.visibleSession == viewing) app.visibleSession = null
         }
     }
-    val openSettings = {
+    val openSettingsAt = { route: SettingsRoute ->
         if (view != WorkView.Settings) returnView = view
-        settingsRoute = SettingsRoute.Home
+        settingsRoute = route
         view = WorkView.Settings
     }
+    val openSettings = { openSettingsAt(SettingsRoute.Home) }
     val stepBackSettings = {
         val parent = settingsBack(settingsRoute)
         if (parent != null) {
@@ -334,6 +335,7 @@ internal fun WorkScreen(
             CompositionLocalProvider(
                 LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
                 LocalEditBot provides editBotHere.takeIf { screen.standing == Standing.Live },
+                LocalOpenUsageGuard provides { openSettingsAt(SettingsRoute.General) },
                 LocalReadinessEntries provides remember(readiness, screen.machine, screen.liveGeneration(), openReadiness) {
                     ReadinessEntries(readiness, screen.machine, screen.liveGeneration(), openReadiness)
                 },

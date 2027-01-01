@@ -238,6 +238,8 @@ impl Part for Work {
                     runs: tsumugi_model::TerminalProgram::Neovim,
                     file: None,
                     opening: tsumugi_core::content::Opening::Tab,
+                    line: None,
+                    col: None,
                     focus: true,
                 };
                 if !state.terminals.review(&state.view, &ask, spot, line) {
@@ -249,6 +251,10 @@ impl Part for Work {
             }
             Effect::ShowSession(environment, id) => out.push(Msg::ShowSession(environment, id)),
             Effect::ShowReport(environment, id) => out.push(Msg::ReportShow(environment, id)),
+            Effect::EditBot(environment, project, bot) => {
+                out.push(Msg::EditBot(environment, project, bot))
+            }
+            Effect::ShowSchedules => out.push(Msg::SchedulesShow),
             Effect::Show { thing, how } => out.push(Msg::Show {
                 thing,
                 place: None,

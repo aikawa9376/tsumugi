@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
 use rmpv::Value;
-use tsumugi_term::{Cursor, CursorShape, Line, Palette, Rgb, Run, Screen, Style, set_apart};
+use tsumugi_term::{
+    Cursor, CursorShape, Line, Palette, Rgb, Run, Screen, Style, UnderlineStyle, set_apart,
+};
 
 /// What Neovim's UI protocol has drawn so far.
 #[derive(Debug, Clone)]
@@ -36,7 +38,8 @@ struct Hl {
     bg: Option<Rgb>,
     bold: bool,
     italic: bool,
-    underline: bool,
+    underline_style: Option<UnderlineStyle>,
+    underline_color: Option<Rgb>,
     strike: bool,
     reverse: bool,
 }
@@ -113,6 +116,14 @@ fn map_get<'a>(map: &'a Value, key: &str) -> Option<&'a Value> {
         .find(|(k, _)| k.as_str() == Some(key))
         .map(|(_, v)| v)
 }
+
+pub(crate) const UNDERLINES: [(UnderlineStyle, &str); 5] = [
+    (UnderlineStyle::Curly, "undercurl"),
+    (UnderlineStyle::Double, "underdouble"),
+    (UnderlineStyle::Dotted, "underdotted"),
+    (UnderlineStyle::Dashed, "underdashed"),
+    (UnderlineStyle::Single, "underline"),
+];
 
 fn flag(map: &Value, key: &str) -> bool {
     map_get(map, key).and_then(Value::as_bool).unwrap_or(false)
@@ -213,9 +224,10 @@ impl UiState {
                         bg: map_get(attrs, "background").and_then(rgb),
                         bold: flag(attrs, "bold"),
                         italic: flag(attrs, "italic"),
-                        underline: flag(attrs, "underline")
-                            || flag(attrs, "undercurl")
-                            || flag(attrs, "underdouble"),
+                        underline_style: UNDERLINES
+                            .into_iter()
+                            .find_map(|(kind, key)| flag(attrs, key).then_some(kind)),
+                        underline_color: map_get(attrs, "special").and_then(rgb),
                         strike: flag(attrs, "strikethrough"),
                         reverse: flag(attrs, "reverse"),
                     },
@@ -433,7 +445,8 @@ impl UiState {
             bg,
             bold: hl.bold,
             italic: hl.italic,
-            underline: hl.underline,
+            underline_style: hl.underline_style,
+            underline_color: hl.underline_color,
             strike: hl.strike,
         }
     }
@@ -544,6 +557,29 @@ mod tests {
     fn grid_line_writes_cells_and_repeats() {
         let u = ui(r#"[["grid_resize",[1,6,1]],["grid_line",[1,0,0,[["a"],["b",0,3]],false]]]"#);
         assert_eq!(u.screen().text(), vec!["abbb"]);
+    }
+
+    #[test]
+    fn underline_shapes_and_special_colours_reach_the_screen() {
+        use tsumugi_term::UnderlineStyle::*;
+        let u = ui(r#"[
+            ["hl_attr_define",[1,{"underline":true,"reverse":true}],
+             [2,{"underdouble":true,"special":66051}],
+             [3,{"undercurl":true,"special":66051}],
+             [4,{"underdotted":true,"special":66051}],
+             [5,{"underdashed":true,"special":66051}]],
+            ["grid_resize",[1,5,1]],
+            ["grid_line",[1,0,0,[["a",1],["b",2],["c",3],["d",4],["e",5]],false]]
+        ]"#);
+        let s = u.screen();
+        for (i, kind) in [Single, Double, Curly, Dotted, Dashed]
+            .into_iter()
+            .enumerate()
+        {
+            let style = s.lines[0].runs[i].style;
+            assert_eq!(style.underline_style, Some(kind));
+            assert_eq!(style.underline_color, (i != 0).then_some(Rgb::new(1, 2, 3)));
+        }
     }
 
     #[test]

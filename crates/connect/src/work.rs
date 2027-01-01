@@ -185,6 +185,12 @@ impl Work {
         {
             return Err("The work host does not support Catch Up".into());
         }
+        if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::SetSessionAutoNudge{..}))
+            && (version < tsumugi_protocol::AUTO_NUDGE
+                || !link.hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE))
+        {
+            return Err("Update the work host to use Auto-nudge".into());
+        }
         if matches!(&request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::DismissReplyWait { .. }))
             && !link.hello.supports_reply_wait_dismiss(version)
         {
@@ -441,6 +447,20 @@ mod tests {
                 data: None,
             },
             "Update the work host to change bot pictures",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn auto_nudge_requires_a_capable_host_before_journaling() {
+        refuses_before_journaling(
+            Ask::SetSessionAutoNudge {
+                session: "a".into(),
+                enabled: true,
+                idle_minutes: 10,
+                max_nudges: 3,
+            },
+            "Update the work host to use Auto-nudge",
         )
         .await;
     }

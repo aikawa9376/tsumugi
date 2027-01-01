@@ -20,7 +20,7 @@ use crate::overlay::naming::Kind as NamingKind;
 use crate::overlay::rename::Place as RenamePlace;
 use crate::state::ViewState;
 use crate::tree::nav::{self, Item};
-use crate::tree::{self, Key as TreeKey};
+use crate::tree::{self, Key as TreeKey, Sweep};
 use crate::update::step;
 use crate::viewers::ViewerAction;
 use crate::zoom;
@@ -44,6 +44,13 @@ pub(crate) fn perform(
     key: Option<Key>,
     probe: &Probe,
 ) -> Vec<Effect> {
+    // A console has no list to filter; the key searches it. Chosen by name,
+    // the action still filters.
+    let action = if action == Action::Filter && key.is_some() && searchable(state, probe) {
+        Action::ConsoleSearch
+    } else {
+        action
+    };
     crate::floating::leave_for(state, &action);
     let area = state.content.focus;
     let pane = probe.pane
@@ -260,6 +267,7 @@ pub(crate) fn perform(
         | Action::WindowTaller
         | Action::WindowShorter
         | Action::WindowMaximizeWidth
+        | Action::WindowZoomToggle
         | Action::WindowMaximizeHeight
         | Action::WindowToTab
         | Action::WindowEdit
@@ -312,6 +320,34 @@ pub(crate) fn perform(
             effects.extend(step(state, Msg::ConsolePassEveryKey));
             effects
         }
+        Action::ConsoleHints | Action::ConsoleHintsCopy | Action::ConsoleHintsInsert => {
+            use crate::effect::HintAction;
+            if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))
+                || state.content.reading_conversation()
+                || state.console.reading
+            {
+                return Vec::new();
+            }
+            let mut effects = step(state, Msg::Focus(Area::Console));
+            effects.push(Effect::ConsoleHints(match action {
+                Action::ConsoleHintsCopy => HintAction::Copy,
+                Action::ConsoleHintsInsert => HintAction::Insert,
+                _ => HintAction::Open,
+            }));
+            effects
+        }
+        Action::ConsoleSearch if state.floating.focused => vec![Effect::ConsoleSearch],
+        Action::ConsoleSearch => {
+            if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))
+                || state.content.reading_conversation()
+            {
+                return Vec::new();
+            }
+            let mut effects = leave_reader(state);
+            effects.extend(step(state, Msg::Focus(Area::Console)));
+            effects.push(Effect::ConsoleSearch);
+            effects
+        }
         Action::ConsoleRead if pane => {
             let mut effects = match area {
                 Area::Prompt => step(state, Msg::Focus(Area::Console)),
@@ -320,7 +356,11 @@ pub(crate) fn perform(
             effects.push(Effect::ReadConsole(Vec::new()));
             effects
         }
-        Action::ConsoleRead => Vec::new(),
+        Action::ConsoleRead
+        | Action::ConsolePrevPrompt
+        | Action::ConsoleNextPrompt
+        | Action::ConsoleCopyLastOutput
+        | Action::ConsoleReadLastOutput => Vec::new(),
         Action::PromptFocus
         | Action::PromptWrite
         | Action::PromptSend
@@ -371,6 +411,7 @@ pub(crate) fn perform(
         Action::AttachFile => crate::attach::file(state),
         Action::AttachBrowse => crate::attach::browse(state),
         Action::AttachLink => crate::attach::link(state),
+        Action::AttachIssue => crate::attach::issue(state),
         Action::HistoryPrev | Action::HistoryNext => {
             let agent = content::agent_of(state, thing.as_ref());
             let back = action == Action::HistoryPrev;
@@ -726,7 +767,6 @@ pub(crate) fn perform(
         Action::SessionPick => step(state, Msg::PickerOpen),
         Action::WorkspaceAdd => step(state, Msg::PickerAddOpen),
         Action::LocalIssues => crate::local_issues::open(state),
-        Action::LocalIssuesLeader => crate::local_issues::open_for_leader(state),
         Action::SavedCommands => step(state, Msg::CommandsOpen),
         // On a project's row, its Resources or one of them, the resource is
         // the project's own.
@@ -785,6 +825,8 @@ pub(crate) fn perform(
         | Action::WorkspacePrev
         | Action::SessionNew
         | Action::ShellOpen
+        | Action::ShellVsplit
+        | Action::ShellSplit
         | Action::BrowserOpen
         | Action::NeovimOpen => step(state, Msg::Window(action)),
         Action::Refresh => step(state, Msg::Relist),
@@ -1047,6 +1089,9 @@ pub(crate) fn perform(
         Action::TreeHideIdle => crate::tree::hide_worktrees(state, crate::tree::Filter::Idle),
         Action::TreeHideMain => crate::tree::hide_worktrees(state, crate::tree::Filter::Main),
         Action::TreeRevealCurrent => crate::tree::reveal_current(state),
+        Action::TreeFoldOthers => crate::tree::fold_top(&mut state.tree, Sweep::Others),
+        Action::TreeFoldAll => crate::tree::fold_top(&mut state.tree, Sweep::All),
+        Action::TreeUnfoldAll => crate::tree::fold_top(&mut state.tree, Sweep::Unfold),
         Action::WorktreeSleep => match cur.filter(|_| on_list) {
             Some(row) => crate::worktree::sleep(state, &row),
             None => Vec::new(),
@@ -1117,6 +1162,18 @@ pub(crate) fn perform(
             effects
         }
     }
+}
+
+/// Whether a live console, its prompt or the floating terminal has the keys.
+fn searchable(state: &ViewState, probe: &Probe) -> bool {
+    state.floating.focused
+        || (probe.pane
+            && matches!(state.content.focus, Area::Console | Area::Prompt)
+            && matches!(
+                state.content.active(),
+                Some(Tab::Terminal(..) | Tab::Session(..))
+            )
+            && !state.content.reading_conversation())
 }
 
 /// The key on the details panel's list `action` presses: the tree's ways of

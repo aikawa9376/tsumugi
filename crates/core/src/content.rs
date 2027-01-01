@@ -11,6 +11,7 @@ mod layout;
 mod listing;
 mod moving;
 mod naming;
+mod signals;
 mod tab;
 mod windows;
 mod worktrees;
@@ -36,6 +37,7 @@ pub use listing::{exit_of, newly_waiting, rest_of, runs_nothing, waits_to_come_b
 pub(crate) use listing::{listed, tell_live};
 pub use moving::*;
 pub use naming::*;
+pub use signals::*;
 pub use tab::*;
 pub(crate) use windows::*;
 
@@ -44,6 +46,7 @@ pub struct ContentView {
     /// The tabs, each split into windows that each show one thing: the
     /// layout of the worktree selected.
     pub windows: Content<Tab>,
+    pub terminal_signals: TerminalSignals,
     /// The layouts of the worktrees not selected.
     pub(crate) layouts: worktrees::Layouts,
     /// What the browser pages open hang under.
@@ -108,6 +111,7 @@ impl Default for ContentView {
     fn default() -> Self {
         Self {
             windows: Content::default(),
+            terminal_signals: TerminalSignals::default(),
             layouts: worktrees::Layouts::default(),
             homes: homes::Homes::default(),
             place: None,
@@ -296,6 +300,8 @@ pub struct Showing {
 /// whether the keys move to it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TerminalAsk {
+    pub line: Option<u32>,
+    pub col: Option<u32>,
     pub place: Place,
     pub runs: TerminalProgram,
     pub file: Option<PathBuf>,
@@ -650,6 +656,7 @@ pub(crate) fn choose_profile(
         tab,
         DraftOptions {
             profile: Some(profile.id.clone()),
+            preset: None,
             ..options
         },
     );
@@ -682,7 +689,7 @@ impl ContentView {
     /// hidden may speak to the workspace, which answers it only then.
     pub fn shows_page(&self, window: WindowId, page: tab::BrowserId) -> bool {
         self.windows.current().is_some_and(|tab| {
-            tab.windows()
+            tab.visible_windows()
                 .iter()
                 .any(|w| w.id == window && matches!(w.shows, Tab::Browser { id, .. } if id == page))
         })
@@ -693,7 +700,7 @@ impl ContentView {
     /// asks of the workspace is not answered.
     pub fn window_of_page(&self, page: tab::BrowserId) -> Option<WindowId> {
         self.windows.current().and_then(|tab| {
-            tab.windows()
+            tab.visible_windows()
                 .iter()
                 .find(|w| matches!(w.shows, Tab::Browser { id, .. } if id == page))
                 .map(|w| w.id)

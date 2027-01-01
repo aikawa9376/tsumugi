@@ -1402,7 +1402,7 @@ fn with_task_worker(
     if start.agent.is_none()
         && start.profile.is_none()
         && start.model.is_none()
-        && start.tier.is_none()
+        && start.preset.is_none()
     {
         start.profile = crate::local_issues::profile_id(worker)
             .map_err(|error| Error::new(Code::Invalid, error))?;
@@ -1658,7 +1658,7 @@ pub(super) fn with_tier(
     settings: &crate::settings::Settings,
     mut start: protocol::Start,
 ) -> Result<protocol::Start> {
-    let Some(tier) = start.tier.take() else {
+    let Some(tier) = start.preset.take() else {
         return Ok(start);
     };
     let chosen = [
@@ -1674,26 +1674,32 @@ pub(super) fn with_tier(
         return Err(Error::new(
             Code::Invalid,
             format!(
-                "a worker tier chooses the agent, profile and model, and is no part of a resume; leave {} out, or leave the tier out",
+                "a preset chooses the agent, profile and model, and is no part of a resume; leave {} out, or leave the preset out",
                 chosen.join(", ")
             ),
         ));
     }
     let named = settings
-        .worker_tiers
-        .resolve(tier)
-        .map_err(|error| Error::new(Code::Invalid, error))?;
+        .presets
+        .iter()
+        .find(|p| p.name == tier)
+        .ok_or_else(|| {
+            Error::new(
+                Code::Invalid,
+                format!("preset `{tier}` is not defined in [[presets]]"),
+            )
+        })?;
     if let Some(profile) = &named.profile
         && settings.find_profile(profile).is_none()
     {
         return Err(Error::new(
             Code::Invalid,
             format!(
-                "worker tier `{}` names profile `{profile}`, which is not defined; the user fixes it under [worker_tiers] in settings.toml",
-                tier.name()
+                "preset `{tier}` names profile `{profile}`, which is not defined in settings.toml"
             ),
         ));
     }
+    start.prompt = named.instructions(&start.prompt);
     start.profile = named.profile.clone();
     start.model = Some(named.model.clone()).filter(|model| !model.is_empty());
     if start.effort.is_none() {
@@ -1703,9 +1709,9 @@ pub(super) fn with_tier(
 }
 
 /// `error` said as the tier it came from, when the start named one.
-fn tiered_error(tier: Option<crate::settings::Tier>, error: String) -> String {
+fn tiered_error(tier: Option<&str>, error: String) -> String {
     match tier {
-        Some(tier) => format!("worker tier `{}`: {error}", tier.name()),
+        Some(tier) => format!("preset `{tier}`: {error}"),
         None => error,
     }
 }
@@ -1804,7 +1810,7 @@ pub(super) async fn start_passing(
             with_task_worker(&mut start, dir, &worker)?;
         }
     }
-    let tier = start.tier;
+    let tier = start.preset.clone();
     let mut start = with_tier(&settings, start)?;
     let resumed = match &start.resume {
         Some(wanted) => {
@@ -1874,7 +1880,7 @@ pub(super) async fn start_passing(
         Some(old) => crate::programs::starting(&settings, Some(old.agent), Some(&old.profile)),
         None => crate::programs::starting(&settings, start.agent, start.profile.as_ref()),
     }
-    .map_err(|error| Error::new(Code::Invalid, tiered_error(tier, error)))?;
+    .map_err(|error| Error::new(Code::Invalid, tiered_error(tier.as_deref(), error)))?;
     let (mut agent, mut profile) = (chosen.agent(), chosen.profile);
     if resumed.is_none() {
         let models = context.models.lock().expect("the models' lock");
@@ -1883,7 +1889,7 @@ pub(super) async fn start_passing(
             .and_then(|()| {
                 models.check_effort(&profile, start.model.as_deref(), start.effort.as_deref())
             })
-            .map_err(|error| Error::new(Code::Invalid, tiered_error(tier, error)))?;
+            .map_err(|error| Error::new(Code::Invalid, tiered_error(tier.as_deref(), error)))?;
     }
     let dir = match (&resumed, &start.dir, &worked) {
         (Some(old), _, _) => old.cwd.clone(),
@@ -1918,7 +1924,7 @@ pub(super) async fn start_passing(
                 &context.root,
                 &settings,
                 (&profile, start.model.as_deref()),
-                tier,
+                tier.as_deref(),
                 |_| true,
                 until,
             )
@@ -2008,7 +2014,7 @@ pub(super) async fn start_passing(
     if let Some(tier) = tier
         && let Err(error) = context.call(move |db| db.record_tier(id, tier)).await
     {
-        tracing::warn!(%error,"cannot record worker tier");
+        tracing::warn!(%error,"cannot record preset");
     }
     if let Some(moved) = &moved {
         crate::usage_guard::record_move(
@@ -2129,7 +2135,7 @@ pub(super) async fn release_held(context: &Context) -> Result<()> {
                 let short = &row.held.short;
                 let model = short.model.as_deref().or(start.model.as_deref());
                 let verdict = review
-                    .verdict((&short.profile, model), start.tier, |_| true)
+                    .verdict((&short.profile, model), start.preset.as_deref(), |_| true)
                     .await;
                 let now = crate::delegation::now_ms();
                 match crate::usage_guard::again(&row.held, &verdict, now) {
@@ -2217,7 +2223,7 @@ async fn start_attempts(
         ("profile", start.profile.is_some()),
         ("model", start.model.is_some()),
         ("effort", start.effort.is_some()),
-        ("tier", start.tier.is_some()),
+        ("preset", start.preset.is_some()),
         ("resume", start.resume.is_some()),
     ]
     .into_iter()

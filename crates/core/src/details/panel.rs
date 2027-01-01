@@ -377,6 +377,7 @@ fn group_of(component: Component) -> Option<Group> {
         Component::BotFiles => Group::BotFiles,
         Component::BotConnectors => Group::BotConnectors,
         Component::BotSchedules => Group::BotSchedules,
+        Component::Schedules => Group::Schedules,
         Component::Profiles => Group::Profiles,
         Component::Ports => Group::Ports,
         Component::About => Group::About,
@@ -593,6 +594,10 @@ pub use repository::*;
 
 mod listing;
 pub use listing::*;
+
+mod schedule_rows;
+pub use schedule_rows::ScheduleRow;
+pub(crate) use schedule_rows::*;
 
 mod sight;
 pub use sight::*;

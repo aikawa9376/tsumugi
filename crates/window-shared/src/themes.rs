@@ -238,7 +238,7 @@ pub fn document(p: &Palette) -> Document {
 }
 
 /// `from` moved `amount` of the way to `to`; a negative amount moves away.
-fn mix(from: Rgb, to: Rgb, amount: f64) -> Rgb {
+pub fn mix(from: Rgb, to: Rgb, amount: f64) -> Rgb {
     let at = |a: u8, b: u8| {
         (a as f64 + (b as f64 - a as f64) * amount)
             .round()

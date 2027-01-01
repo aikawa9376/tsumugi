@@ -230,6 +230,10 @@ fn shown_agent(state: &ViewState) -> Option<tsumugi_model::Agent> {
 /// Where text typed or pasted now goes. A dialog open types in its own
 /// field, or takes no text.
 pub fn text_goes(state: &ViewState) -> Typed {
+    text_goes_from(state, state.content.focus)
+}
+
+fn text_goes_from(state: &ViewState, focus: Area) -> Typed {
     if overlay::takes_text_away(&overlay::holding(
         &state.overlays,
         &state.picker,
@@ -243,18 +247,13 @@ pub fn text_goes(state: &ViewState) -> Typed {
     // Typed on a conversation, text is written in the prompt, as on its
     // console; the console hidden behind it takes none.
     if state.content.reading_conversation() {
-        return match state.content.focus {
+        return match focus {
             Area::Console | Area::Prompt => Typed::Prompt,
             Area::Sidebar | Area::Details => Typed::Nowhere,
         };
     }
     let session = matches!(state.content.active(), Some(Tab::Session(_, _)));
-    route::typed_into(
-        state.content.focus,
-        session,
-        state.console.direct,
-        waits(state),
-    )
+    route::typed_into(focus, session, state.console.direct, waits(state))
 }
 
 /// A number pressed alone, which picks one of a session's numbered choices.
@@ -439,6 +438,16 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         return vec![Effect::PerformKey(action, key)];
     }
     let resolved = state.chrome.keymap.resolve(&contexts, &seq, &key);
+    // A shell normally sees only global bindings. Keep prompt navigation
+    // local to consoles without taking their other keys from the shell.
+    if passing
+        && area == Area::Console
+        && resolved == Step::Nothing
+        && let Step::Run(action @ (Action::ConsolePrevPrompt | Action::ConsoleNextPrompt)) =
+            state.chrome.keymap.resolve(&[Context::Console], &seq, &key)
+    {
+        return vec![Effect::PerformKey(action, key)];
+    }
     // Escape still leaves insert mode or cancels an operation immediately;
     // waiting for the second one here would swallow that first use.
     let resolved =
@@ -611,7 +620,12 @@ pub(crate) fn dropped(state: &mut ViewState, paths: Vec<PathBuf>) -> Vec<Effect>
         return effects;
     }
     state.console.escaped_from = None;
-    if paths.is_empty() || text_goes(state) != Typed::Prompt {
+    // The place dropped on says where they go, wherever the keys are.
+    let focus = match state.content.focus {
+        Area::Sidebar | Area::Details => Area::Console,
+        focus => focus,
+    };
+    if paths.is_empty() || text_goes_from(state, focus) != Typed::Prompt {
         return Vec::new();
     }
     state.console.pending.clear();

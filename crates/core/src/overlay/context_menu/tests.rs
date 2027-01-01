@@ -124,10 +124,16 @@ fn a_menu_draws_going_starting_and_ending_apart() {
     );
     assert_eq!(
         grouped(Target::Tab(Tab::Terminal(here(), 1)), None),
-        [vec![Action::TabClose, Action::TerminalStop]]
+        [
+            vec![Action::ShellVsplit, Action::ShellSplit],
+            vec![Action::TabClose, Action::TerminalStop]
+        ]
     );
     let draft = Tab::draft(here(), "/a");
-    assert!(grouped(Target::Tab(draft), None).is_empty());
+    assert_eq!(
+        actions(Target::Tab(draft), None),
+        [Action::ShellVsplit, Action::ShellSplit]
+    );
 }
 
 /// What every row that opens offers first: where to open it.
@@ -451,11 +457,22 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
     let s = session();
     assert_eq!(
         actions(Target::Tab(Tab::Session(here(), "a".into())), Some(&s)),
-        [Action::TabClose, Action::SessionRename, Action::SessionStop]
+        [
+            Action::ShellVsplit,
+            Action::ShellSplit,
+            Action::TabClose,
+            Action::SessionRename,
+            Action::SessionStop
+        ]
     );
     assert_eq!(
         actions(Target::Tab(Tab::Terminal(here(), 1)), None),
-        [Action::TabClose, Action::TerminalStop]
+        [
+            Action::ShellVsplit,
+            Action::ShellSplit,
+            Action::TabClose,
+            Action::TerminalStop
+        ]
     );
 }
 
@@ -590,12 +607,15 @@ fn the_panel_on_a_repository_opens_the_diff_where_the_cursor_is_and_keeps_resour
 }
 
 #[test]
-fn the_lines_of_a_diff_tab_open_the_file_in_neovim_and_its_tab_only_closes() {
+fn the_lines_of_a_diff_open_the_file_in_neovim_and_its_tab_offers_shell_splits() {
     assert_eq!(
         actions(Target::Lines(diff_tab()), None),
         [Action::DiffNeovim]
     );
-    assert_eq!(actions(Target::Tab(diff_tab()), None), [Action::TabClose]);
+    assert_eq!(
+        actions(Target::Tab(diff_tab()), None),
+        [Action::ShellVsplit, Action::ShellSplit, Action::TabClose]
+    );
 }
 
 #[test]

@@ -1,12 +1,12 @@
 //! Work-machine settings asks over the paired route, strictly gated on the
-//! host explicitly advertising protocol version 55 (`MOBILE_SETTINGS`).
+//! host explicitly advertising protocol version 104 (`PRESETS`).
 
 use super::*;
 use crate::settings::{MachineSettingsOutcome, MachineSettingsSnapshot};
 use tsumugi_protocol::{Hello, MobileSettingsPatch};
 
 pub(super) fn supported(hello: &Hello, version: Version) -> bool {
-    hello.supports_mobile_settings(version)
+    version >= tsumugi_protocol::PRESETS && hello.supports_mobile_settings(version)
 }
 
 /// The connection to a host that speaks the settings asks, and whether it

@@ -111,6 +111,7 @@ impl PickerView {
     /// What the host keeps listed for the picker going to a session.
     pub fn sight(&self) -> Option<PickSight> {
         match &self.open {
+            Some(Picking::Go(p)) if matches!(p.purpose, Purpose::AttachIssue(_)) => None,
             Some(Picking::Go(p)) => Some(PickSight {
                 listed: p.filer.expanded().map(Path::to_path_buf).collect(),
                 ..PickSight::default()
@@ -185,6 +186,28 @@ fn listed_dirs(work: Option<&WorkSnapshot>, dir: &Path) -> Option<Vec<PathBuf>> 
 /// `tree` shows it; the directories alone while it adds to the tree. Each
 /// source of the scope searched lists its rows in turn.
 pub fn go_rows(picker: &GoPicker, home: &Path, hosts: &Hosts, tree: &TreeView) -> Vec<Choice> {
+    if matches!(picker.purpose, Purpose::AttachIssue(_)) {
+        let Some(work) = hosts.work(&picker.environment) else {
+            return Vec::new();
+        };
+        return crate::attach::matching_issues(
+            &work.tree.local_issues,
+            picker.current.id.as_deref(),
+            picker.place.as_ref().map(|p| p.worktree.as_path()),
+            &picker.list.query,
+        )
+        .into_iter()
+        .map(|i| {
+            Choice::Issue(IssueOffer {
+                environment: picker.environment.clone(),
+                id: i.id.clone(),
+                number: i.number,
+                title: i.title.clone(),
+                state: i.state,
+            })
+        })
+        .collect();
+    }
     let aim = picker.aim();
     let query = aim.query;
     let limit = picker.limit();
@@ -375,7 +398,10 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
             (environment.clone(), running)
         })
         .collect();
-    let environment = content::focused_environment(state);
+    let environment = match purpose {
+        Purpose::AttachIssue(input) => crate::attach::environment_of(state, input),
+        _ => content::focused_environment(state),
+    };
     let work = state.hosts.work(&environment);
     let home = home_of(state, &environment);
     let within = match purpose {
@@ -408,7 +434,31 @@ pub(crate) fn open(state: &mut ViewState, purpose: Purpose) -> Vec<Effect> {
         files,
         ..GoPicker::new(Filer::new([home]))
     };
-    enter(&mut picker, work);
+    if let Purpose::AttachIssue(input) = purpose {
+        use crate::attach::Input;
+        picker.scopes.clear();
+        picker.place = match input {
+            Input::NewTask => None,
+            Input::IssueEdit | Input::LocalIssue => state
+                .overlays
+                .local_issues
+                .as_ref()
+                .map(|s| s.place.clone()),
+            Input::Prompt => state.content.place.clone(),
+        };
+        picker.current.id = match input {
+            Input::NewTask => state.overlays.new_task.as_ref().map(|t| t.project.clone()),
+            Input::Prompt => state
+                .details
+                .shown
+                .project
+                .clone()
+                .or_else(|| current_project(state, picker.place.as_ref()).id),
+            _ => current_project(state, picker.place.as_ref()).id,
+        };
+    } else {
+        enter(&mut picker, work);
+    }
     state.picker.open = Some(Picking::Go(Box::new(picker)));
     Vec::new()
 }
@@ -607,6 +657,19 @@ pub(crate) fn every(view: &mut PickerView) -> Vec<Effect> {
     Vec::new()
 }
 
+/// Whether `key` asks for the action on Ctrl+`letter`, which is also on
+/// Ctrl+Shift+`shifted`: a keyboard integration that follows the input-context
+/// feed rewrites the first, but not a key held with Shift.
+pub fn either(key: &Key, letter: &str, shifted: &str) -> bool {
+    key.ctrl
+        && !key.alt
+        && !key.meta
+        && match key.shift {
+            false => key.key == letter,
+            true => key.key.eq_ignore_ascii_case(shifted),
+        }
+}
+
 /// A key the picker's query field does not type with, or any key in its
 /// directory tree.
 pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
@@ -710,7 +773,7 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
                 None => Vec::new(),
             };
         }
-        Picking::Resume(r) if ctrl && key.key == "a" => {
+        Picking::Resume(r) if either(key, "a", "l") => {
             r.toggle_every();
             return Vec::new();
         }
@@ -721,8 +784,9 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         Picking::CatchUp(_) if ctrl && key.key == "r" => {
             return crate::catch_up::requested(state, None);
         }
-        Picking::Notices(_) if ctrl && key.key == "u" => return crate::notices::toggle(state),
-        Picking::Notices(_) if ctrl && key.key == "a" => return crate::notices::read_all(state),
+        // Not Ctrl+Shift+U: input methods take it to type a code point.
+        Picking::Notices(_) if either(key, "u", "m") => return crate::notices::toggle(state),
+        Picking::Notices(_) if either(key, "a", "l") => return crate::notices::read_all(state),
         _ => {}
     }
     let delta = match action {
@@ -819,6 +883,25 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         None => None,
     };
     match chosen {
+        Some(Choice::Issue(i)) => {
+            let Some(Picking::Go(p)) = &state.picker.open else {
+                return Vec::new();
+            };
+            let Purpose::AttachIssue(input) = p.purpose else {
+                return Vec::new();
+            };
+            close(&mut state.picker);
+            let word = if i.number == 0 {
+                i.title
+            } else {
+                format!("#{}", i.number)
+            };
+            let mut effects = vec![Effect::InsertIssue(input, word)];
+            if input == crate::attach::Input::Prompt {
+                effects.extend(step(state, Msg::Focus(content::Area::Prompt)));
+            }
+            effects
+        }
         Some(Choice::Scratch) => {
             let environment = browsed(state);
             let scratch = scratch_of(state, &environment);
@@ -889,6 +972,13 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         Some(Choice::Action(a)) => {
             close(&mut state.picker);
             match a.action() {
+                // Only the window has the attached pane and its viewport.
+                Some(
+                    action @ (Action::ConsolePrevPrompt
+                    | Action::ConsoleNextPrompt
+                    | Action::ConsoleCopyLastOutput
+                    | Action::ConsoleReadLastOutput),
+                ) => vec![Effect::Perform(action)],
                 Some(action) => step(
                     state,
                     Msg::Perform {
@@ -1118,18 +1208,20 @@ impl Then {
             Purpose::Add => Then::Keep,
             Purpose::Shell => Then::Shell,
             Purpose::Neovim => Then::Neovim,
-            Purpose::Attach(_) => Then::Start,
+            Purpose::Attach(_) | Purpose::AttachIssue(_) => Then::Start,
         }
     }
 
     /// Bound as `Mod+s` and `Mod+e` open a shell and Neovim elsewhere.
     fn of(key: &Key) -> Option<Self> {
+        if either(key, "e", "e") {
+            return Some(Then::Neovim);
+        }
         if !key.ctrl || key.alt || key.meta || key.shift {
             return None;
         }
         Some(match key.key.as_str() {
             "s" => Then::Shell,
-            "e" => Then::Neovim,
             "t" => Then::Keep,
             _ => return None,
         })
@@ -1169,6 +1261,7 @@ fn under_cursor(state: &ViewState) -> Option<(EnvironmentId, PathBuf)> {
         | Choice::Pair
         | Choice::Project(_)
         | Choice::NewWorktree(_)
+        | Choice::Issue(_)
         | Choice::Resource(_)
         | Choice::Bot(_)
         | Choice::File(_)
@@ -1276,6 +1369,8 @@ fn take(
         runs,
         file: None,
         opening: Opening::Existing,
+        line: None,
+        col: None,
         focus: true,
     })]
 }

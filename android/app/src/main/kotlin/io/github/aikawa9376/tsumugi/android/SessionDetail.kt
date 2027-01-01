@@ -104,6 +104,7 @@ import io.github.aikawa9376.tsumugi.core.canInterruptSession
 import io.github.aikawa9376.tsumugi.core.queuePanel
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.PromptCommand
+import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.TimelineRollup
@@ -336,7 +337,13 @@ internal fun SessionPane(
                     )
                 }
             } else if (conversation) {
-                LocalHeldStarts.current.starts.askedBy(selection.session)?.let { HeldStartCard(it, folded = true) }
+                LocalHeldStarts.current.starts.askedBy(selection.session)?.let {
+                    // In line with the composer under it, and touching neither it nor the conversation.
+                    HeldStartCard(
+                        it, folded = true,
+                        modifier = Modifier.padding(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.md),
+                    )
+                }
                 val queued = detail?.queued.orEmpty()
                 if (queued.isNotEmpty()) {
                     HorizontalDivider()
@@ -372,6 +379,9 @@ internal fun SessionPane(
                         history = history,
                         draft = draft,
                         pickerSource = pickerSource,
+                        board = screen.board,
+                        project = session?.projectId,
+                        directory = session?.cwd,
                         commands = detail?.commands.orEmpty(),
                         note = if (target == null) draft.delivery else screen.drafts.note(target),
                         reply = waitingInInput,
@@ -718,6 +728,9 @@ private fun Composer(
     history: MutableState<Boolean>,
     draft: Draft,
     pickerSource: PromptPickerSource,
+    board: Board?,
+    project: String?,
+    directory: String?,
     commands: List<PromptCommand>,
     note: Delivery?,
     reply: Boolean,
@@ -743,6 +756,7 @@ private fun Composer(
 ) {
     val busy = draft.sending || sideChatStarting
     val actions = LocalComposerPickerActions.current
+    var showIssues by remember(pickerSource.selection) { mutableStateOf(false) }
     var showCommands by remember(pickerSource) { mutableStateOf(false) }
     var showHistory by history
     var restoreFocus by remember(pickerSource.selection) { mutableStateOf(false) }
@@ -750,6 +764,7 @@ private fun Composer(
     val keyboard = LocalSoftwareKeyboardController.current
     val field = draftFields[pickerSource.session]
     val dismissPicker = {
+        showIssues = false
         showCommands = false
         showHistory = false
         restoreFocus = true
@@ -839,6 +854,7 @@ private fun Composer(
                         voice = if (mic) null else voice,
                         onCommands = { showCommands = true },
                         onHistory = { showHistory = true },
+                        onIssue = { showIssues = true },
                         onPickImage = onPickImage,
                     )
                 }
@@ -897,6 +913,10 @@ private fun Composer(
                 dismissPicker()
             }
         }
+        showIssues -> IssuePicker(board, project, directory, dismissPicker) { issue ->
+            if (!busy) field.insertIssue(issue)
+            dismissPicker()
+        }
         showHistory -> HistoryPicker(pickerSource, actions.history, dismissPicker) { message ->
             actions.pick(pickerSource, message, null)
             dismissPicker()
@@ -916,6 +936,7 @@ private fun ComposerMenuButton(
     voice: VoiceInput?,
     onCommands: () -> Unit,
     onHistory: () -> Unit,
+    onIssue: () -> Unit,
     onPickImage: (ImageSource) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -964,6 +985,10 @@ private fun ComposerMenuButton(
                     onCommands()
                 },
             )
+            DropdownMenuItem(text = { Text("Issue") }, onClick = {
+                expanded = false
+                onIssue()
+            })
             DropdownMenuItem(text = { Text("History") }, onClick = {
                 expanded = false
                 onHistory()

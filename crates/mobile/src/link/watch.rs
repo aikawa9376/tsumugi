@@ -216,6 +216,8 @@ pub(super) async fn watch_patches(
         take_queued: actions::can_take_queued(work.version, speaks),
         side_chat_supported: work.version >= tsumugi_protocol::BOT_SIDE_CHAT
             && speaks.contains(&tsumugi_protocol::BOT_SIDE_CHAT),
+        auto_nudge_supported: work.version >= tsumugi_protocol::AUTO_NUDGE
+            && speaks.contains(&tsumugi_protocol::AUTO_NUDGE),
         reads_questions: work.version >= tsumugi_protocol::QUESTION_DETAILS,
         syncing: true,
         ..Shown::default()

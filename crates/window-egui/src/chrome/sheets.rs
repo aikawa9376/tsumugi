@@ -100,8 +100,8 @@ fn columns(width: f32) -> usize {
 fn keys(ctx: &egui::Context, groups: &[Group], draw: &mut Draw<'_>) -> bool {
     let room = ctx.content_rect().size();
     let total: usize = groups.iter().map(|g| g.rows.len() + 3).sum();
-    let modal = egui::Modal::new(egui::Id::unique("keys-help"))
-        .frame(frame(draw.theme))
+    let modal = crate::forms::parts::modal(draw.theme, "keys-help")
+        .frame(crate::forms::parts::modal_frame(draw.theme).inner_margin(16))
         .show(ctx, |ui| {
             let width = (room.x - 32.).clamp(120., 1600.) - 34.;
             ui.set_width(width);
@@ -259,8 +259,8 @@ fn report(
     let room = ctx.content_rect().size();
     let quiet = draw.theme.quiet;
     let mut close = false;
-    let modal = egui::Modal::new(egui::Id::unique("report"))
-        .frame(frame(draw.theme))
+    let modal = crate::forms::parts::modal(draw.theme, "report")
+        .frame(crate::forms::parts::modal_frame(draw.theme).inner_margin(16))
         .show(ctx, |ui| {
             ui.set_width((room.x - 80.).min(820.));
             ui.horizontal(|ui| {

@@ -38,6 +38,7 @@ changes them ([keys](../keys.md)).
 | `window.shorter` | Shorter | make the focused window a step shorter; repeats ([keys](../keys.md#repeating)) | `global`: `Ctrl+q -` |
 | `window.maximize_height` | Tallest | make the focused window as tall as the others allow | `global`: `Ctrl+q _` |
 | `window.maximize_width` | Widest | make the focused window as wide as the others allow | `global`: `Ctrl+q \|` |
+| `window.zoom` | Zoom Pane | toggle zoom for the focused split window | `global`: `Ctrl+q z` |
 | `window.to_tab` | Move Window to a New Tab | move the focused window to a new tab, unless it is the only one of its tab | `global`: `Ctrl+q T` |
 | `window.edit` |  | switch the focused window between a document's viewer and a Neovim on the document, which runs on hidden while the window shows the viewer ([content](../content.md#viewers)) | `global`: `Ctrl+q e`<br>`viewer`: `e` |
 | `tab.merge_last` |  | merge the content's tab shown into the tab shown before it, or else the tab beside it: every window of it, as it is split, right of every window there, the focused one keeping the focus ([content](../content.md)) | `global`: `Ctrl+q M`, `Ctrl+q m m` |
@@ -93,7 +94,9 @@ changes them ([keys](../keys.md)).
 | `notifications.mute` |  | silence the notifications outside the window of the workspace, worktree or project of the selected row, or tell them again; its rows keep showing how its sessions stand ([details](../notices.md#outside-the-window)) | `tree`: `M` |
 | `session.profile_next` | Next Profile of New Session | while a session not started yet is shown, switch the profile it is to start from to the next one ([details](../sessions.md#agents)) | `draft`: `Ctrl+g p` |
 | `session.profile_prev` | Previous Profile of New Session | while a session not started yet is shown, switch the profile it is to start from to the previous one ([details](../sessions.md#agents)) | `draft`: `Ctrl+g P` |
-| `shell.open` | Open Shell | open a shell in the worktree | `global`: `Mod+s`<br>`tree`: `$` |
+| `shell.open` | Open Shell | open a shell in a new tab, following the active local terminal’s directory when available | `global`: `Mod+s`<br>`tree`: `$` |
+| `shell.vsplit` | Split Shell Right | open a shell to the right of the focused window ([shells](../content.md#terminals)) | `global`: `Ctrl+q V` |
+| `shell.split` | Split Shell Below | open a shell below the focused window ([shells](../content.md#terminals)) | `global`: `Ctrl+q S` |
 | `terminal.stop` | Stop Terminal | end the terminal selected in the tree, or else the one shown |  |
 | `neovim.open` | Open Neovim | open Neovim, with your own configuration, in the worktree as `shell.open` opens a shell ([shells](../content.md#terminals)) | `global`: `Mod+e`<br>`tree`: `e` |
 | `browser.open` | Open Browser | open a new page of the machine's browser, listed under the worktree it is opened in |  |
@@ -106,7 +109,6 @@ changes them ([keys](../keys.md)).
 | `machine.editor` |  | open the editor on the work machine of the row selected in the tree, or else of the tab shown, when it was paired by `tsumugi connect ssh`: VS Code, VS Code Insiders or Cursor through Remote-SSH, or Zed by its ssh address, whichever `$TSUMUGI_REMOTE_EDITOR` names, VS Code when it names none ([details](../remote-execution.md#through-ssh)) |  |
 | `workspace.add` | Add Repository… | open the picker on the directories of every machine reached, to add the one chosen to the project of the row selected as a repository, or else to the tree as a project of its own; its last row pairs with a work machine first ([details](../tree.md#adding-a-repository)) | `tree`: `A` |
 | `local_issues.open` | Local Issues… | open local issues for this machine and working directory, to queue work for its default agent ([details](../local-issues.md)) |  |
-| `local_issues.leader` |  | hand the open local issues of this machine to a leader session that carries them through itself within the discretion you set, after confirming the issues, its workers, their models and what it may decide ([details](../leader-mode.md)) |  |
 | `saved_commands.open` | Saved Commands… | open the commands the project keeps, to search them, run one in the selected worktree after confirming it, and add, edit or delete one ([details](../saved-commands.md)) | `tree`: `c` |
 | `resource.add` | Add Resource… | open the sheet that keeps a path or an address, with a label and a note, in the project of what the details panel shows, to open from its Resources tab ([details](../resources.md#keeping-and-opening-them)) | `details`: `a` |
 | `memo.add` | New Memo… | open the sheet that takes a title and makes a new Markdown memo of it, kept in the project of what the details panel shows among its resources and opened in Neovim to write in ([details](../resources.md#memos)) | `details`: `n` |
@@ -156,10 +158,13 @@ changes them ([keys](../keys.md)).
 | `tree.hide_idle` |  | leave the worktrees where no session works, waits or starts and no terminal runs out of the tree, or show them again; their sessions stay listed under their workspace ([details](../tree.md#arranging-the-tree)) | `tree`: `g h i` |
 | `tree.hide_main` |  | leave the main checkout out of a workspace that lists other worktrees, or show it again ([details](../tree.md#arranging-the-tree)) | `tree`: `g h m` |
 | `tree.reveal_current` |  | select in the tree the row of the session or terminal the focused window shows, unfolding the way to it and showing its worktree again where a hide filter left it out ([details](../tree.md#arranging-the-tree)) | `tree`: `g c` |
+| `tree.fold_others` |  | in the tree or in Agents, fold every top-level row but the one the cursor is under, which is unfolded ([details](../tree.md#workspaces-and-worktrees)) | `tree`: `z O`<br>`agents`: `z O` |
+| `tree.fold_all` |  | in the tree or in Agents, fold every top-level row, leaving the cursor on the one it was under ([details](../tree.md#workspaces-and-worktrees)) | `tree`: `z M`<br>`agents`: `z M` |
+| `tree.unfold_all` |  | in the tree or in Agents, unfold every top-level row; what is under them keeps its own folds ([details](../tree.md#workspaces-and-worktrees)) | `tree`: `z R`<br>`agents`: `z R` |
 | `window.close` | Close Window | close the window; the instance's other windows stay open, and its sessions run on | `global`: `Cmd+W` |
 | `window.open` | New Window | open another window of the instance ([windows](../sessions.md#windows)) | `global`: `Mod+n` |
 | `refresh` | Refresh | read the sessions, and what git says of where they run, again now | `global`: `Mod+r`<br>`tree`: `r`<br>`agents`: `r` |
-| `filter` | Filter… | narrow the tree to the sessions, shells, workspaces and worktrees whose names hold what is typed next; `Enter` keeps it, `Escape` clears it; while a browser page has the keys, search the page as `browser.find` does | `global`: `Mod+f`<br>`tree`: `/`<br>`agents`: `/` |
+| `filter` | Filter… | narrow the tree to the sessions, shells, workspaces and worktrees whose names hold what is typed next; `Enter` keeps it, `Escape` clears it; while a browser page has the keys, search the page as `browser.find` does, and while a live console, its prompt or the floating terminal has them, search that as `console.search` does | `global`: `Mod+f`<br>`tree`: `/`<br>`agents`: `/` |
 | `details.tab` |  | show the details panel's tab numbered `n`, from 1 to 9, of those it has for what it describes ([details](../details.md#components)), and the panel when it is hidden | `details`: `1` (`details.tab 1`), `2` (`details.tab 2`), `3` (`details.tab 3`), `4` (`details.tab 4`), `5` (`details.tab 5`), `6` (`details.tab 6`), `7` (`details.tab 7`), `8` (`details.tab 8`), `9` (`details.tab 9`) |
 | `worktrees.toggle` | Toggle All Worktrees | list every worktree git knows, those without sessions too, or only those with sessions again | `tree`: `!` |
 | `scroll.down` |  | scroll the details panel down a step; bound in the console, scroll it: Claude Code and other programs that read the mouse are sent the wheel, others are scrolled back through what scrolled off; bound in a viewer, scroll what it shows | `viewer`: `j`, `ArrowDown` |
@@ -170,6 +175,14 @@ changes them ([keys](../keys.md)).
 | `scroll.bottom` |  | scroll to the bottom, what `scroll.down` scrolls | `viewer`: `G` |
 | `console.send_next` |  | send the next key as it is, whatever it is bound to | `console`: `Ctrl+g Ctrl+o` |
 | `console.pass_every_key` |  | send every key as it is until `Escape`; `Ctrl+c` sends `Escape` meanwhile | `console`: `i`, `a`, `I`, `A`, `Ctrl+g i`, `Ctrl+g Ctrl+i` |
+| `console.hints` |  | open a visible link or file location, or copy a commit hash | `global`: `Ctrl+q f` |
+| `console.hints_copy` |  | copy a visible link, path or commit hash | `global`: `Ctrl+q y` |
+| `console.hints_insert` |  | paste a visible link, path or commit hash into this terminal | `global`: `Ctrl+q F` |
+| `console.search` |  | search the live console and what scrolled off it, in a bar over the pane; in the floating terminal too | `global`: `Ctrl+q /` |
+| `console.prev_prompt` |  | jump to the previous shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowUp` |
+| `console.next_prompt` |  | jump to the next shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowDown` |
+| `console.copy_last_output` |  | copy the last command output using OSC 133 marks in the egui console | `global`: `Ctrl+q g o` |
+| `console.read_last_output` |  | read the last command output in Neovim using OSC 133 marks in the egui console | `global`: `Ctrl+q g O` |
 | `console.read` |  | read the console with Vim's keys, to move, search, select and yank in it, whatever it shows: a shell or a session showing a dialog too, whose keys are otherwise all its own; from a session's prompt, read the console above it | `global`: `Ctrl+q [` |
 | `prompt.focus` | Prompt | give the prompt the keys |  |
 | `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
@@ -182,6 +195,7 @@ changes them ([keys](../keys.md)).
 | `attach.file` |  | open the picker on the files of the worktree shown and the project's resources, and attach the one chosen to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `attach.browse` |  | open the operating system's own file chooser, which takes several files, and attach what is chosen to the form open or else to the prompt as files dropped on it are; a file for a work machine that is another computer is uploaded to it ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
 | `attach.link` |  | open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](../prompt.md#attaching-screenshots-files-and-links)) |  |
+| `attach.issue` |  | insert a local issue reference in the open form or prompt |  |
 | `prompt.take_suggestion` |  | on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim |  |
 | `prompt.history_prev` |  | put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works | `console`: `Ctrl+p`<br>`prompt`: `Alt+ArrowUp` |
 | `prompt.history_next` |  | put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does | `console`: `Ctrl+n`<br>`prompt`: `Alt+ArrowDown` |
@@ -344,12 +358,15 @@ changes them ([keys](../keys.md)).
 "Ctrl+q p" = "window.back"
 "Ctrl+q v" = "window.vsplit"
 "Ctrl+q s" = "window.split"
+"Ctrl+q V" = "shell.vsplit"
+"Ctrl+q S" = "shell.split"
 "Ctrl+q n" = "window.new"
 "Ctrl+q i" = "notices.open"
 "Ctrl+q u" = "catch_up.open"
 "Ctrl+q a" = "board.open"
 "Ctrl+q c" = "window.quit"
 "Ctrl+q o" = "window.only"
+"Ctrl+q z" = "window.zoom"
 "Ctrl+q H" = "window.move_left"
 "Ctrl+q J" = "window.move_down"
 "Ctrl+q K" = "window.move_up"
@@ -377,6 +394,12 @@ changes them ([keys](../keys.md)).
 "Ctrl+q M" = "tab.merge_last"
 "Ctrl+q m m" = "tab.merge_last"
 "Ctrl+q [" = "console.read"
+"Ctrl+q f" = "console.hints"
+"Ctrl+q y" = "console.hints_copy"
+"Ctrl+q F" = "console.hints_insert"
+"Ctrl+q /" = "console.search"
+"Ctrl+q g o" = "console.copy_last_output"
+"Ctrl+q g O" = "console.read_last_output"
 "Ctrl+Tab" = "tab.recent"
 "Ctrl+Shift+Tab" = "tab.recent_prev"
 "Ctrl+PageDown" = "tab.next"
@@ -460,6 +483,9 @@ changes them ([keys](../keys.md)).
 "Shift+Enter" = "cursor.go"
 "Ctrl+Enter" = "cursor.go"
 "h" = "cursor.fold"
+"z O" = "tree.fold_others"
+"z M" = "tree.fold_all"
+"z R" = "tree.unfold_all"
 "n" = "session.new"
 "$" = "shell.open"
 "e" = "neovim.open"
@@ -528,6 +554,9 @@ changes them ([keys](../keys.md)).
 "ArrowRight" = "agents.expand"
 "h" = "agents.collapse"
 "ArrowLeft" = "agents.collapse"
+"z O" = "tree.fold_others"
+"z M" = "tree.fold_all"
+"z R" = "tree.unfold_all"
 "s" = "cursor.split"
 "v" = "cursor.vsplit"
 "t" = "cursor.tab"
@@ -614,6 +643,8 @@ changes them ([keys](../keys.md)).
 "Ctrl+u" = "scroll.half_up"
 
 [console]
+"Ctrl+Shift+ArrowUp" = "console.prev_prompt"
+"Ctrl+Shift+ArrowDown" = "console.next_prompt"
 "Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"

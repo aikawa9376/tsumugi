@@ -72,6 +72,12 @@ pub struct ObsidianVault {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ask {
+    SetSessionAutoNudge {
+        session: String,
+        enabled: bool,
+        idle_minutes: u32,
+        max_nudges: u32,
+    },
     DismissReplyWait {
         session: String,
     },
@@ -204,9 +210,7 @@ pub enum Ask {
         tries: Vec<tsumugi_model::TryAs>,
     },
     QueueLocalIssue(tsumugi_model::NewLocalIssue),
-    /// Hand the open issues of `issues`, by id, to a leader session, which
-    /// carries them through itself; `max_workers` limits its workers for this
-    /// run in place of the setting.
+    /// Reserved for earlier clients. The host refuses this request.
     StartLeader {
         issues: Vec<String>,
         max_workers: Option<u32>,
@@ -971,6 +975,11 @@ pub enum Ask {
         text: String,
         images: Vec<PathBuf>,
     },
+    ViewerChunk {
+        entry: PathBuf,
+        relative: PathBuf,
+        offset: u64,
+    },
     /// The image file at `path` as a `data:` URL: whole, or as the small copy
     /// a list draws.
     Picture {
@@ -1249,6 +1258,8 @@ pub enum GitOp {
 /// A session to start.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionStart {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull_request_comments_draft: Option<crate::PullRequestCommentsDraftClaim>,
     pub agent: Agent,
@@ -1647,6 +1658,10 @@ pub enum Answer {
     /// A check's job log, as far as it could be read.
     CheckLog {
         log: tsumugi_model::github::CheckLog,
+    },
+    ViewerChunk {
+        total: u64,
+        data: String,
     },
     /// The image asked for, or none when it cannot be read or shown.
     Picture {

@@ -151,6 +151,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
                 status_message: session.status.as_ref().and_then(|s| s.msg.clone()),
                 started_ms: tags::value(t, STARTED).and_then(|s| s.parse().ok()),
                 working_since_ms: None,
+                auto_nudge: None,
                 last_input_ms: tags::value(t, LAST_INPUT).and_then(|s| s.parse().ok()),
                 permissions: match tags::value(t, PERMISSIONS) {
                     Some(raw) => serde_json::from_str(&raw).ok()?,
@@ -1228,8 +1229,10 @@ mod gui_launch_tests {
         assert_eq!(launch.spawn.program, "nvim");
         let socket =
             tsumugi_model::paths::neovim_socket(tsumugi_sys::euid(), launch.terminal.resource_id);
+        let (told, rest) = launch.spawn.args.split_at(2);
+        assert_eq!(told[0], "--cmd");
         assert_eq!(
-            launch.spawn.args,
+            rest,
             [
                 "--listen",
                 &socket.to_string_lossy(),

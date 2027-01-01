@@ -44,6 +44,7 @@ use wgpu::{
 
 mod buffer_ring;
 mod capture;
+mod contrast;
 #[doc(hidden)]
 pub mod glyph_cache;
 #[doc(hidden)]
@@ -174,6 +175,8 @@ pub struct RendererConfig {
     /// (primary, styles, fallbacks); empty uses the system's. Fixed at
     /// construction: [`Renderer::reload_font`] keeps the renderer's own.
     pub font_files: Vec<PathBuf>,
+    /// Leaves out the scrollbar lane, for a caller that draws its own.
+    pub hide_scrollbar: bool,
 }
 
 impl RendererConfig {
@@ -188,8 +191,8 @@ impl RendererConfig {
 }
 
 /// Image-atlas side ceiling; the actual side is clamped to the adapter's
-/// 2D limit. The 256 MiB `Rgba8` sheet is allocated on first image
-/// upload, so an image-free session never pays for it.
+/// 2D limit. A sheet starts smaller, grows up to this side (256 MiB of
+/// `Rgba8`) and goes with the last image drawn.
 pub const MAX_ATLAS_SIDE: u32 = 8192;
 
 /// Floor for a downlevel adapter: below this no useful shelf fits, and
@@ -284,8 +287,11 @@ pub struct Renderer {
     selection: Option<SelectionRange>,
     preedit: Option<PreeditOverlay>,
     search: Option<SearchOverlay>,
+    search_colors: Option<[[f32; 4]; 2]>,
     confirm: Option<ConfirmOverlay>,
     link_preview: Option<LinkPreviewOverlay>,
+    hide_scrollbar: bool,
+    minimum_contrast: f32,
     /// Bottom rows the last `build_cell_instances` handed to the client's
     /// own chrome; read by the image builders, which run after it.
     chrome_rows: u16,
@@ -590,8 +596,42 @@ impl Renderer {
         height: u32,
         cfg: RendererConfig,
     ) -> Result<Self, RendererError> {
+        Self::new_shared_with_primary(device, queue, width, height, cfg, &[])
+    }
+
+    /// Private primary faces over a platform's enumerated fallback chain.
+    /// Recreate the renderer when changing the primary or its features.
+    pub fn new_shared_with_primary(
+        device: Device,
+        queue: Queue,
+        width: u32,
+        height: u32,
+        cfg: RendererConfig,
+        primary: &[PathBuf],
+    ) -> Result<Self, RendererError> {
         let cfg = offscreen_config(cfg)?;
-        let stack = resolve_font_stack(None, &cfg)?;
+        let mut stack = resolve_font_stack(None, &cfg);
+        if !primary.is_empty()
+            && let Ok(mut local) = FontStack::discover_in_files(
+                primary,
+                cfg.font_family.as_deref(),
+                &cfg.font_features,
+                &[],
+                &cfg.style_faces(),
+            )
+        {
+            if let Ok(system) = &stack {
+                // Explicit fallbacks stay ahead of the platform monospace default.
+                for i in (1..system.len()).chain([0]) {
+                    local = local.with_fallback_features(
+                        system.font_at(i, felis_shaping::FontStyle::REGULAR).clone(),
+                        system.features_at(i).to_vec(),
+                    );
+                }
+            }
+            stack = Ok(local);
+        }
+        let stack = stack?;
         Ok(Self::build_offscreen(
             device,
             queue,
@@ -816,8 +856,11 @@ impl Renderer {
             selection: None,
             preedit: None,
             search: None,
+            search_colors: None,
             confirm: None,
             link_preview: None,
+            hide_scrollbar: cfg.hide_scrollbar,
+            minimum_contrast: 1.0,
             chrome_rows: 0,
             content_origin_px: [0.0, 0.0],
             bg_pipeline,
@@ -986,6 +1029,15 @@ impl Renderer {
         self.clear_color = clear_color_for_theme(&self.resolved_theme, on);
     }
 
+    /// The least WCAG ratio kept between text and its background, from the
+    /// next frame on; 1 or less leaves the colours alone.
+    pub fn set_minimum_contrast(&mut self, ratio: f32) {
+        if self.minimum_contrast != ratio {
+            self.minimum_contrast = ratio;
+            self.cells.invalidate();
+        }
+    }
+
     fn refresh_theme(&mut self) {
         self.resolved_theme = ResolvedTheme::new(&premultiplied_bg(
             effective_theme(&self.theme, &self.runtime_theme, &self.runtime_palette),
@@ -1091,6 +1143,11 @@ impl Renderer {
         self.search = overlay;
     }
 
+    /// The colours under a match and under the current one, linear.
+    pub fn set_search_colors(&mut self, colors: Option<[[f32; 4]; 2]>) {
+        self.search_colors = colors;
+    }
+
     pub fn set_confirm_overlay(&mut self, overlay: Option<ConfirmOverlay>) {
         self.confirm = overlay;
     }
@@ -1127,6 +1184,9 @@ impl Renderer {
             if self.glyphs.atlas_was_reset() {
                 self.glyph_repaint_pending = true;
             }
+        }
+        if layout.live_images().is_empty() {
+            self.images.release();
         }
         self.upload_dirty_images(dirty_images, images, layout.live_images());
 
@@ -1267,20 +1327,25 @@ impl Renderer {
         }
     }
 
-    /// At most once per frame: a second full sheet means the live set
-    /// does not fit even an empty atlas.
+    /// A second full sheet means the live set does not fit even an empty
+    /// one: try the next size up, and give up at the largest.
     fn reupload_live_images(
         &mut self,
         dirty_images: &[ImageId],
         images: &impl ImageSource,
         live: &[ImageId],
     ) {
-        let mut skipped = 0usize;
-        for id in live_image_ids(dirty_images, live) {
-            if self.try_upload_image(id, images) == UploadOutcome::SheetFull {
-                skipped += 1;
+        let skipped = loop {
+            let mut skipped = 0usize;
+            for id in live_image_ids(dirty_images, live) {
+                if self.try_upload_image(id, images) == UploadOutcome::SheetFull {
+                    skipped += 1;
+                }
             }
-        }
+            if skipped == 0 || !self.images.grow() {
+                break skipped;
+            }
+        };
         if skipped > 0 && !self.image_atlas_overflow_logged {
             // Once per renderer; a per-frame warning at vsync would bury
             // the log.
@@ -1335,8 +1400,11 @@ impl Renderer {
             atlas_generation: self.glyphs.atlas_resets(),
             preedit: self.preedit.as_ref(),
             search: self.search.as_ref(),
+            search_colors: self.search_colors,
             confirm: self.confirm.as_ref(),
             link_preview: self.link_preview.as_ref(),
+            scrollbar: !self.hide_scrollbar,
+            minimum_contrast: self.minimum_contrast,
         };
         let (_, reserved_bottom_rows) = self.cells.paint_frame(
             screen,
@@ -2207,6 +2275,36 @@ mod tests {
         ));
         assert!(!renderer.has_post_shader());
         assert!(renderer.set_post_shader(None).is_ok());
+    }
+
+    /// The sheet starts small, takes a picture past its side by growing,
+    /// and is given back with the last one.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_image_sheet_grows_for_a_large_picture_and_goes_with_the_last() {
+        struct Large(Vec<u8>);
+        impl ImageSource for Large {
+            fn image_data(&self, _: ImageId) -> Option<ImageData<'_>> {
+                Some(ImageData {
+                    width: 2100,
+                    height: 2,
+                    format: felis_protocol::messages::ImageFormat::Rgba32,
+                    pixels: &self.0,
+                })
+            }
+        }
+        let mut renderer = offscreen_on(&noop_instance(), 8, 8, RendererConfig::default());
+        let first = renderer.images.atlas_side();
+        let source = Large(vec![0; 2100 * 2 * 4]);
+        renderer.upload_dirty_images(&[ImageId(1)], &source, &[ImageId(1)]);
+        assert!(renderer.images.slot(ImageId(1)).is_some());
+        assert!(renderer.images.bind_group().is_some());
+        assert!(first < 2100 && renderer.images.atlas_side() >= 2100);
+
+        render_blank(&mut renderer, 1, 2);
+        assert!(renderer.images.bind_group().is_none());
+        assert!(renderer.images.is_empty());
+        assert_eq!(renderer.images.atlas_side(), first);
     }
 
     /// 37 px rows are 148 bytes, padded to 256 for the copy: the

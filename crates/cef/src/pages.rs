@@ -218,12 +218,8 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
         | Ask::Log { page, .. }
         | Ask::Close { page } => *page,
     };
-    let own = Own {
-        link: link.clone(),
-        page,
-    };
     let ready = PAGES.with_borrow_mut(|pages| {
-        let page = pages.open.get_mut(&own.key())?;
+        let page = pages.open.get_mut(&(link.id, page))?;
         if !page.ready {
             page.waiting.push(ask.clone());
             return None;
@@ -231,6 +227,13 @@ pub fn asked(link: &Arc<Link>, ask: Ask) {
         page.browser.clone()
     });
     if let Some(browser) = ready {
+        let own = Own {
+            link: link.clone(),
+            page,
+            windowless: browser
+                .host()
+                .is_some_and(|host| host.is_window_rendering_disabled() != 0),
+        };
         act(&own, &browser, ask);
     }
 }
@@ -248,6 +251,7 @@ fn open(link: &Arc<Link>, ask: Ask) {
         return;
     };
     let own = Own {
+        windowless: parent == 0,
         link: link.clone(),
         page,
     };
@@ -259,6 +263,7 @@ fn open(link: &Arc<Link>, ask: Ask) {
         ..Page::default()
     };
     PAGES.with_borrow_mut(|pages| pages.open.insert(own.key(), first));
+    let private = profile.as_os_str().is_empty();
     let kept = PAGES.with_borrow(|pages| pages.profiles.get(&profile).cloned());
     let mut context = kept.or_else(|| {
         let context = request_context_create_context(
@@ -268,18 +273,29 @@ fn open(link: &Arc<Link>, ask: Ask) {
             }),
             None,
         )?;
-        PAGES.with_borrow_mut(|pages| pages.profiles.insert(profile, context.clone()));
+        if !private {
+            PAGES.with_borrow_mut(|pages| pages.profiles.insert(profile, context.clone()));
+        }
         Some(context)
     });
-    let mut given = dictionary_value_create();
+    // File pages have no window IPC or clipboard bridge.
+    let mut given = if private {
+        None
+    } else {
+        dictionary_value_create()
+    };
     if let (Some(given), Some(mut list)) = (&given, list_value_create()) {
         for (n, script) in scripts.iter().enumerate() {
             list.set_string(n, Some(&CefString::from(script.as_str())));
         }
+        given.set_bool(
+            Some(&CefString::from(crate::renderer::WINDOWLESS)),
+            own.windowless.into(),
+        );
         given.set_list(Some(&CefString::from(SCRIPTS)), Some(&mut list));
     }
     let mut settings = BrowserSettings::default();
-    if crate::wayland() {
+    if own.windowless {
         windowless_settings(&mut settings)
     }
     let made = context.is_some()
@@ -296,9 +312,9 @@ fn open(link: &Arc<Link>, ask: Ask) {
     }
 }
 
-/// X11 embeds a child. Wayland receives the off-screen rendering callbacks.
+/// Only a native X11 parent needs a child. Both egui backends consume pixels.
 fn inside(parent: u64, [width, height]: [i32; 2]) -> WindowInfo {
-    if crate::wayland() {
+    if parent == 0 {
         return WindowInfo {
             windowless_rendering_enabled: 1,
             runtime_style: RuntimeStyle::ALLOY,
@@ -342,11 +358,11 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
         Ask::Input {
             event: tsumugi_cef::Input::BeginPaste(id),
             ..
-        } if crate::wayland() => own.begin_paste(browser, id),
+        } if own.windowless => own.begin_paste(browser, id),
         Ask::Input {
             event: tsumugi_cef::Input::Paste { id, lengths, data },
             ..
-        } if crate::wayland() => own.write_paste(browser, id, lengths, data),
+        } if own.windowless => own.write_paste(browser, id, lengths, data),
         Ask::Input {
             event: tsumugi_cef::Input::Reply { id, reply },
             ..
@@ -374,7 +390,7 @@ fn act(own: &Own, browser: &Browser, ask: Ask) {
                 host.invalidate(kind)
             }
         }
-        Ask::Resize { size, .. } if crate::wayland() => {
+        Ask::Resize { size, .. } if own.windowless => {
             own.with(|p| p.view.size = size);
             host.was_resized();
         }
@@ -503,6 +519,7 @@ fn without_overtaken(mut asks: Vec<Ask>) -> Vec<Ask> {
 /// Which page of which window something is about.
 #[derive(Clone)]
 pub struct Own {
+    windowless: bool,
     link: Arc<Link>,
     page: PageId,
 }
@@ -649,7 +666,7 @@ impl Own {
         if let Some((Some(browser), on)) = seen
             && let Some(host) = browser.host()
         {
-            if crate::wayland() {
+            if self.windowless {
                 host.was_hidden((!on).into());
                 if on {
                     host.invalidate(PaintElementType::VIEW)
@@ -708,16 +725,16 @@ wrap_client! {
 
     impl Client {
         fn render_handler(&self) -> Option<RenderHandler> {
-            crate::wayland().then(|| paint::handler(self.own.clone()))
+            self.own.windowless.then(|| paint::handler(self.own.clone()))
         }
         fn jsdialog_handler(&self) -> Option<JsdialogHandler> {
-            crate::wayland().then(|| dialogs::Script::new(self.own.clone()))
+            self.own.windowless.then(|| dialogs::Script::new(self.own.clone()))
         }
         fn dialog_handler(&self) -> Option<DialogHandler> {
-            crate::wayland().then(|| dialogs::Files::new(self.own.clone()))
+            self.own.windowless.then(|| dialogs::Files::new(self.own.clone()))
         }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
-            crate::wayland().then(|| dialogs::Menu::new(self.own.clone()))
+            self.own.windowless.then(|| dialogs::Menu::new(self.own.clone()))
         }
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(Display::new(self.own.clone()))
@@ -764,12 +781,12 @@ wrap_client! {
             };
             let text = |n| CefString::from(&arguments.string(n)).to_string();
             match CefString::from(&message.name()).to_string().as_str() {
-                crate::renderer::PASTE if crate::wayland() => {
+                crate::renderer::PASTE if self.own.windowless => {
                     if let Some(frame) = frame {
                         self.own.paste_reply(frame, &text(0));
                     }
                 }
-                COPY if crate::wayland() && frame.as_ref().is_some_and(|f| f.is_valid() == 1) => {
+                COPY if self.own.windowless && frame.as_ref().is_some_and(|f| f.is_valid() == 1) => {
                     self.own.surface(tsumugi_cef::Surface::Copy(text(0)));
                 }
                 MESSAGE => {
@@ -828,7 +845,7 @@ wrap_display_handler! {
             kind: CursorType,
             _custom: Option<&CursorInfo>,
         ) -> i32 {
-            if !crate::wayland() {
+            if !self.own.windowless {
                 return 0;
             }
             self.own
@@ -836,7 +853,7 @@ wrap_display_handler! {
             1
         }
         fn on_tooltip(&self, _browser: Option<&mut Browser>, text: Option<&mut CefString>) -> i32 {
-            if !crate::wayland() {
+            if !self.own.windowless {
                 return 0;
             }
             self.own.surface(tsumugi_cef::Surface::Tooltip(
@@ -845,7 +862,7 @@ wrap_display_handler! {
             1
         }
         fn on_fullscreen_mode_change(&self, _browser: Option<&mut Browser>, fullscreen: i32) {
-            if crate::wayland() {
+            if self.own.windowless {
                 self.own
                     .surface(tsumugi_cef::Surface::Fullscreen(fullscreen != 0));
             }
@@ -955,7 +972,7 @@ wrap_focus_handler! {
 
     impl FocusHandler {
         fn on_take_focus(&self, _browser: Option<&mut Browser>, next: i32) {
-            if crate::wayland() {
+            if self.own.windowless {
                 self.own.surface(tsumugi_cef::Surface::Traverse(next != 0));
             }
         }
@@ -1018,7 +1035,7 @@ wrap_life_span_handler! {
             window_info: Option<&mut WindowInfo>,
             client: Option<&mut Option<Client>>,
             settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
             const REFUSE: i32 = 1;
@@ -1043,6 +1060,7 @@ wrap_life_span_handler! {
                 return REFUSE;
             };
             let popup = Own {
+                windowless: parent == 0,
                 link: self.own.link.clone(),
                 page,
             };
@@ -1058,10 +1076,18 @@ wrap_life_span_handler! {
             });
             self.own.with(|opener| opener.popups.insert(popup_id, page));
             *info = inside(parent, size);
-            if crate::wayland()
+            if popup.windowless
                 && let Some(settings) = settings
             {
                 windowless_settings(settings);
+            }
+            if popup.windowless && let Some(info) = extra_info {
+                if info.is_none() {
+                    *info = dictionary_value_create();
+                }
+                if let Some(info) = info {
+                    info.set_bool(Some(&CefString::from(crate::renderer::WINDOWLESS)), 1);
+                }
             }
             *client = Some(popup.client());
             0
@@ -1074,6 +1100,7 @@ wrap_life_span_handler! {
                 .flatten()
             {
                 Own {
+                    windowless: self.own.windowless,
                     link: self.own.link.clone(),
                     page,
                 }
@@ -1271,6 +1298,16 @@ wrap_request_handler! {
             });
         }
     }
+}
+
+#[test]
+fn a_parentless_page_uses_pixel_copies_and_an_x11_child_stays_native() {
+    let page = inside(0, [640, 480]);
+    assert_eq!(page.windowless_rendering_enabled, 1);
+    assert_eq!(page.shared_texture_enabled, 0);
+    let child = inside(42, [640, 480]);
+    assert_eq!(child.windowless_rendering_enabled, 0);
+    assert_eq!(child.parent_window, 42);
 }
 
 #[test]

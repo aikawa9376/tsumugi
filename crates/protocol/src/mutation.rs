@@ -81,6 +81,7 @@ impl Ask {
                 | Self::Written { .. }
                 | Self::ReadBotDrawing { .. }
                 | Self::ReadBotPicture { .. }
+                | Self::ViewerChunk { .. }
                 | Self::Picture { .. }
                 | Self::DiffPicture { .. }
                 | Self::Compare { .. }

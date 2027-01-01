@@ -132,8 +132,6 @@ pub struct NewTask {
 pub struct LocalIssues {
     pub place: crate::tree::Place,
     pub selected: Option<String>,
-    /// The sheet is open to hand issues to a leader, rather than to list them.
-    pub leader: bool,
     /// What is attached to the new issue's description, named in it once
     /// it is saved.
     pub attached: Vec<std::path::PathBuf>,
@@ -150,11 +148,9 @@ pub struct LocalIssues {
 impl LocalIssues {
     /// Whether the sheet draws this issue's row.
     pub fn shows(&self, issue: &tsumugi_model::LocalIssue) -> bool {
-        !self.leader
-            && self
-                .selected
-                .as_ref()
-                .map_or(!issue.hidden, |id| *id == issue.id)
+        self.selected
+            .as_ref()
+            .map_or(!issue.hidden, |id| *id == issue.id)
     }
 }
 
@@ -860,6 +856,12 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             id,
             name,
             force: true,
+        }],
+        Ask::CancelWake {
+            environment, id, ..
+        } => vec![Effect::ChangeProject {
+            environment,
+            ask: tsumugi_protocol::Ask::DeleteSchedule { id },
         }],
         Ask::DeleteBot {
             environment, id, ..

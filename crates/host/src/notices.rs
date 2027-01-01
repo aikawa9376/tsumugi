@@ -58,8 +58,13 @@ impl Kept {
     }
 
     /// Look at `tree` at `now_ms`, keeping what it newly shows.
+    #[cfg(test)]
     pub fn look(&mut self, tree: &Tree, now_ms: u64) {
-        if self.notices.look(tree, now_ms) && self.writable {
+        self.look_with_attention(tree, now_ms, &[]);
+    }
+
+    pub fn look_with_attention(&mut self, tree: &Tree, now_ms: u64, attention: &[String]) {
+        if self.notices.look_with_attention(tree, now_ms, attention) && self.writable {
             let written = self
                 .file
                 .parent()

@@ -7,12 +7,14 @@ mod embed;
 mod keys;
 mod lua;
 mod reader;
+mod startup;
 mod ui;
 
 pub use embed::{Candidate, Embedded, Event, View};
 pub use keys::notation;
 pub use lua::{program, version};
 pub use reader::Mark;
+pub use startup::{Role, SITE, THEME_FILE, Theme, startup};
 pub use ui::{Cmdline, Popup, PopupItem, UiState};
 
 #[cfg(unix)]

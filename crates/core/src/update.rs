@@ -154,6 +154,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             });
             Vec::new()
         }
+        Msg::SchedulesShow => crate::local_issues::open(state),
         Msg::BotSheetClose => {
             state.overlays.bot_sheet = None;
             Vec::new()
@@ -296,6 +297,12 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             Vec::new()
         }
         Msg::EditFile(environment, path) => content::edit_file(state, environment, path),
+        Msg::OpenFileAt {
+            environment,
+            path,
+            line,
+            col,
+        } => content::open_file_at(state, environment, path, line, col),
         Msg::OpenFile(environment, path) => {
             content::open_file(state, environment, path, content::Opening::Existing)
         }
@@ -444,6 +451,21 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::DraftOptions { tab, options } => {
             let environment = state.hosts.environment_of(tab.as_ref()).clone();
             content::choose_options(&mut state.content, &environment, tab, options)
+        }
+        Msg::TerminalSignal {
+            tab,
+            cwd,
+            machine,
+            attention,
+        } => {
+            let signals = &mut state.content.terminal_signals;
+            if let Some(uri) = cwd {
+                signals.set_cwd(&tab, &uri, machine.as_deref());
+            }
+            if attention {
+                signals.alert(&tab);
+            }
+            Vec::new()
         }
         Msg::PanesLive(live) => content::tell_live(&mut state.content, live),
 

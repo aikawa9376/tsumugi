@@ -151,6 +151,17 @@ impl Gui {
     pub fn ended(&self) -> bool {
         self.io.is_finished()
     }
+    pub async fn cursor(&self, line: u32, col: u32) -> Result<(), Error> {
+        // While Neovim still starts there is no file to put a cursor in, and
+        // the line it was started at comes last.
+        let go = format!("call cursor({line}, {col})");
+        let script = format!(
+            "if v:vim_did_enter | {go} | else | exe 'autocmd VimEnter * ++once {go}' | endif"
+        );
+        self.ask(move |n| async move { n.command(&script).await })
+            .await?;
+        Ok(())
+    }
     pub async fn input(&self, keys: &str) -> Result<(), Error> {
         let mut keys = keys.to_string();
         // nvim_input may consume only part of a large input buffer.

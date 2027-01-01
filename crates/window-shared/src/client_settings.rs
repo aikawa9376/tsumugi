@@ -10,7 +10,9 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use tsumugi_core::config::Config;
 use tsumugi_core::details::DetailsLayout;
-use tsumugi_core::settings::{Appearance, BrowserSettings, ConsoleSettings, Settings};
+use tsumugi_core::settings::{
+    Appearance, BrowserSettings, ConsoleSettings, Settings, TabSwitchOrder,
+};
 use tsumugi_model::EnvironmentId;
 use tsumugi_protocol::{ConfigFile, ConfigWork, FileText};
 
@@ -159,6 +161,9 @@ pub struct Preferences {
     usage_left: bool,
     #[serde(default)]
     agent_in_tree: bool,
+    /// Left out at its default, so that a version without it reads the file.
+    #[serde(default, skip_serializing_if = "is_mru")]
+    tab_switch_order: TabSwitchOrder,
     pub console: ConsoleSettings,
     #[serde(default)]
     browser: BrowserSettings,
@@ -167,6 +172,10 @@ pub struct Preferences {
     dark_theme: String,
     #[serde(default)]
     pub panel: DetailsLayout,
+}
+
+fn is_mru(order: &TabSwitchOrder) -> bool {
+    *order == TabSwitchOrder::Mru
 }
 
 fn on() -> bool {
@@ -214,6 +223,7 @@ impl Preferences {
             notify_usage: settings.notify_usage,
             usage_left: settings.usage_left,
             agent_in_tree: settings.agent_in_tree,
+            tab_switch_order: settings.tab_switch_order,
             console: settings.console.clone(),
             browser: settings.browser.clone(),
             appearance: settings.appearance,
@@ -236,6 +246,7 @@ impl Preferences {
         settings.notify_usage = self.notify_usage;
         settings.usage_left = self.usage_left;
         settings.agent_in_tree = self.agent_in_tree;
+        settings.tab_switch_order = self.tab_switch_order;
         settings.console = self.console.clone();
         settings.browser = self.browser.clone();
         settings.panel = self.panel.clone();
@@ -286,7 +297,42 @@ impl Preferences {
         }
         table.try_into().map_err(|e: toml::de::Error| e.to_string())
     }
+
+    /// These preferences, which `text` holds, with the order of the tab
+    /// switcher `earlier` has when `text` names none. A file without it is
+    /// whole, so `earlier` failing to be read keeps nothing else from use.
+    fn with_earlier_order(
+        mut self,
+        text: &str,
+        earlier: impl FnOnce() -> Result<Self, String>,
+    ) -> Self {
+        let named =
+            toml::from_str::<toml::Table>(text).is_ok_and(|table| table.contains_key(TAB_ORDER));
+        if !named && let Ok(earlier) = earlier() {
+            self.tab_switch_order = earlier.tab_switch_order;
+        }
+        self
+    }
+
+    /// What `window.toml` is to hold: the order of the tab switcher is named
+    /// at its default too where `earlier` has another, which would otherwise
+    /// come back.
+    fn written(
+        &self,
+        earlier: impl FnOnce() -> Result<Self, String>,
+    ) -> Result<toml::Table, String> {
+        let mut table = toml::Table::try_from(self).map_err(|e| e.to_string())?;
+        if !table.contains_key(TAB_ORDER)
+            && earlier().is_ok_and(|e| e.tab_switch_order != self.tab_switch_order)
+        {
+            let order = toml::Value::try_from(self.tab_switch_order).map_err(|e| e.to_string())?;
+            table.insert(TAB_ORDER.into(), order);
+        }
+        Ok(table)
+    }
 }
+
+const TAB_ORDER: &str = "tab_switch_order";
 
 fn path() -> std::path::PathBuf {
     tsumugi_model::paths::config_dir().join("window.toml")
@@ -305,16 +351,17 @@ fn earlier() -> Result<Preferences, String> {
 pub fn load() -> Result<Preferences, String> {
     let path = path();
     match tsumugi_connect::read_config(&path, 65536).map_err(|e| e.to_string())? {
-        Some(text) => {
-            Preferences::read(&text, earlier).map_err(|e| format!("{}: {e}", path.display()))
-        }
+        Some(text) => Preferences::read(&text, earlier)
+            .map(|read| read.with_earlier_order(&text, earlier))
+            .map_err(|e| format!("{}: {e}", path.display())),
         None => earlier(),
     }
 }
 
 pub fn save(settings: &Settings) -> Result<(), String> {
     load()?;
-    tsumugi_connect::environments::write(&path(), &Preferences::of(&settings.clone().sane()))?;
+    let preferences = Preferences::of(&settings.clone().sane());
+    tsumugi_connect::environments::write(&path(), &preferences.written(earlier)?)?;
     saved();
     Ok(())
 }
@@ -660,5 +707,59 @@ mod tests {
         })
         .unwrap();
         assert!(loaded.auto_scale);
+    }
+
+    fn ordered(order: TabSwitchOrder) -> Preferences {
+        Preferences::of(&Settings {
+            tab_switch_order: order,
+            ..Settings::default()
+        })
+    }
+
+    #[test]
+    fn a_tab_order_set_in_the_earlier_settings_counts_until_this_window_names_one() {
+        let text = toml::to_string(&ordered(TabSwitchOrder::Mru)).unwrap();
+        let read = |text: &str| {
+            Preferences::read(text, || panic!("names every preference"))
+                .unwrap()
+                .with_earlier_order(text, || Ok(ordered(TabSwitchOrder::Sequential)))
+                .tab_switch_order
+        };
+        assert_eq!(read(&text), TabSwitchOrder::Sequential);
+        let named = format!("tab_switch_order = \"mru\"\n{text}");
+        assert_eq!(read(&named), TabSwitchOrder::Mru);
+    }
+
+    #[test]
+    fn earlier_settings_that_cannot_be_read_keep_no_whole_window_file_from_use() {
+        let preferences = ordered(TabSwitchOrder::Mru);
+        let text = toml::to_string(&preferences).unwrap();
+        let read = preferences
+            .clone()
+            .with_earlier_order(&text, || Err("broken".into()));
+        assert_eq!(read, preferences);
+    }
+
+    #[test]
+    fn the_tab_order_is_written_only_where_leaving_it_out_would_say_another() {
+        let named = |order, earlier| {
+            let table = ordered(order).written(|| earlier).unwrap();
+            table.get(TAB_ORDER).map(|v| v.as_str().unwrap().to_owned())
+        };
+        let (mru, sequential) = (TabSwitchOrder::Mru, TabSwitchOrder::Sequential);
+        assert_eq!(named(mru, Ok(ordered(mru))), None);
+        assert_eq!(named(mru, Err("broken".into())), None);
+        assert_eq!(named(mru, Ok(ordered(sequential))).as_deref(), Some("mru"));
+        assert_eq!(
+            named(sequential, Ok(ordered(mru))).as_deref(),
+            Some("sequential")
+        );
+    }
+
+    #[test]
+    fn the_tab_order_is_this_window_s_over_any_environment_s() {
+        let mut work = Settings::default();
+        ordered(TabSwitchOrder::Sequential).apply(&mut work);
+        assert_eq!(work.tab_switch_order, TabSwitchOrder::Sequential);
     }
 }

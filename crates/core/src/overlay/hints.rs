@@ -91,6 +91,11 @@ pub fn picker_for_choice(
         keys.iter().map(|(k, d)| Hint::new(*k, d)).collect()
     };
     let hints: Vec<Option<Hint>> = match open {
+        Picking::Go(p) if matches!(p.purpose, Purpose::AttachIssue(_)) => vec![
+            moving(keymap, "move"),
+            bound(keymap, &over, &Action::OverlayChoose, "insert"),
+            close(),
+        ],
         Picking::Go(p) => {
             let adding = p.purpose == Purpose::Add;
             let choose = match p.purpose {
@@ -99,12 +104,13 @@ pub fn picker_for_choice(
                 Purpose::Shell => "shell",
                 Purpose::Neovim => "Neovim",
                 Purpose::Attach(_) => "attach",
+                Purpose::AttachIssue(_) => "insert",
             };
             // A file to attach opens nothing where it is.
             let attaching = matches!(p.purpose, Purpose::Attach(_));
             let mut there = match attaching {
                 true => Vec::new(),
-                false => own(&[("Ctrl+s", "shell"), ("Ctrl+e", "Neovim")]),
+                false => own(&[("Ctrl+s", "shell"), ("Ctrl+Shift+E", "Neovim")]),
             };
             if !adding && !attaching {
                 there.push(Hint::new("Ctrl+t", "add to tree"));
@@ -167,10 +173,10 @@ pub fn picker_for_choice(
         Picking::Resume(_) => vec![
             moving(keymap, "move"),
             bound(keymap, &over, &Action::OverlayChoose, "resume"),
-            Some(Hint::new("Ctrl+a", "this directory or every one")),
+            Some(Hint::new("Ctrl+Shift+L", "this directory or every one")),
             Some(Hint::new("Ctrl+g", "group")),
             Some(Hint::new("Ctrl+Shift+F", "fork")),
-            Some(Hint::new("Ctrl+y", "copy command")),
+            Some(Hint::new("Ctrl+Shift+Y", "copy command")),
             Some(Hint::new("Ctrl+s", "copy ID")),
             Some(Hint::new("Ctrl+l", "copy log path")),
             Some(Hint::new("Ctrl+o", "open log")),
@@ -180,9 +186,9 @@ pub fn picker_for_choice(
             commands::Stage::List => vec![
                 moving(keymap, "move"),
                 bound(keymap, &over, &Action::OverlayChoose, "run"),
-                Some(Hint::new("Ctrl+a", "add")),
-                Some(Hint::new("Ctrl+e", "edit")),
-                Some(Hint::new("Ctrl+d", "delete")),
+                Some(Hint::new("Ctrl+Shift+N", "add")),
+                Some(Hint::new("Ctrl+Shift+E", "edit")),
+                Some(Hint::new("Ctrl+Shift+D", "delete")),
                 close(),
             ],
             commands::Stage::Run(_) => vec![
@@ -208,14 +214,14 @@ pub fn picker_for_choice(
             moving(keymap, "move"),
             bound(keymap, &over, &Action::OverlayChoose, "open"),
             Some(Hint::new("Ctrl+r", "refresh")),
-            Some(Hint::new("Ctrl+a", "acknowledge all projects")),
+            Some(Hint::new("Ctrl+Shift+L", "acknowledge all projects")),
             close(),
         ],
         Picking::Notices(_) => vec![
             moving(keymap, "move"),
             bound(keymap, &over, &Action::OverlayChoose, "go to"),
-            Some(Hint::new("Ctrl+u", "read or unread")),
-            Some(Hint::new("Ctrl+a", "all read")),
+            Some(Hint::new("Ctrl+Shift+M", "read or unread")),
+            Some(Hint::new("Ctrl+Shift+L", "all read")),
             close(),
         ],
     };

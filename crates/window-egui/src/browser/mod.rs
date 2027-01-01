@@ -33,6 +33,7 @@ mod markup;
 mod notes;
 mod page;
 mod picture;
+pub(crate) mod preview;
 mod toolbar;
 mod view;
 

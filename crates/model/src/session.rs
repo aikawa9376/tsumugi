@@ -180,6 +180,12 @@ pub fn queue_words(agent: Option<Agent>) -> QueueWords {
     QueueWords { send_now, note }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoNudge {
+    pub consecutive_nudges: u32,
+    pub max_nudges: u32,
+}
+
 /// An agent session tsumugi runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
@@ -235,6 +241,8 @@ pub struct Session {
     /// First continuous observation of work by this host, in Unix milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working_since_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_nudge: Option<AutoNudge>,
     /// What its program said with the state it last reported, if anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status_message: Option<String>,

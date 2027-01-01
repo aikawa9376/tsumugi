@@ -264,6 +264,10 @@ pub const SESSION_CONSOLE_INPUT: Version = Version(100);
 pub const SKILL_UPDATES: Version = Version(101);
 /// Taking a single waiting message back from the host.
 pub const TAKE_QUEUED: Version = Version(102);
+pub const AUTO_NUDGE: Version = Version(103);
+/// Named presets in place of worker tiers and the leader's settings.
+pub const PRESETS: Version = Version(104);
+pub const VIEWER_FILES: Version = Version(105);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -342,6 +346,9 @@ pub const SPOKEN: &[Version] = &[
     SESSION_CONSOLE_INPUT,
     SKILL_UPDATES,
     TAKE_QUEUED,
+    AUTO_NUDGE,
+    PRESETS,
+    VIEWER_FILES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.

@@ -113,7 +113,7 @@ pub(crate) fn put_away_issues(state: &mut ViewState) {
         return;
     };
     // A sheet opened on one issue or to hand issues over has no form.
-    if sheet.selected.is_some() || sheet.leader {
+    if sheet.selected.is_some() {
         return;
     }
     let draft = &mut state.overlays.drafts.issue;

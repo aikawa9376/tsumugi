@@ -2,13 +2,29 @@ use crate::tokens::{height, space};
 use crate::{pane_router::Router, sidebar::Draw};
 use eframe::egui::{self, CursorIcon, Rect, Sense, UiBuilder, pos2, vec2};
 use tsumugi_core::{
+    actions::Action,
     content::{self, Axis, DropAt},
+    icons::Icon,
+    keymap::Context,
     msg::Msg,
 };
 
 fn split_rect(rect: Rect) -> (Rect, Rect) {
     let y = (rect.top() + height::WIN_BAR).min(rect.bottom());
     (rect.with_max_y(y), rect.with_min_y(y))
+}
+
+fn bar_parts(bar: Rect) -> (Rect, Rect, Rect) {
+    let close = Rect::from_center_size(
+        bar.right_center() - vec2(space::XL, 0.),
+        vec2(space::XXL, space::XXL),
+    );
+    let zoom = close.translate(vec2(-space::XXL, 0.));
+    (
+        bar.with_max_x(zoom.left().max(bar.left())),
+        zoom.intersect(bar),
+        close.intersect(bar),
+    )
 }
 
 fn bounds(area: Rect, r: content::Rect) -> Rect {
@@ -41,7 +57,7 @@ pub(super) fn show(
     let area = ui.available_rect_before_wrap();
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let panes = tab.rects();
-    let split = panes.len() > 1;
+    let split = tab.zoomed() || panes.len() > 1;
     for (id, r) in panes {
         let Some(thing) = windows.shows(id) else {
             continue;
@@ -70,13 +86,9 @@ pub(super) fn show(
             let theme = draw.theme;
             paint.rect_filled(bar, 0., theme.var("--panel"));
             let title = crate::pane_router::title(view, thing);
-            let close = Rect::from_center_size(
-                bar.right_center() - vec2(space::XL, 0.),
-                vec2(space::XXL, space::XXL),
-            )
-            .intersect(bar);
+            let (heading, zoom, close) = bar_parts(bar);
             let handle = ui.interact(
-                bar.with_max_x(close.left()),
+                heading,
                 ui.make_persistent_id(("move split", id)),
                 Sense::click_and_drag(),
             );
@@ -93,6 +105,51 @@ pub(super) fn show(
                     x: start.x.into(),
                     y: start.y.into(),
                 });
+            }
+            let (label, icon) = if tab.zoomed() {
+                ("Restore splits", Icon::Minimize)
+            } else {
+                ("Zoom pane", Icon::Maximize)
+            };
+            let toggle = Action::WindowZoomToggle;
+            let zoom_button = ui.interact(
+                zoom,
+                ui.make_persistent_id(("zoom split", id)),
+                Sense::click(),
+            );
+            crate::a11y::button_for(&zoom_button, label, &title);
+            if zoom_button.hovered() {
+                paint.rect_filled(zoom, crate::tokens::radius::SM, theme.var("--raised"));
+            }
+            if zoom.width() >= space::XL {
+                draw.pictures.icon(
+                    ui,
+                    icon,
+                    Rect::from_center_size(zoom.center(), vec2(space::XL, space::XL)),
+                    theme.var("--text-2"),
+                );
+            }
+            let mut requested = zoom_button.clicked().then_some(toggle.clone());
+            zoom_button.on_hover_text(label);
+            handle.context_menu(|ui| {
+                for (action, text) in [
+                    (toggle, label),
+                    (Action::ShellVsplit, "Split shell right"),
+                    (Action::ShellSplit, "Split shell below"),
+                ] {
+                    let mut item = egui::Button::new(text);
+                    if let Some(keys) = view.chrome.keymap.keys_for(Context::Global, &action) {
+                        item = item.shortcut_text(keys);
+                    }
+                    if ui.add(item).clicked() {
+                        requested = Some(action);
+                        ui.close();
+                    }
+                }
+            });
+            if let Some(action) = requested {
+                draw.out.push(Msg::WindowFocus(id));
+                draw.out.push(Msg::Window(action));
             }
             let button = ui.interact(
                 close,
@@ -112,13 +169,12 @@ pub(super) fn show(
             );
             if button.clicked() {
                 draw.out.push(Msg::WindowFocus(id));
-                draw.out
-                    .push(Msg::Window(tsumugi_core::actions::Action::WindowQuit));
+                draw.out.push(Msg::Window(Action::WindowQuit));
             }
             let mut start = bar.left_center() + vec2(space::BASE, 0.);
             if let Some(status) = crate::pane_router::status(view, thing)
                 && let Some(icon) = status.icon
-                && bar.width() > 64.
+                && heading.width() >= space::XXL + space::BASE
             {
                 let center = start + vec2(space::BASE, 0.);
                 let ink = theme.tone(status.tone);
@@ -135,12 +191,12 @@ pub(super) fn show(
                 start.x += space::XL + space::MD;
             }
             draw.pictures.emoji.line(
-                &paint.with_clip_rect(bar.with_max_x(close.left())),
+                &paint.with_clip_rect(heading),
                 start,
                 &title,
                 crate::theme::bold(13.),
                 theme.var("--text"),
-                (close.left() - start.x).max(0.),
+                (heading.right() - start.x).max(0.),
             );
             body
         } else {
@@ -229,4 +285,15 @@ fn split_title_reserves_room_even_in_a_short_pane() {
     assert_eq!(bar.height(), 32.);
     assert_eq!(bar.bottom(), body.top());
     assert_eq!(split_rect(bar).1.height(), 0.);
+}
+
+#[test]
+fn split_zoom_and_close_leave_the_title_its_own_hit_area() {
+    let bar = Rect::from_min_size(egui::Pos2::ZERO, vec2(110., height::WIN_BAR));
+    let (title, zoom, close) = bar_parts(bar);
+    assert!(title.is_positive());
+    assert_eq!(zoom.size(), close.size());
+    assert_eq!(title.right(), zoom.left());
+    assert!(zoom.right() <= close.left());
+    assert_eq!(close.center().y, bar.center().y);
 }

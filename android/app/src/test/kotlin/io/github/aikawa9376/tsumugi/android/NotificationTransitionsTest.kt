@@ -8,6 +8,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NotificationTransitionsTest {
+    @Test
+    fun an_auto_nudge_limit_alerts_once_without_a_reply_prompt() {
+        listing(working)
+        val stopped = working.copy(state = "idle", autoNudgeNotice = 4uL)
+        assertEquals("Auto-nudge limit reached", listing(stopped).single().status)
+        assertEquals(emptyList<SessionAlert>(), listing(stopped))
+    }
+
     private val tracker = NotificationTransitions("work")
     private val working = session("working")
     private val permission = session("waiting", Prompt.AtWindow("permission prompt"), 1uL)

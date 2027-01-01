@@ -332,6 +332,15 @@ impl Served {
                         }));
                         continue;
                     }
+                    if negotiated < Some(tsumugi_protocol::AUTO_NUDGE) && sets_auto_nudge(&ask) {
+                        let _ = out.send(encode(&Event::Answer {
+                            asked,
+                            answer: Answer::Failed {
+                                text: "Auto-nudge requires protocol 103".into(),
+                            },
+                        }));
+                        continue;
+                    }
                     if catch_up_refused(&ask, negotiated, catch_up) {
                         let _ = out.send(encode(&Event::Answer {
                             asked,
@@ -388,7 +397,7 @@ impl Served {
                             asked,
                             answer: Answer::Failed {
                                 text:
-                                    "The negotiated work protocol does not support mobile settings"
+                                    "Update both the client and the work host to edit settings with presets"
                                         .into(),
                             },
                         }));
@@ -786,6 +795,16 @@ fn answer_for_peer(mut answer: Answer, version: Option<tsumugi_protocol::Version
     answer
 }
 
+fn sets_auto_nudge(ask: &Ask) -> bool {
+    match ask {
+        Ask::SetSessionAutoNudge { .. } => true,
+        Ask::Apply { request, .. } => {
+            matches!(&**request,Request::Ask{ask,..} if sets_auto_nudge(ask))
+        }
+        _ => false,
+    }
+}
+
 fn catch_up_refused(
     ask: &Ask,
     negotiated: Option<tsumugi_protocol::Version>,
@@ -881,10 +900,13 @@ fn mobile_settings_refused(
     negotiated: Option<tsumugi_protocol::Version>,
     advertised: bool,
 ) -> bool {
-    if advertised && negotiated >= Some(tsumugi_protocol::MOBILE_SETTINGS) {
+    if advertised && negotiated >= Some(tsumugi_protocol::PRESETS) {
         return false;
     }
     match ask {
+        Ask::SaveSettings { .. } | Ask::SaveSettingsChecked { .. } => {
+            negotiated < Some(tsumugi_protocol::PRESETS)
+        }
         Ask::ReadMobileSettings | Ask::PatchMobileSettings { .. } => true,
         Ask::Apply { request, .. } => match &**request {
             Request::Ask { ask, .. } => mobile_settings_refused(ask, negotiated, advertised),
@@ -1292,12 +1314,24 @@ fn mobile_settings_rejects_old_peers_and_checks_every_stamped_ask() {
         expected_revision: "missing".into(),
         patch: Box::new(MobileSettingsPatch::default()),
     };
-    for ask in [Ask::ReadMobileSettings, patch.clone(), wrap(wrap(patch))] {
+    for ask in [
+        Ask::SaveSettings {
+            text: String::new(),
+        },
+        Ask::ReadMobileSettings,
+        patch.clone(),
+        wrap(wrap(patch)),
+    ] {
         assert!(mobile_settings_refused(&ask, None, false));
         assert!(mobile_settings_refused(&ask, Some(CATCH_UP), true));
         assert!(mobile_settings_refused(&ask, Some(TASK_OVERLAPS), false));
-        assert!(!mobile_settings_refused(&ask, Some(TASK_OVERLAPS), true));
-        assert!(!mobile_settings_refused(&ask, Some(MOBILE_SETTINGS), true));
+        assert!(mobile_settings_refused(&ask, Some(TASK_OVERLAPS), true));
+        assert!(mobile_settings_refused(&ask, Some(MOBILE_SETTINGS), true));
+        assert!(!mobile_settings_refused(
+            &ask,
+            Some(tsumugi_protocol::PRESETS),
+            true
+        ));
     }
     assert!(!mobile_settings_refused(
         &Ask::TerminalHost,

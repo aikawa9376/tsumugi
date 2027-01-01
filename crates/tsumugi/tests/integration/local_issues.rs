@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::isolated::{Hosts, isolated};
 use tsumugi_host::delegation::protocol::{self as delegation, Command, Start};
-use tsumugi_host::settings::Tier;
+
 use tsumugi_model::{LocalIssue, LocalIssueState, NewLocalIssue, SessionId, TryAs};
 use tsumugi_protocol::{Answer, Ask, Event, Request, SPOKEN, WorkSnapshot, decode, encode};
 
@@ -337,7 +337,7 @@ esac
     .unwrap();
     let supervised = worker.clone();
     let tiered = Start {
-        tier: Some(Tier::Light),
+        preset: Some("light".into()),
         ..worker.clone()
     };
     // A worker that names no launch of its own gets its task's.

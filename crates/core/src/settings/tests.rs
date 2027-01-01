@@ -375,6 +375,7 @@ fn settings_written_read_back_the_same() {
                     command: vec!["claude".into(), "--model".into(), "opus".into()],
                     via_shell: true,
                     env: BTreeMap::from([("FOO".into(), "1".into())]),
+                    follow_theme: false,
                 },
                 options: AgentOptions::Claude(SessionOptions {
                     model: "opus".into(),
@@ -427,6 +428,7 @@ fn settings_written_read_back_the_same() {
             command: vec!["nvim".into(), "--listen".into(), "/tmp/n".into()],
             via_shell: false,
             env: BTreeMap::new(),
+            follow_theme: false,
         },
         scratch_dir: "~/notes".into(),
         floating_terminal: FloatingTerminalSettings {
@@ -440,6 +442,7 @@ fn settings_written_read_back_the_same() {
         console: ConsoleSettings {
             option_as_alt: OptionAsAlt::Right,
             cursor_blink: true,
+            ..Default::default()
         },
         browser: BrowserSettings {
             open_links_in_app: true,
@@ -514,30 +517,12 @@ fn settings_written_read_back_the_same() {
             }],
         },
         language: "ja".into(),
-        leader: LeaderSettings {
-            profile: Some("codex-review".parse().unwrap()),
-            model: "opus".into(),
-            max_workers: 3,
-            discretion: DiscretionSettings {
-                push: Discretion::Decide,
-                ..Default::default()
-            },
-        },
-        worker_tiers: WorkerTiers {
-            light: Some(WorkerTier {
-                fallbacks: Vec::new(),
-                profile: None,
-                model: "haiku".into(),
-                effort: "low".into(),
-            }),
-            heavy: Some(WorkerTier {
-                fallbacks: Vec::new(),
-                profile: Some("codex-review".parse().unwrap()),
-                model: String::new(),
-                effort: String::new(),
-            }),
+        presets: vec![AgentPreset {
+            name: "review".into(),
+            skill: Some("review".into()),
+            prompt: "Review".into(),
             ..Default::default()
-        },
+        }],
         suggestions: SuggestionsSettings {
             enabled: false,
             generator: Some(Suggester {
@@ -1277,7 +1262,7 @@ fn a_setting_the_file_should_not_hold_is_named_with_those_it_may() {
     let error = |text: &str| Settings::parse(text).unwrap_err().to_string();
     assert_eq!(
         error("nonsense = 1\n"),
-        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `finish`, `language`, `leader`, `worker_tiers`, `suggestions`, `voice_input`, `lessons`\n"
+        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `finish`, `language`, `presets`, `suggestions`, `voice_input`, `lessons`\n"
     );
     assert_eq!(
         error("[delegation]\nnonsense = 1\n"),
@@ -1547,10 +1532,7 @@ fn ordered_fallbacks_round_trip_after_the_legacy_profile() {
             .collect::<Vec<_>>(),
         ["work", "other"]
     );
-    assert_eq!(
-        saved.worker_tiers.light.unwrap().fallbacks[0].model,
-        "sonnet"
-    );
+    assert_eq!(saved.presets[0].fallbacks[0].model, "sonnet");
 }
 
 #[test]
@@ -1630,4 +1612,106 @@ fn scopes_an_earlier_version_started_with_and_wrote_out_follow_the_new_ones() {
     let bots =
         written(r#""sessions", "bots", "directories""#, "@") + &scope("Bots", "%", r#""bots""#);
     assert_eq!(read(&bots), PickerScope::defaults());
+}
+
+#[test]
+fn presets_replace_old_tiers_without_losing_other_settings() {
+    let old = Settings::parse("language='ja'\n[leader]\nmax_workers=5\n[leader.discretion]\npush='decide'\n[worker_tiers.light]\nmodel='small'\n[[worker_tiers.light.fallbacks]]\nprofile='work'\n[worker_tiers.standard]\n[worker_tiers.heavy]").unwrap();
+    assert_eq!(
+        old.presets
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        ["light", "standard", "heavy"]
+    );
+    assert_eq!(old.presets[0].fallbacks[0].profile.as_str(), "work");
+    let text = toml::to_string_pretty(&old).unwrap();
+    assert!(!text.contains("[leader") && !text.contains("worker_tiers"));
+    assert_eq!(Settings::parse(&text).unwrap(), old);
+    assert_eq!(old.language, "ja");
+    assert!(Settings::parse("[[presets]]\nname='x'\n[[presets]]\nname='x'").is_err());
+    assert!(Settings::parse("[[presets]]\nname=' '").is_err());
+}
+
+#[test]
+fn neovim_s_follow_theme_is_written_only_when_set() {
+    let mut launch = tsumugi_model::config::Launch::default();
+    let off = serde_json::to_string(&launch).unwrap();
+    assert!(!off.contains("follow_theme"), "{off}");
+    assert_eq!(
+        serde_json::from_str::<tsumugi_model::config::Launch>(&off).unwrap(),
+        launch
+    );
+    launch.follow_theme = true;
+    let on = serde_json::to_string(&launch).unwrap();
+    assert!(on.contains("\"follow_theme\":true"), "{on}");
+}
+
+#[test]
+fn console_ligatures_default_on_and_only_nondefault_options_are_written() {
+    let settings = Settings::parse("[console]").unwrap();
+    assert!(settings.console.ligatures);
+    let saved = toml::to_string(&settings).unwrap();
+    assert!(!saved.contains("ligatures"));
+    assert!(!saved.contains("font_features"));
+    let settings = Settings::parse(
+        "[console]\nligatures = false\nfont_features = [' calt ', 'liga', '-clig', 'ss01', 'bad', 'longer', '絵']",
+    ).unwrap();
+    assert!(!settings.console.ligatures);
+    assert_eq!(
+        settings.console.font_features,
+        ["calt", "liga", "-clig", "ss01"]
+    );
+    assert_eq!(written_and_read(&settings).console, settings.console);
+}
+
+#[test]
+fn console_feature_tags_are_checked_even_when_read_as_window_preferences() {
+    let console: ConsoleSettings =
+        toml::from_str("font_features = ['  zero ', '', 'oops!', '-liga']").unwrap();
+    assert_eq!(console.font_features, ["zero", "-liga"]);
+    assert!(console.ligatures);
+}
+
+#[test]
+fn a_minimum_contrast_is_off_by_default_written_only_when_set_and_kept_in_range() {
+    let settings = Settings::parse("[console]").unwrap();
+    assert_eq!(settings.console.minimum_contrast, 1.);
+    assert!(
+        !toml::to_string(&settings)
+            .unwrap()
+            .contains("minimum_contrast")
+    );
+    for (written, read) in [("4.5", 4.5), ("3", 3.), ("0", 1.), ("99", 21.), ("nan", 1.)] {
+        let text = format!("[console]\nminimum_contrast = {written}\n");
+        let settings = Settings::parse(&text).unwrap();
+        assert_eq!(settings.console.minimum_contrast, read, "{written}");
+        assert_eq!(written_and_read(&settings).console, settings.console);
+    }
+}
+
+#[test]
+fn unfocused_consoles_are_dimmed_unless_turned_off_and_only_that_is_written() {
+    let settings = Settings::parse("[console]").unwrap();
+    assert!(settings.console.dim_unfocused);
+    assert!(
+        !toml::to_string(&settings)
+            .unwrap()
+            .contains("dim_unfocused")
+    );
+    let settings = Settings::parse("[console]\ndim_unfocused = false\n").unwrap();
+    assert!(!settings.console.dim_unfocused);
+    assert_eq!(written_and_read(&settings).console, settings.console);
+}
+
+#[test]
+fn osc52_defaults_to_write_only_and_can_be_disabled() {
+    for text in ["[console]", "[console]\nosc52 = 'write'"] {
+        let settings = Settings::parse(text).unwrap();
+        assert_eq!(settings.console.osc52, Osc52::Write);
+        assert!(!toml::to_string(&settings).unwrap().contains("osc52"));
+    }
+    let settings = Settings::parse("[console]\nosc52 = 'disabled'").unwrap();
+    assert_eq!(written_and_read(&settings).console.osc52, Osc52::Disabled);
+    assert!(Settings::parse("[console]\nosc52 = 'read'").is_err());
 }

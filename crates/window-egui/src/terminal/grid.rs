@@ -39,7 +39,7 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
             let mut flags = AttrFlags::empty();
             flags.set(AttrFlags::BOLD, s.bold);
             flags.set(AttrFlags::ITALIC, s.italic);
-            flags.set(AttrFlags::UNDERLINE, s.underline);
+            flags.set(AttrFlags::UNDERLINE, s.underline());
             flags.set(AttrFlags::STRIKETHROUGH, s.strike);
             let style = grid.style_table_mut().intern(Attributes {
                 fg: if s.fg == palette.foreground {
@@ -49,7 +49,8 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
                 },
                 bg: s.bg.map_or(Color::Default, rgb),
                 flags,
-                ..Default::default()
+                underline_style: s.underline_style.unwrap_or_default(),
+                underline_color: s.underline_color.map_or(Color::Default, rgb),
             });
             let end = (col + run.width).min(grid.cols() as usize);
             for g in run.text.graphemes(true) {
@@ -116,6 +117,7 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
         reverse: false,
         viewport: 0,
         viewport_max: 0,
+        alternate: false,
         composed: preedit.to_owned(),
     }
 }
@@ -123,6 +125,57 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn underline_shapes_and_colours_reach_the_renderer() {
+        use felis_grid::UnderlineStyle::*;
+        use tsumugi_term::{Line, Run, Style};
+        let palette = Palette::default();
+        let kinds = [
+            None,
+            Some(Single),
+            Some(Double),
+            Some(Curly),
+            Some(Dotted),
+            Some(Dashed),
+        ];
+        let runs = kinds
+            .into_iter()
+            .map(|kind| Run {
+                text: "x".into(),
+                width: 1,
+                wide: false,
+                apart: false,
+                style: Style {
+                    fg: palette.foreground,
+                    bg: None,
+                    bold: false,
+                    italic: false,
+                    strike: false,
+                    underline_style: kind,
+                    underline_color: kind.map(|_| Rgb::new(1, 2, 3)),
+                },
+            })
+            .collect();
+        let screen = Screen {
+            rows: 1,
+            cols: kinds.len(),
+            background: palette.background,
+            caret: None,
+            cursor: None,
+            lines: vec![Line { runs }],
+        };
+        let grid = frame(&screen, &palette, "").screen;
+        for (col, kind) in kinds.into_iter().enumerate() {
+            let attrs = grid.style(grid.cell(0, col as u16).unwrap().style);
+            assert_eq!(attrs.flags.contains(AttrFlags::UNDERLINE), kind.is_some());
+            assert_eq!(attrs.underline_style, kind.unwrap_or_default());
+            assert_eq!(
+                attrs.underline_color,
+                kind.map_or(Color::Default, |_| Color::Rgb(1, 2, 3))
+            );
+        }
+    }
+
     #[test]
     fn wide_clusters_keep_the_next_column_style_and_caret() {
         use tsumugi_term::{Cursor, Line, Run, Style};
@@ -132,7 +185,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
             strike: false,
         };
         let screen = Screen {
@@ -164,7 +218,7 @@ mod tests {
                             bg: Some(Rgb::new(1, 2, 3)),
                             bold: true,
                             italic: true,
-                            underline: true,
+                            underline_style: Some(tsumugi_term::UnderlineStyle::Single),
                             ..style
                         },
                     },

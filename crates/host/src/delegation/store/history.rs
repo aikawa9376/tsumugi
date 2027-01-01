@@ -111,10 +111,10 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn record_tier(&mut self, id: SessionId, tier: crate::settings::Tier) -> Result<()> {
+    pub(crate) fn record_tier(&mut self, id: SessionId, tier: String) -> Result<()> {
         self.connection.execute(
             "UPDATE session_usage SET tier=?2 WHERE session=?1",
-            params![id.to_string(), tier.name()],
+            params![id.to_string(), tier],
         )?;
         Ok(())
     }

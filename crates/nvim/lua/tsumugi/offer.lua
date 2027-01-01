@@ -85,6 +85,22 @@ function M.at(before, from)
       paths = (typed:sub(1, 1) == "/" or (from.root and from.root ~= "")) and typed or nil,
     }
   end
+  s, typed = word_start(before, "#[^%s#]*$")
+  if s then
+    local items = {}
+    local want = vim.fn.tolower(typed)
+    for _, issue in ipairs(from.issues or {}) do
+      if issue.word:sub(2, #want + 1) == want or vim.fn.tolower(issue.menu):find(want, 1, true) then
+        local row = item(issue, issue.word .. " ")
+        row.menu = vim.fn.strcharpart(issue.menu, 0, 60)
+        items[#items + 1] = row
+        if #items == M.LIMIT then
+          break
+        end
+      end
+    end
+    return { start = s, items = items, wants_commands = false }
+  end
   for _, sigil in ipairs({ "/", "$" }) do
     local pattern = "%" .. sigil .. "[^%s%" .. sigil .. "]*$"
     s, typed = word_start(before, pattern)
@@ -102,6 +118,9 @@ end
 --- Whether `before`, the line up to the cursor, is in a word that is offered
 --- for: one starting with `@`, `/` or `$`.
 function M.offers(before)
+  if word_start(before, "#[^%s#]*$") then
+    return true
+  end
   return before:match("^[@/$]%S*$") ~= nil or before:match("%s[@/$]%S*$") ~= nil
 end
 

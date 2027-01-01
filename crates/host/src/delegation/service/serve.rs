@@ -456,7 +456,23 @@ fn labelled(message: &Message, sender: Option<&Session>, label: &str) -> String 
 
 /// The models each profile offers.
 pub(super) fn models_view(context: &Context) -> Result<Value> {
-    answer(context.models.lock().expect("the models' lock").view())
+    let settings = context.settings()?;
+    let rows = context.models.lock().expect("the models' lock").view();
+    let mut out = Vec::new();
+    for row in rows {
+        let presets: Vec<_> = settings
+            .presets
+            .iter()
+            .filter(|p| p.profile.as_ref().unwrap_or(&settings.profile) == &row.profile)
+            .map(|p| serde_json::json!({"name":p.name,"description":p.description}))
+            .collect();
+        let mut value = answer(row)?;
+        if !presets.is_empty() {
+            value["presets"] = Value::Array(presets);
+        }
+        out.push(value);
+    }
+    Ok(Value::Array(out))
 }
 
 /// `value` as the socket answers it.

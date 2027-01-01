@@ -143,7 +143,7 @@ pub struct TerminalStartRequest {
     pub env: Vec<(String, String)>,
     /// The repository review to open after startup.
     pub diff: Option<tsumugi_model::repository::Spot>,
-    /// The line of the review's file, on its new side, to put the cursor on.
+    /// The editor line, on the new side for a review.
     pub line: Option<u32>,
     /// The file to start Neovim on; a shell is started on none.
     pub file: Option<PathBuf>,
@@ -187,6 +187,7 @@ pub fn resolve_terminal(
                 command: request.command.clone(),
                 via_shell: true,
                 env: settings.shell.env.clone(),
+                follow_theme: false,
             };
             let (program, args) = launch.command_line("", &[], &shell);
             let (program, args) = crate::kept::kept(program, args);
@@ -197,7 +198,10 @@ pub fn resolve_terminal(
             (program, args, env)
         }
         TerminalProgram::Neovim => {
-            let mut file = Vec::new();
+            let mut file = Vec::from(tsumugi_nvim::startup(
+                tsumugi_nvim::Role::Editor,
+                settings.neovim.follow_theme,
+            ));
             #[cfg(unix)]
             {
                 let socket = tsumugi_model::paths::neovim_socket(tsumugi_sys::euid(), resource_id);
@@ -210,6 +214,11 @@ pub fn resolve_terminal(
                 ]);
             }
             if let Some(path) = &request.file {
+                if request.diff.is_none()
+                    && let Some(line) = request.line
+                {
+                    file.push(format!("+{}", line.max(1)));
+                }
                 file.extend(["--".into(), path.to_string_lossy().into_owned()]);
             }
             let (program, args) = settings.neovim.command_line("nvim", &file, &shell);
@@ -451,6 +460,7 @@ pub(crate) fn resolve_with(
             scratch,
             settings.delegation.ask_opener,
         );
+        told = settings.session_guidance(told);
         if settings.rename_sessions && !request.name_given {
             told = format!(
                 "{told}\n\n{}",

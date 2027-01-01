@@ -28,8 +28,11 @@ fn marked(screen: &Screen, foreground: Option<Rgb>) -> (Vec<String>, Vec<Mark>, 
             at += run.text.len();
             let end = at.min(kept);
             let s = &run.style;
-            let plain =
-                Some(s.fg) == foreground && s.bg.is_none() && !s.bold && !s.italic && !s.underline;
+            let plain = Some(s.fg) == foreground
+                && s.bg.is_none()
+                && !s.bold
+                && !s.italic
+                && !s.underline();
             if start >= end || plain {
                 continue;
             }
@@ -41,7 +44,8 @@ fn marked(screen: &Screen, foreground: Option<Rgb>) -> (Vec<String>, Vec<Mark>, 
                 bg: s.bg.map(Rgb::hex),
                 bold: s.bold,
                 italic: s.italic,
-                underline: s.underline,
+                underline_style: s.underline_style,
+                underline_color: s.underline_color,
             });
         }
         lines.push(full[..kept].to_string());
@@ -188,7 +192,8 @@ mod tests {
                 bg: None,
                 bold: false,
                 italic: false,
-                underline: false,
+                underline_style: None,
+                underline_color: None,
                 strike: false,
             },
         }

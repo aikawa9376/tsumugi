@@ -218,8 +218,7 @@ A session can start an issue as attempts too, as it works an issue
 names each attempt's profile and model, and opens every attempt as a session
 beside it, supervised by it when it asks, so it hears from each when its work
 is done and can read and compare them for the user. Choosing one to merge
-stays where merging is decided, with the user or within a leader's
-discretion ([leader mode](leader-mode.md)).
+stays with the user.
 
 ## From the command line
 
@@ -461,7 +460,7 @@ calls out requests for your reply without pulsing.
 - Starting a reopened issue again lists only the new attempts.
 - Every attempt's profile and model are checked before any attempt starts.
 - A session's attempts are refused beside a directory, worktree, base,
-  agent, profile, model, tier or resume of their own.
+  agent, profile, model, preset or resume of their own.
 - An attempt discarded from its issue is asked about as deleting its row is.
 - Closing the issue sheet or New Task keeps the words and attachments typed
   into it, for the next time it opens.

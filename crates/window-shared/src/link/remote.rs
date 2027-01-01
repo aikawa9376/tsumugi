@@ -517,6 +517,7 @@ impl Keep {
         let mut pending = HashMap::new();
         let mut received = false;
         let mut catch_up = false;
+        let mut auto_nudge = false;
         let mut dismiss_reply = false;
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         let mut greeting = Some(Instant::now() + Duration::from_secs(5));
@@ -531,6 +532,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
                             dismiss_reply = hello.supports_reply_wait_dismiss(version);
                         }
                         if matches!(event, Event::Snapshot(_)) {
@@ -570,6 +572,14 @@ impl Keep {
                             continue;
                         }
                         let (request, prompt) = (*request, prompt.map(|p| *p));
+                        if !auto_nudge && let Request::Ask { asked, ask } = &request
+                            && matches!(ask.as_ref(), Ask::SetSessionAutoNudge { .. })
+                        {
+                            if let Some(waiting) = lock(&self.waiting).remove(asked) {
+                                let _ = waiting.reply.send(Answer::Failed { text: "Update the work host to use Auto-nudge".into() });
+                            }
+                            continue;
+                        }
                         if !dismiss_reply && let Request::Ask { asked, ask } = &request
                             && matches!(ask.as_ref(), Ask::DismissReplyWait { .. })
                         {

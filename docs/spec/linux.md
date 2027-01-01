@@ -35,9 +35,9 @@ computer, independently of a remote work machine's settings.
 
 ## Browser pages
 
-The [browser](content.md#browsing) requires Wayland and the Chromium
-Embedded Framework installed as described in the README. If Chromium
-cannot start, the window reports why.
+The [browser](content.md#browsing) draws its pages with the Chromium
+Embedded Framework, on Wayland and X11, installed as described in the README.
+If Chromium cannot start, the window reports why.
 
 On Wayland, Paste in Chromium sends desktop text, HTML or a PNG image to
 the focused frame. Only a paste shortcut or the Paste menu item starts this

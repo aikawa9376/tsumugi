@@ -565,8 +565,17 @@ mod tests {
         drop(terminal);
         assert!(!folder.exists());
         let _work_listener = work.bind().unwrap();
-        let terminal =
-            Publication::create_in(&dir, base.path(), "terminal", Some(&target)).unwrap();
+        // A process another test is just starting holds a copy of the lock
+        // until it runs its program.
+        let terminal = (0..250)
+            .find_map(|_| {
+                let made = Publication::create_in(&dir, base.path(), "terminal", Some(&target));
+                if made.is_err() {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                made.ok()
+            })
+            .unwrap();
         drop(terminal);
         let _connection = UnixStream::connect(work.socket()).unwrap();
         drop(work);

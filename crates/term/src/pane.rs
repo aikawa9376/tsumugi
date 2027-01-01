@@ -1,6 +1,11 @@
 //! A window onto one session in the daemon: the screen and images it sends,
 //! mirrored as they change, and the input sent to it.
 
+mod search;
+mod signals;
+pub use search::{Found, HitSpan, SearchQuery};
+pub use signals::PaneSignals;
+
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,7 +19,8 @@ use felis_grid::image_layout::ImageDraw;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
     ConnToClientMsg, GridDims, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction,
-    MouseButton, MouseEvent, PushMsg, RequestedDims, SessionInfo, SessionToDaemonMsg, ThemeChannel,
+    MouseButton, MouseEvent, MouseProtocol, PushMsg, RequestedDims, SearchToClientMsg,
+    SearchToDaemonMsg, SessionInfo, SessionToDaemonMsg, Subject, ThemeChannel, ViewportAnchor,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{ClientDriver, Delivery, Incoming, Payload};
@@ -113,6 +119,92 @@ fn shows(width: u32, height: u32, rgba: &[u8]) -> u64 {
     h.finish()
 }
 
+/// One display owns this snapshot. A recycled atlas can ask for any live
+/// image after the pane lock has been released.
+#[derive(Default)]
+pub struct ImageFrame {
+    pub layout: ImageLayout,
+    pub dirty: Vec<ImageId>,
+    pub changed: bool,
+    pixels: HashMap<ImageId, (u64, Drawn)>,
+}
+
+impl ImageFrame {
+    pub fn pixels(&self, id: ImageId) -> Option<&Drawn> {
+        self.pixels.get(&id).map(|(_, drawn)| drawn)
+    }
+
+    /// Join placeholder tiles for the reader and for finding the text
+    /// above a clicked preview. Keep different layers separate.
+    pub fn placements(&self) -> Vec<ImageDraw> {
+        [
+            self.layout.under_bg(),
+            self.layout.under_text(),
+            self.layout.above_text(),
+        ]
+        .into_iter()
+        .flat_map(|layer| merged(layer.to_vec()))
+        .collect()
+    }
+
+    pub fn generation(&self, id: ImageId) -> Option<u64> {
+        self.pixels.get(&id).map(|(generation, _)| *generation)
+    }
+
+    fn refresh(&mut self, s: &State, cell: (f32, f32)) {
+        let visible = |layout: &ImageLayout| {
+            !layout.under_bg().is_empty()
+                || !layout.under_text().is_empty()
+                || !layout.above_text().is_empty()
+        };
+        self.changed = visible(&self.layout);
+        s.images.layout_into(
+            &mut self.layout,
+            s.shadow.screen(),
+            cell,
+            s.shadow.viewport(),
+        );
+        self.dirty.clear();
+        if !visible(&self.layout) {
+            self.pixels.clear();
+            return;
+        }
+        self.changed = true;
+        // A new display and a placement returning from offscreen both
+        // need pixels even if the shadow's dirty list was already drained.
+        let live = self.layout.live_images();
+        let mut drawable = 0;
+        for &id in live {
+            let Some(image) = s.images.image(id).filter(|i| i.is_drawable()) else {
+                self.pixels.remove(&id);
+                continue;
+            };
+            drawable += 1;
+            if self.generation(id) == Some(image.generation()) {
+                continue;
+            }
+            let mut rgba = self
+                .pixels
+                .remove(&id)
+                .filter(|(_, old)| old.width == image.width && old.height == image.height)
+                .map(|(_, old)| old.rgba)
+                .unwrap_or_default();
+            image.write_rgba8(&mut rgba);
+            let drawn = Drawn {
+                width: image.width,
+                height: image.height,
+                rgba,
+            };
+            self.pixels.insert(id, (image.generation(), drawn));
+            self.dirty.push(id);
+        }
+        if self.pixels.len() != drawable {
+            let held: HashSet<_> = live.iter().copied().collect();
+            self.pixels.retain(|id, _| held.contains(id));
+        }
+    }
+}
+
 /// The most images waiting to be taken; past it the oldest give way, so a
 /// pane nobody takes from holds no more.
 const WAITING: usize = 8;
@@ -128,15 +220,24 @@ pub struct GridFrame {
     pub reverse: bool,
     pub viewport: u32,
     pub viewport_max: u32,
+    /// Whether the program has the alternate screen, which scrolls nothing off.
+    pub alternate: bool,
     /// What an input method composes at the cursor, not sent yet.
     pub composed: String,
 }
 
 struct State {
+    search: search::Search,
+    signals: PaneSignals,
+    signal_wake: Option<signals::Wake>,
     composed: String,
     grid_wake: std::sync::Weak<tokio::sync::Notify>,
     shadow: ShadowScreen,
+    mouse_protocol: MouseProtocol,
+    focused: bool,
+    jumped: bool,
     images: ImageShadow,
+    placements_changed: bool,
     layout: ImageLayout,
     overrides: Overrides,
     palette: Palette,
@@ -185,6 +286,8 @@ enum WriteRequest {
         input: Option<u64>,
     },
     Fence(tokio::sync::oneshot::Sender<std::result::Result<(), String>>),
+    /// The search of that number, or the end of any.
+    Search(u64, Option<SearchToDaemonMsg>),
 }
 
 struct QueuedWrite {
@@ -406,6 +509,7 @@ impl Pane {
         let (out, queue) = mpsc::unbounded_channel::<QueuedWrite>();
         let waker: Waker = Arc::new(waker);
         let reader = tokio::spawn(serve(
+            id,
             conn,
             queue,
             state.clone(),
@@ -570,6 +674,43 @@ impl Pane {
         if s.shadow.is_rehydrating() {
             return None;
         }
+        Self::grid_frame(&mut s, previous)
+    }
+
+    /// Read both layers at the same viewport. Image-only changes leave
+    /// the previous grid and its cursor blink time intact.
+    pub fn take_grid_with_images(
+        &self,
+        previous: Option<&GridFrame>,
+        cell: (f32, f32),
+        images: &mut ImageFrame,
+    ) -> Option<GridFrame> {
+        images.changed = false;
+        images.dirty.clear();
+        let mut s = self.state.lock().unwrap();
+        if s.shadow.is_rehydrating() {
+            return None;
+        }
+        let grid = Self::grid_frame(&mut s, previous);
+        let pixels_changed = !s.images.is_empty() && !s.images.take_dirty_images().is_empty();
+        if std::mem::take(&mut s.placements_changed)
+            || pixels_changed
+            || (grid.is_some() && !s.images.is_empty())
+        {
+            images.refresh(&s, cell);
+        }
+        grid
+    }
+
+    /// The reader paints a different grid and must leave live damage intact.
+    pub fn reader_images(&self, cell: (f32, f32), images: &mut ImageFrame) {
+        let s = self.state.lock().unwrap();
+        if !s.shadow.is_rehydrating() && (!s.images.is_empty() || !images.pixels.is_empty()) {
+            images.refresh(&s, cell);
+        }
+    }
+
+    fn grid_frame(s: &mut State, previous: Option<&GridFrame>) -> Option<GridFrame> {
         let grid = s.shadow.screen();
         let mut palette = s.palette.clone();
         palette.foreground = s.overrides.foreground.unwrap_or(palette.foreground);
@@ -581,6 +722,7 @@ impl Pane {
             && grid.cursor_style() == old.screen.cursor_style()
             && s.shadow.viewport() == old.viewport
             && s.shadow.viewport_max() == old.viewport_max
+            && s.shadow.alt_screen() == old.alternate
             && palette == old.palette
             && s.overrides.indexed == old.indexed
             && s.overrides.reverse == old.reverse
@@ -597,6 +739,7 @@ impl Pane {
             reverse: s.overrides.reverse,
             viewport: s.shadow.viewport(),
             viewport_max: s.shadow.viewport_max(),
+            alternate: s.shadow.alt_screen(),
             composed: s.composed.clone(),
         };
         s.shadow.clear_damage();
@@ -734,13 +877,58 @@ impl Pane {
         }
     }
 
+    pub fn jump_prompt(&self, direction: crate::PromptJump) {
+        if self.send(InputMsg::JumpPrompt { direction }) {
+            self.state.lock().unwrap().jumped = true;
+        }
+    }
+
+    pub async fn region(&self, daemon: &Daemon, source: crate::RegionSource) -> Result<String> {
+        daemon.region(self.id, source).await
+    }
+
     /// Show the bottom again, as a terminal does when typed into.
     fn to_bottom(&self) {
-        if self.state.lock().unwrap().shadow.viewport() > 0 {
+        // A key can follow a jump before its viewport reaches the shadow.
+        let return_live = {
+            let mut state = self.state.lock().unwrap();
+            std::mem::take(&mut state.jumped) || state.shadow.viewport() > 0
+        };
+        if return_live {
             self.send(InputMsg::Viewport {
                 lines_from_bottom: 0,
                 anchor: None,
             });
+        }
+    }
+
+    /// The daemon aggregates attached windows and checks DECSET 1004 at the PTY.
+    pub fn focus(&self, focused: bool) {
+        let mut state = self.state.lock().unwrap();
+        if state.focused != focused && self.send(InputMsg::FocusChange { focused }) {
+            state.focused = focused;
+        }
+    }
+
+    pub fn pointer_shape(&self) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap()
+            .shadow
+            .pointer_shape()
+            .map(str::to_owned)
+    }
+
+    pub fn mouse_protocol(&self) -> MouseProtocol {
+        self.state.lock().unwrap().mouse_protocol
+    }
+
+    pub fn mouse(&self, event: MouseEvent) {
+        if felis_grid::mouse_event_reported(self.mouse_protocol(), event.action)
+            && self.send(InputMsg::Mouse(event))
+            && event.action != MouseAction::Motion
+        {
+            self.record_input();
         }
     }
 
@@ -815,11 +1003,20 @@ impl Pane {
             let s = self.state.lock().unwrap();
             (s.shadow.viewport(), s.shadow.viewport_anchor())
         };
-        let to = at.saturating_add_signed(lines);
+        self.set_viewport(at.saturating_add_signed(lines), anchor);
+    }
+
+    /// Put the view `lines_from_bottom` back in the scrollback. Lines that
+    /// come in meanwhile move it by as many, counted from `anchor`.
+    pub fn set_viewport(&self, lines_from_bottom: u32, anchor: Option<ViewportAnchor>) {
         self.send(InputMsg::Viewport {
-            lines_from_bottom: to,
-            anchor: if to == 0 { None } else { anchor },
+            lines_from_bottom,
+            anchor: anchor.filter(|_| lines_from_bottom > 0),
         });
+    }
+
+    pub fn viewport_anchor(&self) -> Option<ViewportAnchor> {
+        self.state.lock().unwrap().shadow.viewport_anchor()
     }
 
     /// How many lines back the view is scrolled.
@@ -881,6 +1078,7 @@ impl Pane {
 /// Write what `queue` asks to `conn` and mirror what it sends into
 /// `reading`, waking `waker` on each change drawn, until either side ends.
 async fn serve(
+    id: u128,
     mut conn: Connection<ReadHalf, WriteHalf>,
     mut queue: mpsc::UnboundedReceiver<QueuedWrite>,
     reading: Arc<Mutex<State>>,
@@ -907,6 +1105,9 @@ async fn serve(
                         let _ = reply.send(result);
                         !failed
                     }
+                    WriteRequest::Search(number, query) => {
+                        search::open(&mut conn, &reading, number, query).await
+                    }
                 }
                 }).await;
                 if !matches!(written, Ok(true)) { break; }
@@ -924,19 +1125,44 @@ async fn serve(
         };
         let p = match incoming {
             Incoming::Payload(p) => p,
+            Incoming::Control(ConnToClientMsg::End { stream_id, .. }) => {
+                reading.lock().unwrap().search_ended(stream_id, None);
+                waker();
+                continue;
+            }
+            // Only a search opens streams here, and one that fails ends alone.
+            Incoming::Control(ConnToClientMsg::Error {
+                subject: Subject::Stream(id),
+                detail,
+                ..
+            }) => {
+                reading.lock().unwrap().search_ended(id, Some(&detail));
+                waker();
+                continue;
+            }
             Incoming::Control(ConnToClientMsg::Error { .. }) => break,
             _ => continue,
         };
-        let mut s = reading.lock().unwrap();
-        let ok = s.take(&mut conn.driver, &p);
-        let drawn = !s.shadow.is_rehydrating();
-        if ok
-            && drawn
-            && let Some(wake) = s.grid_wake.upgrade()
+        let (ok, drawn, signal, surplus) = {
+            let mut s = reading.lock().unwrap();
+            let ok = s.take(id, &mut conn.driver, &p);
+            let drawn = !s.shadow.is_rehydrating();
+            if ok
+                && drawn
+                && let Some(wake) = s.grid_wake.upgrade()
+            {
+                wake.notify_one();
+            }
+            (ok, drawn, s.signal_waker(), s.search.surplus())
+        };
+        if let Some(stream) = surplus
+            && !search::cancel(&mut conn, stream).await
         {
-            wake.notify_one();
+            break;
         }
-        drop(s);
+        if let Some(wake) = signal {
+            wake();
+        }
         if !ok {
             break;
         }
@@ -951,10 +1177,17 @@ async fn serve(
 impl State {
     fn new(dims: GridDims, palette: Palette, exited: bool, cell: (f32, f32)) -> Self {
         Self {
+            search: Default::default(),
+            signals: PaneSignals::default(),
+            signal_wake: None,
             composed: String::new(),
             grid_wake: Default::default(),
+            mouse_protocol: MouseProtocol::Off,
+            focused: false,
+            jumped: false,
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
+            placements_changed: false,
             layout: ImageLayout::new(),
             overrides: Overrides::default(),
             palette,
@@ -971,7 +1204,7 @@ impl State {
 
     /// Take one message `payload` carries in; `false` when it cannot be, and
     /// the connection has to end.
-    fn take(&mut self, driver: &mut ClientDriver, payload: &Payload) -> bool {
+    fn take(&mut self, id: u128, driver: &mut ClientDriver, payload: &Payload) -> bool {
         match payload.kind {
             MessageKind::Grid => match driver.decode::<GridMsg>(payload) {
                 Ok(Delivery::Deliver(d)) => self.grid(&d.msg),
@@ -983,6 +1216,24 @@ impl State {
                 Ok(_) => true,
                 Err(_) => false,
             },
+            MessageKind::Search => match driver.decode::<SearchToClientMsg>(payload) {
+                Ok(Delivery::Deliver(d)) => {
+                    self.search_match(d.stream(), d.msg);
+                    true
+                }
+                Ok(_) => true,
+                Err(_) => false,
+            },
+            MessageKind::Notify => {
+                match driver.decode::<felis_protocol::messages::NotifyToClientMsg>(payload) {
+                    Ok(Delivery::Deliver(d)) => {
+                        self.notify(id, &d.msg);
+                        true
+                    }
+                    Ok(_) => true,
+                    Err(_) => false,
+                }
+            }
             MessageKind::Push => match driver.decode::<PushMsg>(payload) {
                 Ok(Delivery::Deliver(d)) => {
                     if matches!(d.msg, PushMsg::SessionExited { .. }) {
@@ -1002,6 +1253,12 @@ impl State {
     fn grid(&mut self, msg: &GridMsg) -> bool {
         if self.shadow.apply(msg).is_err() {
             return false;
+        }
+        self.signal(msg);
+        self.search_moved(msg);
+        // ShadowScreen exposes only whether tracking is on.
+        if let GridMsg::ModeFlags { mouse_protocol, .. } = msg {
+            self.mouse_protocol = *mouse_protocol;
         }
         if let GridMsg::Size { dims } = msg {
             overruled(&mut self.asked, *dims);
@@ -1041,6 +1298,18 @@ impl State {
         if self.images.apply(msg).is_err() {
             return false;
         }
+        self.placements_changed |= matches!(
+            msg,
+            ImageMsg::Placement { .. }
+                | ImageMsg::PlacementRemoved { .. }
+                | ImageMsg::VirtualPlacement { .. }
+                | ImageMsg::PlacementsShifted { .. }
+                | ImageMsg::Delete { .. }
+                | ImageMsg::Header {
+                    target: ImageTarget::New { .. },
+                    ..
+                }
+        );
         match msg {
             ImageMsg::Header {
                 id,
@@ -1148,6 +1417,9 @@ mod tests {
     use super::*;
     use crate::held::gated;
 
+    mod osc133_tests;
+    mod search_tests;
+
     fn queued_pane() -> (Pane, mpsc::UnboundedReceiver<QueuedWrite>) {
         let dims = GridDims {
             cols: 43,
@@ -1172,6 +1444,154 @@ mod tests {
             reader: tokio::spawn(async {}),
         };
         (pane, queue)
+    }
+
+    #[tokio::test]
+    async fn image_frames_upload_only_when_shown_and_never_while_replaced() {
+        let (pane, _queue) = queued_pane();
+        let id = ImageId(3);
+        let send = |msg| assert!(pane.state.lock().unwrap().image(&msg));
+        let header = || ImageMsg::Header {
+            id,
+            target: ImageTarget::New {
+                width: 1,
+                height: 1,
+                format: felis_protocol::messages::ImageFormat::Rgb24,
+                serial: None,
+            },
+        };
+        let pixels = |value: u8| {
+            send(ImageMsg::Chunk {
+                id,
+                bytes: vec![value; 3].into(),
+            });
+            send(ImageMsg::Complete { id });
+        };
+        send(header());
+        pixels(1);
+        let mut images = ImageFrame::default();
+        let cell = (8., 16.);
+        let grid = pane.take_grid_with_images(None, cell, &mut images).unwrap();
+        assert!(images.dirty.is_empty());
+        send(ImageMsg::Placement {
+            image_id: id,
+            placement_id: None,
+            anchor_row: 1,
+            anchor_col: 1,
+            cols: 1,
+            rows: 1,
+            source: None,
+            z_index: 0,
+            requested: None,
+            serial: None,
+        });
+        let refresh = |images: &mut ImageFrame| {
+            assert!(
+                pane.take_grid_with_images(Some(&grid), cell, images)
+                    .is_none()
+            );
+        };
+        refresh(&mut images);
+        assert_eq!(images.dirty, [id]);
+        let number = std::num::NonZeroU32::new(2).unwrap();
+        send(ImageMsg::Header {
+            id,
+            target: ImageTarget::Frame { number },
+        });
+        pixels(2);
+        refresh(&mut images);
+        assert!(!images.changed);
+        assert!(images.dirty.is_empty());
+        send(ImageMsg::ShowFrame { id, number });
+        refresh(&mut images);
+        assert_eq!(images.dirty, [id]);
+        assert_eq!(images.pixels(id).unwrap().rgba, [2, 2, 2, 255]);
+        send(header());
+        refresh(&mut images);
+        assert!(images.changed);
+        assert!(images.pixels(id).is_none());
+        assert!(images.dirty.is_empty());
+    }
+
+    #[tokio::test]
+    async fn image_placements_redraw_without_uploading_until_the_display_is_rebuilt() {
+        let (pane, _queue) = queued_pane();
+        let id = ImageId(7);
+        let place = |anchor_row| ImageMsg::Placement {
+            image_id: id,
+            placement_id: None,
+            anchor_row,
+            anchor_col: 2,
+            cols: 4,
+            rows: 2,
+            source: None,
+            z_index: -1,
+            requested: None,
+            serial: None,
+        };
+        for msg in [
+            ImageMsg::Header {
+                id,
+                target: ImageTarget::New {
+                    width: 1,
+                    height: 1,
+                    format: felis_protocol::messages::ImageFormat::Rgba32,
+                    serial: None,
+                },
+            },
+            ImageMsg::Chunk {
+                id,
+                bytes: vec![1, 2, 3, 4].into(),
+            },
+            ImageMsg::Complete { id },
+            place(1),
+        ] {
+            assert!(pane.state.lock().unwrap().image(&msg));
+        }
+        let cell = (11., 19.);
+        let mut images = ImageFrame::default();
+        let first = pane.take_grid_with_images(None, cell, &mut images).unwrap();
+        assert_eq!(images.dirty, [id]);
+        assert_eq!(images.layout.under_text()[0].dst[0], 11.);
+        assert!(
+            pane.take_grid_with_images(Some(&first), cell, &mut images)
+                .is_none()
+        );
+        assert!(!images.changed);
+
+        assert!(pane.state.lock().unwrap().image(&place(2)));
+        assert!(
+            pane.take_grid_with_images(Some(&first), cell, &mut images)
+                .is_none()
+        );
+        assert!(images.changed);
+        assert!(images.dirty.is_empty());
+        assert_eq!(images.layout.under_text()[0].dst[1], 19.);
+        assert_eq!(images.pixels(id).unwrap().rgba, [1, 2, 3, 4]);
+
+        let mut rebuilt = ImageFrame::default();
+        assert!(
+            pane.take_grid_with_images(None, cell, &mut rebuilt)
+                .is_some()
+        );
+        assert_eq!(rebuilt.dirty, rebuilt.layout.live_images());
+        assert_eq!(rebuilt.dirty, [id]);
+        assert!(
+            pane.state
+                .lock()
+                .unwrap()
+                .image(&ImageMsg::PlacementRemoved {
+                    image_id: id,
+                    placement_id: None,
+                })
+        );
+        assert!(
+            pane.take_grid_with_images(Some(&first), cell, &mut rebuilt)
+                .is_none()
+        );
+        assert!(rebuilt.changed);
+        assert!(rebuilt.layout.under_text().is_empty());
+        assert!(rebuilt.pixels(id).is_none());
     }
 
     #[tokio::test]
@@ -1216,6 +1636,22 @@ mod tests {
             pane.take_grid(None).is_some(),
             "switching back needs a frame"
         );
+    }
+
+    #[tokio::test]
+    async fn focus_changes_only_once_per_transition() {
+        let (pane, mut queue) = queued_pane();
+        for focused in [false, true, true, false, false] {
+            pane.focus(focused);
+        }
+        assert_eq!(queue.len(), 2);
+        for _ in 0..2 {
+            let WriteRequest::Frames { frames, .. } = queue.try_recv().unwrap().request else {
+                panic!("expected focus input");
+            };
+            assert_eq!(frames.len(), 1);
+        }
+        assert_eq!(pane.last_input_ms.load(Ordering::Relaxed), 0);
     }
 
     #[tokio::test]

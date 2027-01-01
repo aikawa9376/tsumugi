@@ -1,15 +1,24 @@
 mod demo;
+mod dim;
 mod floating;
 pub use demo::Demo;
 pub(crate) use floating::{panel, start_floating, started};
 pub(crate) use keys::input as floating_input;
 pub(crate) mod gpu;
 mod grid;
+mod hints;
 mod keys;
+mod links;
 mod media;
+mod mouse;
 #[cfg(unix)]
 mod nvim;
 mod reader;
+mod scrollbar;
+mod search;
+mod selection;
+mod shell;
+mod signals;
 mod start;
 #[cfg(test)]
 mod tests;
@@ -19,7 +28,6 @@ use eframe::{
     egui::{self, Rect, vec2},
     egui_wgpu::RenderState,
 };
-use felis_render_core::SelectionRange;
 pub use keys::{key, shortcuts};
 use std::{
     cell::RefCell,
@@ -50,14 +58,18 @@ type Checks = (
 );
 #[derive(Default)]
 struct Store {
+    hints: Option<hints::Mode>,
+    search: Option<search::Bar>,
     wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
     active: Option<Tab>,
     live: BTreeSet<(EnvironmentId, String)>,
     typed: std::collections::BTreeMap<EnvironmentId, std::collections::BTreeMap<u128, u64>>,
+    positions: HashMap<Tab, (u32, u32)>,
     pending: Vec<start::Pending>,
     input_errors: Vec<mpsc::Receiver<String>>,
+    shell: Option<shell::Pending>,
     ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
@@ -79,6 +91,7 @@ impl Services {
     }
 }
 struct Entry {
+    signals: signals::Watch,
     visible: Arc<AtomicBool>,
     seen: bool,
     output: Arc<AtomicBool>,
@@ -94,10 +107,13 @@ struct Entry {
     editor: Option<nvim::Editor>,
     #[cfg(unix)]
     reconnect: Option<Instant>,
-    drag: Option<(u16, u16)>,
-    selection: Option<SelectionRange>,
+    hover: links::Hover,
+    mouse: mouse::Pointer,
+    selection: Option<selection::Mark>,
     scroll: f32,
+    bar: scrollbar::Bar,
     preedit: String,
+    preedit_cursor: Option<(usize, usize)>,
 }
 fn number(tab: &Tab) -> Option<u128> {
     match tab {
@@ -147,7 +163,9 @@ impl Hub {
         true
     }
     pub fn close(&self, tab: &Tab) {
-        self.0.borrow_mut().entries.remove(tab);
+        let mut store = self.0.borrow_mut();
+        store.ready.remove(tab);
+        store.entries.remove(tab);
     }
     pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
         self.0
@@ -241,16 +259,52 @@ impl Hub {
             e.seen = false;
         }
     }
-    pub fn end(&self) {
-        for e in self.0.borrow_mut().entries.values_mut() {
-            if !e.seen && e.visible.swap(false, Ordering::Relaxed) {
+    pub fn end(&self, view: &ViewState, window_focused: bool) {
+        let floating = view
+            .floating
+            .focused
+            .then(|| tsumugi_core::floating::shown(view))
+            .flatten();
+        let target = if !window_focused || tsumugi_core::overlay::holder(view).is_some() {
+            None
+        } else if view.floating.focused {
+            floating.as_ref()
+        } else if view.content.focus == Area::Console && !view.console.reading {
+            view.content
+                .active()
+                .filter(|tab| !view.content.conversation(tab))
+        } else {
+            None
+        };
+        let mut store = self.0.borrow_mut();
+        if let Some(mode) = &store.hints
+            && (target != Some(&mode.tab) || !store.entries.get(&mode.tab).is_some_and(|e| e.seen))
+        {
+            store.hints = None;
+        }
+        if let Some(bar) = &store.search
+            && !store.entries.get(&bar.tab).is_some_and(|e| e.seen)
+        {
+            store.end_search();
+        }
+        for (tab, e) in &mut store.entries {
+            if !e.seen && !e.visible.swap(false, Ordering::Relaxed) {
+                continue;
+            }
+            if let Some(p) = &e.pane {
+                if !window_focused || !e.seen {
+                    e.mouse.cancel(p);
+                }
+                p.focus(e.seen && target == Some(tab));
+            }
+            if !e.seen {
                 e.reader = None;
                 #[cfg(unix)]
                 {
                     e.editor = None;
                     e.reconnect = None;
                 }
-                e.compose(String::new());
+                e.compose(String::new(), None);
             }
         }
     }
@@ -261,6 +315,11 @@ pub struct Viewer {
     paired_text: bool,
 }
 impl pane_router::Pane for Viewer {
+    fn editing(&self, ctx: &egui::Context) -> bool {
+        let store = self.hub.0.borrow();
+        store.search.as_ref().is_some_and(|bar| bar.typing(ctx))
+    }
+
     fn input(&mut self, state: &State, tab: &Tab, event: &egui::Event, out: &mut Vec<Msg>) -> bool {
         keys::input(state, tab, event, out, &mut self.paired_text)
     }
@@ -276,14 +335,18 @@ impl pane_router::Pane for Viewer {
             .borrow_mut()
             .wakes
             .retain(|tab, _| !matches!(tab,Tab::Session(e,id) if e==env && !sessions.contains(id)));
-        self.hub.0.borrow_mut().entries.retain(|tab, _| {
+        let mut store = self.hub.0.borrow_mut();
+        let keep = |tab: &Tab| {
             tab.environment() != env
                 || match tab {
                     Tab::Session(_, s) => sessions.contains(s),
                     Tab::Terminal(_, n) => terminals.contains(n),
                     _ => false,
                 }
-        });
+        };
+        store.positions.retain(|tab, _| keep(tab));
+        store.ready.retain(|tab, _| keep(tab));
+        store.entries.retain(|tab, _| keep(tab));
     }
     fn show(
         &mut self,
@@ -298,28 +361,54 @@ impl pane_router::Pane for Viewer {
             return false;
         }
         let area = crate::conversation::prompt(ui, id, tab, draw);
-        if let Some(bg) = self
+        let background = self
             .hub
             .0
             .borrow()
             .context
             .as_ref()
             .map(|s| s.palette.background)
-        {
-            ui.painter().rect_filled(
-                background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point()),
-                0.,
-                egui::Color32::from_rgb(bg.r, bg.g, bg.b),
-            );
+            .map(|bg| egui::Color32::from_rgb(bg.r, bg.g, bg.b));
+        let bounds = background_bounds(ui.clip_rect(), area, ui.ctx().pixels_per_point());
+        if let Some(background) = background {
+            ui.painter().rect_filled(bounds, 0., background);
         }
-        self.hub
+        let shown = self
+            .hub
             .0
             .borrow_mut()
-            .show(ui, area, Some(id), tab, n, draw)
+            .show(ui, area, Some(id), tab, n, draw);
+        if let Some(background) = background
+            && dim::steps_back(&draw.state.view, id)
+        {
+            dim::scrim(ui, bounds, background);
+        }
+        shown
     }
 }
 
+/// A clause of what is being composed, which egui counts in characters and
+/// felis in bytes.
+pub(crate) fn preedit_bytes(text: &str, chars: std::ops::Range<usize>) -> Option<(usize, usize)> {
+    let offset = |n| {
+        text.char_indices()
+            .map(|(i, _)| i)
+            .chain([text.len()])
+            .nth(n)
+    };
+    Some((offset(chars.start)?, offset(chars.end)?))
+}
+
+fn cell_at(rect: Rect, size: &Size, pos: egui::Pos2) -> (u16, u16) {
+    let d = pos - rect.min;
+    (
+        ((d.y / size.cell_height as f32) as u16).min(size.rows - 1),
+        ((d.x / size.cell_width as f32) as u16).min(size.cols - 1),
+    )
+}
+
 fn grid_rect(area: Rect, scale: f32) -> Rect {
+    let area = area.shrink(crate::tokens::space::LG);
     let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
     Rect::from_min_max(snap(area.min), snap(area.max))
 }
@@ -367,17 +456,16 @@ impl Store {
         }
         wakes.remove(tab);
         let scale = ui.ctx().pixels_per_point();
-        let screen = Rect::from_min_max(area.min + vec2(12., 10.), area.max - vec2(12., 0.));
-        let rect = grid_rect(screen, scale);
+        let rect = grid_rect(area, scale);
         if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {
             return true;
         }
         let settings = &view.config.settings;
         let font = settings.font_size as f32 * scale;
-        let family = &settings.font_family;
-        if entries.get(tab).is_some_and(|e| {
-            e.display.family != *family || e.error.is_some() && Instant::now() >= e.retry
-        }) {
+        if entries
+            .get(tab)
+            .is_some_and(|e| e.error.is_some() && Instant::now() >= e.retry)
+        {
             entries.remove(tab);
         }
         if !entries.contains_key(tab) {
@@ -392,7 +480,7 @@ impl Store {
                 n,
                 rect,
                 font,
-                family,
+                settings,
                 ready.remove(tab),
             ) {
                 Ok(e) => {
@@ -405,14 +493,18 @@ impl Store {
             }
         }
         let e = entries.get_mut(tab).unwrap();
-        e.seen = true;
-        e.visible.store(true, Ordering::Relaxed);
-        if let Ok(result) = e.attached.try_recv() {
-            match result {
-                Ok(p) => e.pane = Some(p),
-                Err(err) => e.fail(err),
+        if !e.display.matches_font(settings) {
+            match gpu::Display::new(&s.gpu, font, settings) {
+                Ok(display) => e.display = display,
+                Err(err) => {
+                    ui.label(err);
+                    return true;
+                }
             }
         }
+        e.display.keep_contrast(settings);
+        e.seen = true;
+        e.visible.store(true, Ordering::Relaxed);
         if let Some(p) = &e.pane
             && p.exited()
             && e.error.is_none()
@@ -457,12 +549,13 @@ impl Store {
             view.floating.focused
         }) && tsumugi_core::overlay::holder(view).is_none();
         if !focused && !e.preedit.is_empty() {
-            e.compose(String::new());
+            e.compose(String::new(), None);
         }
         let size = e.display.resize(rect, scale, font);
         if e.display.changed {
+            e.mouse.cancel(&p);
             e.images.dirty.store(true, Ordering::Relaxed);
-            p.resize(size);
+            p.resize(physical_size(size, scale));
             e.selection = None;
         }
         if !view.console.reading || view.content.active() != Some(tab) {
@@ -485,33 +578,104 @@ impl Store {
                 }
             }
         }
-        e.pointer(ui, rect, id, tab, view, out, &p, size);
+        #[cfg(unix)]
+        // Kept until Neovim answers: the first tries come before its socket.
+        if let Some(editor) = &e.editor
+            && editor.ready()
+            && let Some((line, col)) = self.positions.remove(tab)
+        {
+            editor.cursor(line, col);
+        }
+        let hinting = focused && self.hints.as_ref().is_some_and(|mode| &mode.tab == tab);
+        #[cfg(unix)]
+        let unread = e.reader.is_none() && e.editor.is_none();
+        #[cfg(not(unix))]
+        let unread = e.reader.is_none();
+        if !unread && self.search.take_if(|bar| &bar.tab == tab).is_some() {
+            p.end_search();
+        }
+        let mut bar = self.search.as_mut().filter(|bar| &bar.tab == tab);
+        let typing = bar.as_ref().is_some_and(|bar| bar.typing(ui.ctx()));
+        let focused = focused && !hinting && !typing;
+        let under = !e.mouse.held() && bar.as_ref().is_some_and(|bar| bar.under(ui));
+        if !hinting && !under {
+            e.pointer(ui, rect, id, tab, view, out, &p, size);
+        }
         #[cfg(unix)]
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
         let editor: Option<Arc<Screen>> = None;
-        let pictures = editor.is_none();
+        let reader = editor.is_none() && e.reader.as_ref().is_some_and(|r| !r.snapshot);
         let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
+        let overlay = reader && screen.is_some();
+        let live = screen.is_none() && e.reader.is_none();
         let caret = screen
             .as_ref()
             .map_or_else(|| p.summary().caret, |screen| screen.caret);
         let source = match screen {
             Some(screen) => gpu::Source::Editor(screen, &e.palette, &e.preedit),
-            None => gpu::Source::Live(&p, e.selection),
+            None => gpu::Source::Live(
+                &p,
+                e.selection.as_ref().and_then(|mark| {
+                    let frame = e.display.previous.as_ref()?;
+                    mark.visible(&frame.screen, p.scrolled())
+                }),
+            ),
         };
-        if let Err(err) = e
-            .display
-            .paint(ui, rect, source, focused, settings.console.cursor_blink)
-        {
+        let hits = bar.as_mut().map(|bar| bar.search(ui.ctx(), &p));
+        e.display.mark(hits.unwrap_or_default());
+        if let Err(err) = e.display.paint(
+            ui,
+            rect,
+            source,
+            focused,
+            settings.console.cursor_blink,
+            e.preedit_cursor,
+        ) {
             e.fail(err);
             ui.ctx().request_repaint();
         }
-        if pictures {
-            let offset = e
-                .reader
-                .as_ref()
-                .map_or(egui::Vec2::ZERO, reader::Reader::offset);
-            e.images.show(s, ui, rect, size, &p, offset);
+        if overlay && let Some(reader) = &e.reader {
+            e.images
+                .show(ui, rect, &p, e.display.cell_px(), reader.offset());
+        } else {
+            e.images.hide();
+        }
+        if let Some(frame) = &e.display.previous {
+            if hinting {
+                if !self
+                    .hints
+                    .as_mut()
+                    .is_some_and(|mode| mode.paint(ui, rect, size, draw.theme, &frame.screen))
+                {
+                    self.hints = None;
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                e.hover.paint(ui, rect, draw.theme, &frame.screen);
+            }
+        }
+        if live {
+            e.scrollbar(ui, rect, &p, draw.theme, size);
+        } else {
+            e.bar = Default::default();
+        }
+        if let Some(bar) = bar {
+            let cell = size.cell_height as f32;
+            let used = bar.show(ui, rect, cell, &p, draw.theme, draw.pictures);
+            if used.pressed {
+                out.extend(match id {
+                    // A session's prompt has the keys when its window is chosen.
+                    Some(id) => vec![Msg::WindowFocus(id), Msg::Focus(Area::Console)],
+                    None => vec![Msg::FloatingFocus],
+                });
+            }
+            if used.closed {
+                p.end_search();
+                self.search = None;
+                ui.memory_mut(|m| m.surrender_focus(search::field()));
+                ui.ctx().request_repaint();
+            }
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {
@@ -541,18 +705,19 @@ impl Entry {
         id: u128,
         rect: Rect,
         font: f32,
-        family: &str,
+        settings: &tsumugi_core::settings::Settings,
         ready: Option<start::Ready>,
     ) -> Result<Self, String> {
-        let mut display = gpu::Display::new(&s.gpu, font, family)?;
-        let size = display.resize(rect, ctx.pixels_per_point(), font);
+        let mut display = gpu::Display::new(&s.gpu, font, settings)?;
+        let scale = ctx.pixels_per_point();
+        let size = physical_size(display.resize(rect, scale, font), scale);
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();
         let output = Arc::new(AtomicBool::new(true));
-        let (visible, pane, palette) = if let Some(r) = ready {
+        let (visible, pane, palette, signals) = if let Some(r) = ready {
             r.pane.resize(size);
             images.dirty = r.dirty;
-            (r.visible, Some(r.pane), r.palette)
+            (r.visible, Some(r.pane), r.palette, r.signals)
         } else {
             let visible = Arc::new(AtomicBool::new(true));
             let on = visible.clone();
@@ -578,9 +743,10 @@ impl Entry {
                     ctx.request_repaint();
                 }
             });
-            (visible, None, s.palette.clone())
+            (visible, None, s.palette.clone(), signals::Watch::default())
         };
         Ok(Self {
+            signals,
             visible,
             seen: true,
             output,
@@ -596,191 +762,39 @@ impl Entry {
             editor: None,
             #[cfg(unix)]
             reconnect: None,
-            drag: None,
+            hover: Default::default(),
+            mouse: Default::default(),
             selection: None,
             scroll: 0.,
+            bar: Default::default(),
             preedit: String::new(),
+            preedit_cursor: None,
         })
     }
     fn fail(&mut self, error: String) {
         self.error = Some(error);
         self.retry = Instant::now() + Duration::from_secs(2);
     }
-    fn compose(&mut self, text: String) {
+    fn compose(&mut self, text: String, range: Option<std::ops::Range<usize>>) {
+        self.preedit_cursor = range.and_then(|r| preedit_bytes(&text, r));
         if let Some(p) = &self.pane {
             p.compose(text.clone());
         }
         self.preedit = text;
     }
-    #[allow(clippy::too_many_arguments)]
-    fn pointer(
-        &mut self,
-        ui: &mut egui::Ui,
-        rect: Rect,
-        id: Option<WindowId>,
-        tab: &Tab,
-        view: &ViewState,
-        out: &mut Vec<Msg>,
-        p: &Pane,
-        size: Size,
-    ) {
-        let r = ui.interact(
-            rect,
-            ui.make_persistent_id("console"),
-            egui::Sense::click_and_drag(),
-        );
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Terminal"));
-        let cell = |pos: egui::Pos2| {
-            let d = pos - rect.min;
-            (
-                ((d.y / size.cell_height as f32) as u16).min(size.rows - 1),
-                ((d.x / size.cell_width as f32) as u16).min(size.cols - 1),
-            )
-        };
-        if r.clicked() || r.drag_started() {
-            if let Some(id) = id {
-                // The core knows whether the prompt or the program has the keys.
-                out.push(Msg::WindowFocus(id));
-            } else {
-                out.push(Msg::FloatingFocus);
-            }
-            self.selection = None;
-        }
-        if r.drag_started() {
-            self.drag = ui.input(|i| i.pointer.press_origin()).map(cell);
-        }
-        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-            let at = cell(pos);
-            let (col, row) = (at.1 as usize, at.0 as usize);
-            #[cfg(unix)]
-            if let Some(gui) = self.editor.as_ref().filter(|g| g.ready()) {
-                if r.clicked() {
-                    gui.click(col, row);
-                }
-                if r.hovered() {
-                    self.scroll +=
-                        ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
-                    let lines = self.scroll.trunc() as i32;
-                    self.scroll -= lines as f32;
-                    if lines != 0 {
-                        gui.wheel(lines, col, row);
-                    }
-                }
-                return;
-            }
-            if r.hovered() {
-                self.scroll += ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
-                let lines = self.scroll.trunc() as i32;
-                self.scroll -= lines as f32;
-                if lines != 0 {
-                    self.selection = None;
-                    if let Some(reader) = &self.reader {
-                        reader.scroll(lines, p)
-                    } else {
-                        p.wheel(lines, col, row)
-                    }
-                }
-            }
-            if r.clicked() && matches!(tab, Tab::Session(..)) {
-                let offset = self
-                    .reader
-                    .as_ref()
-                    .map_or(egui::Vec2::ZERO, reader::Reader::offset);
-                let d = pos - rect.min;
-                let point = vec2(d.x / size.cell_width as f32, d.y / size.cell_height as f32);
-                if let Some(pic) = self.images.at(point, offset)
-                    && let Some(target) = tsumugi_core::console::picture::target(
-                        tab,
-                        pic.shows,
-                        pic.size,
-                        pic.dst[1],
-                        view.hosts.whole(tab.environment()),
-                        |rows| {
-                            let screen = p.screen();
-                            rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
-                                .collect()
-                        },
-                        |copies| tsumugi_term::picture::closest(&pic.url, copies),
-                    )
-                {
-                    if let tsumugi_core::content::Tab::Drawn { id, .. } = &target {
-                        crate::viewers::keep_drawn(ui.ctx(), *id, pic.url.clone());
-                    }
-                    out.push(Msg::LightboxOpen(target));
-                    return;
-                }
-            }
-            if r.hovered()
-                && self.reader.is_none()
-                && ui.input(|i| i.modifiers.command)
-                && let Some(uri) = self
-                    .display
-                    .previous
-                    .as_ref()
-                    .and_then(|f| media::link(&f.screen, at))
-            {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                if r.clicked() {
-                    out.push(Msg::OpenLink {
-                        environment: tab.environment().clone(),
-                        url: uri,
-                        modifier: ui.input(|i| i.modifiers.shift),
-                    });
-                    return;
-                }
-            }
-            if r.clicked() && p.takes_mouse() {
-                if let Some(r) = &self.reader {
-                    r.click(p, col, row)
-                } else {
-                    p.click(col, row);
-                }
-            }
-            if let Some(from) = self.drag
-                && (r.dragged() || r.drag_stopped())
-                && self.reader.is_none()
-            {
-                self.selection = Some(range(from, at));
-            }
-        }
-        if r.drag_stopped() {
-            self.drag = None;
-            if let Some(range) = self.selection {
-                ui.ctx().copy_text(selected(&p.screen(), range));
-            }
-        }
+    fn copied(&self) -> Option<String> {
+        let frame = self.display.previous.as_ref()?;
+        Some(self.selection.as_ref()?.text(&frame.screen, frame.viewport))
     }
 }
-fn range(a: (u16, u16), b: (u16, u16)) -> SelectionRange {
-    SelectionRange {
-        start: a.min(b),
-        end: a.max(b),
-        rectangle: false,
+fn physical_size(size: Size, scale: f32) -> Size {
+    Size {
+        cell_width: (size.cell_width * f64::from(scale)).round(),
+        cell_height: (size.cell_height * f64::from(scale)).round(),
+        ..size
     }
 }
-fn selected(screen: &Screen, s: SelectionRange) -> String {
-    (s.start.0..=s.end.0)
-        .filter_map(|row| {
-            let line = screen.lines.get(row as usize)?;
-            let text = line.text();
-            let mut start = if row == s.start.0 {
-                s.start.1 as usize
-            } else {
-                0
-            };
-            if start > 0 && line.wide_at(start - 1) {
-                start -= 1;
-            }
-            let end = if row == s.end.0 {
-                line.byte_at(s.end.1 as usize + 1)
-            } else {
-                text.len()
-            };
-            Some(text[line.byte_at(start)..end].trim_end().to_owned())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+
 fn dimensions([w, h]: [u32; 2], [x, y]: [u32; 2], scale: f32) -> Size {
     Size {
         cols: (w / x.max(1)).clamp(1, 1000) as u16,

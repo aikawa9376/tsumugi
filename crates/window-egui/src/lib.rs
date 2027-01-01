@@ -54,10 +54,14 @@ pub mod theme;
 #[allow(dead_code)]
 mod tokens;
 mod viewers;
+#[cfg(target_os = "linux")]
+mod wayland_drop;
 mod work;
 mod working_mark;
 
 struct App {
+    #[cfg(target_os = "linux")]
+    drops: Option<wayland_drop::Receiver>,
     /// The next text belongs to the key just pressed.
     paired: bool,
     demo: Option<Box<terminal::Demo>>,
@@ -77,6 +81,15 @@ struct App {
     keys: Vec<Instant>,
 }
 
+/// Leave every key to the keymap. egui would close the window at Ctrl+Q,
+/// which begins Tsumugi's own keys, whenever a text field has the focus.
+fn own_keys(ctx: &egui::Context) {
+    ctx.options_mut(|options| {
+        options.quit_shortcuts.clear();
+        options.zoom_with_keyboard = false;
+    });
+}
+
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         if self.demo.is_none()
@@ -92,9 +105,17 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        #[cfg(target_os = "linux")]
+        if let Some(drops) = &mut self.drops {
+            drops.input(ctx, raw);
+        }
         let now = Instant::now();
+        self.state.terminals.hint_events(&mut raw.events);
         self.input.guard(&mut raw.events, now);
-        if conversation::queue_input(ctx, &mut raw.events) {
+        let (view, hub) = (&self.state.view, &self.state.terminals);
+        if conversation::queue_input(ctx, &mut raw.events)
+            || hub.search_events(ctx, view, &mut raw.events)
+        {
             return;
         }
         if self.demo.is_some() || egui::Popup::is_any_open(ctx) {
@@ -115,7 +136,9 @@ impl eframe::App for App {
             terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
         }
         raw.events.retain(|event| {
-            if let egui::Event::Key { modifiers, .. } = event {
+            if let egui::Event::Key { modifiers, .. } | egui::Event::ModifiersChanged(modifiers) =
+                event
+            {
                 if self.state.view.overlays.switcher.is_some()
                     && input::switcher_released(previous, *modifiers)
                 {
@@ -263,11 +286,6 @@ impl eframe::App for App {
         for msg in out {
             self.state.dispatch(msg);
         }
-        if self.state.view.overlays.switcher.is_some()
-            && input::switcher_released(previous, raw.modifiers)
-        {
-            self.state.dispatch(Msg::SwitcherRelease);
-        }
     }
 
     /// Before each frame, and by itself while the window is out of sight: a
@@ -282,6 +300,10 @@ impl eframe::App for App {
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
         if self.state.view.chrome.focused != focused {
             self.state.dispatch(Msg::WindowFocused(focused));
+        }
+        let policy = self.state.view.config.settings.console.osc52;
+        for msg in self.state.terminals.signals(ctx, policy) {
+            self.state.dispatch(msg);
         }
         self.state.timers(ctx);
         self.state.publish();
@@ -430,6 +452,7 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;
             theme::fonts(ctx);
+            own_keys(ctx);
             let palette = Palette::default();
             let theme = theme::Theme::apply(ctx, &palette);
             let (state, demo) = if options.terminal_demo {
@@ -444,6 +467,8 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 (state, None)
             };
             Ok(Box::new(App {
+                #[cfg(target_os = "linux")]
+                drops: wayland_drop::Receiver::start(cc),
                 state,
                 demo,
                 paired: false,

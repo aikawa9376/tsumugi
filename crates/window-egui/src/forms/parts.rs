@@ -68,15 +68,9 @@ impl<'a> Sheet<'a> {
     ) -> bool {
         let room = ctx.content_rect().size();
         let theme = draw.theme;
-        let frame = egui::Frame::new()
-            .fill(theme.var("--raised"))
-            .stroke((1., theme.var("--line-strong")))
-            .corner_radius(10.)
-            .inner_margin(16);
         let mut closed = false;
-        let shown = egui::Modal::new(egui::Id::unique(self.id))
-            .backdrop_color(theme.var("--scrim"))
-            .frame(frame)
+        let shown = modal(theme, self.id)
+            .frame(modal_frame(theme).inner_margin(16))
             .show(ctx, |ui| {
                 ui.set_width(self.content_width(room.x));
                 ui.spacing_mut().item_spacing = vec2(8., 6.);
@@ -112,6 +106,27 @@ impl<'a> Sheet<'a> {
         crate::a11y::dialog(&shown.response, self.title);
         closed || shown.should_close()
     }
+}
+
+/// A dialog over the dimmed window.
+pub fn modal(theme: &Theme, id: impl Hash + std::fmt::Debug) -> egui::Modal {
+    egui::Modal::new(egui::Id::unique(id))
+        .backdrop_color(theme.var("--scrim"))
+        .frame(modal_frame(theme))
+}
+
+pub fn modal_frame(theme: &Theme) -> egui::Frame {
+    egui::Frame::new()
+        .fill(theme.var("--raised"))
+        .stroke((1., theme.var("--line-strong")))
+        .corner_radius(radius::LG)
+        .shadow(egui::Shadow {
+            offset: [0, 8],
+            blur: 24,
+            spread: 0,
+            color: theme.var("--shadow"),
+        })
+        .inner_margin(egui::Margin::symmetric(20, 18))
 }
 
 /// A line that ends at the right edge. How wide it is is known from the
@@ -158,7 +173,16 @@ fn start_group(ui: &Ui) {
         area: ui.available_rect_before_wrap(),
     };
     let id = ui.unique_id();
-    ui.ctx().data_mut(|data| data.insert_temp(id, group));
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(id, group);
+        data.insert_temp(open_group(), group);
+    });
+}
+
+/// Where the card being drawn is kept for its rows, which may be drawn in a
+/// `Ui` of their own.
+fn open_group() -> egui::Id {
+    egui::Id::unique("open-settings-group")
 }
 
 fn finish_group(ui: &Ui, theme: &Theme) -> bool {
@@ -166,6 +190,9 @@ fn finish_group(ui: &Ui, theme: &Theme) -> bool {
     let Some(group) = ui.ctx().data_mut(|data| {
         let group = data.get_temp::<Group>(id);
         data.remove::<Group>(id);
+        if group.is_some() {
+            data.remove::<Group>(open_group());
+        }
         group
     }) else {
         return false;
@@ -184,6 +211,14 @@ pub fn settings_groups(ui: &mut Ui, theme: &Theme, rows: impl FnOnce(&mut Ui)) {
     start_group(ui);
     rows(ui);
     finish_group(ui, theme);
+}
+
+/// Ends the card of settings drawn so far; what follows is on one of its own.
+pub fn next_card(ui: &mut Ui, theme: &Theme) {
+    if finish_group(ui, theme) {
+        ui.add_space(space::LG);
+        start_group(ui);
+    }
 }
 
 /// The heading of what follows in a sheet or page.
@@ -219,7 +254,7 @@ pub fn row<R>(
     says: &str,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let group = ui.ctx().data(|data| data.get_temp::<Group>(ui.unique_id()));
+    let group = ui.ctx().data(|data| data.get_temp::<Group>(open_group()));
     if let Some(group) = group
         && ui.min_rect().bottom() > group.area.top()
     {
@@ -550,12 +585,49 @@ pub enum Weight {
 }
 
 pub fn button(ui: &mut Ui, theme: &Theme, weight: Weight, label: &str, enabled: bool) -> bool {
-    press(ui, theme, weight, label, enabled, false, 0.).clicked()
+    press(ui, theme, weight, label, enabled, false, 0., None).clicked()
+}
+
+/// [`button`] with the key that presses it after its words.
+pub fn button_with_key(
+    ui: &mut Ui,
+    theme: &Theme,
+    weight: Weight,
+    label: &str,
+    key: Option<&str>,
+) -> bool {
+    press(ui, theme, weight, label, true, false, 0., key).clicked()
+}
+
+/// The key of what stands before it, flat.
+pub fn key_chip(ui: &mut Ui, theme: &Theme, key: &str) {
+    let ink = theme.var("--text-3");
+    let text = key_text(ui, key, ink);
+    let (rect, r) = ui.allocate_exact_size(chip_size(&text), Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, key));
+    ui.painter().rect(
+        rect,
+        radius::SM,
+        theme.var("--track"),
+        (1., theme.var("--line")),
+        egui::StrokeKind::Inside,
+    );
+    let at = rect.center() - text.size() / 2.;
+    ui.painter().galley(at, text, ink);
+}
+
+fn key_text(ui: &Ui, key: &str, ink: Color32) -> std::sync::Arc<egui::Galley> {
+    ui.painter()
+        .layout_no_wrap(key.to_owned(), FontId::monospace(10.5), ink)
+}
+
+fn chip_size(text: &egui::Galley) -> egui::Vec2 {
+    vec2((text.size().x + 10.).max(18.), 18.)
 }
 
 /// The small button of a row or a band.
 pub fn compact(ui: &mut Ui, theme: &Theme, label: &str, enabled: bool) -> egui::Response {
-    press(ui, theme, Weight::Plain, label, enabled, true, 0.)
+    press(ui, theme, Weight::Plain, label, enabled, true, 0., None)
 }
 
 /// [`compact`] with its picture before the words.
@@ -571,7 +643,7 @@ pub fn pictured(
         Weight::Plain => "--text-2",
         Weight::Danger => "--fail",
     });
-    let r = press(ui, draw.theme, weight, label, true, true, 19.);
+    let r = press(ui, draw.theme, weight, label, true, true, 19., None);
     let at = r.rect.left_center() + vec2(14.5, 0.);
     let slot = egui::Rect::from_center_size(at, vec2(13., 13.));
     draw.pictures.icon(ui, icon, slot, ink);
@@ -607,6 +679,7 @@ pub fn link(
     r
 }
 
+#[allow(clippy::too_many_arguments)]
 fn press(
     ui: &mut Ui,
     theme: &Theme,
@@ -616,6 +689,7 @@ fn press(
     compact: bool,
     // Room for a picture before the words.
     lead: f32,
+    key: Option<&str>,
 ) -> egui::Response {
     let (height, pad, size) = if compact {
         (28., 8., 12.)
@@ -628,11 +702,15 @@ fn press(
         Weight::Danger => (theme.var("--fail"), theme.var("--fail-tint")),
     };
     let font = match weight {
-        Weight::Primary => theme::bold(size),
-        _ => FontId::proportional(size),
+        Weight::Plain => FontId::proportional(size),
+        _ => theme::bold(size),
     };
     let text = ui.painter().layout_no_wrap(label.to_owned(), font, ink);
-    let wide = vec2(lead + text.size().x + 2. * pad, height);
+    let key = key.map(|key| key_text(ui, key, ink.gamma_multiply(0.75)));
+    let tail = key
+        .as_ref()
+        .map_or(0., |key| space::BASE + chip_size(key).x);
+    let wide = vec2(lead + text.size().x + tail + 2. * pad, height);
     let sense = if enabled {
         egui::Sense::click()
     } else {
@@ -641,17 +719,36 @@ fn press(
     let (rect, r) = ui.allocate_exact_size(wide, sense);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let faint = |c: Color32| if enabled { c } else { c.gamma_multiply(0.5) };
-    let fill = match weight {
-        Weight::Plain if r.hovered() && enabled => theme.var("--line-strong"),
-        _ => fill,
+    let hovered = r.hovered() && enabled;
+    let plain = weight == Weight::Plain;
+    let fill = match hovered {
+        true if plain => theme.var("--line-strong"),
+        true => fill.lerp_to_gamma(ink, 0.14),
+        false => fill,
+    };
+    let edge = match (r.has_focus(), plain) {
+        (true, true) => (1., theme.accent),
+        (true, false) => (1.5, ink),
+        (false, true) => (0., Color32::TRANSPARENT),
+        (false, false) => (1., ink.gamma_multiply(if hovered { 0.7 } else { 0.35 })),
     };
     let painter = ui.painter();
-    painter.rect_filled(rect, 6., faint(fill));
-    if r.has_focus() {
-        let edge = (1., theme.accent);
-        painter.rect_stroke(rect, 6., edge, egui::StrokeKind::Inside);
+    let corner = radius::MD;
+    painter.rect(
+        rect,
+        corner,
+        faint(fill),
+        (edge.0, faint(edge.1)),
+        egui::StrokeKind::Inside,
+    );
+    if let Some(key) = key {
+        let size = chip_size(&key);
+        let at = rect.right_center() - vec2(pad + size.x / 2., 0.);
+        let chip = egui::Rect::from_center_size(at, size);
+        painter.rect_filled(chip, radius::SM, ink.gamma_multiply(0.12));
+        painter.galley(chip.center() - key.size() / 2., key, ink);
     }
-    let at = rect.center() + (vec2(lead, 0.) - text.size()) / 2.;
+    let at = rect.left_center() + vec2(pad + lead, -text.size().y / 2.);
     painter.galley_with_override_text_color(at, text, faint(ink));
     r
 }
@@ -978,6 +1075,40 @@ mod tests {
         let sheet = Sheet::new("test", "Test");
         assert_eq!(sheet.content_width(1000.), 686.);
         assert_eq!(sheet.content_width(600.), 534.);
+    }
+
+    #[test]
+    fn a_buttons_key_stands_in_a_flat_chip_after_its_words() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let (mut bare, mut keyed) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+        let mut drawn = ctx.run_ui(Default::default(), |ui| {
+            let one = |ui: &mut Ui, key| {
+                let weight = Weight::Danger;
+                ui.scope(|ui| button_with_key(ui, &theme, weight, "End", key))
+                    .response
+                    .rect
+            };
+            bare = one(ui, None);
+            keyed = one(ui, Some("y"));
+        });
+        drawn.textures_delta.clear();
+        assert_eq!(keyed.height(), 32.);
+        assert!((keyed.width() - bare.width() - space::BASE - 18.).abs() < 1.);
+        let fills: Vec<_> = drawn
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect) => Some((rect.rect, rect.fill)),
+                _ => None,
+            })
+            .collect();
+        let ink = theme.var("--fail");
+        let chip = fills
+            .iter()
+            .find(|(_, fill)| *fill == ink.gamma_multiply(0.12));
+        assert_eq!(chip.unwrap().0.right(), keyed.right() - 12.);
+        assert!(fills.iter().all(|(_, fill)| *fill != ink));
     }
 
     fn press(key: egui::Key) -> egui::Event {

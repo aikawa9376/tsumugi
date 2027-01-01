@@ -87,6 +87,29 @@ pub fn commands_dir(tree: &Tree, tab: Option<&Tab>, place: Option<&Place>) -> Op
     }
 }
 
+/// Inline completion offers only work that is still on the active lists.
+pub fn issues(state: &crate::state::ViewState) -> Vec<(String, String)> {
+    let Some(work) = state.hosts.work(&crate::content::shown_environment(state)) else {
+        return Vec::new();
+    };
+    let place = crate::content::prompt_place(state);
+    let project = place
+        .as_deref()
+        .and_then(|p| crate::content::project_at(state, p));
+    crate::attach::matching_issues(
+        &work.tree.local_issues,
+        project
+            .as_deref()
+            .or(state.details.shown.project.as_deref()),
+        place.as_deref().map(|p| p.worktree.as_path()),
+        "",
+    )
+    .into_iter()
+    .filter(|i| i.number != 0)
+    .map(|i| (format!("#{}", i.number), i.title.clone()))
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testing::here;

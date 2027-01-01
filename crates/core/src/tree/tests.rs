@@ -1679,3 +1679,41 @@ fn switching_tabs_while_the_sidebar_has_the_keys_keeps_the_selected_session() {
         .send(show_in(session_tab("b"), "/r"));
     assert_eq!(selected(&run), Some(row));
 }
+
+#[test]
+fn the_top_level_rows_fold_together_and_the_cursor_stays_under_its_own() {
+    use tsumugi_model::testing::project;
+    let run = Scenario::new()
+        .event(
+            listing([session("sa").cwd("/a"), session("sb").cwd("/b")]).with(|w| {
+                w.tree.projects = vec![
+                    project("a", "Alpha").repo("/a").build(),
+                    project("b", "Beta").repo("/b").build(),
+                ];
+            }),
+        )
+        .send(Msg::Focus(crate::content::Area::Sidebar));
+    let top = |id: &str| Item::Project(here(), id.into());
+    let below = {
+        let rows = run.state().tree.rows();
+        let at = rows.iter().position(|row| *row == top("b")).unwrap();
+        rows[at + 1].clone()
+    };
+    let run = run.send(Msg::TreeSelect(Some(below.clone())));
+
+    let run = run.send(perform(Action::TreeFoldOthers));
+    let tree = &run.state().tree;
+    assert!(!tree.is_open(&top("a")));
+    assert!(tree.is_open(&top("b")));
+    assert_eq!(tree.selected, Some(below));
+
+    let run = run.send(perform(Action::TreeFoldAll));
+    let tree = &run.state().tree;
+    assert!(!tree.is_open(&top("a")) && !tree.is_open(&top("b")));
+    assert_eq!(tree.selected, Some(top("b")));
+
+    let run = run.send(perform(Action::TreeUnfoldAll));
+    let tree = &run.state().tree;
+    assert!(tree.is_open(&top("a")) && tree.is_open(&top("b")));
+    assert_eq!(tree.selected, Some(top("b")));
+}

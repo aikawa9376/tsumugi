@@ -43,6 +43,24 @@ function M.empty(b)
   end
 end
 
+function M.before_paste()
+  local mode = vim.fn.mode():sub(1, 1)
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  if mode == "v" or mode == "V" or mode == "\22" then
+    local anchor = vim.fn.getpos("v")
+    if anchor[2] < row or (anchor[2] == row and anchor[3] - 1 < col) then
+      row, col = anchor[2], anchor[3] - 1
+    end
+    if mode == "V" then return "" end
+  end
+  local line = vim.fn.getline(row)
+  if mode == "n" and col < #line then
+    return vim.fn.strcharpart(line:sub(col + 1), 0, 1)
+  end
+  local prefix = line:sub(1, col)
+  return vim.fn.strcharpart(prefix, math.max(0, vim.fn.strchars(prefix) - 1), 1)
+end
+
 function M.replace(lines)
   local b = buffer()
   if vim.api.nvim_get_current_buf() ~= b then
@@ -81,6 +99,7 @@ end
 local function available(before, entries)
   return offer.at(before, {
     candidates = vim.g.tsumugi_candidates,
+    issues = vim.g.tsumugi_issues,
     commands = vim.g.tsumugi_commands,
     root = vim.g.tsumugi_root,
     path_entries = entries,

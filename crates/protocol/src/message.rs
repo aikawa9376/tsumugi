@@ -146,6 +146,8 @@ pub struct HomeChatAddress {
 /// A session's identity and the state the host last listed for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_nudge_notice: Option<u64>,
     pub id: String,
     pub name: String,
     pub state: State,

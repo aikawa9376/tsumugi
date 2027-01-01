@@ -34,6 +34,10 @@ pub struct HeldStart {
     /// let it go on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// Whether no configured fallback is among the choices, none being set or
+    /// none usable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_configured_fallbacks: bool,
     pub question: QuestionRead,
 }
 
@@ -84,6 +88,7 @@ pub(crate) mod tests {
             left: 14,
             resets_ms: Some(9),
             paused: false,
+            no_configured_fallbacks: false,
             question: QuestionRead {
                 wait: 3,
                 questions: vec![ChoiceQuestion {
@@ -137,6 +142,24 @@ pub(crate) mod tests {
             .remove("held_starts");
         let old: WorkSnapshot = serde_json::from_value(written).unwrap();
         assert!(old.tree.held_starts.is_empty());
+    }
+
+    #[test]
+    fn the_lack_of_a_configured_fallback_crosses_the_wire_and_is_none_where_unsaid() {
+        let mut written = serde_json::to_value(held()).unwrap();
+        assert!(written.get("no_configured_fallbacks").is_none());
+        let none = HeldStart {
+            no_configured_fallbacks: true,
+            ..held()
+        };
+        let sent = serde_json::to_value(&none).unwrap();
+        assert_eq!(serde_json::from_value::<HeldStart>(sent).unwrap(), none);
+        written
+            .as_object_mut()
+            .unwrap()
+            .remove("no_configured_fallbacks");
+        let old: HeldStart = serde_json::from_value(written).unwrap();
+        assert!(!old.no_configured_fallbacks);
     }
 
     #[test]

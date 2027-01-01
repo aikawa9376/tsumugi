@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use tsumugi_model::{NewSavedCommand, SavedCommand, SessionId};
 
-use super::close;
 use super::list::ListState;
+use super::{close, either};
 use crate::actions::Action;
 use crate::effect::Effect;
 use crate::host::Hosts;
@@ -193,7 +193,7 @@ pub(super) fn press(state: &mut ViewState, key: &tsumugi_model::Key) -> Vec<Effe
         return Vec::new();
     };
     match commands.stage.clone() {
-        Stage::List => listing(state, action, key, ctrl),
+        Stage::List => listing(state, action, key),
         Stage::Run(command) => match action {
             Some(Action::OverlayChoose) => {
                 let place = commands.place.clone();
@@ -225,12 +225,7 @@ pub(super) fn press(state: &mut ViewState, key: &tsumugi_model::Key) -> Vec<Effe
     }
 }
 
-fn listing(
-    state: &mut ViewState,
-    action: Option<Action>,
-    key: &tsumugi_model::Key,
-    ctrl: bool,
-) -> Vec<Effect> {
+fn listing(state: &mut ViewState, action: Option<Action>, key: &tsumugi_model::Key) -> Vec<Effect> {
     let Some(super::Picking::Commands(commands)) = &state.picker.open else {
         return Vec::new();
     };
@@ -241,12 +236,12 @@ fn listing(
         .copied()
         .cloned();
     let at = commands.list.cursor;
-    match (action, ctrl, key.key.as_str()) {
-        (Some(Action::OverlayClose), ..) => return close(&mut state.picker),
-        (Some(Action::OverlayChoose), ..) => return choose(state, at.min(len.saturating_sub(1))),
-        (Some(Action::OverlayDown), ..) => step(state, 1, len),
-        (Some(Action::OverlayUp), ..) => step(state, -1, len),
-        (_, true, "a") => {
+    match action {
+        Some(Action::OverlayClose) => return close(&mut state.picker),
+        Some(Action::OverlayChoose) => return choose(state, at.min(len.saturating_sub(1))),
+        Some(Action::OverlayDown) => step(state, 1, len),
+        Some(Action::OverlayUp) => step(state, -1, len),
+        _ if either(key, "a", "n") => {
             if let Some(commands) = commands_mut(state) {
                 commands.stage = Stage::Edit(Editing {
                     id: None,
@@ -257,7 +252,7 @@ fn listing(
                 });
             }
         }
-        (_, true, "e") => {
+        _ if either(key, "e", "e") => {
             if let (Some(command), Some(commands)) = (under, commands_mut(state)) {
                 commands.stage = Stage::Edit(Editing {
                     id: Some(command.id),
@@ -268,7 +263,7 @@ fn listing(
                 });
             }
         }
-        (_, true, "d") => {
+        _ if either(key, "d", "d") => {
             if let (Some(command), Some(commands)) = (under, commands_mut(state)) {
                 commands.stage = Stage::Delete(command);
             }

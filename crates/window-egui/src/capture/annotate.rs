@@ -508,6 +508,7 @@ impl Annotate {
         let height = (room.y - 64.).clamp(360., 820.);
 
         let modal = egui::Modal::new(Id::unique("annotation-editor"))
+            .backdrop_color(theme.var("--scrim"))
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_width(width);

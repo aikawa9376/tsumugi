@@ -39,10 +39,11 @@ never push or merge past your discretion.
 ## Start a worker
 
 Call `start_session` with `worktree: true`, `supervised: true`, `issue` set to
-the issue's number, and a `tier`: `light`, `standard` or `heavy` by the size
-of the work. When a tier is not defined or its model is not offered, the start
-fails and says why: tell the user what to define and stop; never name another
-agent or model instead. Keep within the number of workers your prompt allows.
+the issue's number, and the `preset` among those `models` lists whose name and
+description fit the work; with none defined, leave it out. When a preset's
+model is not offered, the start fails and says why: tell the user what to
+change and stop; never name another agent or model instead. Keep within the
+number of workers your prompt allows.
 
 The first prompt carries the task (or its file), the repository's rules, that
 it commits when done and leaves no work-in-progress commit last, that it runs

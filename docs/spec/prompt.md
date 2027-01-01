@@ -167,7 +167,9 @@ takes the keys, as it does for text, so Ctrl+Enter sends it.
 Image files dragged onto the focused window's console or prompt are attached
 as pasted images are, a copy of each in the order dropped, wherever a
 pasted image would be; other files dropped there are attached as files
-([attaching](#attaching-screenshots-files-and-links)). Attachments
+([attaching](#attaching-screenshots-files-and-links)). They are taken also
+while the sidebar or the details have the keys, and the prompt takes the keys
+then. Attachments
 show previews and can be selected and removed with the mouse or keyboard.
 While images are attached, the text area fits its actual screen lines, up to
 the configured maximum, without reserving the minimum text rows. Attachments
@@ -202,6 +204,11 @@ are ([tree](tree.md#searching-more-than-sessions-and-directories)), and the
 project's resources; a link, or a path the picker does not offer, is typed
 into a field of its own. The New Task and Local Issues forms have the same
 `+`, and the same keys open it from their fields.
+
+The `+` menu in the prompt, New Task and Local Issues lets you search local
+issues by number or title and insert a reference at the cursor. In Normal
+mode it goes after the character under the cursor. In the prompt, typing
+`#` followed by part of a number or title also offers issue references.
 
 The `+` also offers **Choose file from computer…** (`attach.browse`), which
 opens the operating system's own file chooser, the desktop portal's on Linux,

@@ -59,7 +59,7 @@ pub struct MobileMachineSettings {
     pub suggestions: MobileSuggestionsSettings,
     pub default_profile: ProfileId,
     pub profiles: Vec<MobileAgentProfile>,
-    pub leader: MobileLeaderSettings,
+    pub presets: Vec<MobilePresetSettings>,
     pub general: MobileGeneralSettings,
     pub programs: MobileProgramsSettings,
     /// None from a host before [`crate::HELD_STARTS`], which has no guard.
@@ -112,14 +112,14 @@ pub struct MobileUsageGuardSettings {
 }
 
 /// A profile and model pair used for prompt suggestions, correcting dictation,
-/// the leader, and worker tiers.
+/// and presets.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileModelTarget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<ProfileId>,
     #[serde(default)]
     pub model: String,
-    /// The reasoning effort a worker tier runs at; empty for the profile's
+    /// The reasoning effort a preset runs at; empty for the profile's
     /// own. The suggestions generator keeps none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub effort: String,
@@ -202,52 +202,19 @@ impl From<MobileAgentOptions> for AgentOptions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MobileLeaderSettings {
-    pub language: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<ProfileId>,
-    pub model: String,
-    pub max_workers: u32,
-    pub ask_opener: bool,
-    pub tiers: MobileWorkerTiers,
-    pub discretion: MobileDiscretionSettings,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MobileWorkerTiers {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub light_fallbacks: Option<Vec<MobileModelTarget>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standard_fallbacks: Option<Vec<MobileModelTarget>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub heavy_fallbacks: Option<Vec<MobileModelTarget>>,
-
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub light: Option<MobileModelTarget>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standard: Option<MobileModelTarget>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub heavy: Option<MobileModelTarget>,
+pub struct MobilePresetSettings {
+    pub name: String,
+    pub description: String,
+    pub target: MobileModelTarget,
+    pub fallbacks: Vec<MobileModelTarget>,
+    pub skill: Option<String>,
+    pub prompt: String,
 }
-
-/// Each flag is true when the leader decides itself (`decide`) and false when it asks first (`ask`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MobileDiscretionSettings {
-    pub manage_sessions: bool,
-    pub merge_to_main: bool,
-    pub merge_over_changes: bool,
-    pub remove_worktrees: bool,
-    pub close_issues: bool,
-    pub push: bool,
-    pub force: bool,
-    pub delete_unmerged_branches: bool,
-    pub research_issues: bool,
-    pub design_choices: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MobileGeneralSettings {
+    pub language: String,
+    pub ask_opener: bool,
     pub keep_awake: bool,
     pub close_successful_commands: bool,
     pub scratch_dir: String,
@@ -269,6 +236,8 @@ pub struct MobileProgramsSettings {
     pub neovim_custom_command: bool,
     pub neovim_via_shell: bool,
     pub neovim_env_count: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub neovim_follow_theme: bool,
 }
 
 /// Partial update to work-machine settings. Only present fields are applied;
@@ -282,7 +251,7 @@ pub struct MobileSettingsPatch {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<MobileAgentProfilePatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub leader: Option<MobileLeaderPatch>,
+    pub presets: Option<Vec<MobilePresetSettings>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub general: Option<MobileGeneralPatch>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,60 +320,11 @@ pub struct MobileAgentProfilePatch {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MobileLeaderPatch {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub light_fallbacks: Option<Vec<MobileModelTarget>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub standard_fallbacks: Option<Vec<MobileModelTarget>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub heavy_fallbacks: Option<Vec<MobileModelTarget>>,
-
+pub struct MobileGeneralPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    #[serde(default, skip_serializing_if = "is_keep")]
-    pub profile: Set<ProfileId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_workers: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ask_opener: Option<bool>,
-    #[serde(default, skip_serializing_if = "is_keep")]
-    pub light: Set<MobileModelTarget>,
-    #[serde(default, skip_serializing_if = "is_keep")]
-    pub standard: Set<MobileModelTarget>,
-    #[serde(default, skip_serializing_if = "is_keep")]
-    pub heavy: Set<MobileModelTarget>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub discretion: Option<MobileDiscretionPatch>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MobileDiscretionPatch {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub manage_sessions: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub merge_to_main: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub merge_over_changes: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remove_worktrees: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub close_issues: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub push: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub force: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delete_unmerged_branches: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub research_issues: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub design_choices: Option<bool>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MobileGeneralPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_awake: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -431,6 +351,8 @@ pub struct MobileGeneralPatch {
 pub struct MobileProgramsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub neovim_via_shell: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neovim_follow_theme: Option<bool>,
 }
 
 fn is_keep<T>(set: &Set<T>) -> bool {
@@ -441,6 +363,16 @@ fn is_keep<T>(set: &Set<T>) -> bool {
 mod tests {
     use super::*;
     use crate::{Answer, Ask};
+
+    #[test]
+    fn programs_without_follow_theme_still_read_and_are_written_without_it() {
+        let old = r#"{"shell_custom_command":false,"shell_env_count":0,"neovim_custom_command":false,"neovim_via_shell":false,"neovim_env_count":0}"#;
+        let read: MobileProgramsSettings = serde_json::from_str(old).unwrap();
+        assert!(!read.neovim_follow_theme);
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let patch: MobileProgramsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(patch, MobileProgramsPatch::default());
+    }
 
     #[test]
     fn every_agent_s_options_cross_the_wire_including_opencode_s_own_agent() {
@@ -483,34 +415,10 @@ mod tests {
                     usage_limits: ShownLimits::ALL,
                     options: MobileAgentOptions::Claude(SessionOptions::default()),
                 }],
-                leader: MobileLeaderSettings {
-                    language: "ja".into(),
-                    profile: None,
-                    model: String::new(),
-                    max_workers: 3,
-                    ask_opener: true,
-                    tiers: MobileWorkerTiers {
-                        light_fallbacks: Some(vec![MobileModelTarget {
-                            profile: Some("work".parse().unwrap()),
-                            model: "sonnet".into(),
-                            effort: "high".into(),
-                        }]),
-                        ..Default::default()
-                    },
-                    discretion: MobileDiscretionSettings {
-                        manage_sessions: true,
-                        merge_to_main: true,
-                        merge_over_changes: false,
-                        remove_worktrees: true,
-                        close_issues: true,
-                        push: false,
-                        force: false,
-                        delete_unmerged_branches: false,
-                        research_issues: false,
-                        design_choices: false,
-                    },
-                },
+                presets: vec![],
                 general: MobileGeneralSettings {
+                    language: "ja".into(),
+                    ask_opener: true,
                     keep_awake: true,
                     close_successful_commands: true,
                     scratch_dir: String::new(),
@@ -528,6 +436,7 @@ mod tests {
                     neovim_custom_command: false,
                     neovim_via_shell: true,
                     neovim_env_count: 0,
+                    neovim_follow_theme: false,
                 },
                 usage_guard: Some(MobileUsageGuardSettings {
                     agents: Some(vec![MobileAgentUsageGuard {

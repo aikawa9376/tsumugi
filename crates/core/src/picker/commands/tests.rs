@@ -352,3 +352,40 @@ fn editing_or_deleting_with_nothing_listed_does_nothing() {
     assert_eq!(commands(&run).stage, Stage::List);
     assert!(did(&run).is_empty());
 }
+
+/// `letter` held with Ctrl and Shift, as the window reports it.
+fn shifted(letter: &str) -> Msg {
+    Msg::PickerKey(Key::new(letter).ctrl().shift())
+}
+
+#[test]
+fn ctrl_shift_n_starts_a_new_command() {
+    let run = open(showing(window(), "a")).send(shifted("N"));
+    let Stage::Edit(editing) = &commands(&run).stage else {
+        panic!("{:?}", commands(&run).stage);
+    };
+    assert_eq!(editing.id, None);
+}
+
+#[test]
+fn ctrl_n_moves_down_and_adds_nothing() {
+    let run = open(showing(window(), "a")).send(key("n", true));
+    assert_eq!(commands(&run).stage, Stage::List);
+    assert_eq!(commands(&run).list.cursor, 1);
+}
+
+#[test]
+fn ctrl_shift_e_edits_the_command_under_the_cursor() {
+    let run = open(showing(window(), "a")).send(shifted("E"));
+    let Stage::Edit(editing) = &commands(&run).stage else {
+        panic!("{:?}", commands(&run).stage);
+    };
+    assert_eq!(editing.id.as_deref(), Some("1"));
+}
+
+#[test]
+fn ctrl_shift_d_asks_before_deleting_the_command_under_the_cursor() {
+    let run = open(showing(window(), "a")).send(shifted("D"));
+    assert!(did(&run).is_empty());
+    assert!(matches!(&commands(&run).stage, Stage::Delete(c) if c.id == "1"));
+}

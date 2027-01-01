@@ -56,6 +56,7 @@ const RULES: &[Rule] = &[
     picker_kept,
     picker_listed,
     content_conversation_tails,
+    |state, _| content::clear_focused(state),
     watched,
 ];
 
@@ -563,7 +564,7 @@ fn content_conversation_tails(state: &mut ViewState, _: &mut Vec<Effect>) {
         .content
         .windows
         .current()
-        .map(|tab| tab.windows())
+        .map(|tab| tab.visible_windows())
         .unwrap_or_default();
     state
         .content
@@ -627,7 +628,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
     if shown {
         shown_part.commands = prompt::commands_sight(state);
     }
-    for tab in state.content.windows.shown() {
+    for tab in state.content.windows.in_sight() {
         if let Tab::Diff {
             environment: e,
             worktree,
@@ -710,7 +711,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
         questions: state
             .content
             .windows
-            .shown()
+            .in_sight()
             .into_iter()
             .filter(|tab| !state.content.conversation(tab))
             .filter_map(|tab| match tab {
@@ -721,7 +722,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
         conversations: state
             .content
             .windows
-            .shown()
+            .in_sight()
             .into_iter()
             .filter(|tab| state.content.conversation(tab))
             .filter_map(|tab| match tab {
@@ -733,7 +734,7 @@ pub(crate) fn sight(state: &ViewState, environment: &EnvironmentId) -> Sight {
                 state
                     .content
                     .windows
-                    .shown()
+                    .in_sight()
                     .iter()
                     .any(|tab| matches!(tab, Tab::Board(_)))
                     .then(|| board_sessions(state, environment))

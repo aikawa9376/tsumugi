@@ -723,6 +723,26 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     internal val endedActions = EndedActions(::readEnded, ::resumeEnded, ::summarizeEnded)
 
     internal val machineSettingsActions = MachineSettingsActions(
+        start = { source, dir, prompt, agent, profile, preset ->
+            val watch = watching
+            if (watch == null || state.value.settingsSource(source.machine) != source) {
+                "The work machine is disconnected"
+            } else {
+                when (val result = withContext(Dispatchers.IO) {
+                    phone.startSession(watch, source.generation, dir, prompt, agent, profile, preset)
+                }) {
+                    is ResumeOutcome.Resumed -> {
+                        if (watching === watch && state.value.settingsSource(source.machine) == source) {
+                            state.update { it.showSession(result.session) }
+                            selectSession()
+                        }
+                        "Session started"
+                    }
+                    is ResumeOutcome.Failed -> result.why
+                    is ResumeOutcome.Unknown -> "The session may have started. ${result.why}"
+                }
+            }
+        },
         refresh = ::refreshMachineSettings,
         edit = ::editMachineSettings,
         save = ::saveMachineSettings,
@@ -1970,6 +1990,36 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         images = images.map { PromptImage(it.mime, it.bytes) },
         files = files.map { PromptFile(it.name, it.bytes) },
     )
+
+    fun setAutoNudge(session: String, enabled: Boolean, onFailure: (String) -> Unit) {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) {
+            onFailure("The work machine is disconnected")
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.setSessionAutoNudge(watch, generation, session, enabled, 10u, 3u) }
+            }
+            result.onFailure { onFailure(it.message ?: "Could not change Auto-nudge") }
+        }
+    }
+
+    fun cancelWake(id: String, onFailure: (String) -> Unit) {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) {
+            onFailure("The work machine is disconnected")
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.deleteSchedule(watch, generation, id) }
+            }
+            result.onFailure { onFailure(it.message ?: "Could not remove the schedule") }
+        }
+    }
 
     fun dismissReplyWait(session: String, onFailure: (String) -> Unit) {
         val watch = watching

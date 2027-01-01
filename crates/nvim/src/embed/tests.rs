@@ -331,9 +331,13 @@ async fn the_prompt_starts_in_normal_mode_without_a_status_line() {
     let (e, mut rx) = normal().await;
     until(&mut rx, || e.state().mode() == "normal").await;
     assert!(e.settles("mode()", Value::from("n")).await);
-    let s = e.state().screen();
-    assert_eq!(s.rows, 4);
-    assert!(s.text().iter().all(|l| l.is_empty()), "{:?}", s.text());
+    assert_eq!(e.state().screen().rows, 4);
+    // Neovim draws its own status line before the prompt's settings take it.
+    until(&mut rx, || {
+        let shown = e.state().screen().text();
+        shown.iter().all(|line| line.is_empty())
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -788,9 +792,14 @@ async fn a_command_is_served_in_place_of_the_slash_that_starts_it() {
 }
 
 #[tokio::test]
-async fn the_language_server_asks_to_be_asked_after_an_at_sign_a_slash_or_a_dollar() {
+async fn the_language_server_asks_to_be_asked_after_each_prompt_trigger() {
     let (e, _rx) = start().await;
-    let triggers = Value::from(vec![Value::from("@"), Value::from("/"), Value::from("$")]);
+    let triggers = Value::from(vec![
+        Value::from("@"),
+        Value::from("/"),
+        Value::from("$"),
+        Value::from("#"),
+    ]);
     assert!(
             e.settles(
                 "luaeval('vim.lsp.get_clients({ name = \"tsumugi\", bufnr = vim.g.tsumugi_buf })[1].server_capabilities.completionProvider.triggerCharacters')",
@@ -1233,4 +1242,13 @@ async fn clicking_a_visible_cell_uses_the_scrolled_view() {
     e.click(2, 3).await.unwrap();
     assert!(e.settles("col('.')", Value::from(4)).await);
     assert_eq!(e.cursor().await.unwrap(), (6, 3));
+}
+
+#[tokio::test]
+async fn a_configuration_is_told_it_runs_in_the_prompt_as_it_is_read() {
+    let (e, _rx, _config) = start_configured(
+        "vim.g.seen = tostring(vim.g.tsumugi) .. ' ' .. tostring(vim.g.tsumugi_role)",
+    )
+    .await;
+    assert!(e.settles("g:seen", Value::from("true prompt")).await);
 }

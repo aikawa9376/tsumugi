@@ -326,23 +326,18 @@ pub fn entries(
             .chain([offer(Action::WorktreeNew)])
             .collect(),
         Target::Start(_) => here.into_iter().collect(),
-        Target::Tab(Tab::Session(_, _)) => [close_tab]
-            .into_iter()
-            .chain(rename)
-            .chain(ending)
-            .collect(),
-        Target::Tab(Tab::Terminal(_, _)) => vec![close_tab, stop_terminal],
-        Target::Tab(Tab::Draft { .. }) => Vec::new(),
-        Target::Tab(
-            Tab::Browser { .. }
-            | Tab::Viewer(_, _)
-            | Tab::Drawn { .. }
-            | Tab::GitHub { .. }
-            | Tab::CheckLog { .. }
-            | Tab::Board(_)
-            | Tab::BotHome { .. }
-            | Tab::Diff { .. },
-        ) => vec![close_tab],
+        Target::Tab(tab) => {
+            let mut items = vec![offer(Action::ShellVsplit), offer(Action::ShellSplit)];
+            match tab {
+                Tab::Session(..) => {
+                    items.extend([close_tab].into_iter().chain(rename).chain(ending))
+                }
+                Tab::Terminal(..) => items.extend([close_tab, stop_terminal]),
+                Tab::Draft { .. } => {}
+                _ => items.push(close_tab),
+            }
+            items
+        }
         Target::Link { file, .. } => [Action::CursorGo, Action::CursorCopy]
             .map(offer)
             .into_iter()
@@ -380,6 +375,7 @@ pub fn entries(
             Action::AttachFile,
             Action::AttachBrowse,
             Action::AttachLink,
+            Action::AttachIssue,
         ]
         .map(offer)
         .to_vec(),

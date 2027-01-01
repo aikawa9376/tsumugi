@@ -1,7 +1,10 @@
 //! How this computer's window looks and behaves.
 use super::widgets::Cx;
 use eframe::egui::Ui;
-use tsumugi_core::{settings::Settings, zoom::LEVELS};
+use tsumugi_core::{
+    settings::{Settings, TabSwitchOrder},
+    zoom::LEVELS,
+};
 
 pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     cx.toggle(
@@ -69,6 +72,18 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         "Each session in the tree shows its agent's icon beside its name; off, the details panel tells it.",
         now.agent_in_tree,
         |s, on| s.agent_in_tree = on,
+    );
+    let orders = [
+        (TabSwitchOrder::Mru, "Recently used"),
+        (TabSwitchOrder::Sequential, "As in the tab bar"),
+    ];
+    cx.choice(
+        ui,
+        "Tab switcher order",
+        "How the switcher Ctrl+Tab opens lists the tabs.",
+        now.tab_switch_order,
+        orders.map(|(order, name)| (order, name.to_string())),
+        |s, order| s.tab_switch_order = order,
     );
     #[cfg(target_os = "linux")]
     if let Some(reason) = crate::browser::failure() {

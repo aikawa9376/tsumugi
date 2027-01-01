@@ -49,8 +49,9 @@ is moved a place to either side by keys ([keys](reference/keys.md#actions)),
 and any tab is dragged to another place among the tabs.
 
 A switcher over the window lists the tabs by when each was shown last, the one
-shown now first, or in their order when the settings say so
-([settings](reference/settings.md)). Each press of its key moves to the next
+shown now first, or in their order when this computer's settings say so
+([settings](reference/settings.md)); one set in its `settings.toml` counts
+until Settings → Window chooses another. Each press of its key moves to the next
 tab in the list, and the tab moved to is shown once the modifier keys are let
 go; Escape gives the switcher up and leaves the tab shown as it was. Switching
 only shows a tab: what it holds, a console, a Neovim or a viewer, keeps running
@@ -82,6 +83,11 @@ split moves it there. Reference material such as files and diffs can be
 opened in several places by explicitly asking for a tab or split.
 A program is told its window's size when the size changes, not each time the
 tree refreshes, so its screen does not flash while nothing about it changes.
+
+A split window can fill its tab temporarily. Toggle zoom from its strip or
+with the keyboard to return to the same split sizes. Hidden sessions keep
+running. Each tab remembers its zoom until you focus another pane, change
+the splits or restart Tsumugi.
 
 In a split, each window has a strip on top that tells what it shows: its state, its name,
 its agent's icon, and the worktree it is in; a file's window shows the file's icon
@@ -271,7 +277,7 @@ viewer or in Neovim ([viewers](#viewers)).
 
 Wherever a session, a worker, a leader, a bot or an attempt is given a model
 (a draft and the empty window, a bot, a new task, a local issue and its
-attempts, and the Leader, worker tier, Suggestions and Agents pages of the
+attempts, and the Presets, Suggestions and Agents pages of the
 settings), the model is chosen in a field that filters as it is typed. It
 matches the model's id, name and description, lists the models its profile's
 provider reports, and offers Default first, which leaves the choice to the
@@ -480,6 +486,16 @@ terminal is stopped; a shell or Neovim terminal ends with its program. The
 Neovims of the prompt and the console's reader are part of the window, not
 terminals.
 
+Open a shell to the right of a window or below it from the keyboard or
+the context menu of its tab or window bar. The split leaves zoom and
+takes keyboard focus. If the window closes during startup, the shell
+opens in its own tab.
+
+On this computer, a split shell and a shell opened in a new tab from a
+terminal follow its reported current directory while it exists. A split
+from a file can start in the file's directory. Opening a shell from the
+tree still uses the selected worktree.
+
 When a command finishes successfully, its tabs and splits close automatically.
 Settings lets each machine keep those windows open instead. Its output
 remains available by opening the terminal from the tree. A failed command
@@ -616,8 +632,12 @@ Markdown viewer, and `.pdf` in the PDF viewer.
   from there; zooming back to the fit shows it whole again.
 - **Movie** plays and pauses the movie and moves back and forward a few
   seconds at a time. The time played and the movie's length are shown.
+  If the built-in browser is missing or cannot play the file, the viewer
+  offers to open it externally.
 - **HTML** draws the page as a browser would, scripts included. It shows a
-  file, never an address.
+  file, never an address. Local and remote pages run apart from browser
+  sign-ins. The source is available alongside the preview and on its own
+  when the built-in browser is unavailable.
 - **Markdown** draws the document as [Arto](https://github.com/arto-app/Arto)
   draws it: diagrams, formulas, the colours of code and GitHub's alerts
   included, in the colours of the theme in force: its ground, text and lines
@@ -671,8 +691,9 @@ later by id or number, whole or a part of them; put by placeholder
 characters; moved with the lines they are on and taken away as kitty takes
 them away. A program asking whether images work is answered.
 
-Images are drawn over the text, the later ones above the earlier, and an
-animation shows the frame the program last showed.
+In the live console, pictures follow the layers the program requests. Text
+can appear over a picture, and an animation follows the frames the program
+selects. In the reader, pictures appear over the text.
 
 Images drawn in a session's console appear in the details panel and stay listed after the console lets them go
 ([details](details.md)). A click on an image in a session's console looks at

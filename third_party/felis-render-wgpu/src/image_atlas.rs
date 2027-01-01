@@ -18,6 +18,9 @@ use crate::{
     texture_upload::{TexelLayout, TextureUploader},
 };
 
+/// The side a sheet starts at: 16 MiB, enough for a few pictures.
+const FIRST_SIDE: NonZeroU32 = NonZeroU32::new(2048).unwrap();
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ImageSlot {
     /// Atlas UV min (top-left) in `[0, 1]`.
@@ -112,8 +115,8 @@ fn uv_for(alloc: &Allocation, atlas_w: u32, atlas_h: u32) -> ImageSlot {
     }
 }
 
-/// Created on the first upload rather than at startup, so an
-/// image-free session never allocates the (up to 256 MiB) sheet.
+/// Created on the first upload and dropped with the last image, so an
+/// image-free session never holds the (up to 256 MiB) sheet.
 struct ImageAtlasGpu {
     texture: Texture,
     bind_group: BindGroup,
@@ -124,6 +127,7 @@ pub struct ImageAtlas {
     layout: BindGroupLayout,
     sampler: Sampler,
     gpu: Option<ImageAtlasGpu>,
+    max_side: NonZeroU32,
     upload_mode: UploadMode,
     /// Reused across frames: a video producer (mpv `t=s`) re-uploads a
     /// multi-megabyte frame 24-30 times a second, and a fresh `Vec` per
@@ -136,14 +140,15 @@ impl ImageAtlas {
         device: &Device,
         upload_mode: UploadMode,
         layout: &BindGroupLayout,
-        atlas_side: NonZeroU32,
+        max_side: NonZeroU32,
     ) -> Self {
         let sampler = gpu_resources::create_atlas_sampler(device, "felis image sampler");
         Self {
-            index: ImageIndex::new(atlas_side),
+            index: ImageIndex::new(FIRST_SIDE.min(max_side)),
             layout: layout.clone(),
             sampler,
             gpu: None,
+            max_side,
             upload_mode,
             upload_scratch: Vec::new(),
         }
@@ -255,6 +260,29 @@ impl ImageAtlas {
     /// still-live image before drawing.
     pub fn reset(&mut self) {
         self.index.reset();
+    }
+
+    /// An empty sheet of twice the side; `false` at the largest. The
+    /// caller re-uploads every still-live image, as after a reset.
+    pub(crate) fn grow(&mut self) -> bool {
+        let side = self.index.atlas_side();
+        if side >= self.max_side.get() {
+            return false;
+        }
+        let next = self
+            .max_side
+            .min(NonZeroU32::new(side.saturating_mul(2)).unwrap_or(self.max_side));
+        self.index = ImageIndex::new(next);
+        self.gpu = None;
+        true
+    }
+
+    /// Give the sheet back once nothing is drawn from it.
+    pub(crate) fn release(&mut self) {
+        if self.gpu.take().is_some() {
+            self.index = ImageIndex::new(FIRST_SIDE.min(self.max_side));
+            self.upload_scratch = Vec::new();
+        }
     }
 }
 

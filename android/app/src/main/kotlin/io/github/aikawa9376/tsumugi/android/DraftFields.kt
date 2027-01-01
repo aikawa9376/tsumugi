@@ -6,6 +6,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
+import io.github.aikawa9376.tsumugi.core.IssueEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -90,4 +91,16 @@ internal class DraftFields(
 internal class ComposerInput(val field: TextFieldState, canSend: (String) -> Boolean) {
     val typing by derivedStateOf { field.text.isNotEmpty() }
     val sendEnabled by derivedStateOf { canSend(field.text.toString()) }
+}
+
+internal fun TextFieldState.insertIssue(issue: IssueEntry) {
+    edit {
+        val start = selection.min
+        val before = if (start == 0) null else charAt(start - 1)
+        val space = before != null && !before.isWhitespace() && before !in "([{<「『（【〈《“‘\"'、。・：/"
+        val word = if (issue.number == 0uL) issue.title else "#${issue.number}"
+        val added = if (space) " $word " else "$word "
+        replace(start, selection.max, added)
+        selection = TextRange(start + added.length)
+    }
 }

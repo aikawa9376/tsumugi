@@ -118,6 +118,53 @@ impl Phone {
         outcome.into()
     }
 
+    pub fn set_session_auto_nudge(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        session: String,
+        enabled: bool,
+        idle_minutes: u32,
+        max_nudges: u32,
+    ) -> Result<(), PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The connection changed"))?;
+        let ask = tsumugi_protocol::Ask::SetSessionAutoNudge {
+            session,
+            enabled,
+            idle_minutes,
+            max_nudges,
+        };
+        self.runtime
+            .block_on(link::set_auto_nudge(
+                &route.remote,
+                &route.identity,
+                ask,
+                || watch.is_route(&generation, &route),
+            ))
+            .map_err(failed)
+    }
+
+    pub fn delete_schedule(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+    ) -> Result<(), PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The connection changed"))?;
+        self.runtime
+            .block_on(link::delete_schedule(
+                &route.remote,
+                &route.identity,
+                id,
+                || watch.is_route(&generation, &route),
+            ))
+            .map_err(failed)
+    }
+
     pub fn dismiss_reply_wait(
         &self,
         watch: Arc<WorkWatch>,

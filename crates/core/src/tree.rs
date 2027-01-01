@@ -134,6 +134,15 @@ type BuiltFrom = (
     Option<(Option<Item>, Option<Tab>)>,
 );
 
+/// What is done to every top-level row at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Sweep {
+    /// Fold all but the one the cursor is under.
+    Others,
+    All,
+    Unfold,
+}
+
 /// A key on the tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -782,6 +791,36 @@ pub(crate) fn fold(view: &mut TreeView, row: &Item, open: bool) -> Vec<Effect> {
 
 pub(crate) fn toggle(view: &mut TreeView, row: &Item) -> Vec<Effect> {
     view.folds.toggle(row);
+    Vec::new()
+}
+
+/// A row waiting on the user is a top-level row of its own with nothing to
+/// fold, so the cursor on one is under none.
+pub(crate) fn fold_top(view: &mut TreeView, sweep: Sweep) -> Vec<Effect> {
+    let foldable = |row: &Item| !matches!(row, Item::Waiting(..));
+    let under = view
+        .selected
+        .as_ref()
+        .and_then(|row| view.top_of(row))
+        .filter(|top| foldable(top))
+        .cloned();
+    let tops: Vec<Item> = view
+        .rows()
+        .iter()
+        .filter(|row| foldable(row) && view.depth(row) == 0)
+        .cloned()
+        .collect();
+    for row in &tops {
+        let open = match sweep {
+            Sweep::Others => under.as_ref() == Some(row),
+            Sweep::All => false,
+            Sweep::Unfold => true,
+        };
+        view.folds.set(row, open);
+    }
+    if sweep == Sweep::All && under.is_some() {
+        view.selected = under;
+    }
     Vec::new()
 }
 

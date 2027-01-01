@@ -1,9 +1,11 @@
 use super::*;
+use std::path::{Path, PathBuf};
 use tsumugi_core::{content::TerminalAsk, tree};
 use tsumugi_model::TerminalSession;
 use tsumugi_protocol::{Answer, Ask, HostPath, Request, TerminalStart};
 
 pub(super) struct Ready {
+    pub signals: signals::Watch,
     pub pane: Arc<Pane>,
     pub visible: Arc<AtomicBool>,
     pub dirty: Arc<AtomicBool>,
@@ -14,6 +16,87 @@ pub(super) struct Pending {
     /// Its tab opens behind the one shown.
     behind: bool,
     result: mpsc::Receiver<Result<(TerminalSession, Ready), String>>,
+}
+
+fn shell_directory(
+    reported: Option<&content::Directory>,
+    launch: Option<&Path>,
+    file: Option<&Path>,
+    root: &Path,
+) -> PathBuf {
+    let local = match reported {
+        Some(content::Directory::Local(path)) => Some(Path::new(path)),
+        _ => None,
+    };
+    [local, launch, file.and_then(Path::parent)]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_dir())
+        .unwrap_or(root)
+        .to_owned()
+}
+
+fn start_directory(view: &ViewState, ask: &TerminalAsk) -> PathBuf {
+    let place = &ask.place;
+    let env = &place.environment;
+    let fallback = &place.worktree;
+    if ask.runs != tsumugi_model::TerminalProgram::Shell || !view.hosts.is_local(env) {
+        return fallback.clone();
+    }
+    let source = match ask.opening {
+        content::Opening::Beside(id, _) => view.content.windows.shows(id),
+        content::Opening::Tab => view.content.active(),
+        _ => None,
+    };
+    let Some(tab) = source.filter(|tab| tab.environment() == env) else {
+        return fallback.clone();
+    };
+    source_directory(view, tab, fallback)
+}
+
+pub(super) fn link_directory(view: &ViewState, tab: &Tab) -> Option<PathBuf> {
+    if !view.hosts.is_local(tab.environment())
+        || matches!(
+            view.content.terminal_signals.cwd(tab),
+            Some(content::Directory::Remote { .. })
+        )
+    {
+        return None;
+    }
+    let root = view
+        .content
+        .place
+        .as_ref()
+        .filter(|p| &p.environment == tab.environment())
+        .map_or(Path::new(""), |p| p.worktree.as_path());
+    Some(source_directory(view, tab, root))
+}
+
+fn source_directory(view: &ViewState, tab: &Tab, fallback: &Path) -> PathBuf {
+    let env = tab.environment();
+    let work = view.hosts.work(env);
+    let root = tsumugi_model::innermost(
+        tree::listed(work).worktrees().map(|w| &w.worktree.path),
+        fallback,
+    )
+    .map(PathBuf::as_path)
+    .unwrap_or(fallback);
+    match tab {
+        Tab::Terminal(_, id) => {
+            let terminal = tree::terminals(work).iter().find(|t| t.id == *id);
+            shell_directory(
+                view.content.terminal_signals.cwd(tab),
+                terminal.map(|t| t.cwd.as_path()),
+                terminal.and_then(|t| t.file.as_deref()),
+                root,
+            )
+        }
+        Tab::Session(..) => {
+            shell_directory(view.content.terminal_signals.cwd(tab), None, None, root)
+        }
+        Tab::Viewer(_, file) => shell_directory(None, None, Some(file), root),
+        _ => fallback.to_owned(),
+    }
 }
 
 impl Hub {
@@ -46,6 +129,8 @@ impl Hub {
             runs: tsumugi_model::TerminalProgram::Command,
             file: None,
             opening: content::Opening::Tab,
+            line: None,
+            col: None,
             focus: false,
         };
         self.start_as(view, &ask, None, Some((label, script)), behind)
@@ -72,9 +157,10 @@ impl Hub {
             (None, Some(file)) => (content::file_name(file), None),
             (None, None) => (tsumugi_model::base_name(ask.runs, &[]), None),
         };
+        let cwd = start_directory(view, ask);
         let names = tree::terminals(view.hosts.work(env))
             .iter()
-            .filter(|t| t.cwd == ask.place.worktree)
+            .filter(|t| t.cwd == cwd)
             .map(|t| t.name.as_str())
             .collect::<Vec<_>>();
         let (cols, rows) = view
@@ -84,11 +170,11 @@ impl Hub {
             .map_or((80, 24), |p| p.dims());
         let start = TerminalStart {
             name: content::fresh_name(&base, &names),
-            cwd: HostPath::local(&ask.place.worktree),
+            cwd: HostPath::local(&cwd),
             program: ask.runs,
             script,
             file: ask.file.clone(),
-            line: diff.as_ref().and_then(|(_, line)| *line),
+            line: diff.as_ref().map_or(ask.line, |(_, line)| *line),
             diff: diff.map(|(spot, _)| spot),
             cols,
             rows,
@@ -129,6 +215,7 @@ impl Hub {
                         Ok(Ok(pane)) => Ok((
                             terminal,
                             Ready {
+                                signals: signals::Watch::default(),
                                 pane: Arc::new(pane),
                                 visible,
                                 dirty,
@@ -202,7 +289,12 @@ impl Hub {
             }
             store.typed = typed;
         }
-        let Store { pending, ready, .. } = &mut *store;
+        let Store {
+            pending,
+            ready,
+            positions,
+            ..
+        } = &mut *store;
         pending.retain(|p| {
             let result = match p.result.try_recv() {
                 Ok(r) => r,
@@ -219,6 +311,9 @@ impl Hub {
                 Ok((terminal, pane)) => {
                     let environment = place.environment.clone();
                     let thing = Tab::Terminal(environment.clone(), terminal.id);
+                    if let (Some(line), Some(col)) = (p.ask.line, p.ask.col) {
+                        positions.insert(thing.clone(), (line, col));
+                    }
                     ready.insert(thing.clone(), pane);
                     out.push(Msg::TerminalOpened {
                         environment,
@@ -245,5 +340,71 @@ impl Hub {
             false
         });
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use content::Directory;
+    use std::path::Path;
+
+    #[test]
+    fn shell_directory_ignores_remote_reports_and_skips_missing_directories() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let launch = root.join("src");
+        let file = launch.join("terminal/start.rs");
+        let report = Directory::Local(root.to_string_lossy().into_owned());
+        let remote = Directory::Remote {
+            host: "elsewhere".into(),
+            path: root.to_string_lossy().into_owned(),
+        };
+        let gone = Directory::Local(file.to_string_lossy().into_owned());
+        let resolve = |cwd| shell_directory(cwd, Some(&launch), Some(&file), root);
+        assert_eq!(resolve(Some(&report)), root);
+        assert_eq!(resolve(Some(&remote)), launch);
+        assert_eq!(resolve(Some(&gone)), launch);
+        assert_eq!(resolve(None), launch);
+        assert_eq!(
+            shell_directory(None, Some(&file), Some(&file), root),
+            file.parent().unwrap()
+        );
+        assert_eq!(shell_directory(None, None, None, root), root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_splits_and_tabs_use_the_report_but_tree_launches_keep_their_place() {
+        let mut view = ViewState::default();
+        let env = view.hosts.environment.clone();
+        let tab = Tab::Terminal(env.clone(), 1);
+        view.content.windows.open_tab(tab.clone());
+        let id = view.content.windows.focused_window().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = root.join("src");
+        view.content
+            .terminal_signals
+            .set_cwd(&tab, &format!("file://{}", dir.display()), None);
+        let mut ask = TerminalAsk {
+            place: tree::Place::at(&env, root),
+            runs: tsumugi_model::TerminalProgram::Shell,
+            file: None,
+            opening: content::Opening::Existing,
+            line: None,
+            col: None,
+            focus: true,
+        };
+        assert_eq!(start_directory(&view, &ask), root);
+        ask.opening = content::Opening::Tab;
+        assert_eq!(start_directory(&view, &ask), dir);
+        ask.opening = content::Opening::Beside(id, content::Axis::Row);
+        view.content.windows.open_tab(Tab::Terminal(env, 2));
+        assert_eq!(start_directory(&view, &ask), dir);
+        view.content.terminal_signals.set_cwd(
+            &tab,
+            &format!("file://remote{}", dir.display()),
+            None,
+        );
+        assert_eq!(start_directory(&view, &ask), root);
     }
 }

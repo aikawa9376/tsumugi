@@ -2,7 +2,6 @@ package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
 import io.github.aikawa9376.tsumugi.core.MachineAgentUsageGuard
-import io.github.aikawa9376.tsumugi.core.MachineDiscretion
 import io.github.aikawa9376.tsumugi.core.MachineGuardAction
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
 import io.github.aikawa9376.tsumugi.core.MachineSettings
@@ -16,7 +15,7 @@ internal sealed interface SettingsRoute {
     data object Suggestions : SettingsRoute
     data object Agents : SettingsRoute
     data class AgentProfile(val id: String) : SettingsRoute
-    data object Leader : SettingsRoute
+    data object Presets : SettingsRoute
     data object General : SettingsRoute
     data object Programs : SettingsRoute
     data object Skills : SettingsRoute
@@ -61,7 +60,7 @@ internal fun settingsBack(route: SettingsRoute): SettingsRoute? = when (route) {
     SettingsRoute.McpSearch, SettingsRoute.McpFound -> SettingsRoute.Mcp
     SettingsRoute.Suggestions,
     SettingsRoute.Agents,
-    SettingsRoute.Leader,
+    SettingsRoute.Presets,
     SettingsRoute.General,
     SettingsRoute.Programs,
     SettingsRoute.Skills,
@@ -75,7 +74,7 @@ internal fun isWorkMachineRoute(route: SettingsRoute): Boolean = when (route) {
     SettingsRoute.Suggestions,
     SettingsRoute.Agents,
     is SettingsRoute.AgentProfile,
-    SettingsRoute.Leader,
+    SettingsRoute.Presets,
     SettingsRoute.General,
     SettingsRoute.Programs,
     SettingsRoute.Skills,
@@ -163,7 +162,7 @@ internal fun settingsTitle(route: SettingsRoute, profiles: List<MachineAgentProf
     is SettingsRoute.AgentProfile -> profiles.firstOrNull { it.id == route.id }?.let {
         it.name.trim().ifEmpty { it.id }
     } ?: "Agent profile"
-    SettingsRoute.Leader -> "Leader"
+    SettingsRoute.Presets -> "Presets"
     SettingsRoute.General -> "General"
     SettingsRoute.Programs -> "Programs"
     SettingsRoute.Skills -> "Skills"
@@ -335,6 +334,7 @@ data class MachineSettingsState(
 }
 
 internal class MachineSettingsActions(
+    val start: suspend (SettingsSource, String, String, String, String?, String?) -> String,
     val refresh: (String, Boolean) -> Unit,
     val edit: (String, (MachineSettings) -> MachineSettings) -> Unit,
     val save: (String) -> Unit,
@@ -351,7 +351,6 @@ internal fun cheapSuggestionGenerator(profiles: List<MachineAgentProfile>): Mach
     return if (claude != null) MachineModelTarget(claude.id, "haiku", "") else MachineModelTarget(null, "", "")
 }
 
-/** Matches desktop LeaderPane `edited_tier`: a tier with no profile, model or effort is undefined. */
 internal fun normalizeWorkerTier(profile: String?, model: String, effort: String = ""): MachineModelTarget? {
     val cleanProfile = profile?.trim()?.takeIf { it.isNotEmpty() }
     val cleanModel = model.trim()
@@ -382,8 +381,9 @@ internal fun validateDraft(draft: MachineSettings): String? {
     if (draft.profiles.any { it.name.trim().isEmpty() }) {
         return "A profile needs a name."
     }
-    if (draft.leader.maxWorkers < 1u || draft.leader.maxWorkers > 32u) {
-        return "Workers at once must be between 1 and 32."
+    val names = draft.presets.map { it.name.trim() }
+    if (names.any { it.isEmpty() } || names.distinct().size != names.size) {
+        return "Give each preset a unique name."
     }
     if (draft.general.logCommits < 1u || draft.general.logCommits > 1000u) {
         return "Changes in Log must be between 1 and 1000."
@@ -399,84 +399,3 @@ internal fun validateDraft(draft: MachineSettings): String? {
     }
     return null
 }
-
-internal data class DiscretionEntry(
-    val key: String,
-    val label: String,
-    val what: String,
-    val read: (MachineDiscretion) -> Boolean,
-    val write: (MachineDiscretion, Boolean) -> MachineDiscretion,
-)
-
-internal val discretionEntries: List<DiscretionEntry> = listOf(
-    DiscretionEntry(
-        key = "manage_sessions",
-        label = "Run worker sessions",
-        what = "Start, resume, and once their work is done, close the worker sessions it supervises.",
-        read = { it.manageSessions },
-        write = { d, on -> d.copy(manageSessions = on) },
-    ),
-    DiscretionEntry(
-        key = "merge_to_main",
-        label = "Merge into main",
-        what = "Merge a finished branch into main while the main checkout is clean.",
-        read = { it.mergeToMain },
-        write = { d, on -> d.copy(mergeToMain = on) },
-    ),
-    DiscretionEntry(
-        key = "merge_over_changes",
-        label = "Merge over uncommitted changes in main",
-        what = "Merge into main even while its checkout has uncommitted changes.",
-        read = { it.mergeOverChanges },
-        write = { d, on -> d.copy(mergeOverChanges = on) },
-    ),
-    DiscretionEntry(
-        key = "remove_worktrees",
-        label = "Delete finished worktrees",
-        what = "Delete the worktree of a finished branch.",
-        read = { it.removeWorktrees },
-        write = { d, on -> d.copy(removeWorktrees = on) },
-    ),
-    DiscretionEntry(
-        key = "close_issues",
-        label = "Close finished issues",
-        what = "Close an issue whose work is merged.",
-        read = { it.closeIssues },
-        write = { d, on -> d.copy(closeIssues = on) },
-    ),
-    DiscretionEntry(
-        key = "push",
-        label = "Push",
-        what = "Push branches and commits to a remote repository without asking first.",
-        read = { it.push },
-        write = { d, on -> d.copy(push = on) },
-    ),
-    DiscretionEntry(
-        key = "force",
-        label = "Force operations",
-        what = "Run destructive operations: forced pushes, hard resets, discarding changes, or ending a session by force.",
-        read = { it.force },
-        write = { d, on -> d.copy(force = on) },
-    ),
-    DiscretionEntry(
-        key = "delete_unmerged_branches",
-        label = "Delete unmerged branches",
-        what = "Delete a Git branch whose commits have not been merged.",
-        read = { it.deleteUnmergedBranches },
-        write = { d, on -> d.copy(deleteUnmergedBranches = on) },
-    ),
-    DiscretionEntry(
-        key = "research_issues",
-        label = "Start research-only issues",
-        what = "Start an issue that is only to be researched.",
-        read = { it.researchIssues },
-        write = { d, on -> d.copy(researchIssues = on) },
-    ),
-    DiscretionEntry(
-        key = "design_choices",
-        label = "Settle design questions Orca does not",
-        what = "Decide open design questions that Orca does not already settle without asking you.",
-        read = { it.designChoices },
-        write = { d, on -> d.copy(designChoices = on) },
-    ),
-)

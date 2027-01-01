@@ -10,6 +10,7 @@ pub struct ContentTab<T> {
     pub(super) id: u64,
     pub(super) root: Node<T>,
     pub(super) focus: WindowId,
+    pub(super) zoomed: bool,
     pub(super) previous: Option<WindowId>,
 }
 
@@ -20,6 +21,7 @@ impl<T: Clone + PartialEq> ContentTab<T> {
             id,
             focus: w.id,
             root: Node::Window(w),
+            zoomed: false,
             previous: None,
         }
     }
@@ -41,8 +43,27 @@ impl<T: Clone + PartialEq> ContentTab<T> {
             .expect("a tab's focus is one of its windows")
     }
 
+    pub fn zoomed(&self) -> bool {
+        self.zoomed
+    }
+
+    pub fn visible_windows(&self) -> Vec<&Window<T>> {
+        if self.zoomed {
+            vec![self.focused()]
+        } else {
+            self.windows()
+        }
+    }
+
     /// Where each window is drawn, in the order the next window visits them.
     pub fn rects(&self) -> Vec<(WindowId, Rect)> {
+        if self.zoomed {
+            return vec![(self.focus, Rect::WHOLE)];
+        }
+        self.layout_rects()
+    }
+
+    pub(super) fn layout_rects(&self) -> Vec<(WindowId, Rect)> {
         let mut out = Vec::new();
         self.root.rects(Rect::WHOLE, &mut out);
         out
@@ -50,6 +71,9 @@ impl<T: Clone + PartialEq> ContentTab<T> {
 
     /// Every border between two parts of a split, outermost first.
     pub fn borders(&self) -> Vec<Border> {
+        if self.zoomed {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         self.root.borders(Vec::new(), Rect::WHOLE, &mut out);
         out
@@ -66,6 +90,7 @@ impl<T: Clone + PartialEq> ContentTab<T> {
 
     pub(super) fn focus_on(&mut self, id: WindowId) {
         if id != self.focus {
+            self.zoomed = false;
             self.previous = Some(self.focus);
             self.focus = id;
         }
@@ -75,6 +100,7 @@ impl<T: Clone + PartialEq> ContentTab<T> {
     /// window it leaves its room to unless it was not focused.
     pub(super) fn remove(&mut self, id: WindowId) -> Option<Window<T>> {
         let path = self.root.path(id).filter(|p| !p.is_empty())?;
+        self.zoomed = false;
         let (at, parent) = path.split_last().expect("a path into a split");
         let Node::Split(_, parts) = self.root.at_mut(parent) else {
             unreachable!("a window's parent is a split");

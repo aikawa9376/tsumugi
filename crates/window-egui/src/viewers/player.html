@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  body { margin: 0; background: black }
+  video { display: block; width: 100vw; height: 100vh }
+</style>
+<video controls playsinline preload="auto"></video>
+<script>
+  const video = document.querySelector('video');
+  video.addEventListener('error', () => document.title = 'unsupported');
+  video.addEventListener('loadedmetadata', () => {
+    if (!video.videoWidth) document.title = 'unsupported';
+  });
+  video.src = 'media';
+</script>

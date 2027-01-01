@@ -32,6 +32,7 @@ mod permission;
 mod question;
 mod readiness;
 mod skills;
+mod viewer;
 
 use clone::{clone, cloned};
 use logins::{delete_login, login_standing, open_login, usage_profiles};
@@ -49,7 +50,6 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
     if matches!(
         &ask,
         Ask::StartSession(_)
-            | Ask::StartLeader { .. }
             | Ask::StartTerminal(_)
             | Ask::OpenLogin { .. }
             | Ask::Clone { .. }
@@ -82,6 +82,14 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         ask @ (Ask::ListProjectSecrets { .. }
         | Ask::SaveProjectSecret { .. }
         | Ask::DeleteProjectSecret { .. }) => crate::project_secrets::answer(ask).await,
+        Ask::SetSessionAutoNudge {
+            session,
+            enabled,
+            idle_minutes,
+            max_nudges,
+        } => crate::watch::auto_nudge::set(&session, enabled, idle_minutes, max_nudges)
+            .await
+            .map(|()| Answer::Done),
         Ask::DismissReplyWait { session } => crate::replies::dismiss(watched, &session)
             .await
             .map(|()| Answer::Done),
@@ -118,10 +126,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             after,
             expected_after,
         } => crate::local_issues::order_saved(watched, id, priority, after, expected_after).await,
-        Ask::StartLeader {
-            issues,
-            max_workers,
-        } => crate::leader::start(watched, issues, max_workers).await,
+        Ask::StartLeader { .. } => {
+            Err("Leader mode has been retired. Start a bot or a session instead.".into())
+        }
         Ask::StartLocalIssue { id } => crate::local_issues::start_saved(watched, id).await,
         Ask::StartLocalIssueAs {
             id,
@@ -890,6 +897,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                 .await
                 .map(|cleared| Answer::DraftConsumed { cleared })
         }
+        Ask::ViewerChunk {
+            entry,
+            relative,
+            offset,
+        } => {
+            blocking(move || {
+                viewer::read(&entry, &relative, offset)
+                    .ok_or_else(|| "Viewer file unavailable".into())
+            })
+            .await
+        }
         Ask::Picture { path, whole } => Ok(picture(path, whole).await),
         Ask::DiffPicture {
             worktree,
@@ -945,7 +963,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
                     .await
                     .answer(crate::remote::active())
             }
-            _ => run(&args, &cwd, input).await,
+            _ => run(Some(watched), &args, &cwd, input).await,
         }),
         Ask::PhoneLogin(_) => Err("phone login requires a paired connection".into()),
         Ask::LoginStanding { profile, after } => {
@@ -1222,9 +1240,16 @@ pub(crate) async fn type_prompt(
 
 /// The command `tsumugi <args>` run as in `cwd` with `input` on its standard
 /// input: what it wrote, and its exit status.
-async fn run(args: &[String], cwd: &std::path::Path, input: Option<String>) -> Answer {
+async fn run(
+    watched: Option<&Watched>,
+    args: &[String],
+    cwd: &std::path::Path,
+    input: Option<String>,
+) -> Answer {
     let output = match args.split_first() {
-        Some((command, rest)) if command == "session" => crate::start::run(rest, cwd, input).await,
+        Some((command, rest)) if command == "session" => {
+            crate::start::run(watched, rest, cwd, input).await
+        }
         Some((command, rest)) if command == "ports" => crate::ports::run(rest, cwd).await,
         Some((command, rest)) if command == "terminal" => crate::terminals::run(rest, cwd).await,
         _ => crate::command::Output {
@@ -1270,10 +1295,21 @@ async fn start_session(watched: &Watched, mut start: SessionStart) -> Result<Ans
 
 async fn start_session_inner(
     watched: &Watched,
-    start: SessionStart,
+    mut start: SessionStart,
     feedback_draft: bool,
 ) -> Result<Answer, String> {
     let settings = settings::current();
+    if let Some(name) = &start.preset {
+        if start.profile.is_some() || start.model.is_some() || start.resume.is_some() {
+            return Err("Choose a preset or a direct launch".into());
+        }
+        let p = crate::start::resolve_preset(watched, &settings, name, start.effort.take()).await?;
+        start.profile = p.profile.clone();
+        start.agent = crate::programs::starting(&settings, None, start.profile.as_ref())?.agent();
+        start.model = (!p.model.is_empty()).then_some(p.model.clone());
+        start.effort = (!p.effort.is_empty()).then_some(p.effort.clone());
+        start.prompt = p.instructions(&start.prompt);
+    }
     let verb = if start.resume.is_some() && start.fork {
         "fork"
     } else if start.resume.is_some() {
@@ -1743,7 +1779,7 @@ mod tests {
                 stdout,
                 stderr,
                 code,
-            } = run(&args, cwd, None).await
+            } = run(None, &args, cwd, None).await
             else {
                 panic!("{args:?} ran nothing");
             };

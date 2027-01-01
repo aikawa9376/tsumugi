@@ -21,11 +21,17 @@ pub use daemon::{
     Daemon, Error, Result, Session, Spawn, Status, detached, detached_with, listening, own_dir,
     stop_listening,
 };
+pub use felis_client_core::{GridPos, Selection};
+pub use felis_grid::UnderlineStyle;
+pub use felis_protocol::messages::{PromptJump, RegionSource};
 #[cfg(windows)]
 pub use held::{HOLD, hold};
 pub use input::{Input, Key};
 pub use palette::{Palette, Rgb};
-pub use pane::{Drawn, GridFrame, Pane, Picture, ScreenSummary, Size};
+pub use pane::{
+    Drawn, Found, GridFrame, HitSpan, ImageFrame, Pane, PaneSignals, Picture, ScreenSummary,
+    SearchQuery, Size,
+};
 pub use permission::InputPermission;
 pub use presence::Presence;
 pub use screen::{Cursor, CursorShape, Line, Part, Run, Screen, Style, block, set_apart};

@@ -5,7 +5,7 @@ use eframe::egui::Ui;
 use std::sync::mpsc;
 use tsumugi_core::{
     fonts,
-    settings::{OptionAsAlt, Settings},
+    settings::{OptionAsAlt, Osc52, Settings},
 };
 
 /// The weights a font is offered in.
@@ -83,10 +83,42 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
     );
     cx.toggle(
         ui,
+        "Terminal clipboard writes",
+        "Allow programs to copy text up to 1 MiB with OSC 52. Programs cannot read the system clipboard through OSC 52.",
+        now.console.osc52 == Osc52::Write,
+        |s, on| s.console.osc52 = if on { Osc52::Write } else { Osc52::Disabled },
+    );
+    cx.toggle(
+        ui,
         "Blinking cursor",
         "The console's cursor blinks when the program lets it.",
         now.console.cursor_blink,
         |s, on| s.console.cursor_blink = on,
+    );
+    let set = now.console.minimum_contrast;
+    let mut contrasts = vec![
+        (1., "Off".to_string()),
+        (3., "Low (3:1)".to_string()),
+        (4.5, "Medium (4.5:1)".to_string()),
+        (7., "High (7:1)".to_string()),
+    ];
+    if !contrasts.iter().any(|(ratio, _)| *ratio == set) {
+        contrasts.push((set, format!("{set}:1")));
+    }
+    cx.choice(
+        ui,
+        "Minimum contrast",
+        "Text too close to its background is lightened or darkened until it can be read, in every colour a program uses.",
+        set,
+        contrasts,
+        |s, ratio| s.console.minimum_contrast = ratio,
+    );
+    cx.toggle(
+        ui,
+        "Dim unfocused panes",
+        "Where a tab shows two or more panes, the consoles without the keys fade a little.",
+        now.console.dim_unfocused,
+        |s, on| s.console.dim_unfocused = on,
     );
     cx.choice(
         ui,
@@ -95,6 +127,22 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         now.font_weight,
         WEIGHTS.map(|(w, name)| (w, name.to_string())),
         |s, w| s.font_weight = w,
+    );
+    cx.toggle(
+        ui,
+        "Ligatures",
+        "Join operators such as -> and => when the font supports it.",
+        now.console.ligatures,
+        |s, on| s.console.ligatures = on,
+    );
+    cx.text(
+        ui,
+        "OpenType features",
+        "With ligatures on, use these four-character tags. Prefix a tag with - to disable it. Leave blank for calt and liga.",
+        &now.console.font_features.join(", "),
+        1,
+        "calt, liga, ss01",
+        |s, text| s.console.set_font_features(text),
     );
     super::neovim::show(ui, cx, "console");
     section(ui, theme, "Prompt");

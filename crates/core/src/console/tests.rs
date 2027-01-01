@@ -503,7 +503,7 @@ fn only_reading_keys_start_reading_with_the_keys_before() {
     assert!(window().send(key("z")).last_effects().is_empty());
     assert!(
         window()
-            .send_all([press(Key::new("q").ctrl(), with_pane()), key("z")])
+            .send_all([press(Key::new("q").ctrl(), with_pane()), key("d")])
             .last_effects()
             .is_empty()
     );
@@ -842,6 +842,15 @@ fn image_files_dropped_for_a_session_are_kept_for_its_prompt_as_a_pasted_image_i
         "{:?}",
         run.last_effects()
     );
+    for area in [Area::Sidebar, Area::Details] {
+        let run = window().send_all([Msg::Focus(area), dropped(&["/a.png"])]);
+        assert_eq!(run.state().content.focus, Area::Prompt, "{area:?}");
+        assert!(
+            run.last_effects()
+                .ends_with(&[Effect::KeepImageFiles(vec!["/a.png".into()])]),
+            "{area:?}"
+        );
+    }
     for (why, run) in [
         (
             "passing every key",
@@ -1264,4 +1273,98 @@ fn a_late_escape_starts_a_new_pair() {
         })
         .send(key("Escape"));
     assert_eq!(run.state().content.focus, Area::Sidebar);
+}
+
+#[test]
+fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys() {
+    for (name, action) in [
+        ("f", Action::ConsoleHints),
+        ("y", Action::ConsoleHintsCopy),
+        ("F", Action::ConsoleHintsInsert),
+    ] {
+        let run = window().send_all([press(Key::new("q").ctrl(), with_pane()), key(name)]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
+    }
+}
+
+#[test]
+fn the_filter_key_searches_the_console_that_has_the_keys() {
+    let filter = |key: Option<Key>, pane| Msg::Perform {
+        action: Action::Filter,
+        key,
+        probe: Box::new(Probe {
+            pane,
+            ..Default::default()
+        }),
+    };
+    let chord = Key::new("F").ctrl().shift();
+    let shell = || window().send(show(Tab::Terminal(here(), 1)));
+    let prompt = || window().send(Msg::Focus(Area::Prompt));
+    for run in [window(), shell(), prompt()] {
+        let run = run.send(filter(Some(chord.clone()), true));
+        assert_eq!(run.last_effects().last(), Some(&Effect::ConsoleSearch));
+        assert_eq!(run.state().content.focus, Area::Console);
+    }
+    let tree = window().send(Msg::Focus(Area::Sidebar));
+    for run in [
+        tree.send(filter(Some(chord.clone()), true)),
+        window().send(filter(Some(chord), false)),
+        window().send(filter(None, true)),
+    ] {
+        assert_eq!(run.last_effects().last(), Some(&Effect::FilterFocus(true)));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+    }
+}
+
+#[test]
+fn the_search_sequence_works_while_a_shell_takes_the_keys() {
+    let run = window()
+        .send(show(Tab::Terminal(here(), 1)))
+        .send_all([ctrl_q(), key("/")]);
+    assert_eq!(
+        run.last_effects(),
+        [Effect::PerformKey(Action::ConsoleSearch, Key::new("/"))]
+    );
+}
+
+#[test]
+fn a_search_leaves_the_reader_and_gives_the_console_the_keys() {
+    let run = window().send(Msg::ReadingStarted).send(Msg::Perform {
+        action: Action::ConsoleSearch,
+        key: None,
+        probe: Box::default(),
+    });
+    assert!(!run.state().console.reading);
+    assert_eq!(run.state().content.focus, Area::Console);
+    assert_eq!(run.last_effects().last(), Some(&Effect::ConsoleSearch));
+}
+
+#[test]
+fn osc133_shell_keys_never_reach_the_program() {
+    let shell = || window().send(show(Tab::Terminal(here(), 1)));
+    for (name, action) in [
+        ("ArrowUp", Action::ConsolePrevPrompt),
+        ("ArrowDown", Action::ConsoleNextPrompt),
+    ] {
+        let chord = Key {
+            ctrl: true,
+            shift: true,
+            ..Key::new(name)
+        };
+        let run = shell().send(press(chord.clone(), with_pane()));
+        assert_eq!(run.last_effects(), [Effect::PerformKey(action, chord)]);
+    }
+    for (name, action) in [
+        ("o", Action::ConsoleCopyLastOutput),
+        ("O", Action::ConsoleReadLastOutput),
+    ] {
+        let run = shell().send_all([ctrl_q(), key("g"), key(name)]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
+    }
 }

@@ -185,7 +185,7 @@ fn sample(c: Component) -> &'static str {
         BotSetup => "Claude · high",
         BotFiles => "SOUL.md · MEMORY.md",
         BotConnectors => "Slack · enabled",
-        BotSchedules => "Morning brief · daily",
+        BotSchedules | Schedules => "Morning brief · daily",
         Ports => "localhost:3000 · node",
         About => "work · Claude Code",
         Messages => "2 messages · reviewer",

@@ -5,7 +5,7 @@
 local M = {}
 
 M.NAME = "tsumugi"
-M.TRIGGERS = { "@", "/", "$" }
+M.TRIGGERS = { "@", "/", "$", "#" }
 
 --- The completion items for `offered`, what the prompt offers at `position`
 --- of a line whose text up to it is `before`.

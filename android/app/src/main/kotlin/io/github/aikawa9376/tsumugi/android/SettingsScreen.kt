@@ -18,7 +18,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -35,6 +34,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -60,6 +61,7 @@ import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
 import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.MachineGuardAction
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
+import io.github.aikawa9376.tsumugi.core.MachinePreset
 import io.github.aikawa9376.tsumugi.core.MachineSettings
 import io.github.aikawa9376.tsumugi.core.Standing
 
@@ -153,7 +155,9 @@ internal fun SettingsScreen(
                 onAgentLogin = onAgentLogin,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
-            SettingsRoute.Leader -> LeaderSettingsPage(
+            SettingsRoute.Presets -> PresetsSettingsPage(
+                launchSource = source?.takeIf { !state.hasChanges && editable },
+                actions = settingsActions,
                 machineKey = machine.key,
                 draft = draft,
                 externalRevision = state.externalRevision,
@@ -453,20 +457,17 @@ private fun SettingsHome(
                 onClick = { onNavigate(SettingsRoute.Agents) },
             )
         }
-        item(key = "cat-leader") {
+        item(key = "cat-presets") {
             val summary = when {
                 settings == null -> if (connected) "Loading…" else "Unavailable offline"
-                else -> {
-                    val lang = settings.leader.language.ifBlank { "locale" }
-                    "${settings.leader.maxWorkers} workers · Language: $lang"
-                }
+                else -> "${settings.presets.size} agent presets"
             }
             SettingsCategoryCard(
                 icon = R.drawable.ic_users_group,
-                title = "Leader",
+                title = "Presets",
                 summary = summary,
                 enabled = workMachineAccessible,
-                onClick = { onNavigate(SettingsRoute.Leader) },
+                onClick = { onNavigate(SettingsRoute.Presets) },
             )
         }
         item(key = "cat-general") {
@@ -1363,7 +1364,9 @@ private fun AgentEffortField(
 }
 
 @Composable
-private fun LeaderSettingsPage(
+private fun PresetsSettingsPage(
+    launchSource: SettingsSource?,
+    actions: MachineSettingsActions,
     machineKey: String,
     draft: MachineSettings?,
     externalRevision: Long,
@@ -1374,187 +1377,97 @@ private fun LeaderSettingsPage(
     modifier: Modifier = Modifier,
 ) {
     val current = draft ?: return
-    val leader = current.leader
-    val workersField = rememberSyncedTextFieldState(
-        key = "$machineKey/leader/maxWorkers",
-        text = leader.maxWorkers.toString(),
-        externalRevision = externalRevision,
-        validate = { validateIntRange(it, 1, 32) != null },
-        onUserEdit = { text ->
-            validateIntRange(text, 1, 32)?.let { parsed ->
-                onEdit { it.copy(leader = it.leader.copy(maxWorkers = parsed)) }
-            }
-        },
-    )
-    var pendingRelax by remember { mutableStateOf<DiscretionEntry?>(null) }
-
-    pendingRelax?.let { entry ->
-        AlertDialog(
-            onDismissRequest = { pendingRelax = null },
-            title = { Text("Allow leader to decide without asking?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entry.label, style = MaterialTheme.typography.titleSmall)
-                    Text(entry.what, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "When enabled, leaders will perform this action on their own without waiting for your confirmation.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onEdit { s ->
-                            s.copy(leader = s.leader.copy(discretion = entry.write(s.leader.discretion, true)))
-                        }
-                        pendingRelax = null
-                    },
-                ) { Text("Allow") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRelax = null }) { Text("Keep asking") }
-            },
-        )
-    }
-
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { SectionHeading("Language") }
         item {
-            val languageField = rememberSyncedTextFieldState(
-                key = "$machineKey/leader/language",
-                text = leader.language,
-                externalRevision = externalRevision,
-                onUserEdit = { value -> onEdit { it.copy(leader = it.leader.copy(language = value)) } },
-            )
-            OutlinedTextField(
-                state = languageField.state,
-                label = { Text("Language") },
-                placeholder = { Text("environment's locale (e.g. ja, en)") },
-                supportingText = { Text("What a leader says to you; code and prompts to sessions stay English.") },
-                enabled = editable,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item { HorizontalDivider() }
-        item { SectionHeading("Leader session") }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ProfileModelPicker(
-                    profiles = catalog,
-                    defaultProfile = current.defaultProfile,
-                    profile = leader.profile,
-                    model = leader.model.takeIf { it.isNotEmpty() },
-                    enabled = editable,
-                    onProfile = { profile ->
-                        onEdit { it.copy(leader = it.leader.copy(profile = profile, model = "")) }
-                    },
-                    onModel = { model ->
-                        onEdit { it.copy(leader = it.leader.copy(model = model.orEmpty())) }
-                    },
-                )
-            }
-        }
-        item {
-            OutlinedTextField(
-                state = workersField.state,
-                label = { Text("Workers at once") },
-                isError = !workersField.valid,
-                supportingText = { Text(if (workersField.valid) "The most workers a leader keeps running at once (1–32)." else "Enter a number between 1 and 32") },
-                enabled = editable,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            SettingsToggleRow(
-                title = "Consult opener first",
-                detail = "Supervised workers and task leaders with a requester ask their opener before asking you.",
-                checked = leader.askOpener,
-                enabled = editable,
-                onCheckedChange = { on -> onEdit { it.copy(leader = it.leader.copy(askOpener = on)) } },
-            )
-        }
-        item { HorizontalDivider() }
-        item { SectionHeading("Worker tiers") }
-        item {
-            WorkerTierEditor(
-                title = "Light",
-                hint = "Small tasks.",
-                tier = leader.lightTier,
-                fallbacks = leader.lightFallbacks,
-                onFallbacks = { list -> onEdit { it.copy(leader = it.leader.copy(lightFallbacks = list)) } },
-                catalog = catalog,
-                defaultProfile = current.defaultProfile,
-                effortEditable = effortEditable,
-                editable = editable,
-                onChange = { next -> onEdit { it.copy(leader = it.leader.copy(lightTier = next)) } },
-            )
-        }
-        item {
-            WorkerTierEditor(
-                title = "Standard",
-                hint = "Tasks of ordinary size.",
-                tier = leader.standardTier,
-                fallbacks = leader.standardFallbacks,
-                onFallbacks = { list -> onEdit { it.copy(leader = it.leader.copy(standardFallbacks = list)) } },
-                catalog = catalog,
-                defaultProfile = current.defaultProfile,
-                effortEditable = effortEditable,
-                editable = editable,
-                onChange = { next -> onEdit { it.copy(leader = it.leader.copy(standardTier = next)) } },
-            )
-        }
-        item {
-            WorkerTierEditor(
-                title = "Heavy",
-                hint = "Large or hard tasks.",
-                tier = leader.heavyTier,
-                fallbacks = leader.heavyFallbacks,
-                onFallbacks = { list -> onEdit { it.copy(leader = it.leader.copy(heavyFallbacks = list)) } },
-                catalog = catalog,
-                defaultProfile = current.defaultProfile,
-                effortEditable = effortEditable,
-                editable = editable,
-                onChange = { next -> onEdit { it.copy(leader = it.leader.copy(heavyTier = next)) } },
-            )
-        }
-        item { HorizontalDivider() }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionHeading("Discretion: what the leader decides itself")
-                Text(
-                    "Turn on to let a leader decide without asking you first. Off means it asks before acting.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        items(discretionEntries, key = { "discretion/${it.key}" }) { entry ->
-            val decides = entry.read(leader.discretion)
-            val stateWord = if (decides) "Decides without asking" else "Asks you first"
-            SettingsToggleRow(
-                title = entry.label,
-                detail = "$stateWord · ${entry.what}",
-                checked = decides,
-                enabled = editable,
-                onCheckedChange = { on ->
-                    if (on && !decides) {
-                        pendingRelax = entry
-                    } else {
-                        onEdit { s ->
-                            s.copy(leader = s.leader.copy(discretion = entry.write(s.leader.discretion, on)))
+            val scope = rememberCoroutineScope()
+            var selected by remember(machineKey) { mutableStateOf<String?>(null) }
+            var dir by remember(machineKey) { mutableStateOf("") }
+            var prompt by remember(machineKey) { mutableStateOf("") }
+            var status by remember(machineKey) { mutableStateOf("") }
+            var busy by remember(machineKey) { mutableStateOf(false) }
+            val choices = current.presets.map { editorChoice("preset/${it.name}", listOf(it.name, it.description).filter(String::isNotBlank).joinToString(" · ")) } +
+                current.profiles.map { editorChoice("profile/${it.id}", "Profile · ${it.name}") }
+            SettingsCard {
+                SectionHeading("New session")
+                EditorDropdown("Launch with", "Default profile", selected, choices, !busy) { selected = it }
+                OutlinedTextField(value = dir, onValueChange = { dir = it }, label = { Text("Absolute work directory") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("First prompt") },
+                    modifier = Modifier.fillMaxWidth())
+                if (launchSource == null) Text("Save changes and connect before starting.")
+                TextButton(enabled = launchSource != null && !busy && dir.isNotBlank() && prompt.isNotBlank(), onClick = {
+                    val source = launchSource ?: return@TextButton
+                    val preset = selected?.takeIf { it.startsWith("preset/") }?.substringAfter('/')
+                    val id = selected?.takeIf { it.startsWith("profile/") }?.substringAfter('/') ?: current.defaultProfile
+                    val profile = current.profiles.find { it.id == id }
+                    busy = true
+                    scope.launch {
+                        try {
+                            status = actions.start(source, dir.trim(), prompt, profile?.agentKey.orEmpty(),
+                                id.takeIf { preset == null }, preset)
+                        } finally {
+                            busy = false
                         }
                     }
-                },
-            )
+                }) { Text("Start session") }
+                if (status.isNotBlank()) Text(status)
+            }
+        }
+        item {
+            TextButton(enabled = editable, onClick = {
+                onEdit { s ->
+                    val name = generateSequence(1) { it + 1 }.map { "preset-$it" }
+                        .first { candidate -> s.presets.none { it.name == candidate } }
+                    s.copy(presets = s.presets + MachinePreset(name, "", MachineModelTarget(null, "", ""), emptyList(), null, ""))
+                }
+            }) { Text("Add preset") }
+        }
+        current.presets.forEachIndexed { index, preset ->
+            item {
+                fun update(edit: (MachinePreset) -> MachinePreset) {
+                    onEdit { s -> s.copy(presets = s.presets.mapIndexed { i, p -> if (i == index) edit(p) else p }) }
+                }
+                SettingsCard {
+                    for ((label, value) in listOf("Name" to preset.name, "Description" to preset.description,
+                        "Skill" to preset.skill.orEmpty(), "Role prompt" to preset.prompt)) {
+                        val field = rememberSyncedTextFieldState(
+                            key = "$machineKey/presets/$index/$label/${current.presets.size}",
+                            text = value,
+                            externalRevision = externalRevision,
+                            onUserEdit = { v ->
+                                update { p ->
+                                    when (label) {
+                                        "Name" -> p.copy(name = v)
+                                        "Description" -> p.copy(description = v)
+                                        "Skill" -> p.copy(skill = v.takeIf { it.isNotBlank() })
+                                        else -> p.copy(prompt = v)
+                                    }
+                                }
+                            },
+                        )
+                        OutlinedTextField(state = field.state, label = { Text(label) }, enabled = editable,
+                            lineLimits = if (label == "Role prompt") TextFieldLineLimits.MultiLine(maxHeightInLines = 8)
+                                else TextFieldLineLimits.SingleLine,
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(enabled = editable, onClick = {
+                        onEdit { s -> s.copy(presets = s.presets.filterIndexed { i, _ -> i != index }) }
+                    }) { Text("Remove preset") }
+                }
+            }
+            item {
+                PresetEditor(preset.name, preset.description, preset.target, preset.fallbacks,
+                    { list -> onEdit { s -> s.copy(presets = s.presets.mapIndexed { i, p ->
+                        if (index == i) p.copy(fallbacks = list) else p
+                    }) } }, catalog, current.defaultProfile, effortEditable, editable,
+                ) { next -> onEdit { s -> s.copy(presets = s.presets.mapIndexed { i, p ->
+                    if (index == i) p.copy(target = next ?: MachineModelTarget(null, "", "")) else p
+                }) } }
+            }
         }
     }
 }
@@ -1574,7 +1487,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun WorkerTierEditor(
+private fun PresetEditor(
     title: String,
     hint: String,
     tier: MachineModelTarget?,
@@ -1708,6 +1621,36 @@ private fun GeneralSettingsPage(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { SectionHeading("Language") }
+        item {
+            val languageField = rememberSyncedTextFieldState(
+                key = "$machineKey/general/language",
+                text = general.language,
+                externalRevision = externalRevision,
+                onUserEdit = { value -> onEdit { it.copy(general = it.general.copy(language = value)) } },
+            )
+            OutlinedTextField(
+                state = languageField.state,
+                label = { Text("Language") },
+                placeholder = { Text("environment's locale (e.g. ja, en)") },
+                supportingText = { Text("Output language for summaries, AI actions and sessions.") },
+                enabled = editable,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item { HorizontalDivider() }
+        item { SectionHeading("Delegation") }
+        item {
+            SettingsToggleRow(
+                title = "Consult opener first",
+                detail = "Supervised workers and task leaders with a requester ask their opener before asking you.",
+                checked = general.askOpener,
+                enabled = editable,
+                onCheckedChange = { on -> onEdit { it.copy(general = it.general.copy(askOpener = on)) } },
+            )
+        }
+        item { SectionHeading("Power") }
         item {
             SettingsToggleRow(
                 title = "Keep the work machine awake",
@@ -2069,6 +2012,17 @@ private fun ProgramsSettingsPage(
                 enabled = editable,
                 onCheckedChange = { on ->
                     onEdit { it.copy(programs = it.programs.copy(neovimViaShell = on)) }
+                },
+            )
+        }
+        item {
+            SettingsToggleRow(
+                title = "Follow Tsumugi theme",
+                detail = "Draw Neovim tabs and the prompt in Tsumugi's colours, whatever their configuration chooses.",
+                checked = programs.neovimFollowTheme,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    onEdit { it.copy(programs = it.programs.copy(neovimFollowTheme = on)) }
                 },
             )
         }

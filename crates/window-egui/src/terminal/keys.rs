@@ -3,7 +3,7 @@ use egui::{Event, ImeEvent};
 
 use tsumugi_nvim::notation;
 
-fn target(view: &ViewState) -> Option<&Tab> {
+pub(super) fn target(view: &ViewState) -> Option<&Tab> {
     let tab = view.content.active()?;
     (!view.content.conversation(tab) && number(tab).is_some()).then_some(tab)
 }
@@ -22,7 +22,7 @@ impl Hub {
         };
         probe.pane = true;
         probe.rows = p.dims().1;
-        probe.scrolls_itself = p.takes_mouse();
+        probe.scrolls_itself = p.takes_mouse() && !e.reader.as_ref().is_some_and(|r| r.snapshot);
         probe.reader = e.reader.as_ref().map(reader::Reader::at);
     }
     pub fn effect(&self, view: &ViewState, effect: &Effect) -> bool {
@@ -41,6 +41,18 @@ impl Hub {
         let Some(tab) = target(view) else {
             return false;
         };
+        if let Effect::Viewer {
+            action: tsumugi_core::viewers::ViewerAction::Location(line, col),
+            ..
+        } = effect
+            && matches!(tab, Tab::Terminal(..))
+        {
+            self.0
+                .borrow_mut()
+                .positions
+                .insert(tab.clone(), (*line, col.unwrap_or(1)));
+            return true;
+        }
         let mut store = self.0.borrow_mut();
         let Store {
             context, entries, ..
@@ -74,7 +86,7 @@ impl Hub {
                     return false;
                 };
                 let initial = keys.iter().filter_map(notation).collect::<String>();
-                e.reader = Some(reader::Reader::start(s, daemon, p.clone(), initial));
+                e.reader = Some(reader::Reader::start(s, daemon, p.clone(), initial, None));
             }
             Effect::ReaderKey(k) => {
                 if let (Some(r), Some(keys)) = (&e.reader, notation(k)) {
@@ -138,21 +150,22 @@ pub(crate) fn input(
             if let Some(e) = store.entries.get(tab) {
                 if let Some(r) = &e.reader {
                     r.copy();
-                } else if let (Some(p), Some(range), Some(s)) =
-                    (&e.pane, e.selection, &store.context)
-                {
-                    s.ctx.copy_text(selected(&p.screen(), range));
+                } else if let (Some(text), Some(s)) = (e.copied(), &store.context) {
+                    s.ctx.copy_text(text);
                 }
             }
         }
-        Event::Ime(ImeEvent::Preedit { text, .. }) => {
+        Event::Ime(ImeEvent::Preedit {
+            text,
+            active_range_chars,
+        }) => {
             if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
-                e.compose(text.clone());
+                e.compose(text.clone(), active_range_chars.clone());
             }
         }
         Event::Paste(text) | Event::Text(text) | Event::Ime(ImeEvent::Commit(text)) => {
             if let Some(e) = state.terminals.0.borrow_mut().entries.get_mut(tab) {
-                e.compose(String::new());
+                e.compose(String::new(), None);
                 if view.console.reading
                     && let Some(r) = &e.reader
                 {

@@ -29,6 +29,11 @@ project of its top parent, wherever its children work. A heading counts its
 project's sessions by state, folds them, and offers the tree project's start
 menu. With several environments the projects are listed under each.
 
+The headings also fold together. `z O` keeps open only the heading the cursor
+is under, unfolding it, and folds every other; the cursor stays. `z M` folds
+them all and leaves the cursor on its heading. `z R` unfolds them all.
+Families keep their own folds.
+
 Within a project, sessions are grouped by the parent that started them,
 followed by its children. It shows each session's reported state and marks its
 agent by its icon, whose tip names it,
@@ -73,6 +78,8 @@ The panel reads the requester from the work host and does not work it out.
 - a project with no session is not listed
 - a heading counts its own sessions once each
 - folding a heading hides its sessions and keeps the cursor on it
+- folding the other headings or all of them keeps the cursor under its own,
+  and unfolding all of them leaves families as they were
 - j and k stop on headings, and h, l and Enter fold and unfold them
 - an action on a session does nothing on a heading
 - opening a heading's menu or its `+` stays in Agents, and choosing from it goes to the tree

@@ -132,6 +132,14 @@ contents straight under it, with no worktree row; one outside git always does.
 A workspace where no session or terminal runs starts folded; once you fold or
 unfold it, it stays as you left it.
 
+The top-level rows, each project's and each workspace's outside a project,
+also fold together. `z O` keeps open only the one the cursor is listed under,
+unfolding it, and folds every other; the cursor stays where it is. `z M`
+folds them all and leaves the cursor on the row of the one it was under.
+`z R` unfolds them all. What is under those rows keeps its own folds. With
+the cursor on a row under none of them, as one waiting on you, `z O` does as
+`z M`. A row the filter leaves out keeps its fold.
+
 A worktree's files sit under its Files heading, and what runs in it under
 Sessions, Terminals and Neovim: agent sessions, shells and commands, and
 Neovim are listed and counted separately. Every heading but Files is listed
@@ -569,7 +577,7 @@ worktree is offered for deleting as above, with the loss told, its branch going
 with it.
 
 The same merge is made from the command line and by agents; see
-[merging a finished branch](leader-mode.md#integrating-a-finished-branch).
+[merging a finished branch](opening-sessions.md#integrating-a-finished-branch).
 
 ## Cleaning up worktrees
 
@@ -731,7 +739,7 @@ a click selects a folder, its icon toggles it, and a double-click chooses it.
 the filer's keys come before those over the window.
 
 Instead of choosing a row, in the list or the file tree, `Ctrl+s` opens a
-shell and `Ctrl+e` Neovim in its directory: a directory's own, the worktree a
+shell and `Ctrl+Shift+E` or `Ctrl+e` Neovim in its directory: a directory's own, the worktree a
 session runs in, the scratch folder for the scratch row. `Ctrl+t` adds the
 directory's workspace to the tree with nothing started there.
 
@@ -945,6 +953,9 @@ keeps the selection. A plain click still opens the issue.
 - a row that stops being active stays while the cursor or the focused window
   is on it
 - turning active only off brings back the folds as they were
+- folding the other top-level rows keeps the cursor and its own open
+- folding them all puts the cursor on its top-level row, and unfolding them
+  all leaves what is under them as it was
 - the choice of active only is kept, and an arrangement saved without it loads
   as off
 - a heading that holds nothing is folded and the fold key goes past it

@@ -2,7 +2,7 @@
 //! it.
 use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
-use eframe::egui::{RichText, Ui, UiBuilder};
+use eframe::egui::{RichText, Ui};
 use tsumugi_core::{
     content::Area,
     details::{Fact, issue_facts},
@@ -241,15 +241,8 @@ fn known(draw: &Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) -> Vec<Fact> 
 }
 
 fn row(ui: &mut Ui, draw: &Draw<'_>, fact: &Fact) {
-    use crate::details::rows;
-    let (label, value, note) = (fact.label, &fact.value, fact.note.as_deref());
-    // A fact stands a step in from the panel's edge, where the title already is.
-    let mut room = ui.available_rect_before_wrap();
-    room.min.x -= crate::tokens::space::BASE;
-    ui.scope_builder(UiBuilder::new().max_rect(room), |ui| match fact.tone {
-        Some(tone) => _ = rows::fact_badge(ui, draw, label, value, tone, note, false),
-        None => rows::fact_with_note(ui, draw, label, value, note),
-    });
+    let told = (fact.label, fact.value.as_str(), fact.note.as_deref());
+    crate::details::rows::fact_flush(ui, draw, told, fact.tone);
 }
 
 fn pulls(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
@@ -527,5 +520,53 @@ impl Overview {
         ui.separator();
         crate::markdown::issue(ui, &issue.body, env, draw);
         self.card.history(ui, draw, env, issue);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{self, Shape};
+
+    #[test]
+    fn facts_stand_below_one_another_in_line_with_the_text() {
+        let state = crate::issues::State::default();
+        let ctx = egui::Context::default();
+        let theme = theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let mut pictures = crate::pictures::Pictures::default();
+        let names = ["State", "Priority", "Created", "Edited", "Project", "Dir"];
+        let mut left = 0.;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let draw = Draw {
+                state: &state,
+                gpu: None,
+                theme: &theme,
+                pictures: &mut pictures,
+                out: &mut Vec::new(),
+            };
+            left = ui.max_rect().left();
+            for label in names {
+                let fact = Fact {
+                    label,
+                    value: "value".into(),
+                    tone: (label == "State").then_some("run"),
+                    note: None,
+                };
+                row(ui, &draw, &fact);
+                assert_eq!(ui.max_rect().left(), left, "after {label}");
+                assert_eq!(ui.min_rect().left(), left, "after {label}");
+            }
+        });
+        let drawn: Vec<_> = (output.shapes.iter())
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::Text(text) => Some((text.galley.text().to_owned(), text.pos.x)),
+                _ => None,
+            })
+            .collect();
+        for label in names {
+            let at = drawn.iter().find(|(text, _)| text == label);
+            assert_eq!(at.map(|(_, x)| *x), Some(left), "{label} in {drawn:?}");
+        }
+        output.textures_delta.clear();
     }
 }

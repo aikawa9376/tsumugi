@@ -540,9 +540,11 @@ omits it keeps the earlier behaviour.
 ## Mobile work-machine settings
 
 Work protocol 55 adds `Ask::ReadMobileSettings` and `Ask::PatchMobileSettings`.
-Because protocol 57 shipped before reserved version 55 was implemented, peers
-must explicitly advertise version 55 in `Hello.speaks` in addition to
-negotiating version 55 or newer before using either ask.
+Machine settings require negotiated version 104 (PRESETS) and explicit
+advertisement of mobile settings. Older clients receive the unsupported
+answer for mobile settings and desktop settings writes. General carries language and opener consultation. A presets patch
+replaces the ordered array of named targets, including their fallbacks.
+A new session can name a preset. Legacy StartLeader requests are refused.
 
 `Ask::ReadMobileSettings` answers `Answer::MobileSettings` with curated
 work-machine settings, startable profiles with their discovered models, an
@@ -563,7 +565,7 @@ answers `Answer::MobileSettingsSaved` with the updated snapshot.
 
 ### Tests
 
-- mobile settings require explicit version 55 advertisement even when both peers speak version 57
+- older peers cannot overwrite presets with legacy leader settings
 - reading mobile settings omits raw commands, environment variables and login paths
 - patching mobile settings applies only changed fields, preserves hidden and desktop-only settings, and rejects stale revisions and invalid values
 
@@ -772,7 +774,7 @@ fields an older peer leaves out and ignores:
 - each profile names `agent_efforts`, the efforts its agent takes for a model
   the provider did not list or while it has not answered, so the phone never
   works the list out itself
-- a model target of the suggestions generator and of the worker tiers names an
+- a model target of the suggestions generator and of presets names an
   `effort`, empty for the profile's own; the suggestions generator keeps none
 - a patch of a profile's options names the Claude `effort` apart from the
   options, empty clearing it; a patch that names none leaves the effort the
@@ -781,7 +783,7 @@ fields an older peer leaves out and ignores:
   opened with, so an effort cleared on the phone is cleared on the host
 
 The host refuses an effort the provider says the chosen model does not take,
-in a worker tier and in a profile's options, and writes nothing. An effort for
+in a preset and in a profile's options, and writes nothing. An effort for
 a model the provider has not listed, or a profile it has not answered for, is
 not refused.
 
@@ -789,7 +791,7 @@ not refused.
 
 - a snapshot or patch written before 68 reads with no efforts, and every new field round-trips
 - the phone offers and sends efforts only to a host that advertised version 68 itself
-- a worker tier's effort is shown, saved, and refused for a model that does not take it
+- a preset's effort is shown, saved, and refused for a model that does not take it
 - a Claude profile's effort set from the phone is saved, cleared by an empty one, and kept by a patch that names none
 - saving a bot from the phone sends its effort, and clearing it is sent as a clearing
 
@@ -1109,3 +1111,15 @@ credentials. Neither is journaled or replayed.
 
 - Slack asks and answers round trip and debug output hides both tokens
 - an older connection cannot ask about Slack even inside a stamped request
+
+## Session auto-nudge
+
+From version 103, `SetSessionAutoNudge { session, enabled, idle_minutes,
+max_nudges }` controls one session. Clients can show the consecutive count
+and limit while enabled. Older peers can continue to use sessions without
+this control.
+
+An enabled session carries `auto_nudge { consecutive_nudges, max_nudges }`.
+The field is absent when off. Session-state subscribers from version 103
+also receive `auto_nudge_notice`, the ID of the latest retained limit notice
+for that session, so they can notify once without treating it as a question.

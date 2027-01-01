@@ -3,8 +3,10 @@
 //! copying with the user's own Vim keys.
 
 use rmpv::Value;
+use tsumugi_term::{Rgb, UnderlineStyle};
 
 use crate::embed::{Embedded, Error, Event, Launch};
+use crate::{Role, Theme};
 
 /// The name the console's reader runs under, so its configuration, plugins
 /// and state are found in folders of their own, apart from the everyday
@@ -24,7 +26,8 @@ pub struct Mark {
     pub bg: Option<String>,
     pub bold: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline_style: Option<UnderlineStyle>,
+    pub underline_color: Option<Rgb>,
 }
 
 /// The text and colours the reader was given last.
@@ -98,7 +101,8 @@ impl Held {
                         Value::from(m.bg.as_deref().unwrap_or("")),
                         Value::from(m.bold),
                         Value::from(m.italic),
-                        Value::from(m.underline),
+                        Value::from(m.underline_key()),
+                        Value::from(m.underline_color.map(Rgb::hex).unwrap_or_default()),
                     ])
                 })
                 .collect(),
@@ -136,18 +140,30 @@ impl Mark {
             && self.bg == other.bg
             && self.bold == other.bold
             && self.italic == other.italic
-            && self.underline == other.underline
+            && self.underline_style == other.underline_style
+            && self.underline_color == other.underline_color
+    }
+
+    fn underline_key(&self) -> &'static str {
+        crate::ui::UNDERLINES
+            .into_iter()
+            .find_map(|(kind, key)| (Some(kind) == self.underline_style).then_some(key))
+            .unwrap_or("")
     }
 
     /// The highlight group the mark is drawn with, one for each look.
     fn group(&self) -> String {
         format!(
-            "TsumugiConsole_{}_{}_{}{}{}",
+            "TsumugiConsole_{}_{}_{}{}_{}_{}",
             self.fg.trim_start_matches('#'),
             self.bg.as_deref().unwrap_or("none").trim_start_matches('#'),
             u8::from(self.bold),
             u8::from(self.italic),
-            u8::from(self.underline)
+            self.underline_key(),
+            self.underline_color
+                .map(Rgb::hex)
+                .unwrap_or_default()
+                .trim_start_matches('#')
         )
     }
 }
@@ -161,10 +177,25 @@ impl Embedded {
         rows: u16,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, Error> {
+        Self::spawn_reader_themed(program, args, cols, rows, None, events).await
+    }
+
+    /// Start `program` as [`Embedded::spawn_reader`] does, given the
+    /// colorscheme as `theme` has it.
+    pub async fn spawn_reader_themed(
+        program: &str,
+        args: &[&str],
+        cols: u16,
+        rows: u16,
+        theme: Option<Theme>,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Result<Self, Error> {
         let launch = Launch {
             appname: CONSOLE_APPNAME,
             defaults: "tsumugi.reader_defaults",
             setup: "tsumugi.reader",
+            role: Role::Reader,
+            theme,
         };
         Self::spawn_with(program, args, cols, rows, launch, events).await
     }
@@ -216,6 +247,19 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_configuration_is_told_it_runs_in_the_reader_as_it_is_read() {
+        let config = crate::embed::UserConfig::new(
+            "vim.g.seen = tostring(vim.g.tsumugi) .. ' ' .. tostring(vim.g.tsumugi_role)",
+        );
+        let args = config.args();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let e = Embedded::spawn_reader(&crate::program(), &args, 30, 4, |_| {})
+            .await
+            .expect("nvim on PATH");
+        assert!(e.settles("g:seen", rmpv::Value::from("true reader")).await);
+    }
 
     async fn start() -> (Embedded, mpsc::UnboundedReceiver<Event>) {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -311,6 +355,25 @@ mod tests {
         assert_eq!((held.lines.as_ptr(), held.marks.as_ptr()), addresses);
     }
 
+    #[tokio::test]
+    async fn underline_changes_refresh_the_reader_highlight() {
+        let (e, _rx) = start().await;
+        let mut m = mark(0, "#ffffff");
+        m.underline_style = Some(tsumugi_term::UnderlineStyle::Curly);
+        for blue in [1, 2] {
+            m.underline_color = Some(tsumugi_term::Rgb::new(0, 0, blue));
+            e.show(lines(&["x"]), vec![m.clone()], 30, (0, 0), true, "#101010")
+                .await
+                .unwrap();
+            let look = format!("nvim_get_hl(0, {{'name': '{}'}})", m.group());
+            assert_eq!(
+                e.eval(&format!("{look}.undercurl")).await,
+                Value::from(true)
+            );
+            assert_eq!(e.eval(&format!("{look}.sp")).await, Value::from(blue));
+        }
+    }
+
     fn mark(line: usize, fg: &str) -> Mark {
         Mark {
             line,
@@ -320,7 +383,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         }
     }
 
@@ -763,7 +827,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         };
         let fg = format!("synIDattr(hlID('{}'), 'fg#')", mark.group());
         e.show(lines(&["x"]), vec![mark], 30, (0, 0), true, "#101010")
@@ -786,7 +851,8 @@ mod tests {
             bg: None,
             bold: false,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         };
         e.show(
             lines(&["one"]),
@@ -903,7 +969,8 @@ mod tests {
             bg: None,
             bold,
             italic: false,
-            underline: false,
+            underline_style: None,
+            underline_color: None,
         };
         assert_ne!(m("#ff0000", false).group(), m("#ff0000", true).group());
         assert_ne!(m("#ff0000", false).group(), m("#00ff00", false).group());

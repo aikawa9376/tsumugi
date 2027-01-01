@@ -3,6 +3,7 @@
 
 use crate::{
     buffer_ring::RowUpdates,
+    contrast::Contrast,
     gpu_instances::{
         AtlasSides, BgInstance, DecorationInstance, FgInstance, InstanceBuffers, encode,
     },
@@ -11,6 +12,7 @@ use bytemuck::Zeroable;
 use felis_grid::ScreenBuffer;
 use felis_render_core::{
     SelectionRange,
+    appearance::FrameState,
     display_list::RowPaint,
     glyphs::{AtlasView, ShapeFrame},
     overlay::{ConfirmOverlay, LinkPreviewOverlay, PreeditOverlay, SearchOverlay},
@@ -18,7 +20,7 @@ use felis_render_core::{
         CellPainter, ChromeBar, CursorPaint, PreeditSpan, bottom_bar_claim, clip_cells_above,
         extend_confirm, extend_link_preview, extend_preedit, extend_search, preedit_covered_cols,
     },
-    palette::ResolvedTheme,
+    palette::{ResolvedTheme, SEARCH_CURRENT_BG},
 };
 use felis_shaping::CellMetrics;
 
@@ -35,12 +37,22 @@ pub struct CellFrame<'a> {
     pub atlas_generation: u64,
     pub preedit: Option<&'a PreeditOverlay>,
     pub search: Option<&'a SearchOverlay>,
+    /// Under a match and under the current one, for a theme upstream's dark
+    /// pair does not suit.
+    pub search_colors: Option<[[f32; 4]; 2]>,
     pub confirm: Option<&'a ConfirmOverlay>,
     pub link_preview: Option<&'a LinkPreviewOverlay>,
+    /// Whether the scrollbar lane is drawn over the last columns while
+    /// the view is scrolled back.
+    pub scrollbar: bool,
+    /// The least WCAG ratio between text and its background; 1 or less
+    /// leaves every colour as the program and the theme chose it.
+    pub minimum_contrast: f32,
 }
 
-/// The frame-wide inputs every row's instances depend on. The theme is
-/// not here: its setters call [`RowCache::invalidate`] instead.
+/// The frame-wide inputs every row's instances depend on. The theme and
+/// the minimum contrast are not here: their setters call
+/// [`RowCache::invalidate`] instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FrameKey {
     pub(crate) rows: u16,
@@ -130,7 +142,15 @@ impl RowCache {
         let painter = CellPainter::new(screen, metrics, theme, atlas, shape_frame)
             .with_cursor_visible(frame.cursor_visible)
             .with_selection(frame.selection)
-            .with_viewport(frame.viewport, frame.viewport_max)
+            // A view with nothing to scroll has no lane.
+            .with_viewport(
+                frame.viewport,
+                if frame.scrollbar {
+                    frame.viewport_max
+                } else {
+                    0
+                },
+            )
             .with_reserved_bottom_rows(reserved_bottom_rows)
             .with_preedit(preedit_cols)
             .with_reverse_video(frame.reverse_video)
@@ -154,12 +174,28 @@ impl RowCache {
         let clip_max_y = (reserved_bottom_rows > 0)
             .then(|| f32::from(rows.saturating_sub(reserved_bottom_rows)) * metrics.height as f32);
         let sides = AtlasSides::of(atlas);
+        let contrast = (frame.minimum_contrast > 1.0).then(|| Contrast {
+            screen,
+            theme,
+            frame: FrameState::for_screen(
+                screen,
+                frame.cursor_visible,
+                frame.viewport,
+                frame.selection,
+                frame.reverse_video,
+                preedit_cols,
+                reserved_bottom_rows,
+            ),
+            ratio: frame.minimum_contrast,
+            cell_width: metrics.width as f32,
+        });
         self.paint(
             &painter,
             key,
             screen.damage().dirty_rows(),
             clip_max_y,
             sides,
+            contrast.as_ref(),
         );
         let mut out = std::mem::take(&mut self.paint);
         out.clear();
@@ -172,7 +208,19 @@ impl RowCache {
             // search is composing, and two bars in one row interleave
             // their glyphs rather than one hiding the other.
             let draw_bar = matches!(chrome, ChromeBar::Search);
+            let first = out.rects.len();
             extend_search(overlay, metrics, rows, cols, draw_bar, atlas, &mut out);
+            if let Some([hit, current]) = frame.search_colors
+                && !draw_bar
+            {
+                for rect in &mut out.rects[first..] {
+                    rect.color = if rect.color == SEARCH_CURRENT_BG {
+                        current
+                    } else {
+                        hit
+                    };
+                }
+            }
         }
         // After the search bar: an open question wins the bottom row.
         if let Some(overlay) = frame.confirm {
@@ -200,6 +248,7 @@ impl RowCache {
         dirty: impl Iterator<Item = usize>,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) -> &mut InstanceBuffers {
         self.version += 1;
         let cursor = painter.cursor();
@@ -212,10 +261,10 @@ impl RowCache {
             dirty
                 .chain(cursor_rows.map(|(r, _)| usize::from(r)))
                 .filter(|&r| r < rows)
-                .all(|r| self.repaint_row(painter, r, clip_max_y, sides))
+                .all(|r| self.repaint_row(painter, r, clip_max_y, sides, contrast))
         };
         if !fits {
-            self.repaint_all(painter, key, clip_max_y, sides);
+            self.repaint_all(painter, key, clip_max_y, sides, contrast);
         }
         self.paint.clear();
         painter.push_scrollbar_lane(&mut self.paint);
@@ -251,9 +300,13 @@ impl RowCache {
         r: usize,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) {
         paint.clear();
         painter.extend_row(paint, r as u16);
+        if let Some(contrast) = contrast {
+            contrast.apply(r as u16, paint);
+        }
         if let Some(max_y) = clip_max_y {
             clip_cells_above(paint, max_y);
         }
@@ -267,6 +320,7 @@ impl RowCache {
         r: usize,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) -> bool {
         Self::paint_row_scratch(
             &mut self.row,
@@ -275,6 +329,7 @@ impl RowCache {
             r,
             clip_max_y,
             sides,
+            contrast,
         );
         let [bg, fg, deco] = self.stride;
         if self.row.bg.len() > bg || self.row.fg.len() > fg || self.row.deco.len() > deco {
@@ -295,13 +350,14 @@ impl RowCache {
         key: FrameKey,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) {
         let rows = usize::from(key.rows);
         if !self.relayout && self.row_version.len() == rows {
             self.truncate_to_rows();
             let mut widest = [0usize; 3];
             let fits = (0..rows).all(|r| {
-                let fits = self.repaint_row(painter, r, clip_max_y, sides);
+                let fits = self.repaint_row(painter, r, clip_max_y, sides, contrast);
                 widest = widen(widest, &self.row);
                 fits
             });
@@ -323,6 +379,7 @@ impl RowCache {
                 r,
                 clip_max_y,
                 sides,
+                contrast,
             );
             widest = widen(widest, &self.row);
             flat.bg.extend_from_slice(&self.row.bg);
@@ -684,7 +741,7 @@ mod tests {
             };
             let dirty = self.screen.damage().dirty_rows();
             let sides = AtlasSides::of(&atlas);
-            let cached = cache.paint(&painter, key, dirty, clip, sides);
+            let cached = cache.paint(&painter, key, dirty, clip, sides, None);
             let got = InstanceBuffers {
                 bg: occupied(&cached.bg),
                 fg: occupied(&cached.fg),
@@ -749,6 +806,40 @@ mod tests {
         assert_eq!(h.cache.epoch, epoch);
         let changed = h.cache.row_version.iter().map(|&v| v == h.cache.version);
         assert!(changed.eq([false, false, false, true, false, false]));
+    }
+
+    #[test]
+    fn the_scrollbar_lane_is_painted_only_when_asked_for() {
+        let screen = ScreenBuffer::with_scrollback(6, 10, 0);
+        let theme = ResolvedTheme::new(&Theme::default());
+        let metrics = CellMetrics {
+            width: 8,
+            height: 16,
+            ascent: 12,
+        };
+        let rects = |scrollbar| {
+            let frame = CellFrame {
+                viewport: 2,
+                viewport_max: 20,
+                cursor_visible: true,
+                selection: None,
+                reverse_video: false,
+                font_features: &[],
+                atlas_generation: 0,
+                preedit: None,
+                search: None,
+                search_colors: None,
+                confirm: None,
+                link_preview: None,
+                scrollbar,
+                minimum_contrast: 1.0,
+            };
+            let mut cache = RowCache::new(u64::MAX);
+            let shaped = ShapeFrame::empty();
+            let (out, _) = cache.paint_frame(&screen, metrics, &theme, &Atlas(0), &shaped, &frame);
+            occupied(&out.bg).len()
+        };
+        assert_eq!(rects(true), rects(false) + 2);
     }
 
     #[test]

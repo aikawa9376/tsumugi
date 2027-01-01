@@ -135,3 +135,40 @@ async fn a_missing_gui_socket_is_an_error_so_the_terminal_can_remain_visible() {
             .is_err()
     );
 }
+#[tokio::test]
+async fn a_cursor_asked_while_neovim_starts_is_where_the_file_opens() {
+    let root = tempfile::tempdir().unwrap();
+    let (socket, file) = (root.path().join("nvim.sock"), root.path().join("a.txt"));
+    std::fs::write(&file, "one\ntwo words here\nthree\n").unwrap();
+    // The socket answers while the command line's own commands still run.
+    let _editor = Editor(
+        Command::new(tsumugi_nvim::program())
+            .args(["--clean", "--headless", "--cmd", "sleep 400m", "--listen"])
+            .arg(&socket)
+            .args(["+2", "--"])
+            .arg(&file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let gui = connect(&socket).await;
+    gui.cursor(2, 5).await.unwrap();
+    drawn(&gui, "two words here").await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while gui.screen().caret != Some((1, 4)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the cursor is on the fifth column of the second line");
+    gui.cursor(3, 2).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while gui.screen().caret != Some((2, 1)) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a started Neovim takes it at once");
+}

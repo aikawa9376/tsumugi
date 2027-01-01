@@ -86,6 +86,7 @@ enum Action {
 }
 #[derive(Default)]
 pub struct Editor {
+    pub issue: Option<String>,
     menu: super::complete::Menu,
     pub text: String,
     pub images: Vec<PathBuf>,
@@ -118,8 +119,9 @@ struct Card {
     read: QuestionRead,
     draft: question::Draft,
     secrets: Vec<String>,
-    /// For a start held by the usage guard: its description and whether it waits for reset.
-    held: Option<(String, bool)>,
+    /// For a start held by the usage guard: its description, whether it waits
+    /// for reset and whether it has no configured fallback.
+    held: Option<(String, bool, bool)>,
     folded: bool,
     sent: bool,
     /// Why the work host did not take the answer.
@@ -361,6 +363,9 @@ impl Editor {
         };
         let agent = tsumugi_core::content::agent_of(&state.view, tab);
         let field = egui::Id::unique(("prompt", pane));
+        if let Some(word) = self.issue.take() {
+            super::insert_issue(ui.ctx(), field, &mut self.text, &word);
+        }
         if state.view.content.focus == Area::Prompt
             && state.view.content.windows.focused_window() == pane.map(|(id, _)| id)
             && !busy
@@ -385,7 +390,7 @@ impl Editor {
             });
             if let Some(place) = place {
                 self.menu
-                    .refresh(&self.text, hosts.work(env), &place, agent, state.revision);
+                    .refresh(&self.text, &state.view, &place, agent, state.revision);
                 self.menu.show(ui, &mut self.text, field, draw.theme);
             }
         }
@@ -438,6 +443,12 @@ impl Editor {
                 palette.clone(),
             );
             if let Some(field) = &self.field {
+                if let Some(word) = self.issue.take() {
+                    field.effect(&tsumugi_core::effect::Effect::InsertIssue(
+                        tsumugi_core::attach::Input::Prompt,
+                        word,
+                    ));
+                }
                 for effect in &self.completion {
                     field.effect(effect);
                 }
@@ -880,7 +891,7 @@ impl Editor {
                             h.id.clone(),
                             h.agent,
                             h.question.clone(),
-                            Some((about, h.paused)),
+                            Some((about, h.paused, h.no_configured_fallbacks)),
                         )
                     })
             });
@@ -890,7 +901,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|c| c.session == target && c.read == read)
             {
-                let folded = held.as_ref().is_some_and(|(_, paused)| *paused);
+                let folded = held.as_ref().is_some_and(|(_, paused, _)| *paused);
                 self.card = Some(Card {
                     session: target.clone(),
                     read: read.clone(),
@@ -1072,7 +1083,7 @@ impl Card {
                 "Sent. Waiting for the session…",
                 "Leave it to the session's own screen",
             ),
-            Some((about, paused)) => (
+            Some((about, paused, _)) => (
                 if *paused {
                     format!("A start waits for usage: {about}")
                 } else {
@@ -1359,6 +1370,11 @@ impl Card {
                     }
                     self.secrets = vec![String::new(); read.secrets.len()];
                     self.folded = true;
+                }
+                if self.held.as_ref().is_some_and(|(.., none)| *none) {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        crate::issues::fallbacks_link(ui, draw);
+                    });
                 }
             });
         });

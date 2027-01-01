@@ -87,6 +87,7 @@ fn the_attach_menu_offers_screenshots_a_file_from_the_work_machine_one_from_the_
             Action::AttachFile,
             Action::AttachBrowse,
             Action::AttachLink,
+            Action::AttachIssue,
         ]
     );
 }
@@ -99,7 +100,7 @@ fn the_attach_actions_are_for_a_form_open_before_the_prompt() {
         state.overlays.local_issues = Some(crate::overlay::LocalIssues {
             place: crate::tree::Place::at(&here(), "/w"),
             selected: None,
-            leader: false,
+
             attached: Vec::new(),
             editing: None,
             edit_attached: Vec::new(),
@@ -304,7 +305,7 @@ fn editing_issue(editing: Option<&str>) -> Scenario {
             state.overlays.local_issues = Some(crate::overlay::LocalIssues {
                 place: crate::tree::Place::at(&here(), "/w"),
                 selected: None,
-                leader: false,
+
                 attached: Vec::new(),
                 editing: None,
                 edit_attached: Vec::new(),
@@ -587,4 +588,55 @@ fn the_environment_of_a_form_decides_where_its_files_go() {
 fn nothing_chosen_attaches_nothing() {
     assert_eq!(asks(&choose(prompt(), Input::Prompt, Vec::new())), []);
     assert_eq!(asks(&choose(new_task(), Input::NewTask, Vec::new())), []);
+}
+
+#[test]
+fn issue_references_separate_words_but_follow_opening_quotes() {
+    assert_eq!(issue_text(Some('字'), "#12"), " #12 ");
+    assert_eq!(issue_text(Some('「'), "#12"), "#12 ");
+    assert_eq!(issue_text(Some(' '), "#13"), "#13 ");
+    assert_eq!(issue_text(None, "Old title"), "Old title ");
+}
+
+#[test]
+fn issue_picker_prefers_the_form_project_and_searches_all_states() {
+    use tsumugi_model::{LocalIssue, LocalIssueState};
+    let issue = |number: u64| LocalIssue {
+        number,
+        project: Some(if number == 12 { "p1" } else { "other" }.into()),
+        title: format!("Fix {number}"),
+        hidden: number == 14,
+        state: if number == 15 {
+            LocalIssueState::Done
+        } else {
+            LocalIssueState::Open
+        },
+        ..crate::testing::open_issue(&number.to_string(), "/elsewhere")
+    };
+    let issues = (12..=15).map(issue).collect::<Vec<_>>();
+    let numbers = |q| {
+        matching_issues(&issues, Some("p1"), None, q)
+            .iter()
+            .map(|i| i.number)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(numbers(""), [12, 13]);
+    assert_eq!(numbers("#14"), [14]);
+    assert_eq!(numbers("15"), [15]);
+    assert_eq!(numbers("fIX"), [12, 13, 15, 14]);
+
+    let run = perform(
+        new_task()
+            .event(tsumugi_protocol::testing::snapshot().with(|w| w.tree.local_issues = issues)),
+        Action::AttachIssue,
+    );
+    let Some(crate::picker::Picking::Go(p)) = &run.state().picker.open else {
+        panic!()
+    };
+    assert_eq!(
+        p.purpose,
+        crate::picker::Purpose::AttachIssue(Input::NewTask)
+    );
+    assert!(matches!(asks(&run.send(Msg::PickerChoose(0))).as_slice(),
+        [Effect::InsertIssue(Input::NewTask, word)] if word == "#12"));
 }

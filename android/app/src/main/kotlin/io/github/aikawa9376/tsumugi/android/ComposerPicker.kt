@@ -39,6 +39,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.ConversationPart
+import io.github.aikawa9376.tsumugi.core.Board
+import io.github.aikawa9376.tsumugi.core.IssueEntry
+import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.PromptCommand
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 
@@ -278,4 +281,65 @@ private fun PickerNote(message: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )
+}
+
+internal fun matchingIssues(
+    groups: List<IssueGroup>,
+    hidden: List<IssueGroup>,
+    project: String?,
+    directory: String?,
+    query: String,
+): List<IssueEntry> {
+    val term = query.trim()
+    val ranks = List(3) { mutableListOf<IssueEntry>() }
+    fun collect(group: IssueGroup, invisible: Boolean) {
+        val here = project != null && group.project == project || directory != null && group.directory == directory
+        for (issue in group.issues) {
+            val finished = invisible || issue.state == "done" || issue.state == "closed"
+            if (term.isEmpty() && finished) continue
+            if (!issue.title.contains(term, ignoreCase = true) &&
+                (issue.number == 0uL || !issue.number.toString().contains(term.trimStart('#')))
+            ) continue
+            ranks[if (finished) 2 else if (here) 0 else 1].add(issue)
+        }
+    }
+    groups.forEach { collect(it, false) }
+    if (term.isNotEmpty()) hidden.forEach { collect(it, true) }
+    return ranks.flatMap { entries -> entries.sortedByDescending { it.number } }
+}
+
+@Composable
+internal fun IssuePicker(
+    board: Board?,
+    project: String?,
+    directory: String?,
+    onDismiss: () -> Unit,
+    onPick: (IssueEntry) -> Unit,
+) {
+    PromptPickerSheet("Issue", "Search issues", onDismiss) { query ->
+        val matches = remember(board, project, directory, query) {
+            matchingIssues(board?.groups.orEmpty(), board?.hiddenGroups.orEmpty(), project, directory, query)
+        }
+        if (matches.isEmpty()) {
+            PickerNote("No matching issues")
+        } else {
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(matches, key = { it.id }) { issue ->
+                    ListItem(
+                        modifier = Modifier.clickable { onPick(issue) },
+                        leadingContent = {
+                            Column {
+                                if (issue.number != 0uL) {
+                                    Text("#${issue.number}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                                }
+                                StatusBadge(issue.state, issue.tone.toStatusTone())
+                            }
+                        },
+                    ) {
+                        Text(issue.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
 }

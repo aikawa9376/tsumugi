@@ -2309,6 +2309,47 @@ async fn a_stop_hook_with_a_message_waiting_answers_it_and_tells_no_turn_ended()
     assert!(crate::hooked::peek(&session, &tsumugi_model::State::Working, None).is_some());
 }
 
+#[test]
+fn preset_and_tier_apply_the_same_role_and_reject_duplicates() {
+    let settings=Settings::parse("[[presets]]\nname='review'\nprofile='codex'\nmodel='x'\neffort='low'\nskill='audit'\nprompt='Inspect'").unwrap();
+    for key in ["preset", "tier"] {
+        let mut args = json!({"prompt":"go"});
+        args[key] = json!("review");
+        let start = with_tier(&settings, serde_json::from_value(args).unwrap()).unwrap();
+        assert_eq!(start.profile.unwrap().as_str(), "codex");
+        assert_eq!(start.model.as_deref(), Some("x"));
+        assert_eq!(start.effort.as_deref(), Some("low"));
+        assert_eq!(start.prompt, "Inspect\n\nUse the audit skill.\n\ngo");
+    }
+    assert!(
+        serde_json::from_value::<protocol::Start>(json!({"prompt":"go","preset":"x","tier":"y"}))
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn models_lists_presets_without_role_instructions() {
+    let (_state, mut context, _, _) = conversation_watch("pick");
+    with_settings(
+        &mut context,
+        "[[presets]]\nname='review'\ndescription='Code review'\nprompt='Private role'",
+    );
+    let id = Settings::default().profile;
+    context.models.lock().unwrap().configure(
+        vec![tsumugi_model::Asked {
+            profile: id.clone(),
+            agent: tsumugi_model::Agent::Claude,
+            home: None,
+            through: "x".into(),
+        }],
+        id,
+    );
+    let rows = super::super::serve::models_view(&context).unwrap();
+    assert_eq!(
+        rows[0]["presets"],
+        json!([{"name":"review","description":"Code review"}])
+    );
+}
 fn tiered(tier: &str) -> protocol::Start {
     serde_json::from_value(json!({"prompt": "go", "tier": tier})).unwrap()
 }
@@ -2331,7 +2372,7 @@ async fn a_start_by_a_tier_the_user_has_not_defined_fails_and_starts_nothing_els
         refused.message
     );
     assert!(
-        refused.message.contains("[worker_tiers]"),
+        refused.message.contains("[[presets]]"),
         "{}",
         refused.message
     );
@@ -2390,7 +2431,7 @@ async fn a_tier_whose_model_its_profile_does_not_list_fails_rather_than_starting
 
     assert_eq!(refused.code, Code::Invalid);
     assert!(
-        refused.message.contains("worker tier `light`"),
+        refused.message.contains("preset `light`"),
         "{}",
         refused.message
     );
@@ -2417,7 +2458,7 @@ async fn a_tier_stands_in_for_the_agent_profile_and_model_and_for_a_resume() {
             .unwrap_err();
         assert_eq!(refused.code, Code::Invalid, "{field}");
         assert!(
-            refused.message.contains("tier"),
+            refused.message.contains("preset"),
             "{field}: {}",
             refused.message
         );
@@ -3316,7 +3357,7 @@ fn a_worker_naming_no_launch_gets_the_task_s_worker_launch() {
     assert_eq!(start.profile, Some("claude".parse().unwrap()));
     assert_eq!(start.model.as_deref(), Some("opus"));
     assert_eq!(start.agent, None);
-    assert!(start.tier.is_none());
+    assert!(start.preset.is_none());
 }
 
 #[test]
@@ -3347,8 +3388,8 @@ fn a_worker_s_explicit_agent_profile_model_or_tier_win_over_the_task_s_worker_la
         with_task_worker(&mut start, "/task".into(), &worker).unwrap();
         assert_eq!(start.dir, Some("/task".into()), "{named}");
         assert_eq!(
-            (&start.agent, &start.profile, &start.model, &start.tier),
-            (&asked.agent, &asked.profile, &asked.model, &asked.tier),
+            (&start.agent, &start.profile, &start.model, &start.preset),
+            (&asked.agent, &asked.profile, &asked.model, &asked.preset),
             "{named}"
         );
     }

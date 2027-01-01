@@ -219,6 +219,19 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
             );
             return grouped(group, rows, &folded, opened, first(d.links_shown));
         }
+        Component::Schedules => {
+            let Some((w, session)) = work.zip(details.shown.session.as_deref()) else {
+                return vec![];
+            };
+            let rows = session_schedule_rows(&w.work().tree, session);
+            return grouped(
+                Group::Schedules,
+                rows,
+                &folded,
+                opened,
+                first(d.links_shown),
+            );
+        }
         Component::Profiles => {
             return vec![Entry::Heading {
                 group: Group::Profiles,

@@ -12,6 +12,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.text.TextRange
 
 class BulkIssuesTest {
     private fun entry(number: ULong, state: String = "open", title: String = "Title $number", id: String = "id$number") =
@@ -27,6 +29,31 @@ class BulkIssuesTest {
         canAdd = true,
         issues = issues.toList(),
     )
+
+    @Test fun issuePickerSearchesBeyondTheCurrentProjectOnlyShowingHiddenAndDoneOnSearch() {
+        val groups = listOf(
+            group(GroupKind.DIRECTORY, "/other", entry(13uL), entry(15uL, "closed")),
+            group(GroupKind.PROJECT, "here", entry(12uL)),
+        )
+        val hidden = listOf(group(GroupKind.PROJECT, "here", entry(14uL)))
+        fun numbers(query: String) = matchingIssues(groups, hidden, "here", "/here", query).map { it.number }
+        assertEquals(listOf(12uL, 13uL), numbers(""))
+        assertEquals(listOf(14uL), numbers("#14"))
+        assertEquals(listOf(15uL), numbers("15"))
+        assertEquals(listOf(12uL, 13uL, 15uL, 14uL), numbers("tITLe"))
+    }
+
+    @Test fun issueInsertionKeepsBothSidesAndReplacesOnlyTheSelection() {
+        val field = TextFieldState("前old後", TextRange(4, 1))
+        field.insertIssue(entry(12uL))
+        assertEquals("前 #12 後", field.text.toString())
+        assertEquals(TextRange(6), field.selection)
+        field.insertIssue(entry(13uL))
+        assertEquals("前 #12 #13 後", field.text.toString())
+        val quote = TextFieldState("「")
+        quote.insertIssue(entry(0uL, title = "Old"))
+        assertEquals("「Old ", quote.text.toString())
+    }
 
     private val rules = IssueRules(
         canHide = { it !in setOf("starting", "running", "waiting") },

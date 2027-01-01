@@ -41,6 +41,7 @@ pub enum Action {
     WindowShorter,
     WindowMaximizeHeight,
     WindowMaximizeWidth,
+    WindowZoomToggle,
     WindowToTab,
     WindowEdit,
     TabMergeLast,
@@ -97,6 +98,8 @@ pub enum Action {
     SessionProfileNext,
     SessionProfilePrev,
     ShellOpen,
+    ShellVsplit,
+    ShellSplit,
     TerminalStop,
     NeovimOpen,
     BrowserOpen,
@@ -109,7 +112,6 @@ pub enum Action {
     MachineEditor,
     WorkspaceAdd,
     LocalIssues,
-    LocalIssuesLeader,
     SavedCommands,
     ResourceAdd,
     MemoAdd,
@@ -159,6 +161,9 @@ pub enum Action {
     TreeHideIdle,
     TreeHideMain,
     TreeRevealCurrent,
+    TreeFoldOthers,
+    TreeFoldAll,
+    TreeUnfoldAll,
     WindowClose,
     WindowOpen,
     Refresh,
@@ -172,7 +177,15 @@ pub enum Action {
     ScrollBottom,
     ConsoleSendNext,
     ConsolePassEveryKey,
+    ConsolePrevPrompt,
+    ConsoleNextPrompt,
+    ConsoleCopyLastOutput,
+    ConsoleReadLastOutput,
     ConsoleRead,
+    ConsoleHints,
+    ConsoleHintsCopy,
+    ConsoleHintsInsert,
+    ConsoleSearch,
     PromptFocus,
     PromptWrite,
     PromptSend,
@@ -184,6 +197,7 @@ pub enum Action {
     AttachFile,
     AttachBrowse,
     AttachLink,
+    AttachIssue,
     PromptTakeSuggestion,
     HistoryPrev,
     HistoryNext,
@@ -470,6 +484,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::WindowMaximizeHeight, "window.maximize_height", "make the focused window as tall as the others allow")
         .bar("Tallest", Icon::ArrowAutofitHeight),
     S::new(A::WindowMaximizeWidth, "window.maximize_width", "make the focused window as wide as the others allow").bar("Widest", Icon::ArrowAutofitWidth),
+    S::new(A::WindowZoomToggle, "window.zoom", "toggle zoom for the focused split window").bar("Zoom Pane", Icon::Maximize),
     S::new(A::WindowToTab, "window.to_tab", "move the focused window to a new tab, unless it is the only one of its tab").bar("Move Window to a New Tab", Icon::BrowserPlus),
     S::new(A::WindowEdit, "window.edit", "switch the focused window between a document's viewer and a Neovim on the document, which runs on hidden while the window shows the viewer ([content](content.md#viewers))").says("Switch between the viewer and Neovim"),
     S::new(A::TabMergeLast, "tab.merge_last", "merge the content's tab shown into the tab shown before it, or else the tab beside it: every window of it, as it is split, right of every window there, the focused one keeping the focus ([content](content.md))").says("Merge the tab into the tab before"),
@@ -562,9 +577,15 @@ pub static ACTIONS: &[ActionSpec] = &[
         .bar("Next Profile of New Session", Icon::ChevronDown),
     S::new(A::SessionProfilePrev, "session.profile_prev", "while a session not started yet is shown, switch the profile it is to start from to the previous one ([details](sessions.md#agents))")
         .bar("Previous Profile of New Session", Icon::AdjustmentsHorizontal),
-    S::new(A::ShellOpen, "shell.open", "open a shell in the worktree")
+    S::new(A::ShellOpen, "shell.open", "open a shell in a new tab, following the active local terminal’s directory when available")
         .bar("Open Shell", Icon::Terminal2)
         .row("Open a shell here", Start),
+    S::new(A::ShellVsplit, "shell.vsplit", "open a shell to the right of the focused window ([shells](content.md#terminals))")
+        .bar("Split Shell Right", Icon::BoxAlignRight)
+        .row("Split shell right", Start),
+    S::new(A::ShellSplit, "shell.split", "open a shell below the focused window ([shells](content.md#terminals))")
+        .bar("Split Shell Below", Icon::BoxAlignBottom)
+        .row("Split shell below", Start),
     S::new(A::TerminalStop, "terminal.stop", "end the terminal selected in the tree, or else the one shown")
         .bar("Stop Terminal", Icon::SquareX)
         .row("Stop terminal", End),
@@ -597,9 +618,6 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::LocalIssues, "local_issues.open", "open local issues for this machine and working directory, to queue work for its default agent ([details](local-issues.md))")
         .bar("Local Issues…", Icon::Bug)
         .row("Local issues…", Start),
-    S::new(A::LocalIssuesLeader, "local_issues.leader", "hand the open local issues of this machine to a leader session that carries them through itself within the discretion you set, after confirming the issues, its workers, their models and what it may decide ([details](leader-mode.md))")
-        .icon(Icon::UsersGroup)
-        .row("Let the leader handle it…", Start),
     S::new(A::SavedCommands, "saved_commands.open", "open the commands the project keeps, to search them, run one in the selected worktree after confirming it, and add, edit or delete one ([details](saved-commands.md))")
         .bar("Saved Commands…", Icon::Terminal)
         .row("Saved commands…", Start),
@@ -745,10 +763,13 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::TreeRevealCurrent, "tree.reveal_current", "select in the tree the row of the session or terminal the focused window shows, unfolding the way to it and showing its worktree again where a hide filter left it out ([details](tree.md#arranging-the-tree))")
         .icon(Icon::Crosshair)
         .row("Reveal current in tree", Go),
+    S::new(A::TreeFoldOthers, "tree.fold_others", "in the tree or in Agents, fold every top-level row but the one the cursor is under, which is unfolded ([details](tree.md#workspaces-and-worktrees))").says("Fold the others"),
+    S::new(A::TreeFoldAll, "tree.fold_all", "in the tree or in Agents, fold every top-level row, leaving the cursor on the one it was under ([details](tree.md#workspaces-and-worktrees))").says("Fold all"),
+    S::new(A::TreeUnfoldAll, "tree.unfold_all", "in the tree or in Agents, unfold every top-level row; what is under them keeps its own folds ([details](tree.md#workspaces-and-worktrees))").says("Unfold all"),
     S::new(A::WindowClose, "window.close", "close the window; the instance's other windows stay open, and its sessions run on").bar("Close Window", Icon::AppWindow),
     S::new(A::WindowOpen, "window.open", "open another window of the instance ([windows](sessions.md#windows))").bar("New Window", Icon::CopyPlus),
     S::new(A::Refresh, "refresh", "read the sessions, and what git says of where they run, again now").bar("Refresh", Icon::Refresh),
-    S::new(A::Filter, "filter", "narrow the tree to the sessions, shells, workspaces and worktrees whose names hold what is typed next; `Enter` keeps it, `Escape` clears it; while a browser page has the keys, search the page as `browser.find` does").bar("Filter…", Icon::Filter),
+    S::new(A::Filter, "filter", "narrow the tree to the sessions, shells, workspaces and worktrees whose names hold what is typed next; `Enter` keeps it, `Escape` clears it; while a browser page has the keys, search the page as `browser.find` does, and while a live console, its prompt or the floating terminal has them, search that as `console.search` does").bar("Filter…", Icon::Filter),
     S::new(A::DetailsTab(1), "details.tab", "show the details panel's tab numbered `n`, from 1 to 9, of those it has for what it describes ([details](details.md#components)), and the panel when it is hidden").says("Show details tab"),
     S::new(A::WorktreesToggle, "worktrees.toggle", "list every worktree git knows, those without sessions too, or only those with sessions again").bar("Toggle All Worktrees", Icon::ListTree),
     S::new(A::ScrollDown, "scroll.down", "scroll the details panel down a step; bound in the console, scroll it: Claude Code and other programs that read the mouse are sent the wheel, others are scrolled back through what scrolled off; bound in a viewer, scroll what it shows").says("Scroll down"),
@@ -759,6 +780,14 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::ScrollBottom, "scroll.bottom", "scroll to the bottom, what `scroll.down` scrolls").says("Scroll to the bottom"),
     S::new(A::ConsoleSendNext, "console.send_next", "send the next key as it is, whatever it is bound to").says("Send the next key as it is"),
     S::new(A::ConsolePassEveryKey, "console.pass_every_key", "send every key as it is until `Escape`; `Ctrl+c` sends `Escape` meanwhile").says("Pass every key on"),
+    S::new(A::ConsoleHints, "console.hints", "open a visible link or file location, or copy a commit hash").says("Open console hint"),
+    S::new(A::ConsoleHintsCopy, "console.hints_copy", "copy a visible link, path or commit hash").says("Copy console hint"),
+    S::new(A::ConsoleHintsInsert, "console.hints_insert", "paste a visible link, path or commit hash into this terminal").says("Insert console hint"),
+    S::new(A::ConsoleSearch, "console.search", "search the live console and what scrolled off it, in a bar over the pane; in the floating terminal too").says("Search the console"),
+    S::new(A::ConsolePrevPrompt, "console.prev_prompt", "jump to the previous shell prompt using OSC 133 marks in the egui console").says("Jump to the previous shell prompt"),
+    S::new(A::ConsoleNextPrompt, "console.next_prompt", "jump to the next shell prompt using OSC 133 marks in the egui console").says("Jump to the next shell prompt"),
+    S::new(A::ConsoleCopyLastOutput, "console.copy_last_output", "copy the last command output using OSC 133 marks in the egui console").says("Copy the last command output"),
+    S::new(A::ConsoleReadLastOutput, "console.read_last_output", "read the last command output in Neovim using OSC 133 marks in the egui console").says("Read the last command output in Neovim"),
     S::new(A::ConsoleRead, "console.read", "read the console with Vim's keys, to move, search, select and yank in it, whatever it shows: a shell or a session showing a dialog too, whose keys are otherwise all its own; from a session's prompt, read the console above it").says("Read the console"),
     S::new(A::PromptFocus, "prompt.focus", "give the prompt the keys").bar("Prompt", Icon::CursorText),
     S::new(A::PromptWrite, "prompt.write", "give the prompt the keys, and the key pressed with them").says("Write in the prompt"),
@@ -781,6 +810,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::AttachLink, "attach.link", "open a field that takes an address or a path, and attach what is typed there to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
         .icon(Icon::Link)
         .row("Link or path…", Start),
+    S::new(A::AttachIssue, "attach.issue", "insert a local issue reference in the open form or prompt").icon(Icon::FileText).row("Issue…", Start),
     S::new(A::PromptTakeSuggestion, "prompt.take_suggestion", "on an empty prompt, send the key pressed to the session and then bring the session's input into the prompt, so a prompt Claude Code suggests is taken to edit; an agent whose input cannot be taken back gets the key alone. On a prompt holding text or images, the key, Tab when none, is typed into Neovim").says("Take the suggested prompt"),
     S::new(A::HistoryPrev, "prompt.history_prev", "put the prompt sent before the one shown in the prompt, to change and send again: those Claude Code recalls with its Up arrow where the focused window's session works").says("Previous prompt"),
     S::new(A::HistoryNext, "prompt.history_next", "put the prompt sent after the one shown in the prompt, as `prompt.history_prev` does").says("Next prompt"),
@@ -1109,6 +1139,7 @@ mod tests {
             WindowShorter,
             WindowMaximizeHeight,
             WindowMaximizeWidth,
+            WindowZoomToggle,
             WindowToTab,
             WindowEdit,
             TabMergeLast,
@@ -1165,6 +1196,8 @@ mod tests {
             SessionProfileNext,
             SessionProfilePrev,
             ShellOpen,
+            ShellVsplit,
+            ShellSplit,
             TerminalStop,
             NeovimOpen,
             BrowserOpen,
@@ -1177,7 +1210,6 @@ mod tests {
             MachineEditor,
             WorkspaceAdd,
             LocalIssues,
-            LocalIssuesLeader,
             SavedCommands,
             ResourceAdd,
             MemoAdd,
@@ -1227,6 +1259,9 @@ mod tests {
             TreeHideIdle,
             TreeHideMain,
             TreeRevealCurrent,
+            TreeFoldOthers,
+            TreeFoldAll,
+            TreeUnfoldAll,
             WindowClose,
             WindowOpen,
             Refresh,
@@ -1240,7 +1275,15 @@ mod tests {
             ScrollBottom,
             ConsoleSendNext,
             ConsolePassEveryKey,
+            ConsolePrevPrompt,
+            ConsoleNextPrompt,
+            ConsoleCopyLastOutput,
+            ConsoleReadLastOutput,
             ConsoleRead,
+            ConsoleHints,
+            ConsoleHintsCopy,
+            ConsoleHintsInsert,
+            ConsoleSearch,
             PromptFocus,
             PromptWrite,
             PromptSend,
@@ -1252,6 +1295,7 @@ mod tests {
             AttachFile,
             AttachBrowse,
             AttachLink,
+            AttachIssue,
             PromptTakeSuggestion,
             HistoryPrev,
             HistoryNext,

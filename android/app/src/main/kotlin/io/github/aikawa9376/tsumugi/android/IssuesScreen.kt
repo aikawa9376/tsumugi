@@ -554,7 +554,10 @@ private fun IssueDetailSheet(
                 )
             }
             IssueFacts(issue)
-            LocalHeldStarts.current.starts.ofIssue(issue.id)?.let { HeldStartCard(it) }
+            val openUsageGuard = LocalOpenUsageGuard.current
+            LocalHeldStarts.current.starts.ofIssue(issue.id)?.let { held ->
+                HeldStartCard(held, onOpenSettings = openUsageGuard?.let { open -> { onClose(); open() } })
+            }
             ReadinessEntryRow(taskReadinessPlace(issue), beforeOpen = onClose)
             for (pull in issue.pullRequests) PullRequestRow(pull, showTitle = false, beforeReview = onClose)
             issue.consumption?.let { ConsumptionFacts(it) }

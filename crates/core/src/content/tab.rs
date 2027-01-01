@@ -158,6 +158,7 @@ pub fn shows_prompt(tab: Option<&Tab>) -> bool {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DraftOptions {
+    pub preset: Option<String>,
     /// The profile chosen, which names its agent; the default profile when
     /// none is.
     pub profile: Option<ProfileId>,
@@ -612,6 +613,7 @@ mod tests {
     #[test]
     fn options_chosen_with_nothing_open_go_to_the_next_draft_only() {
         let chosen = DraftOptions {
+            preset: Some("review".into()),
             profile: None,
             model: Some("opus".into()),
             effort: Some("high".into()),

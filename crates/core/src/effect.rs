@@ -85,6 +85,7 @@ pub enum Effect {
     /// Open the `+` menu of `0` at its button, telling where with
     /// [`crate::msg::Msg::MenuOpen`].
     OpenAttachMenu(crate::attach::Input),
+    InsertIssue(crate::attach::Input, String),
     /// Attach these to the prompt written for `tab`, as a pasted image is
     /// once kept.
     PromptAttach {
@@ -177,6 +178,10 @@ pub enum Effect {
     ShowSession(EnvironmentId, String),
     /// Open the report of a scheduled run in its sheet.
     ShowReport(EnvironmentId, u64),
+    /// Open the sheet of the bot of this id of this project.
+    EditBot(EnvironmentId, String, String),
+    /// Open the sheet that lists the environment's schedules.
+    ShowSchedules,
     ScrollReport(crate::viewers::Scroll),
     /// Show the session with this code, or its summary once it has ended.
     ShowEnded(EnvironmentId, tsumugi_model::SessionCode),
@@ -535,6 +540,9 @@ pub enum Effect {
     /// Start reading the console, giving the reader these keys, the ones that
     /// started it.
     ReadConsole(Vec<Key>),
+    ConsoleHints(HintAction),
+    /// Search the live console that has the keys, the floating one too.
+    ConsoleSearch,
     /// The console shown live again: a program that scrolls itself is
     /// returned to its latest output.
     ConsoleLive,
@@ -607,6 +615,7 @@ pub enum Effect {
     StartDraft(Box<Start>),
     /// Offer these after `@` in the prompt.
     PromptOffer(Vec<crate::complete::Offer>),
+    PromptIssues(Vec<(String, String)>),
     /// Walk a path after `@` in the prompt from this worktree, or from
     /// nowhere.
     PromptRoot(Option<PathBuf>),
@@ -695,4 +704,11 @@ pub enum Effect {
     /// Replace the sessions' daemon of the environment with one of this
     /// build.
     RestartDaemon(EnvironmentId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintAction {
+    Open,
+    Copy,
+    Insert,
 }

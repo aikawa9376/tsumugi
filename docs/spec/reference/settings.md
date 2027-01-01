@@ -20,7 +20,7 @@ when the file does not name it, and what it does
 | `font_weight` | integer | `400` | The font's weight, from 100 to 900; Tsumugi's own comes in regular and bold, and draws other weights in the nearer of them. |
 | `hibernate_after` | integer | `0` | How many minutes a session whose turn is done waits, out of view and left alone, before Tsumugi stops its program to spare the machine and keeps its row and tabs; focusing it or sending to it wakes it with its conversation. 0, the default, never does. One that works, waits on a dialog or has sessions it opened still running is never stopped. |
 | `keep_awake` | boolean | `true` | Keep the Mac from idle sleep while a session or a shell runs, the window open or not; the display still sleeps. |
-| `language` | string | `""` | The language a leader speaks to the user in, as a tag such as `ja` or `en`; empty for the language of the environment's locale. What the user does not read — prompts to sessions, commit messages, code — stays English whatever this says. |
+| `language` | string | `""` | Output language for summaries, AI actions and sessions. Leave empty for the environment locale. |
 | `light_theme` | string | `"Solarized Light"` | The theme drawn while the appearance is light, by name: one tsumugi comes with, or one in `themes/` beside `settings.toml`. |
 | `notify_done` | boolean | `true` | Show a notification when a session finishes its turn while the window is not in front, as `notify_waiting` does. |
 | `notify_failed` | boolean | `true` | Show a notification when a session fails while the window is not in front, as `notify_waiting` does. |
@@ -124,7 +124,12 @@ How the console takes keys and draws its cursor.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `console.cursor_blink` | boolean | `false` | Whether the cursor blinks when the program lets it. |
+| `console.dim_unfocused` | boolean |  | Whether the egui window fades the consoles beside the one with the keys a little, where a tab shows two or more panes (default true). |
+| `console.font_features` | array of strings |  | Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`. |
+| `console.ligatures` | boolean |  | Enable console ligatures and OpenType features in the egui window (default true). |
+| `console.minimum_contrast` | number |  | The least contrast of console text with its background in the egui window, as a WCAG ratio from 1 to 21: text nearer to it is lightened or darkened, whatever way its colour was chosen. 1, the default, leaves every colour alone. Faint text is changed less, and box drawing not at all. |
 | `console.option_as_alt` | one of `both`, `left`, `right`, `none` | `"both"` | Which Option keys send Alt to what runs there, `both`, `left`, `right` or `none`, the others typing what macOS makes of the key. |
+| `console.osc52` | one of `write`, `disabled` |  | Terminal clipboard access in the egui window: `write` (default, text up to 1 MiB) or `disabled`. Never grants reads. |
 | `console.renderer` | one of `builtin`, `vte`, `kitty` | `"builtin"` | Console display: `builtin`, `vte` for Linux terminal tabs with GTK3 VTE, or `kitty` for Linux session and terminal consoles with kitty, the window then opening through X11/XWayland when it starts. The built-in display is used when the chosen display is unavailable, while images are shown, and for Neovim GUI terminals. |
 
 ## `[delegation]`
@@ -237,33 +242,6 @@ Per-agent reserves. The last entry for an agent wins.
 | `governor.usage_guard.agents.session_min_left_pct` | integer |  | Session percentage to keep. Omit to inherit the shared value or set to 0 to ignore this limit. |
 | `governor.usage_guard.agents.week_min_left_pct` | integer |  | Week percentage to keep. Omit to inherit the shared value or set to 0 to ignore this limit. |
 
-## `[leader]`
-
-Leader mode: the session that supervises the others, how many workers it keeps at work and how far its discretion goes.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `leader.max_workers` | integer | `2` | The most workers a leader keeps at work at once. |
-| `leader.model` | string | `""` | The model the leader's own session starts, one its profile lists; the agent's own default when empty. |
-| `leader.profile` | string |  | The profile the leader's own session starts from, by id; the profile new sessions start from when left out. |
-
-### `[leader.discretion]`
-
-What the leader decides itself and what it asks the user first.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `leader.discretion.close_issues` |  | `"decide"` | Closing an issue whose work is merged. |
-| `leader.discretion.delete_unmerged_branches` |  | `"ask"` | Deleting a branch that is not merged. |
-| `leader.discretion.design_choices` |  | `"ask"` | Settling a design question the repository's own direction and specs leave open. Where they settle it, the leader follows them without asking either way. |
-| `leader.discretion.force` |  | `"ask"` | Operations that discard work or rewrite history: forced pushes, hard resets, discarded changes, ending a session by force. |
-| `leader.discretion.manage_sessions` |  | `"decide"` | Starting, resuming and, once their work is done, closing the worker sessions it supervises. |
-| `leader.discretion.merge_over_changes` |  | `"ask"` | Merging into `main` while its checkout has uncommitted changes. |
-| `leader.discretion.merge_to_main` |  | `"decide"` | Merging a finished branch into `main` while the main checkout is clean. |
-| `leader.discretion.push` |  | `"ask"` | Pushing to a remote. |
-| `leader.discretion.remove_worktrees` |  | `"decide"` | Deleting the worktree of a finished branch. |
-| `leader.discretion.research_issues` |  | `"ask"` | Starting an issue that is only to be researched. |
-
 ## `[lessons]`
 
 The lessons the work host offers from the work's end.
@@ -280,6 +258,7 @@ How a Neovim tab's Neovim starts, as an agent does; an empty command runs `nvim`
 | --- | --- | --- | --- |
 | `neovim.command` | array of strings | `[]` | The program and the arguments it always gets, ahead of Tsumugi's own; empty for the program it starts: the profile's agent's, or Neovim. |
 | `neovim.env` | table of strings | `{}` | Variables set for it. |
+| `neovim.follow_theme` | boolean |  | Neovim's alone, whether it draws in Tsumugi's theme without its configuration choosing it; an agent's launch ignores it. |
 | `neovim.via_shell` | boolean | `false` | Whether your shell starts it, as an interactive login shell, so that what its startup files set reaches it. |
 
 ## `[panel]`
@@ -399,6 +378,30 @@ What the picker searches, each `[[picker.scopes]]` table one mix of sources: the
 | `picker.scopes.prefix` | string | `""` | What is typed first to enter the scope instead of stepping to it; none when empty. What follows it is what is searched for. |
 | `picker.scopes.sources` | array of `sessions`, `projects`, `directories`, `worktrees`, `resources`, `files`, `actions`, `branches`, `conversations`, `bots` | `[]` | The sources it mixes, their rows listed in this order. |
 
+## `[[presets]]`
+
+Named configurations for new sessions.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `presets.description` | string | `""` | Short note shown in pickers. |
+| `presets.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
+| `presets.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
+| `presets.name` | string | `""` | Unique name used to start a session. |
+| `presets.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
+| `presets.prompt` | string | `""` | Role instructions before the first message. |
+| `presets.skill` | string |  | Skill to recommend on launch. |
+
+### `[[presets.fallbacks]]`
+
+Alternatives tried in order before the usage guard's profiles.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `presets.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
+| `presets.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
+| `presets.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
+
 ## `[[profiles]]`
 
 The profiles sessions start from, each `[[profiles]]` table one of them ([settings](../settings.md#profiles)). An agent's default profile is the default profile when that starts the agent, else the agent's first profile.
@@ -472,6 +475,7 @@ How its agent is started; an empty command runs the agent's own program.
 | --- | --- | --- | --- |
 | `profiles.launch.command` | array of strings | `[]` | The program and the arguments it always gets, ahead of Tsumugi's own; empty for the program it starts: the profile's agent's, or Neovim. |
 | `profiles.launch.env` | table of strings | `{}` | Variables set for it. |
+| `profiles.launch.follow_theme` | boolean |  | Neovim's alone, whether it draws in Tsumugi's theme without its configuration choosing it; an agent's launch ignores it. |
 | `profiles.launch.via_shell` | boolean | `false` | Whether your shell starts it, as an interactive login shell, so that what its startup files set reaches it. |
 
 ### `[profiles.opencode]`
@@ -671,73 +675,6 @@ The agent run once to correct dictated text. Left out, the one chosen for sugges
 | --- | --- | --- | --- |
 | `voice_input.refiner.model` | string | `""` | The model it runs, one its profile lists; the agent's own default when empty. Choose a small, quick one: you wait for it after dictating. |
 | `voice_input.refiner.profile` | string |  | The profile whose agent is run once, by id; the profile new sessions start from when left out. |
-
-## `[worker_tiers]`
-
-The tiers a leader starts its workers by, each one a profile and a model.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-
-### `[worker_tiers.heavy]`
-
-For large or hard tasks.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `worker_tiers.heavy.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
-| `worker_tiers.heavy.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
-| `worker_tiers.heavy.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
-
-### `[[worker_tiers.heavy.fallbacks]]`
-
-Alternatives tried in order before the usage guard's profiles.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `worker_tiers.heavy.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
-| `worker_tiers.heavy.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
-| `worker_tiers.heavy.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
-
-### `[worker_tiers.light]`
-
-For small tasks.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `worker_tiers.light.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
-| `worker_tiers.light.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
-| `worker_tiers.light.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
-
-### `[[worker_tiers.light.fallbacks]]`
-
-Alternatives tried in order before the usage guard's profiles.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `worker_tiers.light.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
-| `worker_tiers.light.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
-| `worker_tiers.light.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
-
-### `[worker_tiers.standard]`
-
-For tasks of ordinary size.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `worker_tiers.standard.effort` | string | `""` | The reasoning effort it starts at, one that model takes; its profile's own when empty. |
-| `worker_tiers.standard.model` | string | `""` | The model it starts, one its profile lists; the agent's own default when empty. |
-| `worker_tiers.standard.profile` | string |  | The profile it starts from, by id; the profile new sessions start from when left out. |
-
-### `[[worker_tiers.standard.fallbacks]]`
-
-Alternatives tried in order before the usage guard's profiles.
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `worker_tiers.standard.fallbacks.effort` | string | `""` | The reasoning effort it starts at, one that model takes; the profile's own when empty. |
-| `worker_tiers.standard.fallbacks.model` | string | `""` | The model it starts with; the profile's own when empty. |
-| `worker_tiers.standard.fallbacks.profile` | string |  | The profile started instead, by id. It has to be another account. |
 
 ## `[worktree_setup]`
 

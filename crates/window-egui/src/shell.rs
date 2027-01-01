@@ -142,7 +142,6 @@ impl App {
             _ => center,
         };
         focus_line(ui, keys, draw.theme);
-        self.state.terminals.end();
         for part in draw.state.parts.borrow_mut().iter_mut() {
             part.show(ui.ctx(), &mut draw);
         }
@@ -157,5 +156,8 @@ impl App {
             }
             ui.ctx().request_repaint();
         }
+        self.state
+            .terminals
+            .end(&self.state.view, ui.input(|i| i.focused));
     }
 }

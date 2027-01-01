@@ -5,7 +5,7 @@ use tsumugi_model::{EnvironmentId, Session};
 
 use crate::host::Hosts;
 use crate::standing::{self, Standing};
-use crate::tree;
+use crate::tree::{self, Sweep};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Panel {
@@ -522,6 +522,9 @@ pub(crate) fn press(
             let key = view.rows[at].key.clone();
             toggle(view, key);
         }
+        Action::TreeFoldOthers => fold_headings(view, at, Sweep::Others),
+        Action::TreeFoldAll => fold_headings(view, at, Sweep::All),
+        Action::TreeUnfoldAll => fold_headings(view, at, Sweep::Unfold),
         Action::AgentsReveal => {
             if let Some(tree::nav::Item::Session(environment, id)) = selected(state)
                 && tree::reveal_session(
@@ -612,6 +615,7 @@ pub(crate) fn passes_rows(msg: &crate::msg::Msg) -> bool {
     matches!(
         msg,
         Msg::PreviewDue(_)
+            | Msg::TerminalSignal { .. }
             | Msg::Host { .. }
             | Msg::Key { .. }
             | Msg::BoardClock(_)
@@ -631,6 +635,32 @@ pub(crate) fn passes_rows(msg: &crate::msg::Msg) -> bool {
 pub(crate) fn toggle(view: &mut Sidebar, key: NodeKey) {
     if view.rows.iter().any(|r| r.key == key && r.children > 0) && !view.collapsed.remove(&key) {
         view.collapsed.insert(key);
+    }
+}
+
+/// [`tree::fold_top`] on the headings, for the cursor on the row at `at`.
+fn fold_headings(view: &mut Sidebar, at: usize, sweep: Sweep) {
+    let under = view.rows.get(at).and_then(|row| {
+        view.rows[..=at]
+            .iter()
+            .rev()
+            .find(|r| r.heading.is_some() && r.key.environment == row.key.environment)
+            .map(|r| r.key.clone())
+    });
+    for row in view.rows.iter().filter(|r| r.heading.is_some()) {
+        let open = match sweep {
+            Sweep::Others => under.as_ref() == Some(&row.key),
+            Sweep::All => false,
+            Sweep::Unfold => true,
+        };
+        if open {
+            view.collapsed.remove(&row.key);
+        } else {
+            view.collapsed.insert(row.key.clone());
+        }
+    }
+    if sweep == Sweep::All && under.is_some() {
+        view.selected = under;
     }
 }
 

@@ -264,6 +264,9 @@ pub enum Prompt {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SessionEntry {
+    pub auto_nudge_notice: Option<u64>,
+    pub can_auto_nudge: bool,
+    pub auto_nudge: Option<SessionAutoNudge>,
     pub working_since_ms: Option<u64>,
     pub session: String,
     pub name: String,
@@ -310,6 +313,10 @@ pub struct SessionEntry {
     pub project_archived: bool,
     #[uniffi(default = None)]
     pub bot_id: Option<String>,
+    /// What will wake the session, its bot's schedules included when it is a
+    /// Home Chat; what is wrong first.
+    #[uniffi(default = [])]
+    pub schedules: Vec<crate::bots::schedules::SessionSchedule>,
 }
 
 /// The model `id` as the model is called: a Claude model by its family and
@@ -360,6 +367,12 @@ fn work_start(session: &Session) -> Option<u64> {
 #[uniffi::export]
 pub fn elapsed_work(since_ms: u64, now_ms: u64) -> String {
     tsumugi_model::work_elapsed(since_ms, now_ms)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionAutoNudge {
+    pub consecutive_nudges: u32,
+    pub max_nudges: u32,
 }
 
 impl SessionEntry {
@@ -480,6 +493,15 @@ pub(crate) fn sessions_with_questions(
                 agent: session.agent.label().into(),
                 agent_key: session.agent.key().into(),
                 working_since_ms: work_start(session),
+                auto_nudge_notice: tsumugi_model::Notice::auto_nudge_id(
+                    &work.tree.notices,
+                    &session.id,
+                ),
+                can_auto_nudge: false,
+                auto_nudge: session.auto_nudge.map(|a| SessionAutoNudge {
+                    consecutive_nudges: a.consecutive_nudges,
+                    max_nudges: a.max_nudges,
+                }),
                 state: status_word(&session.state, session.rest).into(),
                 wait,
                 prompt: prompt(
@@ -516,6 +538,11 @@ pub(crate) fn sessions_with_questions(
                 project_id: project.map(|p| p.id.clone()),
                 project_name: project.map(|p| p.name.clone()),
                 project_archived: project.is_some_and(|p| p.archived),
+                schedules: crate::bots::schedules::session_schedules(
+                    &work.tree.schedules,
+                    &work.tree.projects,
+                    session,
+                ),
             }
         })
         .collect();
@@ -589,6 +616,9 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 agent: agent.map_or("", Agent::label).into(),
                 agent_key: agent.map_or("", Agent::key).into(),
                 working_since_ms: None,
+                auto_nudge_notice: entry.auto_nudge_notice,
+                can_auto_nudge: false,
+                auto_nudge: None,
                 state: status_word(&entry.state, entry.rest).into(),
                 wait,
                 prompt: prompt(
@@ -619,6 +649,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 project_id: None,
                 project_name: None,
                 project_archived: false,
+                schedules: Vec::new(),
             }
         })
         .collect()
@@ -1441,6 +1472,24 @@ mod tests {
     }
 
     #[test]
+    fn auto_nudge_count_and_limit_follow_the_session() {
+        let mut s = session("task").build();
+        s.auto_nudge = Some(tsumugi_model::AutoNudge {
+            consecutive_nudges: 1,
+            max_nudges: 3,
+        });
+        let work = snapshot().listed(listed().sessions([s])).build();
+        let entries = sessions(&work);
+        assert_eq!(
+            entries[0].auto_nudge,
+            Some(SessionAutoNudge {
+                consecutive_nudges: 1,
+                max_nudges: 3
+            })
+        );
+    }
+
+    #[test]
     fn the_phone_lists_each_session_with_its_code_directory_profile_and_model_and_none_for_what_the_host_does_not_know()
      {
         let work = snapshot()
@@ -1966,6 +2015,7 @@ mod tests {
         assert_eq!(find("reports").prompt, Prompt::Reply { wait: 2 });
 
         let state = |reply| SessionState {
+            auto_nudge_notice: None,
             id: "leader".into(),
             name: "Task".into(),
             state: State::Done,
@@ -1999,6 +2049,7 @@ mod tests {
     #[test]
     fn the_notification_stream_names_the_opener_from_the_states_it_lists() {
         let state = |id: &str, name: &str, parent: Option<&str>| SessionState {
+            auto_nudge_notice: None,
             id: id.into(),
             name: name.into(),
             state: State::Idle,
@@ -2264,6 +2315,7 @@ mod tests {
     #[test]
     fn the_notification_stream_tells_a_turn_that_only_reported_from_one_that_waits_for_a_reply() {
         let state = |id: &str, wait, reply| SessionState {
+            auto_nudge_notice: None,
             id: id.into(),
             name: id.into(),
             state: State::Done,

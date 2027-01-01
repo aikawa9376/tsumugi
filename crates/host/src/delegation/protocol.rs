@@ -753,12 +753,12 @@ pub struct Start {
     /// A model the agent lists (see `models`); its default when omitted.
     #[serde(default)]
     pub model: Option<String>,
-    /// The reasoning effort to run at, one the model lists (see `models`); the profile's own when omitted. An agent with no effort option ignores it. Beside `tier` it replaces the tier's own.
+    /// The reasoning effort to run at, one the model lists (see `models`); the profile's own when omitted. An agent with no effort option ignores it. Beside `preset` it replaces the preset's own.
     #[serde(default)]
     pub effort: Option<String>,
-    /// The size of the work, `light`, `standard` or `heavy`: the user's settings say which profile and model each starts. It stands in for `agent`, `profile` and `model`, which it refuses beside it, and it fails, starting nothing, when the user has not defined the tier or its model is not offered.
-    #[serde(default)]
-    pub tier: Option<tsumugi_core::settings::Tier>,
+    /// A preset listed by models. Replaces agent, profile and model. The legacy alias tier is also accepted.
+    #[serde(default, alias = "tier")]
+    pub preset: Option<String>,
     #[serde(default)]
     pub permissions: Option<AgentPermissions>,
     /// A short name; made from the prompt when omitted.
@@ -773,10 +773,10 @@ pub struct Start {
     /// Override the usage limits of a new supervised session. Omitted fields inherit the configured defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<super::budget::Limits>,
-    /// With `issue`, try it several ways at once: one session for each entry, each in a new worktree of the issue's directory made from the commit it is at, started from the entry's profile and model and opened by you (supervised by you with `supervised`). The user compares them and merges the one to keep. `dir`, `worktree`, `base`, `agent`, `profile`, `model`, `tier` and `resume` are refused beside it. Answered with the issue and its attempts.
+    /// With `issue`, try it several ways at once: one session for each entry, each in a new worktree of the issue's directory made from the commit it is at, started from the entry's profile and model and opened by you (supervised by you with `supervised`). The user compares them and merges the one to keep. `dir`, `worktree`, `base`, `agent`, `profile`, `model`, `preset` and `resume` are refused beside it. Answered with the issue and its attempts.
     #[serde(default)]
     pub attempts: Vec<tsumugi_model::TryAs>,
-    /// A bot of your project (see `bots`), by its name or id, to start the session as: it starts from the bot's soul and memory, and from its profile and model unless `agent`, `profile`, `model` or `tier` choose others. Refused beside `resume` and `attempts`.
+    /// A bot of your project (see `bots`), by its name or id, to start the session as: it starts from the bot's soul and memory, and from its profile and model unless `agent`, `profile`, `model` or `preset` choose others. Refused beside `resume` and `attempts`.
     #[serde(default)]
     pub bot: Option<String>,
 }

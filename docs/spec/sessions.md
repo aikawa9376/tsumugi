@@ -411,8 +411,8 @@ in every login a profile runs in,
 for the directory the focused window works in, the newest first, each with its
 agent and profile, marked when it is kept in a login of the profile's own,
 its title or first prompt, its directory and when it was
-last talked in. `Ctrl+a` lists those of every directory instead, and pressed again only
-the directory's; with nothing open, every directory's are listed. Typing
+last talked in. `Ctrl+Shift+L` or `Ctrl+a` lists those of every directory instead, and
+pressed again only the directory's; with nothing open, every directory's are listed. Typing
 narrows the list by a fuzzy match on the title and the directory. The keys
 [over the window](keys.md#over-the-window) move, choose and close the list.
 `Ctrl+g` groups the rows by agent, then by directory, then not at all. To
@@ -425,7 +425,7 @@ full, and its latest turns, read from what its agent kept. It is read without
 reading the whole of its file, so a transcript of any size, or one that is
 broken, neither stalls the list nor is listed wrongly: one no prompt can be
 read from is left out, and one whose file cannot be read is listed without a
-preview. For the row under the cursor, `Ctrl+y` copies the shell line that
+preview. For the row under the cursor, `Ctrl+Shift+Y` or `Ctrl+y` copies the shell line that
 resumes it in a terminal, `Ctrl+s` its session ID, `Ctrl+l` the path of its
 log, and `Ctrl+o` opens the log in the content area; a conversation its agent
 keeps in no file has no log to copy or open, and says so.
@@ -684,7 +684,7 @@ code by then is shown itself.
 
 **Summarize with AI** asks the work host for a few lines on what the session
 did, how it came out, what is left and what to do next, written in the
-[language](leader-mode.md#language) set for you, or that of the work machine's
+[language](settings.md#general-and-agent-presets) set for you, or that of the work machine's
 locale when none is set, from the same record and nothing else. The host runs
 the model that [corrects dictation](settings.md#voice-input) once, within a
 minute, and keeps what it wrote in memory, so asking again for the same session

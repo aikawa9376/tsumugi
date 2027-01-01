@@ -389,6 +389,22 @@ fn ctrl_s_and_ctrl_e_open_a_shell_and_neovim_where_the_row_works() {
 }
 
 #[test]
+fn ctrl_shift_e_opens_neovim_where_the_row_works() {
+    let shifted = || Msg::PickerKey(Key::new("E").ctrl().shift());
+    let run = on_row(picking(), 1).send(shifted());
+    assert_eq!(run.state().picker.open, None);
+    assert_eq!(
+        started(&run),
+        Some(("/r/a".into(), TerminalProgram::Neovim))
+    );
+    let run = in_tree().send(shifted());
+    assert_eq!(
+        started(&run),
+        Some(("/Users/me/docs".into(), TerminalProgram::Neovim))
+    );
+}
+
+#[test]
 fn ctrl_t_keeps_the_row_s_directory_in_the_tree() {
     let run = on_row(picking(), 2).send(ctrl("t"));
     assert_eq!(run.state().picker.open, None);
@@ -2234,4 +2250,20 @@ fn a_project_scope_outside_named_projects_stays_in_the_workspace() {
         ]))
         .send(Msg::PickerQuery("&".into()));
     assert_eq!(names(&run), ["a-name", "main", "Own"]);
+}
+
+#[test]
+fn osc133_actions_from_the_picker_reach_the_window() {
+    for action in [
+        Action::ConsolePrevPrompt,
+        Action::ConsoleNextPrompt,
+        Action::ConsoleCopyLastOutput,
+        Action::ConsoleReadLastOutput,
+    ] {
+        let run = scoped("")
+            .send(Msg::PickerQuery(format!(">{action}")))
+            .send(key("Enter"));
+        assert!(run.state().picker.open.is_none());
+        assert!(run.last_effects().contains(&Effect::Perform(action)));
+    }
 }

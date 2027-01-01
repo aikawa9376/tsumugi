@@ -43,7 +43,7 @@ it was closed.
 
 As Tsumugi comes, a window's panel has the tabs Overview (readiness, the session, its
 change, the branch's pull request, the three newest trees of its timeline,
-what runs for it, the ports it listens on and About), Code (changes, log and
+what runs for it, the ports it listens on, its schedules and About), Code (changes, log and
 turn snapshots), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images) and History (the conversations kept in the
@@ -120,6 +120,19 @@ window or such a row is described.
   A project's terminals are those that run in its directories and those its
   sessions started. The ports of a terminal go once its program has ended. It
   lists nothing where nothing listens.
+- **schedules** — what will wake the session: the schedules aimed at it, its
+  one-time wake-ups among them, and, when it is a bot's Home Chat, every
+  schedule of that bot, memory tidy included. A working directory's queue is
+  not listed, and a session with none shows nothing. Failed and waiting ones
+  come first, then the enabled ones by their next run, then the paused ones by
+  name. Folded, the heading counts them and says how many failed or wait, or
+  else when the next one runs. A row says when it runs next, or that it is
+  paused or waiting; its tip says what kind it is, when and in which time zone
+  it runs, what went wrong and the start of the prompt. Opening a bot's row
+  edits the bot; any other opens the schedules of the local issues sheet. A
+  one-time wake also has a button, and a right click, that cancel it after
+  asking. **bot-schedules** lists a bot's the same way. A layout saved before
+  this component existed does not gain it; add it in Settings.
 - **about** — the facts that change little: the whole conversation’s
   recorded consumption, its prompt and tool call counts, the profile and the
   login it started from, the workspace and the worktree, and the
@@ -957,6 +970,10 @@ startup. Closing Details stops sampling without interrupting the counts.
 - status subscribes to all ports only while selected
 - web servers go to a window on a session and every port to one that lists them all
 - only ports that answer with an HTTP status are web
+- a session lists its own and its bot's schedules in order
+- a row ends with when it runs or why not
+- only a one-time wake can be cancelled
+- the summary says what is wrong before what is next
 - a port is asked once while the same process listens
 - a port another process takes or that listens anew is asked again
 - a slow server is listed once it answers without being asked again

@@ -1,6 +1,6 @@
 //! How the panel draws its rows: an icon in the colour of what it is, a name,
 //! and what is told of it at the right.
-use crate::{pictures::Portrait, sidebar::Draw, theme};
+use crate::{pictures::Portrait, sidebar::Draw, theme, tokens::space};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Rect, Response, Sense, Ui, pos2, vec2,
 };
@@ -16,6 +16,8 @@ use tsumugi_model::{
 
 const LINE: f32 = 28.;
 const KEY: f32 = 88.;
+/// The side of the button that cancels a wake.
+const CANCEL: f32 = 20.;
 
 /// One row, from the left: its place in what holds it, a mark, a name, a chip
 /// and what is told of it.
@@ -40,6 +42,8 @@ pub struct Line {
     pub accent: Option<Color32>,
     pub step: Option<(Status, f32)>,
     pub summary: bool,
+    /// Room kept at the right for a button drawn over the row.
+    pub gutter: f32,
 }
 
 impl Line {
@@ -101,7 +105,7 @@ impl Line {
         if !self.letters.is_empty() {
             x += 6.;
         }
-        let mut right = rect.right() - 8.;
+        let mut right = rect.right() - 8. - self.gutter;
         if !self.tag.is_empty() {
             let room = (rect.width() * 0.40).max(24.);
             let ink = self.tag_ink.unwrap_or(quiet);
@@ -188,28 +192,54 @@ pub fn fact(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str) {
 
 /// A value to read with an optional hover tooltip and click-to-copy control.
 pub fn fact_with_note(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: &str, note: Option<&str>) {
-    let theme = draw.theme;
+    fact_row(ui, draw, key, |ui| read(ui, draw, value, note));
+}
+
+/// A fact in line with the text around it, for a place that has its own
+/// margin: a badge when it has a tone.
+pub fn fact_flush(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    (key, value, note): (&str, &str, Option<&str>),
+    tone: Option<&str>,
+) {
+    row_from(ui, draw, 0., key, |ui| match tone {
+        Some(tone) => _ = badge(ui, draw, value, tone, note, false),
+        None => read(ui, draw, value, note),
+    });
+}
+
+fn read(ui: &mut Ui, draw: &Draw<'_>, value: &str, note: Option<&str>) {
+    let text = egui::RichText::new(value)
+        .line_height(Some(crate::tokens::height::FACT))
+        .size(13.)
+        .color(draw.theme.var("--text"));
+    let r = ui.add(egui::Label::new(text).wrap().selectable(true));
+    if let Some(note) = note {
+        r.on_hover_text(note);
+    }
+}
+
+/// A row of the facts: its name, and what `value` draws in the values' column.
+pub(super) fn fact_row(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: impl FnOnce(&mut Ui)) {
+    row_from(ui, draw, space::BASE, key, value);
+}
+
+fn row_from(ui: &mut Ui, draw: &Draw<'_>, indent: f32, key: &str, value: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
+        ui.add_space(indent);
         let label = egui::RichText::new(key)
             .size(12.)
             .line_height(Some(crate::tokens::height::FACT))
-            .color(theme.var("--text-3"));
+            .color(draw.theme.var("--text-3"));
         ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
             ui.set_width(KEY);
             ui.set_min_height(crate::tokens::height::FACT);
             ui.add(egui::Label::new(label).truncate());
         });
         ui.add_space(8.);
-        let value_text = egui::RichText::new(value)
-            .line_height(Some(crate::tokens::height::FACT))
-            .size(13.)
-            .color(theme.var("--text"));
-        let r = ui.add(egui::Label::new(value_text).wrap().selectable(true));
-        if let Some(note) = note {
-            r.on_hover_text(note);
-        }
+        value(ui);
     });
 }
 
@@ -224,40 +254,41 @@ pub fn fact_badge(
     note: Option<&str>,
     can_dismiss: bool,
 ) -> bool {
+    let mut dismissed = false;
+    fact_row(ui, draw, key, |ui| {
+        dismissed = badge(ui, draw, value, tone, note, can_dismiss);
+    });
+    dismissed
+}
+
+fn badge(
+    ui: &mut Ui,
+    draw: &Draw<'_>,
+    value: &str,
+    tone: &str,
+    note: Option<&str>,
+    can_dismiss: bool,
+) -> bool {
     let theme = draw.theme;
     let mut dismissed = false;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.;
-        ui.add_space(8.);
-        let label = egui::RichText::new(key)
-            .size(12.)
-            .line_height(Some(crate::tokens::height::FACT))
-            .color(theme.var("--text-3"));
-        ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
-            ui.set_width(KEY);
-            ui.set_min_height(crate::tokens::height::FACT);
-            ui.add(egui::Label::new(label).truncate());
-        });
-        ui.add_space(8.);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.;
-            super::panels::state_badge(ui, theme, value, tone);
-            if can_dismiss {
-                let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
-                    .on_hover_text("Dismiss reply wait");
-                crate::a11y::button(&r, "Dismiss reply wait");
-                if r.clicked() {
-                    dismissed = true;
-                }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        super::panels::state_badge(ui, theme, value, tone);
+        if can_dismiss {
+            let r = crate::forms::parts::compact(ui, theme, "Dismiss", true)
+                .on_hover_text("Dismiss reply wait");
+            crate::a11y::button(&r, "Dismiss reply wait");
+            if r.clicked() {
+                dismissed = true;
             }
-            if let Some(note) = note {
-                ui.label(
-                    egui::RichText::new(note)
-                        .size(12.)
-                        .color(theme.var("--text-3")),
-                );
-            }
-        });
+        }
+        if let Some(note) = note {
+            ui.label(
+                egui::RichText::new(note)
+                    .size(12.)
+                    .color(theme.var("--text-3")),
+            );
+        }
     });
     dismissed
 }
@@ -615,7 +646,19 @@ pub fn part(
                 _ => None,
             };
             let tone = toned(draw, row.tone);
-            let color = tone.unwrap_or_else(|| draw.theme.var(ink.unwrap_or("--text-2")));
+            let mut color = tone.unwrap_or_else(|| draw.theme.var(ink.unwrap_or("--text-2")));
+            let schedule = match part.rows.get(row.at) {
+                Some(Entry::Schedule(s)) => Some(s),
+                _ => None,
+            };
+            if schedule.is_some_and(|s| s.paused && !s.failed && !s.waiting) {
+                color = draw.theme.var("--text-3");
+            }
+            let tag_ink = schedule.and_then(|s| match () {
+                () if s.failed => Some(draw.theme.var("--fail")),
+                () if s.waiting => Some(draw.theme.var("--wait")),
+                () => None,
+            });
             lines.push((
                 row.at,
                 Line {
@@ -625,6 +668,13 @@ pub fn part(
                     badge: row.badge,
                     tag: row.tag,
                     title: row.target,
+                    quiet: schedule.is_some_and(|s| s.paused),
+                    tag_ink,
+                    gutter: if schedule.is_some_and(|s| s.once) {
+                        CANCEL
+                    } else {
+                        0.
+                    },
                     ..Line::default()
                 },
             ));
@@ -719,6 +769,15 @@ pub fn part(
                     if follow && on {
                         r.scroll_to_me(None);
                     }
+                    if let Some(Entry::Schedule(s)) = entry
+                        && let Some(ask) = s.cancel(&shown.environment)
+                    {
+                        let pressed =
+                            (on || ui.rect_contains_pointer(r.rect)) && cancel(ui, draw, &r);
+                        if pressed || r.secondary_clicked() {
+                            draw.out.push(Msg::Confirm(Box::new(ask)));
+                        }
+                    }
                     if r.clicked() {
                         if let Some(id) = task_id {
                             draw.out
@@ -794,6 +853,27 @@ pub fn part(
             });
         super::log::show(ui, draw, commits, selected, follow);
     }
+}
+
+/// The button at the end of `row` that cancels its wake; whether it was
+/// pressed.
+fn cancel(ui: &mut Ui, draw: &mut Draw<'_>, row: &Response) -> bool {
+    let at = pos2(row.rect.right() - 4. - CANCEL / 2., row.rect.center().y);
+    let hit = Rect::from_center_size(at, vec2(CANCEL, CANCEL));
+    let r = ui.interact(hit, row.id.with("cancel"), Sense::click());
+    crate::a11y::button(&r, "Cancel wake");
+    let ink = if r.hovered() || r.has_focus() {
+        draw.theme.var("--fail")
+    } else {
+        draw.theme.var("--text-3")
+    };
+    draw.pictures.icon(
+        ui,
+        Icon::X,
+        Rect::from_center_size(at.round(), vec2(12., 12.)),
+        ink,
+    );
+    r.on_hover_text("Cancel wake").clicked()
 }
 
 /// Draws the row at `at` of the panel's list, and opens it at a press.

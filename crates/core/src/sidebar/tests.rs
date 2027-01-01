@@ -1132,3 +1132,38 @@ fn closing_agents_in_a_row_selects_the_next_then_previous_sibling_then_parent() 
     view.rebuild(&run.state().hosts);
     assert_eq!(view.selected, Some(key("parent")));
 }
+
+#[test]
+fn folding_the_other_headings_or_all_of_them_keeps_the_cursor_under_its_own() {
+    let run = grouped()
+        .send(Msg::SidebarPanel(Panel::Agents))
+        .send(Msg::SidebarSelect(key("beta")));
+    let perform = |run: Scenario, action| {
+        run.send(Msg::Perform {
+            action,
+            key: None,
+            probe: Box::default(),
+        })
+    };
+    let folds = run.state().tree.folds.clone();
+
+    let run = perform(run, crate::actions::Action::TreeFoldOthers);
+    let sidebar = &run.state().sidebar;
+    assert_eq!(session_keys(sidebar), [key("beta")]);
+    assert_eq!(sidebar.selected, Some(key("beta")));
+
+    let run = perform(run, crate::actions::Action::TreeFoldAll);
+    let sidebar = &run.state().sidebar;
+    assert!(session_keys(sidebar).is_empty());
+    assert_eq!(sidebar.selected, Some(heading(Some("b"))));
+
+    // On a folded heading, keeping it open unfolds it.
+    let run = perform(run, crate::actions::Action::TreeFoldOthers);
+    assert_eq!(session_keys(&run.state().sidebar), [key("beta")]);
+
+    let run = perform(run, crate::actions::Action::TreeUnfoldAll);
+    let sidebar = &run.state().sidebar;
+    assert_eq!(sidebar.rows().len(), 7);
+    assert_eq!(sidebar.selected, Some(heading(Some("b"))));
+    assert_eq!(run.state().tree.folds, folds);
+}

@@ -28,6 +28,22 @@ pub(crate) const EXTRA_VIEWERS: &[&str] = &["csv", "ipynb"];
 
 mod formats;
 mod markdown;
+mod site;
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    static PREVIEWS: std::cell::RefCell<HashMap<(WindowId,Tab),crate::browser::preview::Preview>>=Default::default();
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn embedded(format: Format, raw: bool, failed: bool) -> bool {
+    !failed && !raw && matches!(format, Format::Movie | Format::Html)
+}
+
+fn source_lines(format: Format, raw: bool, preview: bool) -> bool {
+    raw || format == Format::Plain || (format == Format::Html && !preview)
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +62,13 @@ pub fn part() -> Box<dyn Part> {
     Box::<Stage>::default()
 }
 impl Part for Stage {
+    #[cfg(target_os = "linux")]
+    fn work(&mut self, _: &egui::Context, draw: &mut Draw<'_>) {
+        let windows = &draw.state.view.content.windows;
+        PREVIEWS
+            .with_borrow_mut(|pages| pages.retain(|(id, tab), _| windows.shows(*id) == Some(tab)));
+    }
+
     fn draws(&self, _: &ViewState, holder: Holder) -> bool {
         holder == Holder::Lightbox
     }
@@ -80,8 +103,8 @@ impl Part for Stage {
             return;
         };
         let room = ctx.content_rect().size() * 0.85;
-        let modal = egui::Modal::new(egui::Id::unique("lightbox"))
-            .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(18.))
+        let modal = parts::modal(draw.theme, "lightbox")
+            .frame(parts::modal_frame(draw.theme).inner_margin(18))
             .show(ctx, |ui| {
                 ui.set_width(room.x);
                 ui.horizontal(|ui| {
@@ -203,6 +226,7 @@ struct Page {
     page: usize,
     pages: usize,
     pdf_rendered_width: u32,
+    preview_failed: bool,
     raw_mode: bool,
     show_lines: bool,
     selected_line: Option<usize>,
@@ -247,6 +271,7 @@ impl Page {
             pages: 0,
             pdf_rendered_width: 0,
             drawing: None,
+            preview_failed: !cfg!(target_os = "linux"),
             raw_mode: false,
             show_lines: true,
             selected_line: None,
@@ -554,6 +579,20 @@ impl Page {
         {
             return;
         }
+        if let Tab::Viewer(_, path) = tab
+            && Format::of(path) == Format::Html
+            && let Some(site) = site::Site::new(state, tab)
+            && let Some(runtime) = &state.runtime
+        {
+            let (tx, rx) = mpsc::channel();
+            self.waiting = Some(rx);
+            let ctx = ui.ctx().clone();
+            runtime.spawn(async move {
+                let _ = tx.send(site.source().await.map(Document::Text));
+                ctx.request_repaint();
+            });
+            return;
+        }
         if !state.reaches(tab.environment())
             || matches!(tab, Tab::Viewer(..)) && !state.hosts.is_local(tab.environment())
         {
@@ -719,12 +758,24 @@ impl pane_router::Pane for Pane {
         let old_page = page.page;
         let old_pdf_w = page.pdf_rendered_width;
 
-        let has_preview_toggle = matches!(
-            format,
-            Format::Markdown | Format::Svg | Format::Csv(_) | Format::Notebook
-        );
-        let showing_text_lines = page.text.is_some()
-            && (page.raw_mode || matches!(format, Format::Plain | Format::Html));
+        let html_preview = format == Format::Html && !page.preview_failed;
+        let has_preview_toggle = html_preview
+            || matches!(
+                format,
+                Format::Markdown | Format::Svg | Format::Csv(_) | Format::Notebook
+            );
+        for action in &actions {
+            if let V::Location(line, _) = action
+                && (has_preview_toggle || format == Format::Plain)
+            {
+                page.raw_mode = true;
+                let index = line.saturating_sub(1) as usize;
+                page.selected_line = Some(index);
+                page.pending_scroll_line = Some(index);
+            }
+        }
+        let showing_text_lines =
+            page.text.is_some() && source_lines(format, page.raw_mode, html_preview);
 
         ui.horizontal_wrapped(|ui| {
             if let Tab::CheckLog { job, number, .. } = tab {
@@ -864,6 +915,15 @@ impl pane_router::Pane for Pane {
         });
 
         for a in actions {
+            #[cfg(target_os = "linux")]
+            if format == Format::Movie && matches!(a, V::PlayToggle | V::SeekBack | V::SeekForward)
+            {
+                PREVIEWS.with_borrow(|pages| {
+                    if let Some(preview) = pages.get(&(id, tab.clone())) {
+                        preview.media(a)
+                    }
+                });
+            }
             match a {
                 V::ScrollUp => scroll += 22.,
                 V::ScrollDown => scroll -= 22.,
@@ -901,7 +961,11 @@ impl pane_router::Pane for Pane {
                 V::Diff(Diff::Found(way)) if page.text.is_some() => {
                     page.step_search(way);
                 }
-                V::Reload => *page = Page::new(),
+                V::Reload => {
+                    #[cfg(target_os = "linux")]
+                    PREVIEWS.with_borrow_mut(|pages| pages.remove(&(id, tab.clone())));
+                    *page = Page::new();
+                }
                 V::Rerun => {
                     if let Tab::CheckLog { job, .. } = tab {
                         match job.run {
@@ -1038,8 +1102,47 @@ impl pane_router::Pane for Pane {
                 offset = Some(0.);
             }
         }
-        page.load(ui, draw.state, tab);
-        page.play(ui.ctx());
+        if format != Format::Movie || page.preview_failed {
+            page.load(ui, draw.state, tab);
+            page.play(ui.ctx());
+        }
+
+        #[cfg(target_os = "linux")]
+        if !page.preview_failed
+            && (format == Format::Movie || format == Format::Html && page.text.is_some())
+        {
+            let key = (id, tab.clone());
+            if !embedded(format, page.raw_mode, page.preview_failed) {
+                PREVIEWS.with_borrow_mut(|pages| pages.remove(&key));
+            } else {
+                let shown = PREVIEWS.with_borrow_mut(|pages| {
+                    use std::collections::hash_map::Entry;
+                    let preview = match pages.entry(key.clone()) {
+                        Entry::Occupied(o) => o.into_mut(),
+                        Entry::Vacant(v) => {
+                            let runtime = draw.state.runtime.as_ref()?;
+                            let (url, server) = site::Site::new(draw.state, tab)?.start(runtime)?;
+                            v.insert(crate::browser::preview::Preview::new(
+                                ui.ctx(),
+                                url,
+                                server,
+                                format == Format::Movie,
+                            ))
+                        }
+                    };
+                    preview.show(ui, draw, scroll, offset).then_some(())
+                });
+                if shown.is_some() {
+                    return true;
+                }
+                PREVIEWS.with_borrow_mut(|pages| pages.remove(&key));
+                page.preview_failed = true;
+                if format == Format::Movie && !draw.state.hosts.is_local(tab.environment()) {
+                    page.video = Some((None, None));
+                }
+                ui.ctx().request_repaint();
+            }
+        }
 
         if page.log_cut {
             ui.label(
@@ -1057,7 +1160,9 @@ impl pane_router::Pane for Pane {
                 page.selected_line = Some(err_line);
             }
         }
-        if let Some(line_idx) = page.pending_scroll_line.take() {
+        if page.text.is_some()
+            && let Some(line_idx) = page.pending_scroll_line.take()
+        {
             offset = Some((line_idx as f32 * stride - height * 0.35).max(0.));
         }
         let (area, go) = viewer_scroll(offset, scroll);
@@ -1104,6 +1209,14 @@ impl pane_router::Pane for Pane {
                                 .size(12.)
                                 .color(draw.theme.var("--text-2")),
                         );
+                    }
+                    if cfg!(target_os = "linux") && page.preview_failed {
+                        ui.label(
+                            RichText::new("This video's format cannot play here")
+                                .size(12.)
+                                .color(draw.theme.var("--text-3")),
+                        );
+                        ui.add_space(4.);
                     }
                     if let Tab::Viewer(env, path) = tab {
                         let open_r =

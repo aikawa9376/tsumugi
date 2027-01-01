@@ -1,11 +1,15 @@
 package io.github.aikawa9376.tsumugi.android
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.HeldStartEntry
 import io.github.aikawa9376.tsumugi.core.QuestionChoice
@@ -61,12 +67,23 @@ internal class HeldStarts(
 
 internal val LocalHeldStarts = compositionLocalOf { HeldStarts(null) }
 
+/** Opens the settings of the usage guard, where fallbacks are set; none where there are no settings to open. */
+internal val LocalOpenUsageGuard = compositionLocalOf<(() -> Unit)?> { null }
+
+/** The most of the screen the questions take of a card that stands over the prompt. */
+private const val DOCKED_SHARE = 0.38f
+
 /**
  * The start [held] keeps, with the choices that let it go on. It opens at a press where it is [folded], as
  * over a session's prompt, and where it waits for its reset, which asks nothing.
  */
 @Composable
-internal fun HeldStartCard(held: HeldStartEntry, folded: Boolean = false) {
+internal fun HeldStartCard(
+    held: HeldStartEntry,
+    folded: Boolean = false,
+    onOpenSettings: (() -> Unit)? = LocalOpenUsageGuard.current,
+    modifier: Modifier = Modifier,
+) {
     val source = LocalHeldStarts.current
     val machine = source.machine ?: return
     val target = SessionKey(machine, held.id)
@@ -79,45 +96,86 @@ internal fun HeldStartCard(held: HeldStartEntry, folded: Boolean = false) {
         }
     }
     val colors = MaterialTheme.colorScheme
+    val asks = held.questions.isNotEmpty()
+    // A short screen keeps the conversation over the card in sight.
+    val questionsMost = if (folded) {
+        minOf(260.dp, (LocalConfiguration.current.screenHeightDp * DOCKED_SHARE).dp)
+    } else {
+        420.dp
+    }
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
+        border = if (held.paused) {
+            BorderStroke(1.dp, colors.outlineVariant)
+        } else {
+            BorderStroke(1.5.dp, LocalStatusColors.current.attention.content)
+        },
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth()
+                    .then(if (asks) Modifier.clickable { open = !open } else Modifier)
+                    .padding(
+                        start = TsumugiSpacing.xl, end = TsumugiSpacing.md,
+                        top = TsumugiSpacing.lg, bottom = TsumugiSpacing.lg,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.xs)) {
                     StatusWords(
                         if (held.paused) "Waits for the reset" else "Held · low on usage",
                         if (held.paused) StatusTone.Idle else StatusTone.Attention,
                     )
-                    Text(held.name, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        heldWords(held, now), style = MaterialTheme.typography.bodySmall,
+                        held.name, style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        heldWords(held, now),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceVariant,
                     )
                 }
-                if (held.questions.isNotEmpty()) {
+                if (asks) {
                     TextButton(onClick = { open = !open }) {
                         Text(if (open) "Fold" else if (held.paused) "Start now" else "Choose")
                     }
                 }
             }
-            if (open && held.questions.isNotEmpty()) {
+            if (open && asks) {
+                HorizontalDivider(color = colors.outlineVariant)
                 key(held.wait) {
                     QuestionPanel(
                         questions = held.questions,
                         status = source.choices[target]?.takeIf { it.wait == held.wait },
                         connected = source.connected,
                         onChoose = { source.choose(target, held.wait, it) },
+                        maxHeight = questionsMost,
                     )
                 }
             }
+            if (held.noConfiguredFallbacks && onOpenSettings != null && (open || !asks)) {
+                HorizontalDivider(color = colors.outlineVariant)
+                ConfigureFallbacks(onOpenSettings)
+            }
         }
+    }
+}
+
+@Composable
+private fun ConfigureFallbacks(onClick: () -> Unit) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.touchTarget).clickable(onClick = onClick)
+            .padding(horizontal = TsumugiSpacing.xl),
+        horizontalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkspaceIcon(R.drawable.ic_settings, Modifier.size(16.dp), tint = quiet)
+        Text("Configure fallbacks", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = quiet)
+        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(16.dp), tint = quiet)
     }
 }

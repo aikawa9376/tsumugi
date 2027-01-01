@@ -58,6 +58,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
             now.neovim.via_shell,
             |s, on| s.neovim.via_shell = on,
         );
+        cx.toggle(
+            ui,
+            "Follow Tsumugi theme",
+            "Draw Neovim tabs and the prompt in Tsumugi's colours, whatever their configuration chooses. Applies to a Neovim started afterwards.",
+            now.neovim.follow_theme,
+            |s, on| s.neovim.follow_theme = on,
+        );
         cx.text(
             ui,
             "Environment",

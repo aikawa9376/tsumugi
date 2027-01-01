@@ -4,6 +4,7 @@
 use crate::{client::State, sidebar::Draw, terminal::gpu};
 use eframe::egui::{self, Rect, Ui, vec2};
 use std::{
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
@@ -12,7 +13,7 @@ use tokio::{
     task::JoinHandle,
 };
 use tsumugi_core::{effect::Effect, msg::Msg};
-use tsumugi_nvim::{Candidate, Embedded, Event, Popup, notation};
+use tsumugi_nvim::{Candidate, Embedded, Event, Popup, Theme, notation};
 use tsumugi_protocol::{Answer, Ask, HostPath};
 use tsumugi_term::{Palette, Rgb, Screen, Size};
 use tsumugi_window_shared::{
@@ -27,6 +28,7 @@ enum Command {
     Key(String),
     Press(String),
     Text(String, bool),
+    Insert(String),
     Resize(u16, u16),
     /// Another text in place of what is written, as a recalled prompt.
     Replace(String),
@@ -35,6 +37,7 @@ enum Command {
     /// Lines added after what is written.
     Append(Vec<String>),
     Candidates(Vec<Candidate>),
+    Issues(Vec<Candidate>),
     Commands(Vec<Candidate>),
     Root(Option<std::path::PathBuf>),
     Write,
@@ -65,10 +68,30 @@ pub struct Field {
     frame: Option<Frame>,
     display: Option<gpu::Display>,
     pub preedit: String,
+    /// The clause of it being converted, in bytes.
+    pub preedit_cursor: Option<(usize, usize)>,
     height: usize,
     size: (u16, u16),
     pub cell: f32,
     pub used: Instant,
+    /// The colours last written for its Neovim.
+    palette: Palette,
+}
+
+/// The colours the prompt is drawn in, for its Neovim's colorscheme to read:
+/// not the work host's file, as the prompt's ground is its own.
+fn theme_file() -> PathBuf {
+    tsumugi_model::paths::instance_state()
+        .join("theme")
+        .join("prompt")
+}
+
+/// A Neovim that cannot be told keeps drawing the colours it has.
+fn write_theme(file: &Path, palette: &Palette) {
+    if let Some(folder) = file.parent() {
+        let _ = std::fs::create_dir_all(folder);
+        let _ = tsumugi_sys::fs::replace(file, palette.to_ghostty(), 0o600);
+    }
 }
 
 impl Field {
@@ -83,12 +106,19 @@ impl Field {
         let (send, commands) = unbounded_channel();
         let (tx, updates) = mpsc::channel();
         let ctx = ctx.clone();
+        let theme = Theme {
+            site: tsumugi_model::paths::nvim_site(),
+            file: Some(theme_file()),
+            follow: state.view.config.settings.neovim.follow_theme,
+        };
+        write_theme(&theme_file(), &palette);
+        let shown = palette.clone();
         runtime.spawn(async move {
             let tell = |update| {
                 let _ = tx.send(update);
                 ctx.request_repaint();
             };
-            let ended = run(link, text, palette, commands, &tell).await;
+            let ended = run(link, text, palette, theme, commands, &tell).await;
             tell(Update::Ended(ended.err().unwrap_or_default()));
         });
         Some(Self {
@@ -97,10 +127,12 @@ impl Field {
             frame: None,
             display: None,
             preedit: String::new(),
+            preedit_cursor: None,
             height: 1,
             size: (0, 0),
             cell: 17.,
             used: Instant::now(),
+            palette: shown,
         })
     }
 
@@ -163,8 +195,16 @@ impl Field {
                 Some(keys) => Command::Key(keys),
                 None => return true,
             },
+            Effect::InsertIssue(tsumugi_core::attach::Input::Prompt, word) => {
+                Command::Insert(word.clone())
+            }
             Effect::PromptText { text, pasted } => Command::Text(text.clone(), *pasted),
             Effect::PromptOffer(offers) => Command::Candidates(offered(offers)),
+            Effect::PromptIssues(rows) => Command::Issues(
+                rows.iter()
+                    .map(|(number, title)| Candidate::new(number.clone(), title.clone()))
+                    .collect(),
+            ),
             Effect::PromptCommands(list) => Command::Commands(offered_commands(list)),
             Effect::PromptRoot(root) => Command::Root(root.clone()),
             Effect::StartWriting => Command::Write,
@@ -181,6 +221,10 @@ impl Field {
         focused: bool,
         palette: &Palette,
     ) -> egui::Response {
+        if self.palette != *palette {
+            self.palette = palette.clone();
+            write_theme(&theme_file(), palette);
+        }
         let settings = &draw.state.view.config.settings;
         let scale = ui.ctx().pixels_per_point();
         let snap = |v: f32| (v * scale).round() / scale;
@@ -200,9 +244,9 @@ impl Field {
         if self
             .display
             .as_ref()
-            .is_none_or(|d| d.family != settings.font_family)
+            .is_none_or(|d| !d.matches_font(settings))
         {
-            self.display = gpu::Display::new(gpu, font, &settings.font_family).ok();
+            self.display = gpu::Display::new(gpu, font, settings).ok();
         }
         let (Some(display), Some(frame)) = (&mut self.display, &self.frame) else {
             return response;
@@ -218,7 +262,14 @@ impl Field {
             let _ = self.send.send(Command::Resize(wanted.0, wanted.1));
         }
         let source = gpu::Source::Editor(frame.screen.clone(), palette, &self.preedit);
-        if let Err(err) = display.paint(ui, rect, source, focused, settings.console.cursor_blink) {
+        if let Err(err) = display.paint(
+            ui,
+            rect,
+            source,
+            focused,
+            settings.console.cursor_blink,
+            self.preedit_cursor,
+        ) {
             ui.label(err);
         }
         let cell = vec2(size.cell_width as f32, size.cell_height as f32);
@@ -255,15 +306,14 @@ impl Field {
                 .show(ui.ctx(), |ui| {
                     super::complete::popup(draw.theme).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.;
-                        for (i, item) in popup.items.iter().enumerate().skip(first).take(8) {
-                            super::complete::suggestion(
-                                ui,
-                                draw.theme,
-                                &item.word,
-                                &item.menu,
-                                popup.selected == Some(i),
-                            );
-                        }
+                        let items = popup.items.iter().enumerate().skip(first).take(8);
+                        let rows: Vec<_> = items
+                            .map(|(i, item)| {
+                                let on = popup.selected == Some(i);
+                                (item.word.as_str(), item.menu.as_str(), on)
+                            })
+                            .collect();
+                        super::complete::suggestions(ui, draw.theme, &rows);
                     });
                 });
         }
@@ -275,12 +325,13 @@ async fn run(
     link: Link,
     text: String,
     palette: Palette,
+    theme: Theme,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
     tell: &(impl Fn(Update) + Sync),
 ) -> Result<(), String> {
     let (events, mut rx) = unbounded_channel();
     let program = tsumugi_nvim::program();
-    let nvim = Embedded::spawn(&program, &[], 80, 1, move |event| {
+    let nvim = Embedded::spawn_themed(&program, &[], 80, 1, Some(theme), move |event| {
         let _ = events.send(event);
     })
     .await
@@ -412,6 +463,13 @@ async fn ask(nvim: &Embedded, command: Command) {
     let _ = match command {
         Command::Press(keys) => nvim.press(&keys).await,
         Command::Key(keys) => nvim.input(&keys).await,
+        Command::Insert(word) => match nvim.before_paste().await {
+            Ok(before) => {
+                nvim.paste(&tsumugi_core::attach::issue_text(before, &word))
+                    .await
+            }
+            Err(error) => Err(error),
+        },
         Command::Text(text, true) => nvim.paste(&text).await,
         Command::Text(text, false) => nvim.type_text(&text).await,
         Command::Resize(cols, rows) => nvim.resize(cols, rows).await,
@@ -425,6 +483,7 @@ async fn ask(nvim: &Embedded, command: Command) {
         },
         Command::Append(lines) => nvim.append(&lines).await,
         Command::Candidates(list) => nvim.set_candidates(&list).await,
+        Command::Issues(list) => nvim.set_issues(&list).await,
         Command::Commands(list) => nvim.set_commands(&list).await,
         Command::Root(root) => nvim.set_root(root.as_deref()).await,
         Command::Write => nvim.start_writing().await,

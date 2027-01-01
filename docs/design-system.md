@@ -121,6 +121,7 @@ Stacked elements must never collide (`0px` / `0dp` gaps between distinct rows, b
   - `Conversation`: turn boundary `16.dp`, intra-turn `10.dp`, `WorkRun` `spacedBy(6.dp)` with `min = 44.dp` rows + `6.dp` expanded body top padding, `TurnErrorCard` `spacedBy(8.dp)`, `QueuedMessages` `spacedBy(6.dp)`, `Markdown` heading `16.dp` top / paragraph `10.dp` / list `6.dp` / code `12.dp`.
   - `Review`: `ReviewDiff` comment container `padding(vertical = 6.dp)` + `spacedBy(6.dp)`, `HunkBlock` `8.dp`, mode tabs `vertical = 6.dp`, file list `spacedBy(6.dp)`.
   - `Overview` / `CatchUp` / `Questions` / `Issues`: inner multi-line rows `spacedBy(4.dp)` (never `0.dp`), `LimitBar` groups `10.dp`, project dividers `14.dp` top.
+  - `HeldStartCard`: outer `horizontal = 16.dp, vertical = 8.dp` in `SessionDetail`, header `start = 16.dp, end = 8.dp, vertical = 12.dp`, meta column `spacedBy(4.dp)`, questions of the docked card at most `260.dp` or 38% of the screen.
   - Home widget: title-to-project `2dp`, header bottom `6dp`, reply list `marginVertical 8dp`, reply blocks `paddingVertical 4dp`, buttons `44dp`.
 
 ---
@@ -145,7 +146,11 @@ Bot portraits never alter surrounding row height. Fix layout overlaps by adjusti
 - **Sidebar rows:** No box borders around rows; selected row uses flat `--select` (or `--raised` when unfocused) starting to the right of the vertical depth guide, with **no left blue bar**. Tree counts have transparent backgrounds. Separate `"Waiting on you"` with `1px --divider`.
 - **Conversation & prompt:** User turns use a **`2.5px --line-strong` left vertical bar** + `16px` indent (no bubble box). The prompt dock sits **flush at the bottom** under `1px --divider` with an inline footer.
 - **Header & status bar:** Top header `34px` with quiet waiting indicator (`bell` + `--wait` text, no filled pill). Bottom status bar `26px` with bold colored monospace mode text (no pill) and flat monospace key hints (no beveled keycap boxes).
+- **Unfocused consoles (`terminal/dim.rs`):** The terminal's own background at `opacity::UNFOCUSED` (`0.25`) over the console and its padding, never black or white, so the ground keeps its colour and only the text steps back.
+- **Terminal scrollbar (`terminal/scrollbar.rs`):** A thumb without a track in the padding beside the grid, `4px` in `--line-strong`, `6px` in `--text-3` while hovered or held, `4px` radius. Shown while the pointer is over the console or the view is scrolled back, without a fade.
 - **Settings:** Group related settings rows inside `--panel` cards (`1px --line`, `10px` radius) divided internally by `1px --divider`.
+- **Dialogs (`forms/parts.rs: modal`, `modal_frame`):** `--raised`, `1px --line-strong`, `10px` radius and the `--shadow` drop over a `--scrim` backdrop. A confirmation leads with a `28px` tile (`6px` radius) holding a `15px` icon: `--fail` on `--fail-tint` where it destroys something, else `--text-2` on `--select`.
+- **Buttons (`forms/parts.rs: button`):** `Danger` and `Primary` write in their own color, bold, on its tint under a `1px` edge of the same color, never on a solid fill. The key that presses one follows its words in a flat `18px` chip of the button's own ink (`button_with_key`).
 
 ### 5.3 Android Surfaces & Navigation (`android/`)
 
@@ -187,6 +192,9 @@ has an exclamation ring.
 - Standalone Android controls smaller than `48.dp` touch target.
 - Raw Unicode triangles (`▾`/`▸`) instead of vector chevrons, or `chars().count() * N` text width guesses.
 - Numeric counters, percentages, line numbers or clocks without `tnum`.
+- Destructive buttons filled with solid `--fail`, or dark keycap boxes inside a button.
+- `Icon::PlayerStop` alone in a confirmation: its outline reads as a missing glyph (`□`).
+- `egui::Frame::popup` for a modal.
 - Continuous repaints or polling when unfocused, off-screen or zero sessions are working.
 
 ---
@@ -209,6 +217,9 @@ pub mod radius {
     pub const SM: f32 = 4.;
     pub const MD: f32 = 6.;
     pub const LG: f32 = 10.;
+}
+pub mod opacity {
+    pub const UNFOCUSED: f32 = 0.25;
 }
 pub mod height {
     pub const HEADER: f32 = 34.;

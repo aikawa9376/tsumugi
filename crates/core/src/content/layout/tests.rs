@@ -1168,3 +1168,80 @@ fn previews_stay_outside_numbered_and_saved_tabs_until_promoted() {
     c.go_to_numbered_tab(3);
     assert_eq!(drawn(&c), "c");
 }
+
+#[test]
+fn zoom_preserves_every_weight_and_hides_borders_even_in_nested_splits() {
+    let mut c = one("a");
+    c.toggle_zoom();
+    assert!(!c.current().unwrap().zoomed());
+    for (axis, name) in [(Axis::Row, "b"), (Axis::Column, "c"), (Axis::Row, "d")] {
+        c.split(axis, name);
+        c.resize(axis, 0.13);
+        let before = c.current().unwrap().clone();
+        c.toggle_zoom();
+        let tab = c.current().unwrap();
+        assert_eq!(tab.rects(), [(before.focused().id, Rect::WHOLE)]);
+        assert!(tab.borders().is_empty());
+        assert_eq!(tab.root(), before.root());
+        assert_eq!(tab.visible_windows(), [before.focused()]);
+        c.drag(&[], 0, 0.2);
+        c.toggle_zoom();
+        assert_eq!(c.current().unwrap(), &before);
+    }
+}
+
+#[test]
+fn zoom_is_local_to_a_tab_and_forgotten_on_restart() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    c.toggle_zoom();
+    c.open_tab("c");
+    assert!(!c.current().unwrap().zoomed());
+    c.go_to_tab(0);
+    assert!(c.current().unwrap().zoomed());
+    let restored = C::from_kept(c.kept(|s| Some(*s)), Some);
+    assert_eq!(restored.current().unwrap().rects().len(), 2);
+}
+
+#[test]
+fn zoom_ends_on_moving_focus_splitting_or_closing_a_pane() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    c.toggle_zoom();
+    let left = c.neighbour(Dir::Left).unwrap();
+    assert!(c.focus(left));
+    assert_eq!(c.current().unwrap().rects().len(), 2);
+    c.toggle_zoom();
+    c.split(Axis::Column, "c");
+    assert_eq!(c.current().unwrap().rects().len(), 3);
+    c.toggle_zoom();
+    c.close_window();
+    assert_eq!(c.current().unwrap().rects().len(), 2);
+    c.toggle_zoom();
+    c.close_showing(|s| *s == "b");
+    assert!(!c.current().unwrap().zoomed());
+}
+
+#[test]
+fn a_late_shell_splits_the_original_window_even_after_switching_tabs_and_leaves_zoom() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    let id = c.focused_window().unwrap();
+    c.toggle_zoom();
+    c.open_tab("other");
+    c.open_in("shell", Opening::Beside(id, Axis::Column));
+    assert_eq!(drawn(&c), "(a | (b / shell))");
+    assert_eq!(c.focused(), Some(&"shell"));
+    assert!(!c.current().unwrap().zoomed());
+}
+
+#[test]
+fn a_late_shell_gets_its_own_tab_if_the_source_window_closed() {
+    let mut c = one("a");
+    c.split(Axis::Column, "b");
+    let id = c.focused_window().unwrap();
+    c.close_window();
+    c.open_in("shell", Opening::Beside(id, Axis::Row));
+    assert_eq!(drawn(&c), "shell");
+    assert_eq!(c.tabs().len(), 2);
+}

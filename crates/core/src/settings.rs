@@ -185,8 +185,24 @@ impl BrowserSettings {
     }
 }
 
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Osc52 {
+    #[default]
+    Write,
+    Disabled,
+}
+
+impl Osc52 {
+    fn is_write(&self) -> bool {
+        *self == Self::Write
+    }
+}
+
 /// How the console is drawn and takes keys.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConsoleSettings {
     /// Which Option keys send Alt to what runs there, `both`, `left`, `right` or
@@ -194,6 +210,88 @@ pub struct ConsoleSettings {
     pub option_as_alt: OptionAsAlt,
     /// Whether the cursor blinks when the program lets it.
     pub cursor_blink: bool,
+    /// Terminal clipboard access in the egui window: `write` (default, text up to 1 MiB) or `disabled`. Never grants reads.
+    #[serde(skip_serializing_if = "Osc52::is_write")]
+    pub osc52: Osc52,
+    /// Enable console ligatures and OpenType features in the egui window (default true).
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub ligatures: bool,
+    /// Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "read_features"
+    )]
+    pub font_features: Vec<String>,
+    /// The least contrast of console text with its background in the egui
+    /// window, as a WCAG ratio from 1 to 21: text nearer to it is lightened or
+    /// darkened, whatever way its colour was chosen. 1, the default, leaves
+    /// every colour alone. Faint text is changed less, and box drawing not at all.
+    #[serde(
+        skip_serializing_if = "is_any_contrast",
+        deserialize_with = "read_contrast"
+    )]
+    pub minimum_contrast: f64,
+    /// Whether the egui window fades the consoles beside the one with the keys
+    /// a little, where a tab shows two or more panes (default true).
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub dim_unfocused: bool,
+}
+
+fn is_any_contrast(ratio: &f64) -> bool {
+    *ratio == 1.
+}
+
+fn read_contrast<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<f64, D::Error> {
+    f64::deserialize(reader).map(sane_contrast)
+}
+
+fn sane_contrast(ratio: f64) -> f64 {
+    if ratio.is_nan() {
+        1.
+    } else {
+        ratio.clamp(1., 21.)
+    }
+}
+
+fn read_features<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<String>, D::Error> {
+    let mut features = Vec::<String>::deserialize(reader)?;
+    check_features(&mut features);
+    Ok(features)
+}
+
+fn check_features(features: &mut Vec<String>) {
+    features.retain_mut(|entry| {
+        if entry.trim().len() != entry.len() {
+            *entry = entry.trim().to_owned();
+        }
+        let tag = entry.strip_prefix('-').unwrap_or(entry);
+        tag.len() == 4 && tag.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+}
+
+impl ConsoleSettings {
+    pub fn set_font_features(&mut self, text: &str) {
+        self.font_features = text.split([',', ' ']).map(str::to_owned).collect();
+        check_features(&mut self.font_features);
+    }
+}
+
+fn is_enabled(value: &bool) -> bool {
+    *value
+}
+
+impl Default for ConsoleSettings {
+    fn default() -> Self {
+        Self {
+            option_as_alt: OptionAsAlt::default(),
+            cursor_blink: false,
+            osc52: Osc52::default(),
+            ligatures: true,
+            font_features: Vec::new(),
+            minimum_contrast: 1.,
+            dim_unfocused: true,
+        }
+    }
 }
 
 /// Discard obsolete display choices before validating the remaining settings.
@@ -349,16 +447,10 @@ pub struct Settings {
     pub gate: GateSettings,
     /// How repositories and project tasks deliver work, by default merging.
     pub finish: FinishSettings,
-    /// The language a leader speaks to the user in, as a tag such as `ja` or
-    /// `en`; empty for the language of the environment's locale. What the user
-    /// does not read — prompts to sessions, commit messages, code — stays
-    /// English whatever this says.
+    /// Output language for summaries, AI actions and sessions. Leave empty for the environment locale.
     pub language: String,
-    /// Leader mode: the session that supervises the others, how many workers it
-    /// keeps at work and how far its discretion goes.
-    pub leader: LeaderSettings,
-    /// The tiers a leader starts its workers by, each one a profile and a model.
-    pub worker_tiers: WorkerTiers,
+    /// Named configurations for new sessions.
+    pub presets: Vec<AgentPreset>,
     /// The prompts suggested to the Android app, and the agent asked for more
     /// than the agent's own.
     pub suggestions: SuggestionsSettings,
@@ -514,8 +606,7 @@ impl Default for Settings {
             gate: GateSettings::default(),
             finish: FinishSettings::default(),
             language: String::new(),
-            leader: LeaderSettings::default(),
-            worker_tiers: WorkerTiers::default(),
+            presets: vec![],
             suggestions: SuggestionsSettings::default(),
             voice_input: VoiceInputSettings::default(),
             lessons: LessonsSettings::default(),
@@ -763,6 +854,7 @@ impl Settings {
             .filter(|t| !t.trim().is_empty())
             .map(|t| named(&t, DARK_THEME));
         self.font_size = self.font_size.clamp(8.0, 32.0);
+        check_features(&mut self.console.font_features);
         self.font_weight = (self.font_weight.clamp(100, 900) + 50) / 100 * 100;
         let words = |c: Vec<String>| -> Vec<String> {
             c.into_iter()
@@ -776,18 +868,6 @@ impl Settings {
         }
         self.neovim.command = words(self.neovim.command);
         self.language = self.language.trim().to_string();
-        self.leader.max_workers = self.leader.max_workers.max(1);
-        self.leader.model = self.leader.model.trim().to_string();
-        for tier in [
-            &mut self.worker_tiers.light,
-            &mut self.worker_tiers.standard,
-            &mut self.worker_tiers.heavy,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            tier.model = tier.model.trim().to_string();
-        }
         self.suggestions.normalise();
         self.voice_input.normalise();
         self.governor.usage_guard.normalise();
@@ -887,8 +967,36 @@ impl Settings {
 
     /// The settings `file` holds, its profiles checked.
     fn from_file(file: earlier::File) -> Result<Self, toml::de::Error> {
-        let (profiles, rest) = file.split().map_err(serde::de::Error::custom)?;
-        let settings = Settings::deserialize(rest)?;
+        let (profiles, mut rest) = file.split().map_err(serde::de::Error::custom)?;
+        rest.remove("leader");
+        let legacy = rest.remove("worker_tiers");
+        let mut settings = Settings::deserialize(rest)?;
+        if let Some(value) = legacy {
+            let mut tiers: toml::Table = value.try_into()?;
+            for name in ["light", "standard", "heavy"] {
+                if let Some(value) = tiers.remove(name) {
+                    let mut preset: AgentPreset = value.try_into()?;
+                    preset.name = name.into();
+                    settings.presets.push(preset);
+                }
+            }
+            if !tiers.is_empty() {
+                return Err(serde::de::Error::custom("unknown worker tier"));
+            }
+        }
+        let mut names = std::collections::HashSet::new();
+        for preset in &mut settings.presets {
+            preset.name = preset.name.trim().to_owned();
+            preset.model = preset.model.trim().to_owned();
+            if preset.name.is_empty()
+                || !names.insert(preset.name.clone())
+                || preset.description.contains(['\r', '\n'])
+            {
+                return Err(serde::de::Error::custom(
+                    "presets need unique nonempty names and single-line descriptions",
+                ));
+            }
+        }
         Ok(Settings {
             profile: profiles.profile,
             profiles: profiles.profiles,
@@ -909,8 +1017,8 @@ mod ai_actions;
 mod earlier;
 mod finish;
 mod governor;
-mod leader;
 mod lessons;
+mod presets;
 mod suggestions;
 mod voice_input;
 pub use ai_actions::{AiActionsSettings, Recipe, RepositoryRecipe, Resolved};
@@ -918,11 +1026,10 @@ pub use finish::{Finish, FinishSettings, ProjectFinish, RepositoryFinish};
 pub use governor::{
     AgentUsageGuard, BuildCache, GateSettings, GovernorSettings, RepositoryGate, UsageGuardSettings,
 };
-pub use leader::{
-    Act, Discretion, DiscretionSettings, LeaderSettings, Tier, WorkerTier, WorkerTierFallback,
-    WorkerTiers, language, language_instructions, language_name,
-};
 pub use lessons::LessonsSettings;
+pub use presets::{
+    AgentPreset, WorkerTierFallback, language, language_instructions, language_name,
+};
 pub use suggestions::{Suggester, SuggestionsSettings};
 pub use tsumugi_model::usage::GuardAction;
 pub use voice_input::{Refiner, VoiceInputSettings};

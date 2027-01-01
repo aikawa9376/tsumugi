@@ -1,4 +1,7 @@
 /target
+# Built on their own, as an editor does; the workspace has the lock that counts.
+/third_party/*/target/
+/third_party/*/Cargo.lock
 /.envrc
 .direnv/
 result

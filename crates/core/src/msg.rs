@@ -83,6 +83,8 @@ pub enum Msg {
     /// Read the report of a scheduled run, by its id.
     ReportShow(EnvironmentId, u64),
     ReportClose,
+    /// Open the sheet of local issues, which lists the schedules.
+    SchedulesShow,
     /// Go to the session or the issue the report shown came from.
     ReportFollow,
     /// The lesson candidate's sheet was put away.
@@ -269,6 +271,12 @@ pub enum Msg {
     /// opens, in the worktree it lies in or else its own folder: a document
     /// shown links to it.
     OpenFile(EnvironmentId, PathBuf),
+    OpenFileAt {
+        environment: EnvironmentId,
+        path: PathBuf,
+        line: Option<u32>,
+        col: Option<u32>,
+    },
     /// [`Msg::OpenFile`] where `how` says: in a tab or a split of its own.
     OpenFileIn(EnvironmentId, PathBuf, crate::content::Opening),
     /// Review this repository spot in a dedicated tab or the user's Neovim,
@@ -386,6 +394,12 @@ pub enum Msg {
     /// The sessions shown live here, or being attached to, each by its
     /// environment and its id.
     PanesLive(BTreeSet<(EnvironmentId, String)>),
+    TerminalSignal {
+        tab: Tab,
+        cwd: Option<String>,
+        machine: Option<String>,
+        attention: bool,
+    },
 
     // The tree.
     /// Select this row, or none.

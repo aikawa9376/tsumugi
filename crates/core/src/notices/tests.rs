@@ -160,6 +160,41 @@ fn a_key_marks_every_row_shown_read() {
     assert!(kept(&run.send(ctrl("a"))).is_empty());
 }
 
+fn shifted(name: &str) -> Msg {
+    Msg::PickerKey(Key::new(name).ctrl().shift())
+}
+
+/// Two unread notices listed.
+fn two_unread() -> Scenario {
+    open_list(keeping(
+        State::Done,
+        vec![
+            notice(0, NoticeKind::Failed, "gone", 1),
+            notice(1, NoticeKind::Done, "a", 2),
+        ],
+    ))
+}
+
+fn read_count(run: &Scenario) -> usize {
+    rows(&run.state().notices, &run.state().hosts, "")
+        .iter()
+        .filter(|r| r.read)
+        .count()
+}
+
+#[test]
+fn ctrl_shift_m_marks_only_the_row_under_the_cursor() {
+    let run = two_unread().send(shifted("M"));
+    assert_eq!(read_count(&run), 1);
+    assert_eq!(kept(&run).len(), 1);
+}
+
+#[test]
+fn ctrl_shift_l_marks_every_row_shown_read() {
+    let run = two_unread().send(shifted("L"));
+    assert_eq!(read_count(&run), 2);
+}
+
 #[test]
 fn choosing_a_row_whose_session_runs_shows_it_and_marks_it_read() {
     let run = open_list(keeping(
@@ -272,6 +307,18 @@ fn a_failure_and_a_completion_are_told_of_once_as_the_settings_say() {
 
 fn keeping_nothing() -> tsumugi_protocol::testing::SnapshotBuilder {
     snapshot().listed(tsumugi_protocol::testing::listed().session(session("a").cwd("/r")))
+}
+
+#[test]
+fn auto_nudge_notifies_once_even_though_the_session_is_idle() {
+    let mut n = notice(1, NoticeKind::Waiting, "a", 1);
+    n.reason = Notice::AUTO_NUDGE_LIMIT.into();
+    let run = Scenario::new()
+        .event(keeping_nothing())
+        .event(patch(2).change(told(vec![n.clone()])));
+    assert_eq!(told_of(&run).len(), 1);
+    let run = run.event(patch(3).change(told(vec![n])));
+    assert_eq!(told_of(&run).len(), 1);
 }
 
 #[test]

@@ -18,6 +18,7 @@ use super::budget::{Budget, Limits};
 use reads::ReadCache;
 pub(crate) use reads::RunningSessionDirs;
 
+mod auto_nudge;
 mod schema;
 use schema::{SCHEMA_VERSION, fill_codes, migrate, schema};
 mod terminals;

@@ -35,6 +35,7 @@ pub struct Shown {
     pub(super) task_usage: Option<String>,
     pub(super) reads_task_usage: bool,
     pub(super) notifications_only: bool,
+    pub(super) auto_nudge_supported: bool,
     pub(super) reads_questions: bool,
     pub(super) reply_dismiss_supported: bool,
     pub(super) side_chat_supported: bool,
@@ -305,7 +306,14 @@ impl Shown {
     }
 
     pub(crate) fn entries(&self) -> Vec<SessionEntry> {
-        sessions::sessions_with_questions(&self.work, self.reads_questions)
+        let mut entries = sessions::sessions_with_questions(&self.work, self.reads_questions);
+        if self.auto_nudge_supported {
+            for entry in &mut entries {
+                entry.can_auto_nudge =
+                    entry.code.is_some() && entry.state != "sleeping" && entry.state != "exited";
+            }
+        }
+        entries
     }
 
     pub fn notification_sessions(&self) -> Option<Vec<SessionEntry>> {

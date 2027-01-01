@@ -4,10 +4,9 @@ import io.github.aikawa9376.tsumugi.core.EditorChoice
 import io.github.aikawa9376.tsumugi.core.EditorProfile
 import io.github.aikawa9376.tsumugi.core.MachineAgentOptions
 import io.github.aikawa9376.tsumugi.core.MachineAgentProfile
-import io.github.aikawa9376.tsumugi.core.MachineDiscretion
 import io.github.aikawa9376.tsumugi.core.MachineGeneral
 import io.github.aikawa9376.tsumugi.core.MachineGuardAction
-import io.github.aikawa9376.tsumugi.core.MachineLeader
+import io.github.aikawa9376.tsumugi.core.MachinePreset
 import io.github.aikawa9376.tsumugi.core.MachineModelTarget
 import io.github.aikawa9376.tsumugi.core.MachinePrograms
 import io.github.aikawa9376.tsumugi.core.MachineSettings
@@ -36,7 +35,7 @@ class SettingsModelTest {
     private val sourceA = SettingsSource("machine-a", 1L, "gen-1")
     private val sourceB = SettingsSource("machine-b", 2L, "gen-2")
 
-    private fun sampleSettings(maxWorkers: UInt = 2u): MachineSettings = MachineSettings(
+    private fun sampleSettings(logCommits: UInt = 2u): MachineSettings = MachineSettings(
         suggestions = MachineSuggestions(enabled = true, generator = null),
         defaultProfile = "claude",
         profiles = listOf(
@@ -74,36 +73,15 @@ class SettingsModelTest {
                 ),
             ),
         ),
-        leader = MachineLeader(
-            language = "",
-            profile = null,
-            model = "",
-            maxWorkers = maxWorkers,
-            askOpener = true,
-            lightTier = null, lightFallbacks = emptyList(),
-            standardTier = null, standardFallbacks = emptyList(),
-            heavyTier = null, heavyFallbacks = emptyList(),
-            discretion = MachineDiscretion(
-                manageSessions = true,
-                mergeToMain = true,
-                mergeOverChanges = false,
-                removeWorktrees = true,
-                closeIssues = true,
-                push = false,
-                force = false,
-                deleteUnmergedBranches = false,
-                researchIssues = false,
-                designChoices = false,
-            ),
-        ),
-        general = MachineGeneral(
+        presets = emptyList(),
+        general = MachineGeneral(language = "", askOpener = true,
             keepAwake = true,
             closeSuccessfulCommands = true,
             scratchDir = "",
             renameSessions = true,
             pickerGhq = true,
             pickerRoots = emptyList(),
-            logCommits = 50u,
+            logCommits = logCommits,
             diffLines = 2000u,
             linksShown = 5u,
             linksKept = 100u,
@@ -114,6 +92,7 @@ class SettingsModelTest {
             neovimCustomCommand = false,
             neovimViaShell = false,
             neovimEnvCount = 0u,
+            neovimFollowTheme = false,
         ),
         usageGuard = MachineUsageGuard(
             enabled = true, sessionMinLeftPct = 20u, weekMinLeftPct = 10u,
@@ -157,11 +136,11 @@ class SettingsModelTest {
         assertEquals(3, MachineGuardAction.entries.map { it.words() }.toSet().size)
     }
 
-    private fun sampleSnapshot(rev: String = "sha256:1", maxWorkers: UInt = 2u, error: String? = null) =
+    private fun sampleSnapshot(rev: String = "sha256:1", logCommits: UInt = 2u, error: String? = null) =
         MachineSettingsSnapshot(
             revision = rev,
             settingsError = error,
-            settings = sampleSettings(maxWorkers),
+            settings = sampleSettings(logCommits),
             profileChoices = listOf(
                 EditorProfile("claude", "Claude Code", listOf(EditorChoice("haiku", "Claude Haiku", "", emptyList())), emptyList()),
                 EditorProfile("codex", "Codex · own login", listOf(EditorChoice("gpt-5", "GPT-5", "", emptyList())), emptyList()),
@@ -175,7 +154,7 @@ class SettingsModelTest {
         assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Suggestions))
         assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Agents))
         assertEquals(SettingsRoute.Agents, settingsBack(SettingsRoute.AgentProfile("claude")))
-        assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Leader))
+        assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Presets))
         assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.General))
         assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Programs))
         assertEquals(SettingsRoute.Home, settingsBack(SettingsRoute.Notifications))
@@ -184,7 +163,7 @@ class SettingsModelTest {
         assertTrue(isWorkMachineRoute(SettingsRoute.Suggestions))
         assertTrue(isWorkMachineRoute(SettingsRoute.Agents))
         assertTrue(isWorkMachineRoute(SettingsRoute.AgentProfile("claude")))
-        assertTrue(isWorkMachineRoute(SettingsRoute.Leader))
+        assertTrue(isWorkMachineRoute(SettingsRoute.Presets))
         assertTrue(isWorkMachineRoute(SettingsRoute.General))
         assertTrue(isWorkMachineRoute(SettingsRoute.Programs))
         assertFalse(isWorkMachineRoute(SettingsRoute.Home))
@@ -196,13 +175,13 @@ class SettingsModelTest {
     fun conflict_preserves_user_draft_and_allows_reloading_host_latest() {
         val initial = MachineSettingsState()
             .beginRead(sourceA, 1uL)
-            .loaded(sampleSnapshot("sha256:1", maxWorkers = 2u), sourceA, 1uL)
+            .loaded(sampleSnapshot("sha256:1", logCommits = 2u), sourceA, 1uL)
 
-        val edited = initial.edit { it.copy(leader = it.leader.copy(maxWorkers = 4u)) }
+        val edited = initial.edit { it.copy(general = it.general.copy(logCommits = 4u)) }
         assertTrue(edited.hasChanges)
 
         val saving = edited.beginSave(sourceA)
-        val pcSnapshot = sampleSnapshot("sha256:pc", maxWorkers = 7u)
+        val pcSnapshot = sampleSnapshot("sha256:pc", logCommits = 7u)
         val conflicted = saving.saveResult(
             MachineSettingsOutcome.Conflict("Settings changed elsewhere", pcSnapshot),
             sourceA,
@@ -210,11 +189,11 @@ class SettingsModelTest {
 
         assertTrue(conflicted.status is MachineSettingsStatus.Conflict)
         // User's draft is preserved on conflict
-        assertEquals(4u, conflicted.draft?.leader?.maxWorkers)
+        assertEquals(4u, conflicted.draft?.general?.logCommits)
 
         val reloaded = conflicted.applyLatestFromConflict()
         assertEquals(MachineSettingsStatus.Ready, reloaded.status)
-        assertEquals(7u, reloaded.draft?.leader?.maxWorkers)
+        assertEquals(7u, reloaded.draft?.general?.logCommits)
         assertEquals("sha256:pc", reloaded.snapshot?.revision)
         assertFalse(reloaded.hasChanges)
     }
@@ -262,11 +241,11 @@ class SettingsModelTest {
             .beginRead(sourceA, 1uL)
             .loaded(sampleSnapshot("sha256:a"), sourceA, 1uL)
         val afterWrongSource = loaded.saveResult(
-            MachineSettingsOutcome.Saved(sampleSnapshot("sha256:b", maxWorkers = 9u)),
+            MachineSettingsOutcome.Saved(sampleSnapshot("sha256:b", logCommits = 9u)),
             sourceB,
         )
         assertEquals("sha256:a", afterWrongSource.snapshot?.revision)
-        assertEquals(2u, afterWrongSource.draft?.leader?.maxWorkers)
+        assertEquals(2u, afterWrongSource.draft?.general?.logCommits)
     }
 
     @Test
@@ -288,11 +267,27 @@ class SettingsModelTest {
     }
 
     @Test
+    fun general_and_named_presets_survive_a_saved_snapshot() {
+        val target = MachineModelTarget("claude", "opus", "high")
+        val other = MachineModelTarget("codex", "", "")
+        val preset = MachinePreset("review", "Review", target, listOf(target, other), "audit", "Check")
+        val loaded = MachineSettingsState().beginRead(sourceA, 1uL).loaded(sampleSnapshot(), sourceA, 1uL)
+        val edited = loaded.edit { it.copy(general = it.general.copy(language = "ja", askOpener = false),
+            presets = listOf(preset.copy(fallbacks = preset.fallbacks.reordered(1, 0)))) }
+        val saved = sampleSnapshot().copy(settings = edited.draft!!)
+        assertEquals("ja", saved.settings.general.language)
+        assertFalse(saved.settings.general.askOpener)
+        assertEquals(other, saved.settings.presets.single().fallbacks.first())
+        assertTrue(edited.edit { it.copy(presets = emptyList()) }.draft!!.presets.isEmpty())
+    }
+
+    @Test
     fun validation_and_helpers_match_desktop_rules() {
         val valid = sampleSettings()
         assertNull(validateDraft(valid))
-        assertNotNull(validateDraft(valid.copy(leader = valid.leader.copy(maxWorkers = 0u))))
-        assertNotNull(validateDraft(valid.copy(leader = valid.leader.copy(maxWorkers = 33u))))
+        val preset = MachinePreset("review", "", MachineModelTarget(null, "", ""), emptyList(), null, "")
+        assertNull(validateDraft(valid.copy(presets = listOf(preset))))
+        assertNotNull(validateDraft(valid.copy(presets = listOf(preset, preset))))
         assertNotNull(validateDraft(valid.copy(general = valid.general.copy(logCommits = 0u))))
         assertNotNull(validateDraft(valid.copy(general = valid.general.copy(diffLines = 100_001u))))
         assertNotNull(validateDraft(valid.copy(profiles = listOf(valid.profiles[0].copy(name = "  ")))))
@@ -304,14 +299,6 @@ class SettingsModelTest {
         assertEquals(MachineModelTarget("claude", "", ""), normalizeWorkerTier("claude", "  "))
         assertEquals(MachineModelTarget(null, "opus", ""), normalizeWorkerTier(null, " opus "))
 
-        assertEquals(10, discretionEntries.size)
-        assertEquals(10, discretionEntries.map { it.key }.toSet().size)
-        var discretion = valid.leader.discretion
-        for (entry in discretionEntries) {
-            val before = entry.read(discretion)
-            discretion = entry.write(discretion, !before)
-            assertEquals(!before, entry.read(discretion))
-        }
     }
 
     @Test
@@ -340,37 +327,37 @@ class SettingsModelTest {
     fun external_revision_tracks_only_external_draft_replacements() {
         val loaded = MachineSettingsState()
             .beginRead(sourceA, 1uL)
-            .loaded(sampleSnapshot(rev = "r1", maxWorkers = 2u), sourceA, 1uL)
+            .loaded(sampleSnapshot(rev = "r1", logCommits = 2u), sourceA, 1uL)
         val afterLoadRev = loaded.externalRevision
         assertTrue(afterLoadRev > 0L)
 
         // User edits must not advance externalRevision.
-        val edited = loaded.edit { it.copy(leader = it.leader.copy(language = "ja")) }
+        val edited = loaded.edit { it.copy(general = it.general.copy(language = "ja")) }
         assertEquals(afterLoadRev, edited.externalRevision)
 
         // Refresh without replaceDraft preserves user edits and keeps externalRevision.
         val refreshedKeep = edited.beginRead(sourceA, 2uL)
-            .loaded(sampleSnapshot(rev = "r2", maxWorkers = 4u), sourceA, 2uL, replaceDraft = false)
+            .loaded(sampleSnapshot(rev = "r2", logCommits = 4u), sourceA, 2uL, replaceDraft = false)
         assertEquals(afterLoadRev, refreshedKeep.externalRevision)
-        assertEquals("ja", refreshedKeep.draft?.leader?.language)
+        assertEquals("ja", refreshedKeep.draft?.general?.language)
 
         // Discard replaces draft with snapshot and advances externalRevision.
         val discarded = edited.discardChanges()
         assertEquals(afterLoadRev + 1, discarded.externalRevision)
-        assertEquals("", discarded.draft?.leader?.language)
+        assertEquals("", discarded.draft?.general?.language)
 
         // Save result replaces draft and advances externalRevision.
         val saved = edited.beginSave(sourceA)
-            .saveResult(MachineSettingsOutcome.Saved(sampleSnapshot(rev = "r3", maxWorkers = 3u)), sourceA)
+            .saveResult(MachineSettingsOutcome.Saved(sampleSnapshot(rev = "r3", logCommits = 3u)), sourceA)
         assertEquals(afterLoadRev + 1, saved.externalRevision)
 
         // Conflict resolution replaces draft and advances externalRevision.
         val conflict = edited.beginSave(sourceA)
-            .saveResult(MachineSettingsOutcome.Conflict("changed", sampleSnapshot(rev = "r4", maxWorkers = 5u)), sourceA)
+            .saveResult(MachineSettingsOutcome.Conflict("changed", sampleSnapshot(rev = "r4", logCommits = 5u)), sourceA)
         assertEquals(afterLoadRev, conflict.externalRevision)
         val resolved = conflict.applyLatestFromConflict()
         assertEquals(afterLoadRev + 1, resolved.externalRevision)
-        assertEquals(5u, resolved.draft?.leader?.maxWorkers)
+        assertEquals(5u, resolved.draft?.general?.logCommits)
     }
 
     private val opus = EditorChoice("opus", "Claude Opus", "Strongest, slowest", listOf("low", "high", "max"))

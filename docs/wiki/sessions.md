@@ -206,8 +206,8 @@ PC の **Tasks** に切り替えると、未着手から完了までの issue �
 
 | キー | 操作 |
 | --- | --- |
-| `Ctrl+u` | 既読 / 未読を切り替える |
-| `Ctrl+a` | 表示中をすべて既読にする |
+| `Ctrl+Shift+M`（`Ctrl+u`） | 既読 / 未読を切り替える |
+| `Ctrl+Shift+L`（`Ctrl+a`） | 表示中をすべて既読にする |
 
 今もその状態のものが先頭、続いて未読が新しい順に並びます。状態が変わったものは past、もう動いていないものは ended と表示されます。
 
@@ -230,7 +230,7 @@ PC の **Tasks** に切り替えると、未着手から完了までの issue �
 ツリーに出るのは Tsumugi が動かしているセッションだけです。終わった会話は、エージェントが保存しているものから再開します。
 
 1. `Mod+o`（ツリーでは `O`、Session メニューの **Resume Conversation**）を押す。
-2. フォーカス中のディレクトリの会話が新しい順に並ぶ。`Ctrl+a` で全ディレクトリに広げる。
+2. フォーカス中のディレクトリの会話が新しい順に並ぶ。`Ctrl+Shift+L`（または `Ctrl+a`）で全ディレクトリに広げる。
 3. 選んで `Enter`。新しいセッションとして会話の続きが始まります。
 
 Claude Code、Codex、Pi、OpenCode、Cursor CLI、Antigravity の会話が、プロファイルのログインごとに並びます。
@@ -239,7 +239,7 @@ Claude Code、Codex、Pi、OpenCode、Cursor CLI、Antigravity の会話が、�
 
 マシンの負荷を減らすため、放置したセッションのプログラムを止められます。
 
-1. `settings.toml` に `hibernate_after = 30` のように分数を書く（既定の `0` は眠らせない）。
+1. Settings → **General** → **Minutes before a session sleeps** に分数を入れる（既定の `0` は眠らせない）。`settings.toml` の `hibernate_after` でも同じです。
 2. ターンが終わり、見られず触られないまま、その時間がたったセッションが眠ります。
 3. 行とタブは「hibernated」として残ります。フォーカスするかメッセージを送ると、会話付きで起きます。
 

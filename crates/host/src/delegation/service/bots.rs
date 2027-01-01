@@ -86,7 +86,7 @@ pub(super) fn as_bot(start: &mut protocol::Start, bot: &Bot) -> Result<()> {
     if start.agent.is_some()
         || start.profile.is_some()
         || start.model.is_some()
-        || start.tier.is_some()
+        || start.preset.is_some()
     {
         return Ok(());
     }

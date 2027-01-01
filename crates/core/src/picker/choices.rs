@@ -48,6 +48,7 @@ pub enum Mark {
     NewWorktree,
     /// A resource a project keeps.
     Resource,
+    Issue(tsumugi_model::LocalIssueState),
     /// A file of the project shown.
     File,
     /// An action to run.
@@ -75,9 +76,19 @@ pub const PAIR: &str = "Pair with a work machine…";
 /// What the row telling how to clone from GitHub says.
 pub const GITHUB_HELP: &str = "Type github:owner/repo to clone from GitHub";
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueOffer {
+    pub environment: EnvironmentId,
+    pub id: String,
+    pub number: u64,
+    pub title: String,
+    pub state: tsumugi_model::LocalIssueState,
+}
+
 /// What a row of the list offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Choice {
+    Issue(IssueOffer),
     /// A session to start in the scratch folder.
     Scratch,
     /// A session to open.
@@ -134,6 +145,7 @@ impl Choice {
             (Choice::Worktree(a), Choice::Worktree(b)) => {
                 a.environment == b.environment && a.path == b.path
             }
+            (Choice::Issue(a), Choice::Issue(b)) => a.environment == b.environment && a.id == b.id,
             (Choice::Resource(a), Choice::Resource(b)) => {
                 a.environment == b.environment && a.resource.id == b.resource.id
             }
@@ -702,6 +714,17 @@ pub fn labelled_lines(
                         place: Some(n.project.clone()),
                         badge: "new".into(),
                         mark: Mark::NewWorktree,
+                    },
+                ),
+                Choice::Issue(i) => (
+                    None,
+                    Line {
+                        bot: None,
+                        heading: None,
+                        name: i.title.clone(),
+                        place: (i.number != 0).then(|| format!("#{}", i.number)),
+                        badge: i.state.word().into(),
+                        mark: Mark::Issue(i.state),
                     },
                 ),
                 Choice::Resource(r) => (
