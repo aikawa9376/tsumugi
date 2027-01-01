@@ -101,7 +101,11 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
     }
 }
 
-async fn rename_terminal(watched: &Watched, id: u128, name: Option<String>) -> Result<(), String> {
+pub(crate) async fn rename_terminal(
+    watched: &Watched,
+    id: u128,
+    name: Option<String>,
+) -> Result<(), String> {
     use tsumugi_term::tags;
     // Serialize the read and both writes when two windows edit one terminal.
     static NAMES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

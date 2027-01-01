@@ -1271,7 +1271,9 @@ async fn run(
             crate::start::run(watched, rest, cwd, input).await
         }
         Some((command, rest)) if command == "ports" => crate::ports::run(rest, cwd).await,
-        Some((command, rest)) if command == "terminal" => crate::terminals::run(rest, cwd).await,
+        Some((command, rest)) if command == "terminal" => {
+            crate::terminals::run(watched, rest, cwd).await
+        }
         _ => crate::command::Output {
             wrote: Err(format!("the work host runs no command {args:?}")),
             code: 2,
@@ -1520,27 +1522,31 @@ async fn start_terminal(
     };
     held::hold(id).await;
     resolved.terminal.id = id;
+    keep_terminal(&resolved.terminal).await;
+    watched.terminal_opened(resolved.terminal.clone());
+    Ok(Answer::Terminal {
+        terminal: resolved.terminal,
+    })
+}
+
+pub(crate) async fn keep_terminal(terminal: &tsumugi_model::TerminalSession) {
     // A command is not run again unasked, so only a shell or a Neovim is
     // kept to be opened again after the terminal host goes.
-    if resolved.terminal.program != TerminalProgram::Command {
-        let terminal = resolved.terminal.clone();
+    if terminal.program != TerminalProgram::Command {
+        let record = terminal.clone();
         let generation = daemon::daemon().generation();
         let kept = delegation::with_store(&delegation::root(), move |store| {
-            store.open_terminal(&terminal, generation, now_ms())
+            store.open_terminal(&record, generation, now_ms())
         })
         .await;
         if let Err(e) = kept {
             tracing::warn!(
-                terminal = %resolved.terminal.name,
+                terminal = %terminal.name,
                 error = %e,
                 "cannot keep a terminal to open again"
             );
         }
     }
-    watched.terminal_opened(resolved.terminal.clone());
-    Ok(Answer::Terminal {
-        terminal: resolved.terminal,
-    })
 }
 
 /// Once the terminal `id` has ended: its program exited, or it is gone; or

@@ -4,20 +4,40 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tsumugi_model::{SessionId, TerminalProgram, TerminalResourceId, TerminalSession};
-use tsumugi_term::{Daemon, Input, Key};
+use tsumugi_protocol::Answer;
+use tsumugi_term::{Daemon, Input, Key, RegionSource};
 
 use crate::execution::{TerminalStartRequest, resolve_terminal, spawn_headless};
 use crate::sessions::{self, Kept};
 use crate::settings::Settings;
+use crate::watch::Watched;
 
 pub async fn list(daemon: &Daemon) -> Result<Vec<TerminalSession>, String> {
+    Ok(listed(daemon)
+        .await?
+        .into_iter()
+        .map(|row| row.terminal)
+        .collect())
+}
+
+#[derive(serde::Serialize)]
+struct Listed {
+    #[serde(flatten)]
+    terminal: TerminalSession,
+    title: Option<String>,
+}
+
+async fn listed(daemon: &Daemon) -> Result<Vec<Listed>, String> {
     Ok(daemon
         .sessions()
         .await
         .map_err(|e| e.to_string())?
         .iter()
         .filter_map(|session| match sessions::read(session) {
-            Some(Kept::Terminal(terminal)) => Some(terminal),
+            Some(Kept::Terminal(terminal)) => Some(Listed {
+                terminal,
+                title: session.title.clone(),
+            }),
             _ => None,
         })
         .collect())
@@ -33,10 +53,46 @@ async fn find(daemon: &Daemon, resource: TerminalResourceId) -> Result<TerminalS
 
 pub async fn screen(daemon: &Daemon, resource: TerminalResourceId) -> Result<Vec<String>, String> {
     let terminal = find(daemon, resource).await?;
-    let mut lines = daemon
-        .visible(terminal.id)
-        .await
-        .map_err(|e| e.to_string())?;
+    capture(daemon, terminal.id, Capture::Visible, false).await
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Capture {
+    Visible,
+    Scrollback,
+    LastOutput,
+}
+
+async fn capture(
+    daemon: &Daemon,
+    id: u128,
+    source: Capture,
+    ansi: bool,
+) -> Result<Vec<String>, String> {
+    let mut lines = match (source, ansi) {
+        (Capture::Visible, false) => daemon.visible(id).await,
+        (Capture::Visible, true) => daemon.visible_styled(id).await,
+        (Capture::Scrollback, false) => daemon.kept(id).await,
+        (Capture::Scrollback, true) => daemon.kept_styled(id).await,
+        (Capture::LastOutput, _) => {
+            let text = daemon
+                .region_with_styles(id, RegionSource::CommandOutput, ansi)
+                .await
+                .map_err(|e| e.to_string())?;
+            // A marked command can finish without writing anything.
+            if text.is_empty()
+                && daemon
+                    .region(id, RegionSource::LastCommand)
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .is_empty()
+            {
+                return Err("the shell has not supplied OSC 133 command marks".into());
+            }
+            return Ok(text.lines().map(str::to_owned).collect());
+        }
+    }
+    .map_err(|e| e.to_string())?;
     while lines.last().is_some_and(|line| line.is_empty()) {
         lines.pop();
     }
@@ -209,9 +265,48 @@ pub fn waits_for(args: &[String]) -> Option<Duration> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+enum Filter {
+    Name(String),
+    Title(String),
+    Dir(PathBuf),
+    Program(TerminalProgram),
+    Running(bool),
+}
+
+impl Filter {
+    fn parse(pair: &str) -> Option<Self> {
+        let (key, value) = pair.split_once(':')?;
+        if value.is_empty() {
+            return None;
+        }
+        Some(match key {
+            "name" => Self::Name(value.into()),
+            "title" => Self::Title(value.into()),
+            "dir" => Self::Dir(value.into()),
+            "program" => Self::Program(sessions::program_of(value)?),
+            "state" if value == "running" || value == "exited" => Self::Running(value == "running"),
+            _ => return None,
+        })
+    }
+
+    fn matches(&self, row: &Listed) -> bool {
+        let t = &row.terminal;
+        match self {
+            Self::Name(s) => t.name.contains(s),
+            Self::Title(s) => row.title.as_ref().is_some_and(|title| title.contains(s)),
+            Self::Dir(dir) => t.cwd.starts_with(dir),
+            Self::Program(program) => t.program == *program,
+            Self::Running(running) => t.running() == *running,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
 enum Operation {
-    List,
-    Screen(TerminalResourceId),
+    List(Vec<Filter>),
+    Screen(TerminalResourceId, Capture, bool),
+    Rename(TerminalResourceId, Option<String>),
+    Move(TerminalResourceId, bool),
     Wait(Wait),
     Input(TerminalResourceId, Vec<Input>),
     Stop(TerminalResourceId),
@@ -222,6 +317,7 @@ enum Operation {
         command: Vec<String>,
         /// Only listed, never opened in a window.
         background: bool,
+        floating: bool,
         opener: Option<SessionId>,
     },
 }
@@ -243,6 +339,11 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
     let mut input = Vec::new();
     let mut argv = None;
     let mut background = false;
+    let mut floating = false;
+    let mut clear = false;
+    let mut filters = Vec::new();
+    let mut source = None;
+    let mut ansi = false;
     let mut opener = None;
     let mut pattern = None;
     let mut timeout = None;
@@ -251,7 +352,18 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
     while let Some(flag) = rest.next() {
         match (command.as_str(), flag.as_str()) {
             (_, "--json") if !json => json = true,
-            ("screen" | "stop" | "input" | "wait", "--terminal") if resource.is_none() => {
+            ("list", "--match") => filters.push(Filter::parse(rest.next()?)?),
+            ("screen", "--scrollback") if source.is_none() => source = Some(Capture::Scrollback),
+            ("screen", "--last-output") if source.is_none() => source = Some(Capture::LastOutput),
+            ("screen", "--ansi") if !ansi => ansi = true,
+            ("rename", "--clear") if name.is_none() && !clear => clear = true,
+            ("rename", "--name") if name.is_none() && !clear => {
+                name = Some(rest.next().filter(|n| !n.trim().is_empty())?.clone());
+            }
+            ("start", "--floating") if !floating => floating = true,
+            ("screen" | "stop" | "input" | "wait" | "rename" | "float" | "dock", "--terminal")
+                if resource.is_none() =>
+            {
                 resource = Some(rest.next()?.parse().ok()?)
             }
             ("wait", "--text") if pattern.is_none() => {
@@ -278,12 +390,7 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
                 }
             }
             ("start", "--program") => {
-                program = match rest.next()?.as_str() {
-                    "shell" => TerminalProgram::Shell,
-                    "neovim" => TerminalProgram::Neovim,
-                    "command" => TerminalProgram::Command,
-                    _ => return None,
-                }
+                program = sessions::program_of(rest.next()?)?;
             }
             ("start", "--dir") if dir.is_none() => dir = Some(rest.next()?.into()),
             ("start", "--name") if name.is_none() => name = Some(rest.next()?.clone()),
@@ -296,8 +403,10 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
         }
     }
     let operation = match command.as_str() {
-        "list" => Operation::List,
-        "screen" => Operation::Screen(resource?),
+        "list" => Operation::List(filters),
+        "screen" => Operation::Screen(resource?, source.unwrap_or(Capture::Visible), ansi),
+        "rename" if clear || name.is_some() => Operation::Rename(resource?, name),
+        "float" | "dock" => Operation::Move(resource?, command == "float"),
         "wait" => Operation::Wait(Wait {
             resource: resource?,
             pattern: pattern?,
@@ -306,7 +415,10 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
         }),
         "input" if !input.is_empty() => Operation::Input(resource?, input),
         "stop" => Operation::Stop(resource?),
-        "start" => {
+        "start"
+            if !floating
+                || (program == TerminalProgram::Shell && !background && opener.is_none()) =>
+        {
             let command = match (program, argv) {
                 (TerminalProgram::Command, Some(argv)) if !argv.is_empty() => argv,
                 (TerminalProgram::Command, _) | (_, Some(_)) => return None,
@@ -318,6 +430,7 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
                 name,
                 command,
                 background,
+                floating,
                 opener,
             }
         }
@@ -328,35 +441,99 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
 
 pub use tsumugi_model::base_name;
 
+// The command's stdout is itself a JSON string in the work host reply.
+// Leave room for the reply envelope and request identifiers.
+const SCREEN_LIMIT: usize = tsumugi_protocol::client::MAX_FRAME - 4096;
+
+fn render_screen(t: &TerminalSession, lines: &[String], json: bool, limit: usize) -> String {
+    let mut remaining = limit.saturating_sub(160);
+    let mut first = lines.len();
+    for line in lines.iter().rev() {
+        let encoded = serde_json::to_string(line).expect("a string");
+        let cost = if json {
+            // The second encoding adds two enclosing quotes absent from each
+            // array element on the wire, and a comma costs one byte.
+            serde_json::to_string(&encoded).expect("a string").len() - 1
+        } else {
+            encoded.len()
+        };
+        let Some(left) = remaining.checked_sub(cost) else {
+            break;
+        };
+        remaining = left;
+        first -= 1;
+    }
+    let lines = &lines[first..];
+    if json {
+        let mut value =
+            serde_json::json!({"resource_id":t.resource_id,"lines":lines,"exit":t.exit});
+        if first > 0 {
+            value["truncated"] = true.into();
+        }
+        value.to_string()
+    } else if first > 0 {
+        format!("[earlier lines truncated]\n{}", lines.join("\n"))
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn changed(resource: TerminalResourceId, json: bool) -> String {
+    if json {
+        serde_json::json!({"resource_id":resource}).to_string()
+    } else {
+        resource.to_string()
+    }
+}
+
 async fn execute(
+    watched: Option<&Watched>,
     daemon: &Daemon,
     operation: Operation,
     json: bool,
     cwd: &std::path::Path,
 ) -> Result<String, String> {
     match operation {
-        Operation::List => {
-            let terminals = list(daemon).await?;
+        Operation::List(mut filters) => {
+            for filter in &mut filters {
+                if let Filter::Dir(dir) = filter {
+                    let path = cwd.join(&*dir);
+                    *dir = tsumugi_sys::fs::canonicalize(&path).unwrap_or(path);
+                }
+            }
+            let mut terminals = listed(daemon).await?;
+            terminals.retain(|row| filters.iter().all(|f| f.matches(row)));
             if json {
                 serde_json::to_string(&terminals).map_err(|e| e.to_string())
             } else {
                 Ok(terminals
                     .iter()
-                    .map(|t| format!("{}\t{}", t.resource_id, t.name))
+                    .map(|row| {
+                        let t = &row.terminal;
+                        format!("{}\t{}", t.resource_id, t.name)
+                    })
                     .collect::<Vec<_>>()
                     .join("\n"))
             }
         }
-        Operation::Screen(resource) => {
-            let lines = screen(daemon, resource).await?;
-            if json {
-                let exit = find(daemon, resource).await?.exit;
-                Ok(
-                    serde_json::json!({"resource_id": resource, "lines": lines, "exit": exit})
-                        .to_string(),
-                )
-            } else {
-                Ok(lines.join("\n"))
+        Operation::Screen(resource, source, ansi) => {
+            let terminal = find(daemon, resource).await?;
+            let lines = capture(daemon, terminal.id, source, ansi).await?;
+            Ok(render_screen(&terminal, &lines, json, SCREEN_LIMIT))
+        }
+        Operation::Rename(resource, name) => {
+            let watched = watched.ok_or("renaming a terminal requires a running work host")?;
+            let terminal = find(daemon, resource).await?;
+            crate::jobs::rename_terminal(watched, terminal.id, name).await?;
+            Ok(changed(resource, json))
+        }
+        Operation::Move(resource, floating) => {
+            let watched = watched.ok_or("moving a shell requires a running work host")?;
+            let terminal = find(daemon, resource).await?;
+            match crate::jobs::move_shell(watched, terminal.id, floating).await {
+                Answer::Done => Ok(changed(resource, json)),
+                Answer::Failed { text } | Answer::Unconfirmed { text } => Err(text),
+                _ => Err("unexpected reply to moving a shell".into()),
             }
         }
         Operation::Wait(Wait {
@@ -394,12 +571,19 @@ async fn execute(
             name,
             command,
             background,
+            floating,
             opener,
         } => {
-            let cwd = tsumugi_sys::fs::canonicalize(
-                dir.map_or_else(|| cwd.to_path_buf(), |d| cwd.join(d)),
-            )
-            .map_err(|e| e.to_string())?;
+            if floating && watched.is_none() {
+                return Err("starting a floating shell requires a running work host".into());
+            }
+            let settings = crate::settings::current();
+            let directory = match dir {
+                Some(path) => cwd.join(path),
+                None if floating => settings.floating_dir(&crate::paths::home()),
+                None => cwd.to_owned(),
+            };
+            let cwd = tsumugi_sys::fs::canonicalize(directory).map_err(|e| e.to_string())?;
             if !cwd.is_dir() {
                 return Err("the terminal directory is not a folder".into());
             }
@@ -415,10 +599,10 @@ async fn execute(
             let name = crate::content::fresh_name(&base, &names);
             let terminal = start(
                 daemon,
-                &crate::settings::current(),
+                &settings,
                 TerminalStartRequest {
                     name_given,
-                    floating: false,
+                    floating,
                     name,
                     cwd,
                     program,
@@ -429,11 +613,15 @@ async fn execute(
                     diff: None,
                     line: None,
                     opener,
-                    show: !background,
+                    show: !background && !floating,
                     restored_from: None,
                 },
             )
             .await?;
+            if let Some(watched) = watched {
+                crate::asks::keep_terminal(&terminal).await;
+                watched.terminal_opened(terminal.clone());
+            }
             if json {
                 serde_json::to_string(&terminal).map_err(|e| e.to_string())
             } else {
@@ -445,7 +633,16 @@ async fn execute(
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
-const USAGE: &str = "usage: tsumugi terminal start [--program shell|neovim] [--dir PATH] [--name NAME] [--background] [--json]\n       tsumugi terminal start --program command [--dir PATH] [--name NAME] [--background] [--json] -- PROGRAM [ARGS...]\n       tsumugi terminal list [--json]\n       tsumugi terminal input --terminal ID [--text TEXT | --paste TEXT | --keys KEY...]... [--json]\n       tsumugi terminal screen|stop --terminal ID [--json]\n       tsumugi terminal wait --terminal ID (--text TEXT | --regex REGEX) [--timeout SECS] [--new] [--json]";
+const USAGE: &str = "usage: tsumugi terminal start [--program shell|neovim] [--dir PATH] [--name NAME] [--background | --floating (shell only)] [--json]
+       tsumugi terminal start --program command [--dir PATH] [--name NAME] [--background] [--json] -- PROGRAM [ARGS...]
+       tsumugi terminal list [--match KEY:VALUE]... [--json]
+       tsumugi terminal rename --terminal ID (--name NAME | --clear) [--json]
+       tsumugi terminal float --terminal ID [--json]
+       tsumugi terminal dock --terminal ID [--json]
+       tsumugi terminal input --terminal ID [--text TEXT | --paste TEXT | --keys KEY...]... [--json]
+       tsumugi terminal screen --terminal ID [--scrollback | --last-output] [--ansi] [--json]
+       tsumugi terminal stop --terminal ID [--json]
+       tsumugi terminal wait --terminal ID (--text TEXT | --regex REGEX) [--timeout SECS] [--new] [--json]";
 
 /// What a refused `tsumugi terminal <args>` prints: the usage, after the
 /// reason when the reason is a `--regex` that does not compile, which the
@@ -490,7 +687,9 @@ fn asked_as(
             return Err(2);
         }
         Operation::Start {
-            background: false, ..
+            background: false,
+            floating: false,
+            ..
         } => match opener() {
             Ok(Some(id)) => vec!["--opener".to_string(), id],
             Ok(None) => Vec::new(),
@@ -530,7 +729,11 @@ fn opener() -> Result<Option<String>, String> {
 
 /// `tsumugi terminal <args>` as the work host runs it for a command run in
 /// `cwd`: what it prints, or why it failed, with its exit code.
-pub(crate) async fn run(args: &[String], cwd: &std::path::Path) -> crate::command::Output {
+pub(crate) async fn run(
+    watched: Option<&Watched>,
+    args: &[String],
+    cwd: &std::path::Path,
+) -> crate::command::Output {
     use crate::command::Output;
     let Some((operation, json)) = parse(args) else {
         return Output {
@@ -541,7 +744,11 @@ pub(crate) async fn run(args: &[String], cwd: &std::path::Path) -> crate::comman
     };
     let effects_possible = matches!(
         operation,
-        Operation::Input(..) | Operation::Stop(..) | Operation::Start { .. }
+        Operation::Rename(..)
+            | Operation::Move(..)
+            | Operation::Input(..)
+            | Operation::Stop(..)
+            | Operation::Start { .. }
     );
     let limit = COMMAND_TIMEOUT
         + match &operation {
@@ -550,11 +757,11 @@ pub(crate) async fn run(args: &[String], cwd: &std::path::Path) -> crate::comman
         };
     let done = tokio::time::timeout(
         limit,
-        execute(&crate::daemon::daemon(), operation, json, cwd),
+        execute(watched, &crate::daemon::daemon(), operation, json, cwd),
     )
     .await
     .unwrap_or_else(|_| {
-        Err("the terminal command timed out; a requested start may have completed".into())
+        Err("the terminal command timed out; a requested change may have completed".into())
     });
     let code = if done.is_ok() { 0 } else { 1 };
     Output {
