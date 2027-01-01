@@ -164,17 +164,7 @@ impl Entry {
             self.mouse.last = None;
             return;
         }
-        let motion = tracks(protocol, true);
-        let events = ui.input(|i| {
-            i.events
-                .iter()
-                .filter(|e| {
-                    matches!(e, egui::Event::PointerButton { .. })
-                        || motion && matches!(e, egui::Event::PointerMoved(_))
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        });
+        let events = ui.input(|i| events(&i.events, tracks(protocol, true)));
         let frame = self.display.previous.as_ref();
         let viewport = frame.map_or(0, |f| f.viewport);
         for input in events {
@@ -196,7 +186,7 @@ impl Entry {
                             continue;
                         }
                         let left = button == MouseButton::Left;
-                        if tracking && !modifiers.shift && !(left && reserved) {
+                        if forward(tracking, button, modifiers.shift, reserved) {
                             self.selection = None;
                             let press = event(
                                 rect,
@@ -353,6 +343,30 @@ impl Pointer {
         }
         *self = Self::default();
     }
+}
+
+pub(super) fn forward(tracking: bool, button: MouseButton, shift: bool, reserved: bool) -> bool {
+    tracking && !shift && (button != MouseButton::Left || !reserved)
+}
+
+// A frame may include a complete click. Collapse only motion between edges.
+pub(super) fn events(input: &[egui::Event], motion: bool) -> Vec<egui::Event> {
+    use egui::Event::{PointerButton, PointerMoved};
+    let mut out = Vec::new();
+    for event in input {
+        match event {
+            PointerButton { .. } => out.push(event.clone()),
+            PointerMoved(pos) if motion => {
+                if let Some(PointerMoved(last)) = out.last_mut() {
+                    *last = *pos;
+                } else {
+                    out.push(event.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 pub(super) fn tracks(protocol: MouseProtocol, pressed: bool) -> bool {

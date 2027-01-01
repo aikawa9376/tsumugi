@@ -288,7 +288,21 @@ fn a_movement_burst_keeps_button_transitions_in_order() {
         pressed,
         modifiers: egui::Modifiers::NONE,
     };
-    let events = [PointerMoved(a), button(true), PointerMoved(a), PointerMoved(b), button(false)];
-    assert_eq!(mouse::events(&events, true), [PointerMoved(a), button(true), PointerMoved(b), button(false)]);
+    let events = [
+        PointerMoved(a),
+        button(true),
+        PointerMoved(a),
+        PointerMoved(b),
+        button(false),
+    ];
+    assert_eq!(
+        mouse::events(&events, true),
+        [
+            PointerMoved(a),
+            button(true),
+            PointerMoved(b),
+            button(false)
+        ]
+    );
     assert_eq!(mouse::events(&events, false), [button(true), button(false)]);
 }
