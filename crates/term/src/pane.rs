@@ -18,7 +18,7 @@ use felis_protocol::MessageKind;
 use felis_protocol::messages::{
     ConnToClientMsg, GridDims, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction,
     MouseButton, MouseEvent, MouseProtocol, PushMsg, RequestedDims, SessionInfo,
-    SessionToDaemonMsg, ThemeChannel,
+    SessionToDaemonMsg, ThemeChannel, ViewportAnchor,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{ClientDriver, Delivery, Incoming, Payload};
@@ -854,11 +854,20 @@ impl Pane {
             let s = self.state.lock().unwrap();
             (s.shadow.viewport(), s.shadow.viewport_anchor())
         };
-        let to = at.saturating_add_signed(lines);
+        self.set_viewport(at.saturating_add_signed(lines), anchor);
+    }
+
+    /// Put the view `lines_from_bottom` back in the scrollback. Lines that
+    /// come in meanwhile move it by as many, counted from `anchor`.
+    pub fn set_viewport(&self, lines_from_bottom: u32, anchor: Option<ViewportAnchor>) {
         self.send(InputMsg::Viewport {
-            lines_from_bottom: to,
-            anchor: if to == 0 { None } else { anchor },
+            lines_from_bottom,
+            anchor: anchor.filter(|_| lines_from_bottom > 0),
         });
+    }
+
+    pub fn viewport_anchor(&self) -> Option<ViewportAnchor> {
+        self.state.lock().unwrap().shadow.viewport_anchor()
     }
 
     /// How many lines back the view is scrolled.
