@@ -166,6 +166,8 @@ pub struct Preferences {
     tab_switch_order: TabSwitchOrder,
     #[serde(default = "on", skip_serializing_if = "is_enabled")]
     smooth_selection: bool,
+    #[serde(default = "on", skip_serializing_if = "is_enabled")]
+    focus_trail: bool,
     pub console: ConsoleSettings,
     #[serde(default)]
     browser: BrowserSettings,
@@ -231,6 +233,7 @@ impl Preferences {
             agent_in_tree: settings.agent_in_tree,
             tab_switch_order: settings.tab_switch_order,
             smooth_selection: settings.smooth_selection,
+            focus_trail: settings.focus_trail,
             console: settings.console.clone(),
             browser: settings.browser.clone(),
             appearance: settings.appearance,
@@ -255,6 +258,7 @@ impl Preferences {
         settings.agent_in_tree = self.agent_in_tree;
         settings.tab_switch_order = self.tab_switch_order;
         settings.smooth_selection = self.smooth_selection;
+        settings.focus_trail = self.focus_trail;
         settings.console = self.console.clone();
         settings.browser = self.browser.clone();
         settings.panel = self.panel.clone();
@@ -762,6 +766,23 @@ mod tests {
             named(sequential, Ok(ordered(mru))).as_deref(),
             Some("sequential")
         );
+    }
+
+    #[test]
+    fn focus_trail_is_a_window_preference() {
+        let mut work = Settings::default();
+        let mut prefs = Preferences::of(&work);
+        assert!(
+            !toml::to_string(&prefs)
+                .unwrap()
+                .contains("focus_trail")
+        );
+        prefs.focus_trail = false;
+        let saved = toml::to_string(&prefs).unwrap();
+        toml::from_str::<Preferences>(&saved)
+            .unwrap()
+            .apply(&mut work);
+        assert!(!work.focus_trail);
     }
 
     #[test]

@@ -414,6 +414,9 @@ pub struct Settings {
     /// Glide the selection highlight smoothly when moving through lists and tabs.
     #[serde(skip_serializing_if = "is_enabled")]
     pub smooth_selection: bool,
+    /// Show a brief trail when keyboard focus moves between panels, split panes or the prompt.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub focus_trail: bool,
     /// Close a command's tabs and splits when it finishes successfully; its
     /// output stays available from the tree. Off, its windows stay open too.
     pub close_successful_commands: bool,
@@ -597,6 +600,7 @@ impl Default for Settings {
             hibernate_after: 0,
             tab_switch_order: TabSwitchOrder::Mru,
             smooth_selection: true,
+            focus_trail: true,
             close_successful_commands: true,
             shell: ShellLaunch::default(),
             neovim: Launch::default(),
