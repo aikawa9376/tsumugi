@@ -111,6 +111,13 @@ impl eframe::App for App {
             drops.input(ctx, raw);
         }
         let now = Instant::now();
+        if self.state.view.overlays.pane_hints.is_some() {
+            let mut messages = Vec::new();
+            raw.events
+                .retain(|event| tabs::pane_hints::retain(event, &mut messages));
+            tabs::pane_hints::dispatch(ctx, &mut self.state, messages);
+            return;
+        }
         self.state.terminals.hint_events(&mut raw.events);
         self.input.guard(&mut raw.events, now);
         let (view, hub) = (&self.state.view, &self.state.terminals);
@@ -137,6 +144,9 @@ impl eframe::App for App {
             terminal::shortcuts(ctx, &self.state, &mut raw.events, editing);
         }
         raw.events.retain(|event| {
+            if self.state.view.overlays.pane_hints.is_some() {
+                return tabs::pane_hints::retain(event, &mut out);
+            }
             if let egui::Event::Key { modifiers, .. } | egui::Event::ModifiersChanged(modifiers) =
                 event
             {
@@ -225,6 +235,13 @@ impl eframe::App for App {
                 }
                 return true;
             }
+            if (editing || browser::has_keys(&self.state.view))
+                && tsumugi_core::overlay::holder(&self.state.view).is_none()
+                && tabs::pane_hints::window_key(&mut self.state, event)
+            {
+                skip_text = true;
+                return false;
+            }
             if !editing && let Some(keep) = self.input.review_control(&self.state.view, event, ctx)
             {
                 return keep;
@@ -284,8 +301,12 @@ impl eframe::App for App {
             }
             editing || !matches!(event, egui::Event::Text(_))
         });
-        for msg in out {
-            self.state.dispatch(msg);
+        if self.state.view.overlays.pane_hints.is_some() {
+            tabs::pane_hints::dispatch(ctx, &mut self.state, out);
+        } else {
+            for msg in out {
+                self.state.dispatch(msg);
+            }
         }
     }
 

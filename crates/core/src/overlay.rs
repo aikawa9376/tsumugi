@@ -27,6 +27,7 @@ pub mod context_menu;
 pub mod hints;
 pub mod lightbox;
 pub mod naming;
+pub mod pane_hints;
 pub mod rename;
 pub mod switcher;
 #[cfg(test)]
@@ -86,6 +87,7 @@ pub struct Overlays {
     pub annotation: bool,
     /// The screen being captured for a project's resources.
     pub capture: Option<crate::capture::Capture>,
+    pub pane_hints: Option<pane_hints::PaneHints>,
     /// The tabs listed while the keys that opened the switcher are held.
     pub switcher: Option<Switcher>,
     pub banner: Banner,
@@ -266,6 +268,7 @@ pub enum Holder {
     Lightbox,
     Annotation,
     Capture,
+    PaneHints,
     Switcher,
     /// The field taking a link or a path to attach.
     Linking,
@@ -299,6 +302,7 @@ pub fn holding(overlays: &Overlays, picker: &PickerView, chrome: &Chrome) -> Vec
         (overlays.resources.is_some(), Holder::Resources),
         (overlays.confirm.is_some(), Holder::Confirm),
         (overlays.lightbox.is_some(), Holder::Lightbox),
+        (overlays.pane_hints.is_some(), Holder::PaneHints),
         (overlays.switcher.is_some(), Holder::Switcher),
     ]
     .into_iter()
@@ -346,6 +350,7 @@ pub fn holds_menu_bar(held: &[Holder]) -> bool {
                 | Holder::Lightbox
                 | Holder::Annotation
                 | Holder::Capture
+                | Holder::PaneHints
                 | Holder::Switcher
                 | Holder::Linking
         )
@@ -358,6 +363,7 @@ pub fn contexts_of(holder: Holder) -> &'static [Context] {
         Holder::Confirm => &[Context::Confirm, Context::Overlay],
         Holder::Lightbox => &[Context::Lightbox],
         Holder::Annotation => &[Context::Annotation],
+        Holder::PaneHints => &[],
         Holder::Switcher => &[Context::Overlay, Context::Global],
         Holder::Rename | Holder::Naming | Holder::Linking => &[],
         Holder::Menu
@@ -420,6 +426,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
             Some(action) => lightbox::act(state, action),
             None => Vec::new(),
         },
+        Holder::PaneHints => pane_hints::press(state, key),
         Holder::Switcher => match action {
             Some(Action::TabRecent | Action::OverlayDown) => switcher::step(state, 1),
             Some(Action::TabRecentPrev | Action::OverlayUp) => switcher::step(state, -1),

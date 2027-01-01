@@ -1,4 +1,5 @@
 mod bar;
+pub(crate) mod pane_hints;
 mod split;
 
 use crate::{pane_router::Router, sidebar::Draw};

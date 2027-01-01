@@ -204,6 +204,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         }
         Msg::WindowFocused(on) => {
             if !on {
+                overlay::pane_hints::cancel(state);
                 state.console.escaped_from = None;
             }
             chrome::window_focused(&mut state.chrome, on)

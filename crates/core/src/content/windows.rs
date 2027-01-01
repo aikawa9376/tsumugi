@@ -161,6 +161,7 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         Action::WindowMoveRight => edit(view, &|c| c.move_to_edge(Dir::Right)),
         Action::WindowExchange => edit(view, &Content::exchange),
         Action::WindowRotate => edit(view, &Content::rotate),
+        Action::WindowJump => crate::overlay::pane_hints::open(state),
         Action::WindowLayoutTall | Action::WindowLayoutFat | Action::WindowLayoutGrid => {
             use super::Preset;
             let preset = match action {

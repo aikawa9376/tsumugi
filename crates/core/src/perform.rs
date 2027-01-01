@@ -261,6 +261,7 @@ pub(crate) fn perform(
         | Action::WindowMoveRight
         | Action::WindowExchange
         | Action::WindowRotate
+        | Action::WindowJump
         | Action::WindowLayoutTall
         | Action::WindowLayoutFat
         | Action::WindowLayoutGrid

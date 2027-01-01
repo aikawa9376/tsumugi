@@ -717,6 +717,7 @@ impl State {
                 | Holder::Ended
                 | Holder::Rename
                 | Holder::Confirm
+                | Holder::PaneHints
                 | Holder::Switcher => false,
                 Holder::LocalIssues => !read,
                 Holder::Picker => !picking,
@@ -732,6 +733,7 @@ impl State {
                 confirm: old.confirm,
                 rename: old.rename,
                 switcher: old.switcher,
+                pane_hints: old.pane_hints,
                 local_issues: old.local_issues.filter(|_| read),
                 drafts: old.drafts,
                 banner: old.banner,
@@ -778,4 +780,24 @@ fn what_nobody_carries_out_is_told_once_and_typing_never() {
     assert!(!state.unsupported(&effect));
     let typed = Effect::PromptKey(tsumugi_model::Key::new("i"));
     assert!(!state.unsupported(&typed));
+}
+
+#[test]
+fn pane_hints_survive_put_away_unseen() {
+    use tsumugi_core::actions::Action;
+    let mut state = State::default();
+    let env = state.view.hosts.environment.clone();
+    state
+        .view
+        .content
+        .windows
+        .open(content::Tab::Terminal(env.clone(), 1));
+    state
+        .view
+        .content
+        .windows
+        .split(content::Axis::Row, content::Tab::Terminal(env, 2));
+    state.dispatch(Msg::Window(Action::WindowJump));
+    assert!(!state.put_away_unseen());
+    assert_eq!(overlay::holder(&state.view), Some(Holder::PaneHints));
 }

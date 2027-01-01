@@ -63,6 +63,11 @@ Arrange a split tab from its context menu or the command palette. Tall puts
 the focused pane on the left, Fat puts it on top and Grid starts with it
 at the top left. The other panes keep their order. Borders remain draggable.
 
+Jump to a pane by typing its label, even across different kinds of panes.
+The labels reveal all panes in a zoomed tab. A jump leaves them visible.
+Escape, an unmatched key, a click, scrolling or leaving the window cancels
+the choice and restores the previous zoom.
+
 A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
 leads to the tree from any of them.
 
