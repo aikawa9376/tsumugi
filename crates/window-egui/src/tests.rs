@@ -268,3 +268,26 @@ fn reopening_keeps_tree_and_agent_folds_separate() {
             .is_open(&Item::Project(Default::default(), "two".into()))
     );
 }
+
+#[test]
+fn ctrl_q_in_a_text_field_leaves_the_window_open() {
+    let ctx = egui::Context::default();
+    own_keys(&ctx);
+    let input = egui::RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Q,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+        ..Default::default()
+    };
+    let output = ctx.run_ui(input, |_| {});
+    assert!(
+        output
+            .viewport_output
+            .values()
+            .all(|v| !v.commands.contains(&egui::ViewportCommand::Close))
+    );
+}

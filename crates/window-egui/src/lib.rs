@@ -81,6 +81,15 @@ struct App {
     keys: Vec<Instant>,
 }
 
+/// Leave every key to the keymap. egui would close the window at Ctrl+Q,
+/// which begins Tsumugi's own keys, whenever a text field has the focus.
+fn own_keys(ctx: &egui::Context) {
+    ctx.options_mut(|options| {
+        options.quit_shortcuts.clear();
+        options.zoom_with_keyboard = false;
+    });
+}
+
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         if self.demo.is_none()
@@ -427,6 +436,7 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;
             theme::fonts(ctx);
+            own_keys(ctx);
             let palette = Palette::default();
             let theme = theme::Theme::apply(ctx, &palette);
             let (state, demo) = if options.terminal_demo {
