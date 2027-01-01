@@ -357,3 +357,112 @@ fn a_tab_clicked_is_shown_and_the_panel_takes_the_keys() {
     assert_eq!(shown(run.state()), Some(Tab::Terminal(here(), 6)));
     assert!(run.state().floating.focused);
 }
+
+#[test]
+fn docking_waits_for_success_and_keeps_the_group_even_when_the_shell_is_in_home() {
+    let run = window(&[7]).send(toggle());
+    let place = run.state().content.place.clone();
+    let run = run.send(Msg::Window(Action::FloatingMove));
+    assert!(matches!(
+        run.last_effects(),
+        [Effect::SetTerminalFloating {
+            id: 7,
+            floating: false,
+            ..
+        }]
+    ));
+    assert!(run.state().floating.focused);
+    let tab = Tab::Terminal(here(), 7);
+    assert!(!run.state().content.shows_in_any_layout(&tab));
+    let run = run.send(Msg::TerminalMoved {
+        environment: here(),
+        id: 7,
+        floating: false,
+    });
+    assert_eq!(run.state().content.active(), Some(&tab));
+    assert_eq!(run.state().content.place, place);
+    assert_eq!(run.state().content.focus, Area::Console);
+    assert!(!run.state().floating.open);
+    assert!(shown(run.state()).is_none());
+    let run = run.event(snapshot().listed(listed().terminal(shell(7, "/home/me"))));
+    assert_eq!(run.state().content.active(), Some(&tab));
+}
+
+#[test]
+fn floating_closes_the_pane_only_after_success_and_never_ends_the_shell() {
+    let tab = Tab::Terminal(here(), 90);
+    let run = window(&[7])
+        .send(crate::testing::show(tab.clone()))
+        .send(Msg::Window(Action::FloatingMove));
+    assert!(matches!(
+        run.last_effects(),
+        [Effect::SetTerminalFloating {
+            id: 90,
+            floating: true,
+            ..
+        }]
+    ));
+    assert_eq!(run.state().content.active(), Some(&tab));
+    let run = run.send(Msg::TerminalMoved {
+        environment: here(),
+        id: 90,
+        floating: true,
+    });
+    assert!(run.state().floating.focused);
+    assert_eq!(shown(run.state()), Some(tab.clone()));
+    assert!(!run.state().content.shows_in_any_layout(&tab));
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::EndShell { .. }))
+    );
+}
+
+#[test]
+fn a_listing_alone_removes_a_shell_floated_in_another_window() {
+    let tab = Tab::Terminal(here(), 90);
+    let run = window(&[])
+        .send(crate::testing::show(tab.clone()))
+        .event(snapshot().listed(listed().terminal(floating(90))));
+    assert!(!run.state().content.shows_in_any_layout(&tab));
+    assert_eq!(shown(run.state()), Some(tab));
+    assert!(!run.state().floating.open);
+}
+
+#[test]
+fn a_session_cannot_be_moved_into_the_panel() {
+    let run = window(&[]).send(Msg::Window(Action::FloatingMove));
+    assert!(matches!(run.last_effects(), [Effect::Notice(_)]));
+}
+
+#[test]
+fn a_listing_docking_the_last_shell_elsewhere_gives_up_the_keys() {
+    let run = window(&[7]).send(toggle()).event(
+        snapshot().listed(
+            listed()
+                .session(session("a"))
+                .terminal(shell(7, "/home/me")),
+        ),
+    );
+    assert!(!run.state().floating.open);
+    assert!(!run.state().floating.focused);
+    assert!(
+        !run.state()
+            .content
+            .shows_in_any_layout(&Tab::Terminal(here(), 7))
+    );
+}
+
+#[test]
+fn the_global_move_chord_reaches_the_panel() {
+    let key = Key::new("f");
+    let run = window(&[7])
+        .send(toggle())
+        .send(press(Key::new("q").ctrl()))
+        .send(press(Key::new("g")))
+        .send(press(key.clone()));
+    assert_eq!(
+        run.last_effects(),
+        [Effect::PerformKey(Action::FloatingMove, key)]
+    );
+}

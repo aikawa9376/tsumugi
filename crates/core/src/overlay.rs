@@ -231,6 +231,17 @@ pub fn menu_entries(menu: &Menu, hosts: &Hosts) -> Vec<MenuEntry> {
         }
         groups.retain(|group| !group.is_empty());
     }
+    if let Target::Tab(Tab::Terminal(env, id)) = &target
+        && crate::tree::terminals(hosts.work(env)).iter().any(|t| {
+            t.id == *id && t.program == tsumugi_model::TerminalProgram::Shell && !t.floating
+        })
+    {
+        // Beside the splits, well away from what ends the shell.
+        match groups.first_mut() {
+            Some(group) => group.push((Action::FloatingMove, "Float shell")),
+            None => groups.push(vec![(Action::FloatingMove, "Float shell")]),
+        }
+    }
     if let Some(issue) = issue {
         for group in &mut groups {
             group.retain(|(action, _)| crate::local_issues::applies(action, issue.state));
@@ -570,6 +581,11 @@ pub(crate) fn run_menu(state: &mut ViewState, target: Target, action: Action) ->
         return Vec::new();
     }
     state.overlays.menu = None;
+    if action == Action::FloatingMove
+        && let Target::Tab(tab) = &target
+    {
+        return crate::floating::request_move(state, Some(tab), true);
+    }
     let mut effects = menu_panel(&target)
         .map(|panel| crate::sidebar::switch(state, panel))
         .unwrap_or_default();

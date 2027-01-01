@@ -658,6 +658,7 @@ impl Host {
             | Request::Release { .. }
             | Request::EndIdleShell { .. }
             | Request::EndTerminal { .. }
+            | Request::SetTerminalFloating { .. }
             | Request::KeepWorkspace { .. }
             | Request::DropWorkspace { .. }) => {
                 // Carried out by the host's watchers; the window that

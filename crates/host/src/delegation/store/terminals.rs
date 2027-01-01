@@ -38,8 +38,8 @@ impl Store {
         started_ms: u64,
     ) -> Result<()> {
         self.connection.execute(
-            "INSERT OR REPLACE INTO terminals (id, generation, name, cwd, program, file, command, started_ms, resource_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT OR REPLACE INTO terminals (id, generation, name, cwd, program, file, command, started_ms, resource_id, floating)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 crate::sessions::hex(terminal.id),
                 generation,
@@ -53,6 +53,7 @@ impl Store {
                 serde_json::to_string(&terminal.command).map_err(Error::storage)?,
                 started_ms as i64,
                 terminal.resource_id.to_string(),
+                terminal.floating,
             ],
         )?;
         Ok(())
@@ -66,6 +67,14 @@ impl Store {
     /// The terminals interrupted and neither opened again nor let go.
     pub fn interrupted_terminals(&self) -> Result<Vec<KeptTerminal>> {
         self.kept_terminals("interrupted = 1")
+    }
+
+    pub fn set_terminal_floating(&mut self, terminal: u128, floating: bool) -> Result<()> {
+        self.connection.execute(
+            "UPDATE terminals SET floating = ?2 WHERE id = ?1",
+            params![crate::sessions::hex(terminal), floating],
+        )?;
+        Ok(())
     }
 
     pub fn end_terminal(&mut self, terminal: u128) -> Result<()> {
@@ -94,7 +103,7 @@ impl Store {
 
     fn kept_terminals(&self, filter: &str) -> Result<Vec<KeptTerminal>> {
         let mut statement = self.connection.prepare_cached(&format!(
-            "SELECT id, generation, name, cwd, program, file, command, started_ms, resource_id FROM terminals WHERE {filter} ORDER BY rowid"
+            "SELECT id, generation, name, cwd, program, file, command, started_ms, resource_id, floating FROM terminals WHERE {filter} ORDER BY rowid"
         ))?;
         let rows = statement.query_map([], read_terminal)?;
         rows.map(|row| row.map_err(Error::from).and_then(|row| row))
@@ -112,6 +121,7 @@ fn read_terminal(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<KeptTermina
     let command: String = row.get("command")?;
     let started_ms: i64 = row.get("started_ms")?;
     let resource_id: String = row.get("resource_id")?;
+    let floating = row.get("floating")?;
     Ok((|| {
         Ok(KeptTerminal {
             terminal: TerminalSession {
@@ -122,6 +132,7 @@ fn read_terminal(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<KeptTermina
                 program: serde_json::from_str(&program).map_err(Error::storage)?,
                 file: file.map(PathBuf::from),
                 command: serde_json::from_str(&command).map_err(Error::storage)?,
+                floating,
                 resource_id: resource_id.parse().map_err(Error::storage)?,
                 ..Default::default()
             },

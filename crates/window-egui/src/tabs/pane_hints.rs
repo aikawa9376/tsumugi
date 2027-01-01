@@ -146,11 +146,17 @@ mod tests {
             .content
             .windows
             .split(Axis::Row, Tab::Terminal(env, 2));
+        // What was changed by hand above settles first.
+        state.dispatch(Msg::Focus(content::Area::Sidebar));
         for event in [
             press(Key::Q, Modifiers::CTRL),
             press(Key::W, Modifiers::NONE),
         ] {
-            assert!(window_key(&mut state, &event));
+            assert!(
+                window_key(&mut state, &event),
+                "{event:?} {:?}",
+                state.view.console
+            );
         }
         assert!(state.view.overlays.pane_hints.is_some());
         let mut messages = vec![];

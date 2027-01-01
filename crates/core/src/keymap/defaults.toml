@@ -121,6 +121,7 @@
 "Mod+b" = "tree.toggle"
 "Mod+d" = "details.toggle"
 "Ctrl+Alt+a" = "floating.toggle"
+"Ctrl+q g f" = "floating.move"
 "F1" = "keys.help"
 
 [draft]

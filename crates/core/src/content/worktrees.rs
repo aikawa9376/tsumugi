@@ -88,6 +88,13 @@ impl Layouts {
     }
 
     fn group_for(&self, place: &Place, saved: Option<&TabGroup>) -> TabGroup {
+        self.routed(place, saved).unwrap_or_else(|| {
+            TabGroup::Workspace(place.environment.to_string(), place.worktree.clone())
+        })
+    }
+
+    /// The group of a listed workspace or project `place` lies in.
+    fn routed(&self, place: &Place, saved: Option<&TabGroup>) -> Option<TabGroup> {
         let routes = self.routes.iter().filter(|(p, _)| {
             p.environment == place.environment && place.worktree.starts_with(&p.worktree)
         });
@@ -103,9 +110,6 @@ impl Layouts {
                 )
             })
             .map(|(_, g)| g.clone())
-            .unwrap_or_else(|| {
-                TabGroup::Workspace(place.environment.to_string(), place.worktree.clone())
-            })
     }
 
     pub(super) fn go_to(&mut self, windows: &mut Content<Tab>, place: &TabGroup) {
@@ -217,7 +221,14 @@ impl ContentView {
             });
             for (index, (tab, layout)) in windows.tabs().iter().zip(kept.tabs).enumerate() {
                 let group = place(&tab.focused().shows)
-                    .map(|p| self.layouts.group_for(&p, saved.as_ref()))
+                    .map(|p| match &saved {
+                        // A shell docked from the home folder stays where it was put.
+                        Some(group) => self
+                            .layouts
+                            .routed(&p, Some(group))
+                            .unwrap_or_else(|| group.clone()),
+                        None => self.layouts.group(&p),
+                    })
                     .or_else(|| fallback.clone());
                 let at = groups
                     .iter()
@@ -301,6 +312,16 @@ mod tests {
         assert_eq!(restored.active(), Some(&session_tab("b")));
         restored.go_to_place(Place::at(&here(), "a"));
         assert_eq!(restored.active(), Some(&session_tab("a")));
+    }
+    #[test]
+    fn a_tab_in_a_folder_nothing_lists_stays_in_the_group_it_was_put_in() {
+        let mut view = ContentView::default();
+        view.go_to_place(Place::at(&here(), "/a"));
+        view.windows.open(session_tab("docked"));
+        let group = view.layouts.shown_of.clone();
+        view.regroup(|_| Some(Place::at(&here(), "/home/me")));
+        assert_eq!(view.layouts.shown_of, group);
+        assert_eq!(view.active(), Some(&session_tab("docked")));
     }
     #[test]
     fn project_folders_and_shared_repositories_follow_the_selected_project() {

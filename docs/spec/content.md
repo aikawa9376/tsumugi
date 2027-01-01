@@ -526,7 +526,8 @@ but without the keys, it gives it them; pressed with the keys, it closes
 it. Closing only hides the panel: its shells keep running, their output
 and the programs in them untouched, and opening it again shows them as they
 were, whichever worktree, session or machine was shown meanwhile and
-after the window restarts.
+after the window restarts. Bringing back an interrupted floating shell
+returns it to the panel.
 
 The panel has a tab for each shell. `floating.new` opens another,
 `floating.close_tab` ends the one shown and closes the panel with the last,
@@ -535,6 +536,19 @@ machine has shells of its own, started on it; the panel
 shows those of the machine the window shows. A shell starts in the
 folder `floating_terminal.directory` names in that machine's settings, its
 home folder unless one is chosen ([settings](reference/settings.md)).
+With `floating_terminal.follow_cwd` enabled on that machine, new floating
+shells start in the active pane’s folder when it is on the same machine
+and still exists. Otherwise they use the configured folder.
+
+Drag free space in the header to move the panel and its edges or corners
+to resize it. Each window remembers the size and the distance from its
+right and bottom edges. A smaller window fits the panel temporarily.
+Double-click free header space to return to the default size and position.
+
+`floating.move` moves the focused shell into the panel, or the shell with
+the keys in the panel into the current group of tabs. The shell keeps
+running and takes the keys with it. Other windows on the same machine
+see the change in their panels without opening a new tab.
 
 The panel moves the keys only when asked to: by its key, or by a click on it.
 A shell starting, a shell's output, closing the panel and a click elsewhere

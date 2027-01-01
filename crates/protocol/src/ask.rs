@@ -792,6 +792,12 @@ pub enum Ask {
     /// Start a shell, a Neovim or a command with its program held back until
     /// the terminal is released.
     StartTerminal(Box<TerminalStart>),
+    /// Move a running shell between ordinary tabs and the floating panel.
+    SetTerminalFloating {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+        floating: bool,
+    },
     /// How the terminal host stands against this build.
     TerminalHost,
     /// Replace the terminal host with one of this build, ending every
@@ -1318,8 +1324,8 @@ pub struct TerminalStart {
     pub line: Option<u32>,
     /// The file Neovim starts on.
     pub file: Option<PathBuf>,
-    /// Start a floating terminal: a shell in the folder the work host's
-    /// settings name, whatever `cwd` says.
+    /// For a floating shell, `cwd` is the active pane's suggested directory.
+    /// The work host decides whether to follow it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub floating: bool,
     pub cols: u16,

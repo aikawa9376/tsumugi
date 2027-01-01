@@ -18,6 +18,8 @@ pub struct Layout {
     pub details: f64,
     pub show_sidebar: bool,
     pub show_details: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating: Option<FloatingRect>,
 }
 
 impl Default for Layout {
@@ -27,6 +29,51 @@ impl Default for Layout {
             details: SIDE,
             show_sidebar: true,
             show_details: true,
+            floating: None,
+        }
+    }
+}
+
+/// Insets from the lower right leave a panel parked there as the window grows.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FloatingRect {
+    pub right: f32,
+    pub bottom: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl FloatingRect {
+    pub fn fit(self, room: [f32; 2]) -> Self {
+        self.dragged(room, [0, 0], [0., 0.])
+    }
+
+    /// Each axis names the near (-1) or far (+1) edge, or neither (0).
+    /// With neither axis resizing, the whole panel moves.
+    pub fn dragged(self, room: [f32; 2], edges: [i8; 2], delta: [f32; 2]) -> Self {
+        let axis = |i: usize, inset: f32, size: f32, min: f32| {
+            let span = room[i].max(0.);
+            let floor = min.min(span);
+            let size = size.max(floor).min(span);
+            let inset = inset.max(0.).min(span - size);
+            let d = delta[i];
+            match edges[i] {
+                -1 => (inset, (size - d).max(floor).min(span - inset)),
+                1 => {
+                    let growth = d.clamp(floor - size, inset);
+                    (inset - growth, size + growth)
+                }
+                _ if edges == [0, 0] => ((inset - d).clamp(0., span - size), size),
+                _ => (inset, size),
+            }
+        };
+        let (right, width) = axis(0, self.right, self.width, 320.);
+        let (bottom, height) = axis(1, self.bottom, self.height, 180.);
+        Self {
+            right,
+            bottom,
+            width,
+            height,
         }
     }
 }
@@ -166,8 +213,77 @@ mod tests {
     #[test]
     fn a_kept_layout_missing_a_field_takes_the_designed_one() {
         let l: Layout = serde_json::from_str(r#"{"sidebar":250}"#).unwrap();
+        assert_eq!(l.floating, None);
         assert_eq!(l.sidebar, 250.0);
         assert_eq!(l.details, SIDE);
         assert!(l.show_details);
+    }
+}
+
+#[cfg(test)]
+mod floating_tests {
+    use super::*;
+
+    #[test]
+    fn floating_geometry_survives_a_small_viewport_and_a_layout_round_trip() {
+        let chosen = FloatingRect {
+            right: 28.,
+            bottom: 44.,
+            width: 900.,
+            height: 520.,
+        };
+        let layout = Layout {
+            floating: Some(chosen),
+            ..Layout::default()
+        };
+        let json = serde_json::to_string(&layout).unwrap();
+        let kept: Layout = serde_json::from_str(&json).unwrap();
+        assert_eq!(kept.floating, Some(chosen));
+        assert_eq!(
+            chosen.fit([120., 80.]),
+            FloatingRect {
+                right: 0.,
+                bottom: 0.,
+                width: 120.,
+                height: 80.
+            }
+        );
+        assert_eq!(chosen.fit([2000., 900.]), chosen);
+    }
+
+    #[test]
+    fn a_drag_stops_at_the_window_or_the_minimum_and_keeps_the_opposite_corner() {
+        let room = [1000., 700.];
+        let start = FloatingRect {
+            right: 100.,
+            bottom: 100.,
+            width: 600.,
+            height: 400.,
+        };
+        assert_eq!(
+            start.dragged(room, [0, 0], [1000., -1000.]),
+            FloatingRect {
+                right: 0.,
+                bottom: 300.,
+                ..start
+            }
+        );
+        assert_eq!(
+            start.dragged(room, [-1, -1], [500., 500.]),
+            FloatingRect {
+                width: 320.,
+                height: 180.,
+                ..start
+            }
+        );
+        assert_eq!(
+            start.dragged(room, [1, 1], [500., 500.]),
+            FloatingRect {
+                right: 0.,
+                bottom: 0.,
+                width: 700.,
+                height: 500.
+            }
+        );
     }
 }

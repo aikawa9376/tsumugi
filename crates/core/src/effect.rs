@@ -664,6 +664,11 @@ pub enum Effect {
         tab: Tab,
         typing: Vec<Typing>,
     },
+    SetTerminalFloating {
+        environment: EnvironmentId,
+        id: u128,
+        floating: bool,
+    },
     /// Ask the work host of `environment` for a floating shell, and tell the
     /// window by `Msg::FloatingStarted` or `Msg::FloatingFailed`.
     StartFloating {

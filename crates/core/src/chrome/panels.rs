@@ -47,6 +47,17 @@ fn keep(panels: &Panels) -> Vec<Effect> {
     vec![Effect::KeepLayout(panels.layout)]
 }
 
+pub(crate) fn place_floating(
+    panels: &mut Panels,
+    rect: Option<layout::FloatingRect>,
+) -> Vec<Effect> {
+    if panels.layout.floating == rect {
+        return Vec::new();
+    }
+    panels.layout.floating = rect;
+    keep(panels)
+}
+
 /// The layout kept from the last run.
 pub(crate) fn kept(panels: &mut Panels, layout: Layout) -> Vec<Effect> {
     panels.layout = layout;
@@ -278,5 +289,21 @@ mod tests {
             })
             .send(Msg::PanelDragMove { x: 222.0 });
         assert_eq!(run.state().chrome.panels.layout.sidebar, 222.0);
+    }
+
+    #[test]
+    fn floating_geometry_is_kept_only_when_it_changes() {
+        let rect = super::layout::FloatingRect {
+            right: 12.,
+            bottom: 16.,
+            width: 520.,
+            height: 300.,
+        };
+        let run = Scenario::new().send(Msg::FloatingPlaced(Some(rect)));
+        assert_eq!(keeps(&run)[0].floating, Some(rect));
+        let run = run.send(Msg::FloatingPlaced(Some(rect)));
+        assert!(run.last_effects().is_empty());
+        let run = run.send(Msg::FloatingPlaced(None));
+        assert_eq!(keeps(&run)[0].floating, None);
     }
 }

@@ -49,6 +49,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         "~",
         |s, v| s.floating_terminal.directory = v.trim().to_string(),
     );
+    cx.toggle(
+        ui,
+        "Follow the active pane’s folder",
+        "Start new floating shells in the active pane’s folder on this machine. If unavailable, use the floating terminal folder.",
+        now.floating_terminal.follow_cwd,
+        |s, on| s.floating_terminal.follow_cwd = on,
+    );
     section(ui, theme, "Keeping sessions");
     let restores = [
         (RestoreSessions::Ask, "Ask"),

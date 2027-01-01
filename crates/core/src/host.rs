@@ -489,6 +489,9 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
             typing,
         }],
         event => {
+            let had_shell = state.floating.open
+                && crate::floating::environment(state) == environment
+                && crate::floating::shown(state).is_some();
             let before = listed_ids(&state.hosts, &environment);
             let is_patch = matches!(event, Event::Patch(_));
             // A host is known from the first word it says, whether or not the
@@ -518,6 +521,15 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
                     );
                     effects.extend(status_line::notice(&mut state.chrome.status, text));
                 }
+            }
+            if had_shell
+                && crate::floating::shown(state).is_none()
+                && state
+                    .hosts
+                    .work(&environment)
+                    .is_some_and(|w| w.tree.listed.is_some())
+            {
+                crate::floating::close(state);
             }
             if let Some(text) = answers_again {
                 let said = named(&state.hosts, text);
@@ -627,7 +639,7 @@ fn show_asked(state: &mut ViewState, environment: &EnvironmentId, before: &Liste
         .chain(
             tree::terminals(Some(work))
                 .iter()
-                .filter(|t| t.show && !before.terminals.contains(&t.id))
+                .filter(|t| t.show && !t.floating && !before.terminals.contains(&t.id))
                 .map(|t| {
                     let tab = Tab::Terminal(environment.clone(), t.id);
                     (tab, t.opener, Some(t.cwd.clone()))

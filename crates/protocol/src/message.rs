@@ -99,6 +99,12 @@ pub enum Request {
         #[serde(with = "crate::wire::wide")]
         id: u128,
     },
+    /// Move a running shell between ordinary tabs and the floating panel.
+    SetTerminalFloating {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+        floating: bool,
+    },
     /// End the terminal `id`.
     EndTerminal {
         #[serde(with = "crate::wire::wide")]

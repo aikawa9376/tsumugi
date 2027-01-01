@@ -530,6 +530,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::RefreshPullRequestComments { project, bot, pull } => {
             crate::pull_request_comments::refresh_hint(watched, project, bot, pull).await
         }
+        Ask::SetTerminalFloating { id, floating } => {
+            return crate::jobs::move_shell(watched, id, floating).await;
+        }
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())
             .await
@@ -1392,14 +1395,20 @@ async fn start_session_inner(
     })
 }
 
-/// Where the terminal `start` asks for runs: the folder the settings name for a
-/// floating one, and otherwise the one asked for.
+/// Only the work machine knows whether the pane's folder is still there.
 fn terminal_dir(
     start: &TerminalStart,
     settings: &settings::Settings,
     home: &std::path::Path,
 ) -> Result<PathBuf, String> {
     if start.floating {
+        if settings.floating_terminal.follow_cwd
+            && let Some(path) = start.cwd.on_local()
+            && !path.as_os_str().is_empty()
+            && path.is_dir()
+        {
+            return Ok(path.to_owned());
+        }
         return Ok(settings.floating_dir(home));
     }
     here(start.cwd.clone())
@@ -1764,6 +1773,29 @@ mod tests {
             terminal_dir(&start(true), &settings::Settings::default(), home),
             Ok(PathBuf::from("/h"))
         );
+    }
+
+    #[test]
+    fn floating_cwd_is_checked_on_the_work_machine_only_when_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let pane = home.join("pane");
+        std::fs::create_dir(&pane).unwrap();
+        let mut settings = settings::Settings::default();
+        let mut start = TerminalStart {
+            floating: true,
+            cwd: HostPath::local(&pane),
+            ..Default::default()
+        };
+        assert_eq!(terminal_dir(&start, &settings, home).unwrap(), home);
+        settings.floating_terminal.follow_cwd = true;
+        assert_eq!(terminal_dir(&start, &settings, home).unwrap(), pane);
+        std::fs::remove_dir(&pane).unwrap();
+        assert_eq!(terminal_dir(&start, &settings, home).unwrap(), home);
+        std::fs::write(&pane, "file").unwrap();
+        assert_eq!(terminal_dir(&start, &settings, home).unwrap(), home);
+        start.cwd = HostPath::default();
+        assert_eq!(terminal_dir(&start, &settings, home).unwrap(), home);
     }
 
     #[tokio::test]

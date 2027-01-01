@@ -53,7 +53,7 @@ const CONNECTION: &str = "tsumugi.connection";
 /// brought back for.
 const RESTORED: &str = "tsumugi.restored";
 /// Marks a floating terminal.
-const FLOATING: &str = "tsumugi.floating";
+pub(crate) const FLOATING: &str = "tsumugi.floating";
 
 /// A session the daemon holds, as what it runs.
 // Not boxed: a `Kept` lives only while a listing is read, and its sessions

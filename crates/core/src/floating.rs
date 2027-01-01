@@ -28,6 +28,8 @@ pub struct Floating {
     selected: BTreeMap<EnvironmentId, u128>,
     /// The environments a shell was asked of that has not come yet.
     starting: BTreeSet<EnvironmentId>,
+    // An answer and the listing reflecting it can arrive in either order.
+    confirmed: BTreeMap<(EnvironmentId, u128), bool>,
 }
 
 /// The environment the panel is of: the one the window shows.
@@ -39,7 +41,7 @@ pub fn environment(state: &ViewState) -> EnvironmentId {
 pub fn shells<'a>(state: &'a ViewState, environment: &EnvironmentId) -> Vec<&'a TerminalSession> {
     crate::tree::terminals(state.hosts.work(environment))
         .iter()
-        .filter(|t| t.floating)
+        .filter(|t| state.floating.is_floating(environment, t))
         .collect()
 }
 
@@ -70,6 +72,7 @@ pub(crate) fn is_own(action: &Action) -> bool {
     matches!(
         action,
         Action::FloatingToggle
+            | Action::FloatingMove
             | Action::FloatingNew
             | Action::FloatingCloseTab
             | Action::FloatingNext
@@ -88,6 +91,13 @@ pub(crate) fn leave_for(state: &mut ViewState, action: &Action) {
 pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
     match action {
         Action::FloatingToggle => toggle(state),
+        Action::FloatingMove => {
+            if state.floating.focused {
+                request_move(state, shown(state).as_ref(), false)
+            } else {
+                request_move(state, state.content.active(), true)
+            }
+        }
         Action::FloatingNew => {
             if !state.floating.open {
                 return toggle_open_new(state);
@@ -99,6 +109,79 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         Action::FloatingNext => step_tab(state, 1),
         Action::FloatingPrev => step_tab(state, -1),
         _ => Vec::new(),
+    }
+}
+
+impl Floating {
+    pub(crate) fn is_floating(&self, env: &EnvironmentId, t: &TerminalSession) -> bool {
+        self.confirmed
+            .get(&(env.clone(), t.id))
+            .copied()
+            .unwrap_or(t.floating)
+    }
+
+    pub(crate) fn listed(&mut self, env: &EnvironmentId, terminals: &[TerminalSession]) {
+        self.confirmed.retain(|(e, id), value| {
+            e != env
+                || terminals
+                    .iter()
+                    .any(|t| t.id == *id && t.floating != *value)
+        });
+    }
+}
+
+pub(crate) fn request_move(state: &ViewState, tab: Option<&Tab>, floating: bool) -> Vec<Effect> {
+    if let Some(Tab::Terminal(env, id)) = tab
+        && crate::tree::terminals(state.hosts.work(env))
+            .iter()
+            .any(|t| {
+                t.id == *id
+                    && t.program == tsumugi_model::TerminalProgram::Shell
+                    && state.floating.is_floating(env, t) != floating
+            })
+    {
+        return vec![Effect::SetTerminalFloating {
+            environment: env.clone(),
+            id: *id,
+            floating,
+        }];
+    }
+    vec![Effect::Notice(
+        "Only a shell can move between tabs and the floating terminal".into(),
+    )]
+}
+
+pub(crate) fn moved(
+    state: &mut ViewState,
+    env: EnvironmentId,
+    id: u128,
+    floating: bool,
+) -> Vec<Effect> {
+    let Some(t) = crate::tree::terminals(state.hosts.work(&env))
+        .iter()
+        .find(|t| t.id == id)
+    else {
+        return Vec::new();
+    };
+    let key = (env.clone(), id);
+    if t.floating == floating {
+        state.floating.confirmed.remove(&key);
+    } else {
+        state.floating.confirmed.insert(key, floating);
+    }
+    let tab = Tab::Terminal(env.clone(), id);
+    if floating {
+        content::close_showing(&mut state.content, |t| *t == tab, None);
+        state.floating.open = true;
+        select(state, env, id);
+        Vec::new()
+    } else {
+        state.floating.selected.remove(&env);
+        blur(state);
+        if shells(state, &env).is_empty() {
+            close(state);
+        }
+        content::dock(&mut state.content, tab)
     }
 }
 
