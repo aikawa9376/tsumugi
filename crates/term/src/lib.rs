@@ -28,7 +28,10 @@ pub use felis_protocol::messages::{PromptJump, RegionSource};
 pub use held::{HOLD, hold};
 pub use input::{Input, Key};
 pub use palette::{Palette, Rgb};
-pub use pane::{Drawn, GridFrame, ImageFrame, Pane, PaneSignals, Picture, ScreenSummary, Size};
+pub use pane::{
+    Drawn, Found, GridFrame, HitSpan, ImageFrame, Pane, PaneSignals, Picture, ScreenSummary,
+    SearchQuery, Size,
+};
 pub use permission::InputPermission;
 pub use presence::Presence;
 pub use screen::{Cursor, CursorShape, Line, Part, Run, Screen, Style, block, set_apart};
