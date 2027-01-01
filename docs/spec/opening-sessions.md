@@ -23,7 +23,8 @@ talk as peers; none of them reports to another unless A supervises B.
 
 Command-line help is available offline with `tsumugi --help` or `-h`, also
 after a command or operation. It never starts the work host. The editor
-receives its own arguments, as does a program named after `--`.
+receives its own arguments, as does a program named after `--`, and right
+after an option the word is that option's value.
 
 Each session Tsumugi starts has these as tools of its agent, through an MCP
 server named `tsumugi`. The tools act as the session that calls them; a session

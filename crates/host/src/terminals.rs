@@ -1058,6 +1058,8 @@ mod tests {
         };
         assert_eq!(command, ["tool", "--help"]);
         assert!(crate::cli::help(&args(&["editor", "--help"])).is_none());
+        let typed = ["terminal", "input", "--terminal", "ID", "--text", "--help"];
+        assert!(crate::cli::help(&args(&typed)).is_none());
     }
 
     #[test]

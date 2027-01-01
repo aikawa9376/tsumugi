@@ -95,6 +95,10 @@ pub fn help(args: &[String]) -> Option<String> {
     if at == 0 {
         return Some(super::USAGE.to_string());
     }
+    // After an option it is that option's value, as in `--text --help`.
+    if args[at - 1].starts_with('-') {
+        return None;
+    }
     let guide = match noun {
         "browser" => crate::browser_cli::HELP,
         "terminal" => crate::terminals::HELP,
