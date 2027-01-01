@@ -70,11 +70,10 @@ fn head(place: &Place) -> Vec<(&'static str, String)> {
         &s,
         &tsumugi_model::ConversationStats::default(),
         None,
-        0,
-        None,
-        place,
+        place.operation,
     )
     .into_iter()
+    .chain(place_facts(&s, place, None, None, None))
     .map(|f| (f.label, f.value))
     .collect()
 }

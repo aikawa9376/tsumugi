@@ -603,3 +603,48 @@ fn the_task_overview_resolves_its_session_and_dependencies_from_the_snapshot() {
     assert!(!overview.after[0].holds_back());
     assert!(overview.after[1].holds_back());
 }
+
+#[test]
+fn only_the_session_foot_has_agent_gauges_even_with_a_session_open() {
+    use Component::*;
+    let run = Scenario::new().send(shown(Some("a"), None));
+    let mut d = run.state().details.clone();
+    let lines = |d: &Details| {
+        runs(parts(d, None))
+            .into_iter()
+            .flatten()
+            .map(|line| {
+                line.into_iter()
+                    .filter(|p| {
+                        p.foot
+                            && (p.placed.component.gauge().is_some()
+                                || p.placed.component.meter().is_some())
+                    })
+                    .map(|p| p.placed.component)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        lines(&d),
+        [
+            vec![Context],
+            vec![SessionLimit, WeekLimit],
+            vec![Cpu, Memory]
+        ]
+    );
+    d.drill = Drill::new(d.shown.base().tabs.len());
+    let machine = [vec![Cpu, Gpu], vec![Memory, Storage]];
+    assert_eq!(lines(&d), machine);
+    d.drill = Drill::new(0);
+    d.shown.described = false;
+    assert_eq!(lines(&d), machine);
+    d.shown.selected = Some(Item::GitHubItem(
+        here(),
+        "/r".into(),
+        tsumugi_model::github::Listing::Pulls,
+        1,
+    ));
+    assert!(lines(&d).is_empty());
+}

@@ -366,7 +366,7 @@ fn rows_of(details: &Details, work: Option<Work<'_>>, placed: &Placed, alone: bo
                 .collect();
             grouped(Group::Ports, rows, &folded, opened, first(d.links_shown))
         }
-        Component::About => about(&details.shown.about, &folded),
+        Component::Session | Component::About => about(&details.shown.about, &folded),
         Component::Sessions => {
             let rows = ties().into_iter().map(Entry::Session).collect();
             grouped(Group::Sessions, rows, &folded, opened, first(usize::MAX))
@@ -420,7 +420,9 @@ pub fn parts(details: &Details, work: Option<Work<'_>>) -> Vec<Part> {
         .into_iter()
         .enumerate()
         .map(|(place, (placed, foot))| {
-            let alone = !foot && in_tab == 1 && placed.component != Component::Profiles;
+            let alone = !foot
+                && in_tab == 1
+                && !matches!(placed.component, Component::Profiles | Component::Session);
             let mut rows = rows_of(details, work, &placed, alone);
             if alone {
                 // The tab's own title names what it lists, but not what the
@@ -430,6 +432,7 @@ pub fn parts(details: &Details, work: Option<Work<'_>>) -> Vec<Part> {
                 );
             }
             let said = group_of(placed.component)
+                .filter(|_| placed.component != Component::Session)
                 .map(|group| crate::details::said(group, &all_rows(details, work, &placed, group)));
             let part = Part {
                 placed,
@@ -730,4 +733,9 @@ pub fn worktree_facts(details: &Details, work: Option<Work<'_>>, home: Option<&P
         facts.push(Fact::plain("Uncommitted", files.len().to_string()));
     }
     facts
+}
+
+pub fn gauges_for(component: Component, gauges: &[Gauge]) -> impl Iterator<Item = &Gauge> {
+    let kind = component.gauge();
+    gauges.iter().filter(move |g| Some(g.kind) == kind)
 }

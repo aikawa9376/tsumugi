@@ -270,6 +270,16 @@ fn usage_filters_account_limits_by_the_shown_profile_while_keeping_context() {
     let got = usage(&d, run.state().hosts.own_work(), 0);
     let labels: Vec<_> = got.iter().map(|g| g.label.as_str()).collect();
     assert_eq!(labels, ["Context", "Week"]);
+    d.shown.usage_limits.models = true;
+    let gauges = usage(&d, run.state().hosts.own_work(), 0);
+    let labels_for = |c| {
+        gauges_for(c, &gauges)
+            .map(|g| g.label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels_for(Component::WeekLimit), ["Week"]);
+    assert_eq!(labels_for(Component::ModelLimits), ["Week · Opus"]);
+    assert!(labels_for(Component::SessionLimit).is_empty());
 
     follow_usage(
         &mut d,
@@ -306,12 +316,17 @@ fn about_is_folded_until_unfolded_and_copies_the_fact_selected() {
     let Some(Listing::Entries(entries)) = entries_of(&unfolded) else {
         panic!("no entries");
     };
-    let worktree = entries
+    let directory = entries
         .iter()
-        .position(|e| matches!(e, Entry::Fact(f) if f.label == "Worktree"))
-        .expect("the worktree is told");
+        .position(|e| matches!(e, Entry::Fact(f) if f.label == "Directory"))
+        .expect("the directory is told");
+    assert!(
+        !entries
+            .iter()
+            .any(|e| matches!(e, Entry::Fact(f) if matches!(f.label, "Worktree" | "Workspace")))
+    );
     let copied = unfolded
-        .send(Msg::DetailsSelect(worktree))
+        .send(Msg::DetailsSelect(directory))
         .send(Msg::DetailsKey(Key::Copy));
     assert_eq!(
         local(&copied),
@@ -322,6 +337,8 @@ fn about_is_folded_until_unfolded_and_copies_the_fact_selected() {
     );
     let opened = copied.send(Msg::DetailsKey(Key::Open));
     assert_eq!(local(&opened), []);
+    let switched = opened.send(shown(Some("b"), Some("/w")));
+    assert!(!is_folded(&switched.state().details, Group::About));
 }
 
 #[test]
@@ -553,4 +570,33 @@ fn a_file_shown_in_another_worktree_describes_no_session() {
         how: None,
     });
     assert_eq!(run.state().details.shown.session, None);
+}
+
+#[test]
+fn a_session_alone_keeps_its_toggle_but_a_checkout_has_no_drawer() {
+    let run = laid_out("[[panel.session.tabs]]\ntitle='Mine'\ncomponents=['session']");
+    let mut d = run.state().details.clone();
+    let work = run.state().hosts.own_work();
+    let body = parts(&d, work);
+    assert_eq!(body[0].placed.component, Component::Session);
+    assert!(body[0].said.is_none());
+    assert!(matches!(
+        body[0].rows.as_slice(),
+        [Entry::Heading {
+            group: Group::About,
+            folded: true,
+            ..
+        }]
+    ));
+    d.shown.session = None;
+    assert!(parts(&d, work)[0].rows.is_empty());
+}
+
+#[test]
+fn copying_an_abbreviated_directory_uses_the_full_path() {
+    let mut path = Fact::plain("Directory", "~/src".into());
+    path.note = Some("/home/me/src".into());
+    assert!(
+        matches!(used(&Details::default(), &Entry::Fact(path), Use::Copy).as_slice(), [Effect::Copy { text, .. }] if text == "/home/me/src")
+    );
 }

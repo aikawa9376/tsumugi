@@ -503,21 +503,39 @@ fn details_about(state: &mut ViewState, _: &mut Vec<Effect>) {
             let settings = state
                 .hosts
                 .settings(&d.shown.environment, &state.config.settings);
-            let mut facts = details::about_facts(s, &stats, settings, workspace, worktree);
             let tasks = tree::listed_issues(work.map(|w| w.work()));
             let task = worktree.and_then(|w| {
                 tasks
                     .iter()
                     .find(|t| !t.dir.as_os_str().is_empty() && w.starts_with(&t.dir))
             });
-            if let Some(task) = task {
-                let at = facts
-                    .iter()
-                    .position(|f| f.label == "Workspace")
-                    .unwrap_or(facts.len());
-                facts.insert(at, details::Fact::plain("Task", task.title.clone()));
+            if d.shown.layout.session.as_ref().is_some_and(|surface| {
+                !surface
+                    .placed()
+                    .any(|p| p.component == details::Component::Session)
+            }) {
+                let mut facts = details::about_facts(s, &stats, settings, workspace, worktree);
+                if let Some(task) = task {
+                    facts.push(details::Fact::plain("Task", task.title.clone()));
+                }
+                return facts;
             }
-            facts
+            let local = d.shown.environment == state.hosts.environment;
+            let machine = (!local).then(|| state.hosts.name(&d.shown.environment));
+            let place = details::shown_place(
+                d,
+                work,
+                machine,
+                local.then_some(state.picker.home.as_path()),
+            );
+            let facts = details::place_facts(
+                s,
+                &place,
+                workspace,
+                worktree,
+                task.map(|t| t.title.as_str()),
+            );
+            details::session_details(s, &stats, settings, facts, tsumugi_model::time::now_ms())
         })
         .unwrap_or_default();
     if state.details.shown.about != about {

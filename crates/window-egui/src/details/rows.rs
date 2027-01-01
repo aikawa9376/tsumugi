@@ -583,7 +583,7 @@ pub fn part(
     let work = shown.joined(&draw.state.hosts, &draw.state.readings);
     let session = d::shown_session(&view.details, work.as_deref()).cloned();
     let mut lines: Vec<(usize, Line)> = Vec::new();
-    let mut facts: Vec<(usize, (String, String))> = Vec::new();
+    let mut facts = Vec::new();
     for (at, entry) in part.rows.iter().enumerate() {
         if let Some(line) = card(draw, entry, now) {
             lines.push((at, line));
@@ -620,7 +620,7 @@ pub fn part(
                 Line {
                     icon: Some((icon, draw.theme.var("--text-3"))),
                     quiet: true,
-                    tag: if *folded && name == group.title() {
+                    tag: if *group != Group::About && *folded && name == group.title() {
                         count.to_string()
                     } else {
                         String::new()
@@ -635,7 +635,9 @@ pub fn part(
         let ink = hue(section.group).and_then(theme::kind);
         for row in section.rows {
             if section.group == Group::About {
-                facts.push((row.at, (row.label, row.tag)));
+                if let Some(Entry::Fact(f)) = part.rows.get(row.at) {
+                    facts.push((row.at, f));
+                }
                 continue;
             }
             let portrait = match part.rows.get(row.at) {
@@ -694,13 +696,48 @@ pub fn part(
     }
     lines.sort_by_key(|(at, _)| *at);
     let mut lines = lines.into_iter().peekable();
+    let expanded = !facts.is_empty();
+    let mut lineage = false;
     let mut facts = facts.into_iter().peekable();
     ui.spacing_mut().item_spacing.y = 2.;
     loop {
         match (lines.peek(), facts.peek()) {
             (line, Some((at, _))) if line.is_none_or(|(l, _)| l > at) => {
-                if let Some((_, (label, value))) = facts.next() {
-                    fact(ui, draw, &label, &value);
+                if let Some((local, f)) = facts.next() {
+                    if !lineage && matches!(f.label, "Bot" | "Opened by" | "Started" | "Last input")
+                    {
+                        ui.add_space(space::MD);
+                        lineage = true;
+                    }
+                    if f.label == "Agent setup" {
+                        if part.placed.component == d::Component::Session
+                            && let Some(s) = session.as_ref()
+                        {
+                            super::auto_nudge::show(ui, draw, &shown.environment, s);
+                        }
+                        ui.add_space(space::MD);
+                    }
+                    let on = selected == Some(part.at + local);
+                    let background = on.then(|| ui.painter().add(egui::Shape::Noop));
+                    let response = ui
+                        .scope(|ui| {
+                            ui.set_min_width(ui.available_width());
+                            fact_with_note(ui, draw, f.label, &f.value, f.note.as_deref());
+                        })
+                        .response;
+                    if let Some(index) = background {
+                        ui.painter().set(
+                            index,
+                            egui::Shape::rect_filled(
+                                response.rect,
+                                crate::tokens::radius::MD,
+                                draw.theme.var("--select"),
+                            ),
+                        );
+                        if follow {
+                            response.scroll_to_me(None);
+                        }
+                    }
                 }
             }
             (Some(_), _) => {
@@ -739,6 +776,9 @@ pub fn part(
                     let at = part.at + local;
                     let on = selected == Some(at);
                     let r = line.show(ui, draw, on);
+                    if let Some(Entry::Heading { folded, .. }) = entry {
+                        crate::a11y::expanded(&r, || Some(!*folded));
+                    }
                     if let Some(Entry::Below(d::Below::Summary(sum))) = entry
                         && !sum.counts.is_empty()
                     {
@@ -841,6 +881,9 @@ pub fn part(
             }
             _ => break,
         }
+    }
+    if expanded {
+        ui.add_space(space::MD);
     }
     if part.placed.component == d::Component::Log {
         let commits = part
