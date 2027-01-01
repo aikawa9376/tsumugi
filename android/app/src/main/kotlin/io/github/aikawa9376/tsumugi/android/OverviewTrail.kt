@@ -26,7 +26,7 @@ internal data class OverviewTrail(val target: WorkView? = null) {
                 fromOverview -> BackStep(WorkView.Overview)
                 else -> null
             }
-            WorkView.Issues -> BackStep(if (fromOverview) WorkView.Overview else WorkView.Sessions)
+            WorkView.Projects, WorkView.Issues -> BackStep(if (fromOverview) WorkView.Overview else WorkView.Sessions)
             WorkView.Overview -> BackStep(WorkView.Sessions)
         }
     }

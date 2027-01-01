@@ -35,11 +35,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
@@ -59,7 +56,6 @@ import io.github.aikawa9376.tsumugi.core.ProfileUsage
 import io.github.aikawa9376.tsumugi.core.PullRequest
 import io.github.aikawa9376.tsumugi.core.Standing
 import io.github.aikawa9376.tsumugi.core.StatusCount
-import io.github.aikawa9376.tsumugi.core.newProjectId
 import io.github.aikawa9376.tsumugi.core.issueCountRows
 import io.github.aikawa9376.tsumugi.core.sessionCountRows
 import io.github.aikawa9376.tsumugi.core.SystemResource
@@ -71,14 +67,12 @@ import io.github.aikawa9376.tsumugi.core.ProjectStatus
 internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
-    secretActions: SecretActions,
-    projectChanges: ProjectChanges,
     refreshCatchUp: (String) -> Unit,
     onOpenSession: (String) -> Unit,
-    onProjectBot: (String, String) -> Unit,
-    onReport: (ULong) -> Unit,
     onCatchUp: () -> Unit,
     onBots: () -> Unit,
+    onOpenProjects: () -> Unit,
+    onProject: (String) -> Unit,
     onOpenSessions: () -> Unit,
     onOpenIssues: (IssueFilter) -> Unit,
     onOpenIssue: (String) -> Unit,
@@ -86,45 +80,6 @@ internal fun OverviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val overview = screen.board?.overview
-    var selectedProject by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
-    var creating by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
-    var editing by rememberSaveable(screen.machine) { mutableStateOf(false) }
-    var showArchived by rememberSaveable(screen.machine) { mutableStateOf(false) }
-    val selected = overview?.projects?.find { it.id == selectedProject }
-        ?: overview?.archivedProjects?.find { it.id == selectedProject }
-    selected?.let { project ->
-        ProjectDetailScreen(
-            project, onOpenSession, onOpenIssue,
-            machine = screen.machine,
-            secretSource = screen.secretSource(project.id, secretActions.supported),
-            secretActions = secretActions,
-            onBot = { onProjectBot(project.id, it) },
-            onReport = onReport,
-            canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
-            onEdit = { editing = true },
-            onClose = { selectedProject = null },
-        )
-    }
-    val draftId = creating
-    if (draftId != null) {
-        val arrived = (overview?.projects?.any { it.id == draftId } == true ||
-            overview?.archivedProjects?.any { it.id == draftId } == true) &&
-            !projectChanges.pending(screen.machine, draftId)
-        LaunchedEffect(arrived) {
-            if (arrived) {
-                selectedProject = draftId
-                creating = null
-            }
-        }
-        ProjectEditor(screen, draftId, null, projectChanges, onCancel = { creating = null }) {
-            selectedProject = draftId
-            creating = null
-        }
-    } else if (editing && selected != null) {
-        ProjectEditor(screen, selected.id, selected, projectChanges, onCancel = { editing = false }) {
-            editing = false
-        }
-    }
     // Showing Overview also asks the host to refresh linked pull requests.
     DisposableEffect(Unit) {
         usage.show(true)
@@ -224,23 +179,33 @@ internal fun OverviewScreen(
                     }
                 }
             }
-            for (project in overview.projects) {
-                item(key = "project/${project.id}") { ProjectPanel(project, onOpenIssues, onOpenIssue) { selectedProject = project.id } }
-            }
-            item(key = "new-project") {
-                TextButton(onClick = { creating = newProjectId() }) { Text("New project") }
-            }
-            val archived = overview.archivedProjects
-            if (archived.isNotEmpty()) {
-                heading("Archived projects · ${archived.size}", null, showArchived, { showArchived = !showArchived }) {
-                    KindIcon(Kind.Project, 18.dp)
-                }
-                if (showArchived) {
-                    for (project in archived) {
-                        item(key = "archived/${project.id}") {
-                            TextButton(onClick = { selectedProject = project.id }) { Text(project.name) }
+            val projects = overviewProjects(overview.projects)
+            val total = overview.projects.count { !it.archived }
+            item(key = "projects") {
+                if (projects.isEmpty()) {
+                    Panel("Projects", Kind.Project, onOpenProjects) {
+                        Quiet(when (total) {
+                            0 -> "No projects yet."
+                            1 -> "1 project · no active tasks."
+                            else -> "$total projects · no active tasks."
+                        })
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Active projects", Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onOpenProjects, modifier = Modifier.heightIn(min = TsumugiSpacing.touchTarget)) {
+                            Text(if (total > 0) "All projects · $total" else "All projects")
+                            WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
                         }
                     }
+                }
+            }
+            for (project in projects) {
+                item(key = "project/${project.id}") {
+                    ProjectPanel(project, onOpenIssues, onOpenIssue) { onProject(project.id) }
                 }
             }
             val issues = issueCountRows(overview.issues)
@@ -249,9 +214,6 @@ internal fun OverviewScreen(
                     val open = { onOpenIssues(issueFilterOf(GroupKind.DIRECTORY)) }
                     Panel("Repository issues", Kind.Issue, open) { CountChips(issues, open) }
                 }
-            }
-            if (overview.projects.isEmpty() && issues.isEmpty()) {
-                item(key = "no-issues") { Panel("Issues and tasks", Kind.Issue) { Quiet("None yet.") } }
             }
             overview.awaitingReview?.let { pulls ->
                 item(key = "awaiting-review") {
@@ -385,6 +347,26 @@ private fun NeedsYouRow(need: NeedsYou, onOpen: () -> Unit) {
     }
 }
 
+internal fun overviewProjects(projects: List<ProjectStatus>) = projects
+    .filter { it.active.isNotEmpty() || it.tasks.queued > 0u }
+    .sortedBy {
+        when {
+            it.tasks.waiting > 0u -> 0
+            it.tasks.running > 0u -> 1
+            it.tasks.queued > 0u -> 2
+            else -> 3
+        }
+    }
+
+internal fun <T> taskPreview(tasks: List<T>, tone: (T) -> StatusTone): List<T> =
+    tasks.sortedBy {
+        when (tone(it)) {
+            StatusTone.Attention -> 0
+            StatusTone.Working -> 1
+            else -> 2
+        }
+    }.take(if (tasks.size > 4) 3 else tasks.size)
+
 @Composable
 private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> Unit, onOpenIssue: (String) -> Unit, onProject: () -> Unit) {
     val open = { onOpenIssues(issueFilterOf(GroupKind.PROJECT)) }
@@ -393,7 +375,18 @@ private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> 
         if (rows.isEmpty()) Quiet("No tasks yet.") else CountChips(rows, open)
         if (project.active.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (task in project.active) ActiveTask(task) { onOpenIssue(task.id) }
+                val preview = taskPreview(project.active) { it.tone.toStatusTone() }
+                for (task in preview) ActiveTask(task) { onOpenIssue(task.id) }
+                val more = project.active.size - preview.size
+                if (more > 0) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = onProject).heightIn(min = TsumugiSpacing.compactRow),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("+$more more active", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                        WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
+                    }
+                }
             }
         }
     }
@@ -402,7 +395,8 @@ private fun ProjectPanel(project: ProjectStatus, onOpenIssues: (IssueFilter) -> 
 @Composable
 private fun ActiveTask(task: IssueEntry, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onOpen).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onOpen)
+            .heightIn(min = TsumugiSpacing.compactRow).padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -411,9 +405,9 @@ private fun ActiveTask(task: IssueEntry, onOpen: () -> Unit) {
         )
         Text(
             task.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        StatusBadge(task.label, task.tone.toStatusTone(), Modifier.widthIn(max = 140.dp))
+        StatusWords(task.label, task.tone.toStatusTone(), Modifier.widthIn(max = 120.dp))
         WorkspaceIcon(R.drawable.ic_chevron_right, Modifier.size(18.dp))
     }
 }
