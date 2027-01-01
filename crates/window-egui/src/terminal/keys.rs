@@ -26,6 +26,10 @@ impl Hub {
         probe.reader = e.reader.as_ref().map(reader::Reader::at);
     }
     pub fn effect(&self, view: &ViewState, effect: &Effect) -> bool {
+        if let Effect::ConsoleHints(action)=effect {
+            self.hints(view,*action);
+            return true;
+        }
         if matches!(effect, Effect::ConsoleLive) {
             // The tab may already show the conversation over its console.
             if let Some(tab) = view.content.active()

@@ -5,6 +5,7 @@ pub(crate) use floating::{panel, start_floating, started};
 pub(crate) use keys::input as floating_input;
 pub(crate) mod gpu;
 mod grid;
+mod hints;
 mod keys;
 mod links;
 mod media;
@@ -53,6 +54,7 @@ type Checks = (
 );
 #[derive(Default)]
 struct Store {
+    hints:Option<hints::Mode>,
     wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
@@ -267,7 +269,12 @@ impl Hub {
         } else {
             None
         };
-        for (tab, e) in &mut self.0.borrow_mut().entries {
+        let mut store=self.0.borrow_mut();
+        if let Some(mode)=&store.hints && (target!=Some(&mode.tab) || !store.entries.get(&mode.tab).is_some_and(|e|e.seen)) {
+            store.hints=None;
+        }
+        let hinting=store.hints.is_some();
+        for (tab, e) in &mut store.entries {
             if !e.seen && !e.visible.swap(false, Ordering::Relaxed) {
                 continue;
             }
@@ -275,7 +282,7 @@ impl Hub {
                 if !window_focused || !e.seen {
                     e.mouse.cancel(p);
                 }
-                p.focus(e.seen && target == Some(tab));
+                p.focus(!hinting && e.seen && target == Some(tab));
             }
             if !e.seen {
                 e.reader = None;
@@ -553,7 +560,11 @@ impl Store {
         {
             editor.cursor(line, col);
         }
-        e.pointer(ui, rect, id, tab, view, out, &p, size);
+        let hinting=focused && self.hints.as_ref().is_some_and(|mode| &mode.tab==tab);
+        let focused=focused && !hinting;
+        if !hinting {
+            e.pointer(ui, rect, id, tab, view, out, &p, size);
+        }
         #[cfg(unix)]
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
@@ -592,7 +603,15 @@ impl Store {
             e.images.show(s, ui, rect, size, &p, offset);
         }
         if let Some(frame) = &e.display.previous {
-            e.hover.paint(ui, rect, draw.theme, &frame.screen);
+            if hinting {
+                if let Some(mode)=&self.hints && mode.paint(ui,rect,size,draw.theme,&frame.screen) {
+                } else {
+                    self.hints=None;
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                e.hover.paint(ui, rect, draw.theme, &frame.screen);
+            }
         }
         *frames += std::mem::take(&mut e.display.submissions);
         if focused && let Some((row, col)) = caret {

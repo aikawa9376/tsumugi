@@ -436,6 +436,7 @@ impl AppCtx {
             | Effect::PaneText { .. }
             | Effect::PaneWheel(_)
             | Effect::ReaderKey(_)
+            | Effect::ConsoleHints(_)
             | Effect::ReadConsole(_)
             | Effect::ConsoleLive
             | Effect::PromptKey(_)

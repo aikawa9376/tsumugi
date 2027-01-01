@@ -635,6 +635,13 @@ impl Pane {
         }
     }
 
+    /// A snapshot for checking input against what was actually displayed,
+    /// without consuming the renderer's row damage.
+    pub fn live_grid(&self) -> Option<felis_grid::ScreenBuffer> {
+        let s=self.state.lock().unwrap();
+        (!s.shadow.is_rehydrating()).then(||s.shadow.screen().clone())
+    }
+
     /// The screen as the view is scrolled now.
     pub fn screen(&self) -> Screen {
         let s = self.state.lock().unwrap();

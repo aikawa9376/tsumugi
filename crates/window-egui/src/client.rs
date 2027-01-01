@@ -392,6 +392,10 @@ impl State {
     }
 
     pub fn dispatch(&mut self, mut msg: Msg) {
+        if let Some(chosen)=self.terminals.hint_key(&self.view,&msg) {
+            if let Some(next)=chosen {self.dispatch(next);}
+            return;
+        }
         if let Msg::PromptTaken(taken) = &mut msg
             && taken.tab.is_none()
         {
