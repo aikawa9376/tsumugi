@@ -89,3 +89,28 @@ fn broadcast_does_not_follow_another_group_or_tab_even_with_two_shells() {
     settle(&mut v);
     assert!(!enabled(&v));
 }
+
+#[test]
+fn broadcast_pauses_under_an_overlay_and_disarms_when_a_shell_exits_or_the_host_disappears() {
+    let mut v = pair();
+    v.overlays.adding = true;
+    assert!(!accepts_input(&v));
+    v.overlays.adding = false;
+    assert!(accepts_input(&v));
+    let work = v.hosts.own_mut().work.as_mut().unwrap();
+    let listed = work.tree.listed.as_mut().unwrap();
+    listed
+        .terminals
+        .iter_mut()
+        .find(|t| t.id == 2)
+        .unwrap()
+        .exit = Some(0);
+    assert_eq!(targets(&v), [&terminal(1)]);
+    settle(&mut v);
+    assert!(!enabled(&v));
+
+    let mut v = pair();
+    v.hosts.own_mut().work = None;
+    settle(&mut v);
+    assert!(!enabled(&v));
+}
