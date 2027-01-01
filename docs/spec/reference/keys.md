@@ -38,6 +38,7 @@ changes them ([keys](../keys.md)).
 | `window.shorter` | Shorter | make the focused window a step shorter; repeats ([keys](../keys.md#repeating)) | `global`: `Ctrl+q -` |
 | `window.maximize_height` | Tallest | make the focused window as tall as the others allow | `global`: `Ctrl+q _` |
 | `window.maximize_width` | Widest | make the focused window as wide as the others allow | `global`: `Ctrl+q \|` |
+| `window.zoom` | Zoom Pane | toggle zoom for the focused split window | `global`: `Ctrl+q z` |
 | `window.to_tab` | Move Window to a New Tab | move the focused window to a new tab, unless it is the only one of its tab | `global`: `Ctrl+q T` |
 | `window.edit` |  | switch the focused window between a document's viewer and a Neovim on the document, which runs on hidden while the window shows the viewer ([content](../content.md#viewers)) | `global`: `Ctrl+q e`<br>`viewer`: `e` |
 | `tab.merge_last` |  | merge the content's tab shown into the tab shown before it, or else the tab beside it: every window of it, as it is split, right of every window there, the focused one keeping the focus ([content](../content.md)) | `global`: `Ctrl+q M`, `Ctrl+q m m` |
@@ -353,6 +354,7 @@ changes them ([keys](../keys.md)).
 "Ctrl+q a" = "board.open"
 "Ctrl+q c" = "window.quit"
 "Ctrl+q o" = "window.only"
+"Ctrl+q z" = "window.zoom"
 "Ctrl+q H" = "window.move_left"
 "Ctrl+q J" = "window.move_down"
 "Ctrl+q K" = "window.move_up"

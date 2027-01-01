@@ -124,7 +124,10 @@ How the console takes keys and draws its cursor.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `console.cursor_blink` | boolean | `false` | Whether the cursor blinks when the program lets it. |
+| `console.font_features` | array of strings |  | Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`. |
+| `console.ligatures` | boolean |  | Enable console ligatures and OpenType features in the egui window (default true). |
 | `console.option_as_alt` | one of `both`, `left`, `right`, `none` | `"both"` | Which Option keys send Alt to what runs there, `both`, `left`, `right` or `none`, the others typing what macOS makes of the key. |
+| `console.osc52` | one of `write`, `disabled` |  | Terminal clipboard access in the egui window: `write` (default, text up to 1 MiB) or `disabled`. Never grants reads. |
 | `console.renderer` | one of `builtin`, `vte`, `kitty` | `"builtin"` | Console display: `builtin`, `vte` for Linux terminal tabs with GTK3 VTE, or `kitty` for Linux session and terminal consoles with kitty, the window then opening through X11/XWayland when it starts. The built-in display is used when the chosen display is unavailable, while images are shown, and for Neovim GUI terminals. |
 
 ## `[delegation]`
