@@ -100,6 +100,28 @@ impl Summary {
         }
     }
 
+    fn count_terminal(&mut self, terminal: &tsumugi_model::TerminalSession, marks: &Completions) {
+        match terminal.program {
+            TerminalProgram::Neovim => self.neovims += 1,
+            TerminalProgram::Shell | TerminalProgram::Command => self.terminals += 1,
+        }
+        if let Some(state) = marks.terminal_state(terminal) {
+            self.count(standing::of_state(state));
+        }
+    }
+
+    fn sort_states(&mut self) {
+        self.states.sort_by_key(|(s, _)| match s.word {
+            "waiting" => 0,
+            "failed" | "exited" => 1,
+            "working" => 2,
+            "done" => 3,
+            "background" => 4,
+            "starting" => 5,
+            _ => 6,
+        });
+    }
+
     pub fn label(&self) -> String {
         let mut label = format!(
             "{} sessions, {} terminals, {} Neovims",
@@ -110,6 +132,32 @@ impl Summary {
         }
         label
     }
+}
+
+/// Only the keeper's bot headings group terminals across worktrees.
+pub fn bot_heading(
+    tree: &Tree,
+    projects: &[Project],
+    marks: &Completions,
+    row: &Item,
+) -> Option<Summary> {
+    let Item::Heading(_, path, kind @ (Heading::Terminals | Heading::Neovim)) = row else {
+        return None;
+    };
+    let bot = projects
+        .iter()
+        .filter(|p| !p.archived)
+        .flat_map(|p| &p.bots)
+        .find(|bot| bot.is_home(path))?;
+    let (_, terminals) = nav::bot_terminals(tree, &bot.home)
+        .into_iter()
+        .find(|(h, _)| h == kind)?;
+    let mut summary = Summary::default();
+    for terminal in terminals {
+        summary.count_terminal(terminal, marks);
+    }
+    summary.sort_states();
+    Some(summary)
 }
 
 /// The caller supplies the full tree for an environment, the filtered tree
@@ -173,26 +221,12 @@ pub fn summarize(
                     }) {
                         continue;
                     }
-                    match terminal.program {
-                        TerminalProgram::Neovim => summary.neovims += 1,
-                        TerminalProgram::Shell | TerminalProgram::Command => summary.terminals += 1,
-                    }
-                    if let Some(state) = marks.terminal_state(terminal) {
-                        summary.count(standing::of_state(state));
-                    }
+                    summary.count_terminal(terminal, marks);
                 }
             }
         }
     }
-    summary.states.sort_by_key(|(s, _)| match s.word {
-        "waiting" => 0,
-        "failed" | "exited" => 1,
-        "working" => 2,
-        "done" => 3,
-        "background" => 4,
-        "starting" => 5,
-        _ => 6,
-    });
+    summary.sort_states();
     Some(summary)
 }
 
@@ -328,6 +362,34 @@ mod tests {
 
     fn environment() -> EnvironmentId {
         EnvironmentId::unbound()
+    }
+
+    #[test]
+    fn bot_headings_count_subfolders_and_file_editors_only_in_their_own_home() {
+        let projects = [tsumugi_model::testing::project("p", "P")
+            .bot("b", "Bot", "/bot")
+            .build()];
+        let mut editor = shell(3, "/bot/memory");
+        editor.program = TerminalProgram::Neovim;
+        editor.file = Some("/bot/MEMORY.md".into());
+        let tree = tree()
+            .found("/bot", None)
+            .found("/bot/memory", None)
+            .found("/bot2", None)
+            .terminal(shell(1, "/bot"))
+            .terminal(shell(2, "/bot/memory"))
+            .terminal(editor)
+            .terminal(shell(4, "/bot2"))
+            .build();
+        let counts = |kind| {
+            let row = Item::Heading(environment(), "/bot".into(), kind);
+            let s = bot_heading(&tree, &projects, &Completions::default(), &row).unwrap();
+            (s.sessions, s.terminals, s.neovims)
+        };
+        assert_eq!(counts(Heading::Terminals), (0, 2, 0));
+        assert_eq!(counts(Heading::Neovim), (0, 0, 1));
+        let bot = Item::Bot(environment(), "p".into(), "b".into());
+        assert!(bot_heading(&tree, &projects, &Completions::default(), &bot).is_none());
     }
 
     #[test]

@@ -59,12 +59,13 @@ pub fn heading(view: &ViewState, item: &Item) -> Vec<Count> {
     } else {
         view.tree.narrowed(env)
     };
-    let Some(s) = summarize(
-        rows,
-        tree::replies(work),
-        view.tree.completions.on(env),
-        item,
-    ) else {
+    let marks = view.tree.completions.on(env);
+    let bot = if matches!(item, Item::Heading(..)) && *env == view.tree.keeper() {
+        shared::bot_heading(rows, tree::listed_projects(work), marks, item)
+    } else {
+        None
+    };
+    let Some(s) = bot.or_else(|| summarize(rows, tree::replies(work), marks, item)) else {
         return Vec::new();
     };
     // What states there are reads first; the totals give way first.
