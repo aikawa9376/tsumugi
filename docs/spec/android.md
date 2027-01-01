@@ -761,7 +761,8 @@ project's bot.
 a row then checks or unchecks it; outside selecting, a tap opens the details as
 before. While selecting, the top says how many are selected and has a button to
 leave and one to select every issue of the group, and the bottom offers **Ask a
-bot**, **Copy numbers** and **More**. The rows have no **✕** then, so nothing
+bot**, **Copy numbers** and **More**. Swipe across the actions when they
+do not all fit. The rows have no **✕** then, so nothing
 is taken off by accident. Back leaves selecting and returns to the same place
 in the list.
 
