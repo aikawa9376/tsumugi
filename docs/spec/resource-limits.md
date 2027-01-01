@@ -72,7 +72,8 @@ that clears an account’s short windows.
 When none of those can be offered to a question, because none is set or each
 is short, of the same account or unable to run the work, the question offers
 your other profiles instead: those of another account that can run it and
-have enough left, the most left first, then those whose usage is not known.
+have enough left, the most left first, then those whose usage is not known
+but whose program is installed.
 A profile whose usage is still being read is left out until it is read. Such a
 profile starts with its own model and effort, and only at your choice:
 `fallback` never moves a start to it. The card of such a start, opened, links
@@ -144,6 +145,7 @@ the tree where the loss is told
 - `a_fallback_of_the_same_account_is_not_offered`
 - `with_no_fallback_the_other_profiles_with_room_are_offered_the_most_left_first`
 - `an_automatic_candidate_is_offered_to_choose_and_never_moved_to`
+- `a_profile_whose_program_is_not_found_is_not_installed`
 - `a_configured_fallback_that_can_be_offered_brings_no_other_profile`
 - `another_order_of_automatic_candidates_does_not_ask_anew`
 - `a_held_start_says_when_no_configured_fallback_could_be_offered_and_old_data_reads_without`

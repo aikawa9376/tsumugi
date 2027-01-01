@@ -328,6 +328,7 @@ fn with_no_fallback_the_other_profiles_with_room_are_offered_the_most_left_first
     assert_eq!(offered(&asked(session(90.0), session(0.0))), ["codex"]);
     // One still being read neither delays the question nor joins it.
     assert_eq!(offered(&asked(Reading::Unread, session(0.0))), ["codex"]);
+    assert_eq!(offered(&asked(Reading::Missing, session(0.0))), ["codex"]);
 
     ask.standing = ask.chosen(1).unwrap();
     let launch = ask.cleared().unwrap().unwrap().launch();
@@ -346,6 +347,15 @@ fn an_automatic_candidate_is_offered_to_choose_and_never_moved_to() {
     let asked = held(judged_each(&short, session(90.0), session(0.0)));
     assert_eq!(offered(&asked), ["codex"]);
     assert_eq!(asked.short.resets_ms, Some(NOW + 10));
+}
+
+#[test]
+fn a_profile_whose_program_is_not_found_is_not_installed() {
+    let mut profile = AgentProfile::builtin(Agent::Codex);
+    profile.launch.command = vec!["/bin/sh".into()];
+    assert!(installed(&profile));
+    profile.launch.command = vec!["/nowhere/codex".into()];
+    assert!(!installed(&profile));
 }
 
 #[test]

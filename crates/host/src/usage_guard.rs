@@ -46,6 +46,8 @@ pub(crate) enum Reading {
     Unread,
     /// They cannot be read, or the account has none.
     Unknown,
+    /// Nor is the agent's program found, said of an automatic candidate.
+    Missing,
 }
 
 #[derive(Debug, Default)]
@@ -509,7 +511,7 @@ fn account(profile: &AgentProfile) -> Account {
 }
 
 /// How short a start as `to` from `other` would be by `reading` of its
-/// account; none while that is being read.
+/// account; none while that is being read or where it cannot start.
 fn lacks(
     guard: &UsageGuardSettings,
     other: &AgentProfile,
@@ -521,7 +523,7 @@ fn lacks(
         Reading::Known(limits) => (limits, 0., 0),
         Reading::Reserved(limits, reserved, running, _) => (limits, reserved, running),
         Reading::Unknown => return Some(None),
-        Reading::Unread => return None,
+        Reading::Unread | Reading::Missing => return None,
     };
     Some(shortage(
         guard,
@@ -541,7 +543,7 @@ fn room(profile: &AgentProfile, reading: &Reading, now_ms: u64) -> Option<f64> {
     let (limits, reserved) = match reading {
         Reading::Known(limits) => (limits, 0.),
         Reading::Reserved(limits, reserved, ..) => (limits, *reserved),
-        Reading::Unread | Reading::Unknown => return None,
+        Reading::Unread | Reading::Unknown | Reading::Missing => return None,
     };
     let (session, week) =
         tsumugi_agents::adapter(profile.agent()).usage_windows(profile.options.model());
@@ -585,7 +587,7 @@ fn judge(
         Reading::Reserved(l, p, n, t) => (l, p, n, t),
         Reading::Known(limits) => (limits, 0., 0, None),
         Reading::Unread => return Verdict::Unread,
-        Reading::Unknown => return Verdict::Go,
+        Reading::Unknown | Reading::Missing => return Verdict::Go,
     };
     let Some(short) = shortage(
         guard,
@@ -753,12 +755,31 @@ impl Review {
             tier,
             runs,
             |profile, to| {
-                self.reports
-                    .read(&self.inputs, self.since, now, profile, to)
+                let reading = self
+                    .reports
+                    .read(&self.inputs, self.since, now, profile, to);
+                let automatic = to.is_some_and(|to| to.automatic);
+                if automatic && matches!(reading, Reading::Unknown) && !installed(profile) {
+                    return Reading::Missing;
+                }
+                reading
             },
             tsumugi_model::time::now_ms(),
         )
     }
+}
+
+/// Whether the program of `profile` is found without its shell's startup
+/// files, which are not run to offer it.
+fn installed(profile: &AgentProfile) -> bool {
+    let launch = &profile.launch;
+    let program = launch
+        .command
+        .first()
+        .cloned()
+        .unwrap_or_else(|| tsumugi_agents::adapter(profile.agent()).program());
+    let env: Vec<_> = launch.env.clone().into_iter().collect();
+    tsumugi_sys::path::runnable(&program, std::path::Path::new("/"), &env)
 }
 
 impl Reports {
