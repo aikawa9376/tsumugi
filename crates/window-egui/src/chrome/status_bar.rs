@@ -61,10 +61,20 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
                 std::sync::Arc::<Vec<tsumugi_core::keymap::footer::FooterHint>>::default(),
             ),
         );
-        if *revision != Some(state.revision) {
-            *revision = Some(state.revision);
+        let busy = v.content.focus == tsumugi_core::content::Area::Prompt
+            && state.editors.prompt_busy(v.content.active());
+        let current = (state.revision, busy, v.console.foreground.clone());
+        if revision.as_ref() != Some(&current) {
+            *revision = Some(current);
             *hints = std::sync::Arc::new(
                 tsumugi_core::keymap::footer::Window {
+                    floating: v
+                        .floating
+                        .focused
+                        .then(|| tsumugi_core::floating::shown(v))
+                        .flatten()
+                        .as_ref(),
+                    prompt_busy: busy,
                     content: &v.content,
                     sidebar: &v.sidebar,
                     tree: &v.tree,

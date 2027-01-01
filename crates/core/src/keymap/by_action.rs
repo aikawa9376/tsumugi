@@ -91,8 +91,9 @@ impl ActionKeys {
 /// Every action, heading by heading, with the keys `text`, the user's file,
 /// binds to it over tsumugi's own.
 pub fn sections(text: &str) -> Result<Vec<Section>, Error> {
-    let now = Keymap::with_user(text)?.listed();
-    let defaults = Keymap::defaults().listed();
+    let map = Keymap::with_user(text)?;
+    let now: Vec<_> = map.rows().collect();
+    let defaults: Vec<_> = Keymap::defaults().rows().collect();
     let mut actions: Vec<String> = ACTIONS
         .iter()
         .filter(|s| s.action != Action::None && s.action.number().is_none())
@@ -129,7 +130,7 @@ pub fn sections(text: &str) -> Result<Vec<Section>, Error> {
         let at = section_of(&action);
         out[at]
             .actions
-            .push(action_keys(&action, &parsed, &now, &defaults));
+            .push(action_keys(&map, &action, &parsed, &now, &defaults));
     }
     Ok(out)
 }
@@ -151,19 +152,25 @@ fn section_of(action: &str) -> usize {
         .unwrap_or(SECTIONS.len() - 1)
 }
 
-type Listed = [(&'static str, String, String)];
+type Listed = [(Context, String, String)];
 
-fn action_keys(action: &str, parsed: &Action, now: &Listed, defaults: &Listed) -> ActionKeys {
+fn action_keys(
+    map: &Keymap,
+    action: &str,
+    parsed: &Action,
+    now: &Listed,
+    defaults: &Listed,
+) -> ActionKeys {
     let of = |listed: &Listed| -> Vec<(Context, String)> {
         listed
             .iter()
             .filter(|(_, _, a)| a == action)
-            .map(|(area, keys, _)| (area_named(area), keys.clone()))
+            .map(|(area, keys, _)| (*area, keys.clone()))
             .collect()
     };
     let (bound, shipped) = (of(now), of(defaults));
-    let mut areas: Vec<Context> = Context::ALL
-        .into_iter()
+    let mut areas: Vec<Context> = map
+        .contexts()
         .filter(|c| bound.iter().chain(&shipped).any(|(a, _)| a == c))
         .collect();
     if areas.is_empty() {
@@ -181,7 +188,7 @@ fn action_keys(action: &str, parsed: &Action, now: &Listed, defaults: &Listed) -
     }
     let sorted = |v: &[(Context, String)]| {
         let mut v = v.to_vec();
-        v.sort_by(|a, b| (a.0.name(), &a.1).cmp(&(b.0.name(), &b.1)));
+        v.sort_by(|a, b| (map.name(a.0), &a.1).cmp(&(map.name(b.0), &b.1)));
         v
     };
     let changed = sorted(&bound) != sorted(&shipped);
@@ -193,13 +200,6 @@ fn action_keys(action: &str, parsed: &Action, now: &Listed, defaults: &Listed) -
         keys,
         changed,
     }
-}
-
-fn area_named(name: &str) -> Context {
-    Context::ALL
-        .into_iter()
-        .find(|c| c.name() == name)
-        .expect("a listed area is an area")
 }
 
 /// `does` as plain text: a sentence, without the backticks and the links
@@ -237,15 +237,6 @@ pub fn types(keys: &str) -> bool {
 }
 
 /// The actions `text`, the user's file, binds in `area` as it reads now.
-fn bound_in(text: &str, area: Context) -> Result<Vec<(String, String)>, Error> {
-    Ok(Keymap::with_user(text)?
-        .listed()
-        .into_iter()
-        .filter(|(a, _, _)| *a == area.name())
-        .map(|(_, k, act)| (k, act))
-        .collect())
-}
-
 fn edit_error(e: edit::Error) -> Error {
     Error(e.to_string())
 }
@@ -253,12 +244,13 @@ fn edit_error(e: edit::Error) -> Error {
 /// `text` with `keys` running `action` in each of `areas`; a binding tsumugi
 /// has already is left to it rather than written again.
 pub fn add(text: &str, action: &str, keys: &str, areas: &[Context]) -> Result<String, Error> {
+    let map = Keymap::with_user(text)?;
     let mut out = text.to_string();
     for area in areas {
-        out = if edit::default_of(area.name(), keys).as_deref() == Some(action) {
-            edit::reset(&out, area.name(), keys)
+        out = if edit::default_of(map.name(*area), keys).as_deref() == Some(action) {
+            edit::reset(&out, map.name(*area), keys)
         } else {
-            edit::bind(&out, area.name(), keys, action)
+            edit::bind(&out, map.name(*area), keys, action)
         }
         .map_err(edit_error)?;
     }
@@ -269,13 +261,14 @@ pub fn add(text: &str, action: &str, keys: &str, areas: &[Context]) -> Result<St
 /// `text` with `keys` no longer running `action` in any of `areas`; an area
 /// where they run something else keeps it.
 pub fn remove(text: &str, action: &str, keys: &str, areas: &[Context]) -> Result<String, Error> {
+    let map = Keymap::with_user(text)?;
     let mut out = text.to_string();
     for area in areas {
-        let runs = bound_in(&out, *area)?
-            .into_iter()
-            .any(|(k, a)| k == keys && a == action);
+        let runs = map
+            .rows()
+            .any(|(c, k, a)| c == *area && k == keys && a == action);
         if runs {
-            out = edit::unbind(&out, area.name(), keys).map_err(edit_error)?;
+            out = edit::unbind(&out, map.name(*area), keys).map_err(edit_error)?;
         }
     }
     Ok(out)
@@ -333,7 +326,7 @@ pub fn clashes(
                 .filter(|b| b.areas.contains(&area))
                 .map(|b| b.keys.as_str());
             let place = if areas.len() > 1 {
-                format!("{}: ", area.title())
+                format!("{}: ", map.title(area))
             } else {
                 String::new()
             };
@@ -350,17 +343,11 @@ pub fn clashes(
 /// bindings of it gone, and tsumugi's that the file took away or bound to
 /// something else put back.
 pub fn reset(text: &str, action: &str) -> Result<String, Error> {
+    let map = Keymap::with_user(text)?;
     let mut out = text.to_string();
-    for area in Context::ALL {
-        for (keys, a) in bound_in(&out, area)? {
-            if a == action {
-                out = edit::reset(&out, area.name(), &keys).map_err(edit_error)?;
-            }
-        }
-    }
-    for (area, keys, a) in Keymap::defaults().listed() {
+    for (area, keys, a) in map.rows().chain(Keymap::defaults().rows()) {
         if a == action {
-            out = edit::reset(&out, area, &keys).map_err(edit_error)?;
+            out = edit::reset(&out, map.name(area), &keys).map_err(edit_error)?;
         }
     }
     Ok(out)
@@ -387,6 +374,33 @@ mod tests {
             .iter()
             .map(|b| (b.keys.as_str(), b.areas.iter().map(|c| c.name()).collect()))
             .collect()
+    }
+
+    #[test]
+    fn editing_a_program_binding_keeps_other_tables_in_place() {
+        let text = "[terminal.z]\nArrowLeft = 'window.left'\n# mine\n[terminal.'a.b']\nArrowLeft = 'window.right'\n";
+        let map = Keymap::with_user(text).unwrap();
+        let sections = sections(text).unwrap();
+        let (_, item) = find(&sections, "window.right");
+        let bound = item.keys.iter().find(|b| b.keys == "ArrowLeft").unwrap();
+        assert_eq!(map.name(bound.areas[0]), "terminal.a.b");
+        let out = edited(
+            text,
+            "window.right",
+            Some(bound),
+            "ArrowRight",
+            &bound.areas,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(
+            out.starts_with("[terminal.z]\nArrowLeft = 'window.left'\n# mine\n[terminal.'a.b']"),
+            "{out}"
+        );
+        assert!(out.contains("ArrowRight = \"window.right\""), "{out}");
+        let reset = edit::reset_all(&out).unwrap();
+        assert!(!reset.contains("window."), "{reset}");
+        assert!(reset.contains("# mine"));
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub type Error = toml_edit::TomlError;
 /// dot, as `console.claude` is, is a table inside another.
 fn area_table<'a>(doc: &'a mut DocumentMut, area: &str, make: bool) -> Option<&'a mut Table> {
     let mut table = doc.as_table_mut();
-    for part in area.split('.') {
+    for part in area.splitn(2, '.') {
         if make && !table.contains_table(part) {
             let mut inner = Table::new();
             // A table only holding another one is not written itself.
@@ -25,7 +25,7 @@ fn area_table<'a>(doc: &'a mut DocumentMut, area: &str, make: bool) -> Option<&'
 
 /// The table of `area` in a file read.
 fn area_of<'a>(table: &'a toml::Table, area: &str) -> Option<&'a toml::Table> {
-    area.split('.')
+    area.splitn(2, '.')
         .try_fold(table, |t, part| t.get(part).and_then(toml::Value::as_table))
 }
 
@@ -91,8 +91,9 @@ pub fn reset(text: &str, area: &str, keys: &str) -> Result<String, Error> {
 pub fn reset_all(text: &str) -> Result<String, Error> {
     let mut doc: DocumentMut = text.parse()?;
     // The tables are emptied, not removed: a comment over one is kept with it.
-    for ctx in Context::ALL {
-        if let Some(t) = area_table(&mut doc, ctx.name(), false) {
+    let map = Keymap::with_user(text).unwrap_or_else(|_| Keymap::defaults());
+    for ctx in map.contexts() {
+        if let Some(t) = area_table(&mut doc, map.name(ctx), false) {
             // Only the keys: an agent's console's table stays in the
             // console's, to be emptied in turn.
             t.retain(|_, item| item.is_table());
@@ -142,18 +143,17 @@ pub fn default_of(area: &str, keys: &str) -> Option<String> {
 
 /// The bindings the user's `text` takes away from the defaults: area and
 /// keys.
-pub fn removed(text: &str) -> Vec<(&'static str, String)> {
+pub fn removed<'a>(text: &str, map: &'a Keymap) -> Vec<(&'a str, String)> {
     let Ok(table) = text.parse::<toml::Table>() else {
         return Vec::new();
     };
-    Context::ALL
-        .into_iter()
+    map.contexts()
         .flat_map(|ctx| {
-            let entries = area_of(&table, ctx.name()).cloned().unwrap_or_default();
+            let entries = area_of(&table, map.name(ctx)).cloned().unwrap_or_default();
             entries
                 .into_iter()
                 .filter(|(_, a)| a.as_str() == Some("none"))
-                .map(move |(k, _)| (ctx.name(), k))
+                .map(move |(k, _)| (map.name(ctx), k))
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -187,7 +187,10 @@ mod tests {
     fn taking_away_a_default_binds_it_to_none_and_a_user_s_own_leaves_the_file() {
         let out = unbind(FILE, "tree", "j").unwrap();
         assert!(out.contains("j = \"none\""), "{out}");
-        assert_eq!(removed(&out), vec![("tree", "j".to_string())]);
+        assert_eq!(
+            removed(&out, &Keymap::with_user(&out).unwrap()),
+            vec![("tree", "j".to_string())]
+        );
         let out = unbind(FILE, "tree", "J").unwrap();
         assert!(!out.contains("\"J\""), "{out}");
         assert!(out.starts_with("# my keys\n"), "{out}");
@@ -262,7 +265,10 @@ mod tests {
         let claude = Context::Agent(tsumugi_model::Agent::Claude);
         let out = unbind("", claude.name(), "Tab").unwrap();
         assert_eq!(out, "[console.claude]\nTab = \"none\"\n");
-        assert_eq!(removed(&out), vec![("console.claude", "Tab".to_string())]);
+        assert_eq!(
+            removed(&out, &Keymap::with_user(&out).unwrap()),
+            vec![("console.claude", "Tab".to_string())]
+        );
         let mine = "[console]\nx = \"tab.close\"\n\n[console.claude]\n# mine\nTab = \"none\"\n";
         let out = bind(mine, claude.name(), "Tab", "console.send").unwrap();
         assert!(out.contains("# mine\nTab = \"console.send\""), "{out}");

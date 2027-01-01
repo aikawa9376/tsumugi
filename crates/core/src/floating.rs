@@ -312,6 +312,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
             state.console.pending = seq.into_iter().chain(Some(key)).collect();
             Vec::new()
         }
+        Step::Run(Action::KeysHelp) => crate::chrome::open_keys_help(&mut state.chrome, contexts),
         Step::Run(action) => vec![Effect::PerformKey(action, key)],
         // Keys of a sequence begun and broken off were the shell's too.
         Step::Nothing => seq

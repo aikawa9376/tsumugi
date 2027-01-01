@@ -16,6 +16,8 @@ pub struct FooterHint {
 
 /// The slices read by the window, without copying the application state.
 pub struct Window<'a> {
+    pub floating: Option<&'a Tab>,
+    pub prompt_busy: bool,
     pub content: &'a crate::content::ContentView,
     pub sidebar: &'a sidebar::Sidebar,
     pub tree: &'a crate::tree::TreeView,
@@ -29,8 +31,13 @@ pub struct Window<'a> {
 impl Window<'_> {
     pub fn hints(&self, km: &Keymap) -> Vec<FooterHint> {
         use crate::{details, question, tree};
-        let area = self.content.focus;
-        let shown = self.content.active();
+        let floating = self.floating.is_some();
+        let area = if floating {
+            Area::Console
+        } else {
+            self.content.focus
+        };
+        let shown = self.floating.or_else(|| self.content.active());
         let (agent, question, secrets, suggestion, answering) = match shown {
             Some(Tab::Session(environment, id)) => {
                 let session = self.hosts.session(environment, id).map(|(_, s)| s);
@@ -74,6 +81,9 @@ impl Window<'_> {
             None
         };
         Footer {
+            program: crate::console::foreground(self.console, shown),
+            normal: !self.prompt_busy && self.prompt.mode == ("normal", "NORMAL"),
+            floating,
             area,
             shown,
             panel: self.sidebar.panel,
@@ -91,7 +101,7 @@ impl Window<'_> {
             pending: &self.console.pending,
             repeat: self.console.repeat.as_ref(),
             agent,
-            conversation: self.content.reading_conversation(),
+            conversation: !floating && self.content.reading_conversation(),
             insert: self.prompt.mode.0 == "insert",
             suggestion,
             side_chat: shown
@@ -100,9 +110,9 @@ impl Window<'_> {
             secrets,
             dialog: self.console.dialog && matches!(shown, Some(Tab::Session(..))),
             answering,
-            direct: self.console.direct,
-            next: self.console.send_next,
-            reading: self.console.reading,
+            direct: !floating && self.console.direct,
+            next: !floating && self.console.send_next,
+            reading: !floating && self.console.reading,
             filtering: if self.sidebar.panel == Panel::Agents {
                 self.sidebar.filtering
             } else {
@@ -114,6 +124,9 @@ impl Window<'_> {
 }
 
 struct Footer<'a> {
+    program: Option<&'a str>,
+    normal: bool,
+    floating: bool,
     area: Area,
     shown: Option<&'a Tab>,
     panel: Panel,
@@ -167,6 +180,37 @@ impl Hints<'_> {
         } else if !keys.is_empty() {
             self.add(keys.join("/"), label)
         }
+    }
+    fn moves(&mut self) -> bool {
+        let keys: Vec<_> = [
+            Action::WindowLeft,
+            Action::WindowDown,
+            Action::WindowUp,
+            Action::WindowRight,
+        ]
+        .iter()
+        .filter_map(|action| {
+            let keys = self.km.visible_keys(&self.contexts, action)?;
+            self.contexts
+                .iter()
+                .any(|c| {
+                    matches!(
+                        c,
+                        Context::Terminal | Context::Program(_) | Context::PromptNormal
+                    ) && self
+                        .km
+                        .sequences_for(*c, action)
+                        .iter()
+                        .any(|seq| super::show_sequence(seq) == keys)
+                })
+                .then_some(keys)
+        })
+        .collect();
+        if keys.is_empty() {
+            return false;
+        }
+        self.add(keys.join("/"), "move");
+        true
     }
     fn one(&mut self, a: Action, label: &str) {
         self.group(&[a], label)
@@ -270,7 +314,9 @@ impl Footer<'_> {
     pub fn hints(&self, km: &Keymap) -> Vec<FooterHint> {
         let session = matches!(self.shown, Some(Tab::Session(..)));
         let to_prompt = route::escape_to_prompt(self.shown, self.answering || self.dialog);
-        let contexts = if self.area == Area::Console && self.conversation {
+        let contexts = if self.floating {
+            vec![Context::Floating, Context::Terminal, Context::Global]
+        } else if self.area == Area::Console && self.conversation {
             vec![
                 Context::Conversation,
                 Context::Viewer,
@@ -294,6 +340,8 @@ impl Footer<'_> {
             );
             sidebar::contexts(self.panel, self.area, route::for_agent(filing, self.agent))
         };
+        let contexts = route::prompt_normal(contexts, self.normal && !self.insert);
+        let contexts = km.for_program(contexts, self.program);
         let mut h = Hints {
             km,
             contexts,
@@ -492,7 +540,9 @@ impl Footer<'_> {
             }
             h.add("Esc", "normal");
         } else {
-            h.one(Action::WindowUp, "console");
+            if !h.moves() {
+                h.one(Action::WindowUp, "console");
+            }
             h.one(Action::AttachMenu, "attach")
         }
     }
@@ -560,6 +610,7 @@ impl Footer<'_> {
                 return;
             }
             _ => {
+                h.moves();
                 h.one(ConsoleRead, "read");
                 h.one(ConsoleSend(Chord::parse("Ctrl+q").ok()), "send Ctrl-q");
                 return;

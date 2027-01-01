@@ -220,11 +220,14 @@ impl Context {
 
 /// The tables of keys in `table`, each by its area's name: one nested in
 /// another, as `[console.claude]` is in `[console]`, named by both.
-fn areas(table: toml::Table) -> Result<Vec<(String, toml::Table)>, Error> {
+pub(crate) fn areas(table: toml::Table) -> Result<Vec<(String, toml::Table)>, Error> {
     fn walk(name: String, table: toml::Table, out: &mut Vec<(String, toml::Table)>) {
         let mut keys = toml::Table::new();
         for (k, v) in table {
             match v {
+                toml::Value::Table(inner) if name == "terminal" => {
+                    out.push((format!("{name}.{k}"), inner))
+                }
                 toml::Value::Table(inner) => walk(format!("{name}.{k}"), inner, out),
                 other => {
                     keys.insert(k, other);
@@ -271,6 +274,26 @@ impl Keymap {
 
     pub fn defaults() -> Self {
         Self::try_defaults().expect("the default bindings read")
+    }
+
+    pub fn contexts(&self) -> impl Iterator<Item = Context> + use<> {
+        Context::ALL
+            .into_iter()
+            .chain((0..self.programs.len()).map(Context::Program))
+    }
+
+    pub fn name(&self, context: Context) -> &str {
+        match context {
+            Context::Program(i) => self.programs.get(i).map_or("", String::as_str),
+            other => other.name(),
+        }
+    }
+
+    pub fn title(&self, context: Context) -> &str {
+        match context {
+            Context::Program(_) => self.name(context),
+            other => other.title(),
+        }
     }
 
     pub fn has_programs(&self) -> bool {
@@ -538,7 +561,7 @@ impl Keymap {
             } else if *c == Context::Global && ctx != Context::Global && s.len() == seq.len() {
                 out.push(format!(
                     "{shown} is {a} everywhere; this one wins in {}",
-                    ctx.name()
+                    self.name(ctx)
                 ));
             }
         }
@@ -547,16 +570,19 @@ impl Keymap {
 
     /// Every binding that does something, area by area in the order the
     /// file names them: the area, the keys and the action, as written there.
-    pub fn listed(&self) -> Vec<(&'static str, String, String)> {
-        Context::ALL
-            .into_iter()
-            .flat_map(|ctx| {
-                self.bindings
-                    .iter()
-                    .filter(move |(c, _, a)| *c == ctx && *a != Action::None)
-                    .map(move |(_, seq, a)| (ctx.name(), show_sequence(seq), a.to_string()))
-            })
+    pub fn listed(&self) -> Vec<(&str, String, String)> {
+        self.rows()
+            .map(|(ctx, keys, action)| (self.name(ctx), keys, action))
             .collect()
+    }
+
+    fn rows(&self) -> impl Iterator<Item = (Context, String, String)> {
+        self.contexts().flat_map(move |ctx| {
+            self.bindings
+                .iter()
+                .filter(move |(c, _, a)| *c == ctx && *a != Action::None)
+                .map(move |(_, seq, a)| (ctx, show_sequence(seq), a.to_string()))
+        })
     }
 }
 

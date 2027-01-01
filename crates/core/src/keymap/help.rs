@@ -50,7 +50,7 @@ pub fn groups_offering(
     offered: impl Fn(&Action) -> bool,
 ) -> Vec<Group> {
     let listed = keymap.listed();
-    let rest = Context::ALL.into_iter().filter(|c| !here.contains(c));
+    let rest = keymap.contexts().filter(|c| !here.contains(c));
     here.iter()
         .copied()
         .chain(rest)
@@ -60,7 +60,7 @@ pub fn groups_offering(
                 let Ok(action) = name.parse::<Action>() else {
                     continue;
                 };
-                if *area != ctx.name() || !offered(&action) {
+                if *area != keymap.name(ctx) || !offered(&action) {
                     continue;
                 }
                 match bound.iter_mut().find(|(a, _)| *a == action) {

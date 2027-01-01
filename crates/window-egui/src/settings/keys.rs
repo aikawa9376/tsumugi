@@ -188,8 +188,8 @@ fn finds(filter: &str, haystacks: &[&str]) -> bool {
 }
 
 /// The areas `areas` names, as they are titled.
-fn titles(areas: &[Context]) -> String {
-    let titles: Vec<&str> = areas.iter().map(|a| a.title()).collect();
+fn titles(map: &Keymap, areas: &[Context]) -> String {
+    let titles: Vec<&str> = areas.iter().map(|a| map.title(*a)).collect();
     titles.join(" · ")
 }
 
@@ -332,7 +332,9 @@ impl Keys {
                 .into_iter()
                 .filter(|a| {
                     finds(&filter, &[&a.label, &a.action, &a.does])
-                        || a.keys.iter().any(|b| finds(&filter, &[&b.keys]))
+                        || a.keys
+                            .iter()
+                            .any(|b| finds(&filter, &[&b.keys, &titles(map, &b.areas)]))
                 })
                 .collect();
             if shown.is_empty() {
@@ -367,9 +369,10 @@ impl Keys {
         let editing = matches!(&self.form, Some(Form::Action { action: of, .. }) if of == action);
         ui.horizontal_wrapped(|ui| {
             for bound in &item.keys {
-                let partial = !item.everywhere(bound);
+                let partial = !item.everywhere(bound)
+                    || bound.areas.iter().any(|c| matches!(c, Context::Program(_)));
                 let text = if partial {
-                    format!("{} ({})", bound.keys, titles(&bound.areas))
+                    format!("{} ({})", bound.keys, titles(map, &bound.areas))
                 } else {
                     bound.keys.clone()
                 };
@@ -434,7 +437,7 @@ impl Keys {
                 note(ui, theme, "Runs it in");
                 for area in &item.areas {
                     let mut on = areas.contains(area);
-                    let checkbox = parts::check(ui, &mut on, area.title());
+                    let checkbox = parts::check(ui, &mut on, map.title(*area));
                     if checkbox.on_hover_text(area.hint()).changed() {
                         areas.retain(|c| c != area);
                         if on {
@@ -445,10 +448,7 @@ impl Keys {
             });
         }
         let typed = keys.typed.trim().to_owned();
-        let chosen: Vec<Context> = Context::ALL
-            .into_iter()
-            .filter(|c| areas.contains(c))
-            .collect();
+        let chosen: Vec<Context> = map.contexts().filter(|c| areas.contains(c)).collect();
         let edited = by_action::edited(&self.text, action, old.as_ref(), &typed, &chosen);
         let valid = matches!(edited, Some(Ok(_)));
         let same = old
@@ -491,33 +491,35 @@ impl Keys {
     }
 
     fn by_area(&mut self, ui: &mut Ui, theme: &Theme, map: &Keymap) {
-        let removed = edit::removed(&self.text);
-        let defaults = Keymap::defaults().listed();
+        let removed = edit::removed(&self.text, map);
+        let shipped = Keymap::defaults();
+        let defaults = shipped.listed();
         let listed = map.listed();
         let filter = self.filter.to_lowercase();
         let shows = |keys: &str, action: &str| finds(&filter, &[keys, action, &label(action)]);
         let mut next = None;
-        for ctx in Context::ALL {
-            let area = ctx.name();
+        for ctx in map.contexts() {
+            let area = map.name(ctx);
+            let area_matches = finds(&filter, &[area, map.title(ctx)]);
             let rows: Vec<_> = listed
                 .iter()
-                .filter(|(a, k, act)| *a == area && shows(k, act))
+                .filter(|(a, k, act)| *a == area && (area_matches || shows(k, act)))
                 .collect();
             let gone: Vec<(&String, String)> = removed
                 .iter()
                 .filter(|(a, _)| *a == area)
                 .map(|(_, k)| (k, edit::default_of(area, k).unwrap_or_default()))
-                .filter(|(k, action)| shows(k, action))
+                .filter(|(k, action)| area_matches || shows(k, action))
                 .collect();
             let adding = matches!(
                 &self.form,
                 Some(Form::Area { ctx: of, was: None, .. }) if *of == ctx
             );
             // Filtering, an area with nothing that matches is noise.
-            if !filter.is_empty() && rows.is_empty() && gone.is_empty() && !adding {
+            if !area_matches && rows.is_empty() && gone.is_empty() && !adding {
                 continue;
             }
-            section(ui, theme, ctx.title());
+            section(ui, theme, map.title(ctx));
             note(ui, theme, ctx.hint());
             ui.push_id(area, |ui| {
                 for (_, keys, action) in rows {
@@ -569,7 +571,7 @@ impl Keys {
                 }
                 if adding {
                     self.binding(ui, theme, map, &mut next);
-                } else if small(ui, theme, "+ Add binding", &format!("Add a binding to {}", ctx.title())) {
+                } else if small(ui, theme, "+ Add binding", &format!("Add a binding to {}", map.title(ctx))) {
                     let action = "cursor.down".to_owned();
                     self.form = Some(Form::Area {
                         ctx,
@@ -604,7 +606,7 @@ impl Keys {
         else {
             return;
         };
-        let area = ctx.name();
+        let area = map.name(*ctx);
         let entered = keys.show(ui, theme);
         let mut choices: Vec<(String, String)> = by_action::sections("")
             .unwrap_or_default()
