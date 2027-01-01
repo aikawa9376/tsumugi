@@ -526,6 +526,12 @@ fn table(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.;
+            let _selection = crate::motion::Selection::new(
+                ui,
+                "picker",
+                egui::Id::unique((none, query)),
+                draw.state.view.config.settings.smooth_selection,
+            );
             if rows.is_empty() {
                 ui.weak(if query.is_empty() {
                     none
@@ -538,7 +544,14 @@ fn table(
                     ui.add_space(8.);
                     ui.colored_label(draw.theme.quiet, heading);
                 }
-                let (rect, response) = line_response(ui, i, i == cursor, &row.name, draw.theme);
+                let (rect, response) = line_response(
+                    ui,
+                    || egui::Id::unique((&row.name, &row.heading, &row.badge)),
+                    i,
+                    i == cursor,
+                    &row.name,
+                    draw.theme,
+                );
                 if response.clicked() {
                     draw.out.push(Msg::PickerChoose(i));
                 }

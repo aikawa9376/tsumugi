@@ -53,6 +53,13 @@ pub(super) fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         FontId::proportional(11.),
                         quiet,
                     );
+                    let mut selection = crate::motion::Selection::new(
+                        ui,
+                        "switcher",
+                        ui.scope_id(),
+                        draw.state.view.config.settings.smooth_selection,
+                    );
+                    selection.offset(first as f32 * 28.);
                     let tabs = view.content.windows.tabs();
                     for (i, key) in open.tabs.iter().enumerate().skip(first).take(rows) {
                         let Some(tab) = tabs.iter().find(|t| t.key() == *key) else {
@@ -82,11 +89,13 @@ pub(super) fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                         });
                         let painter = ui.painter();
                         if on {
-                            painter.rect_filled(slot, 6, draw.theme.var("--select"));
-                            painter.rect_filled(
-                                slot.with_max_x(slot.left() + 2.),
-                                0,
-                                draw.theme.accent,
+                            crate::motion::Selection::row(
+                                ui,
+                                egui::Id::unique(key),
+                                slot,
+                                draw.theme.var("--select"),
+                                6,
+                                Some(draw.theme.accent),
                             );
                         }
                         let (icon, hue) = mark(shows);

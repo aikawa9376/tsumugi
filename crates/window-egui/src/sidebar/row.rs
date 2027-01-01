@@ -413,18 +413,28 @@ impl Row {
         } else {
             rect.left() + GUIDE + (self.depth - 1) as f32 * INDENT + space::XS
         };
-        painter.rect_filled(
-            rect.with_min_x(start.min(rect.right())).shrink2(vec2(
-                0.,
-                if self.meta.is_some() {
-                    space::MD
-                } else {
-                    space::XS
-                } * 0.5,
-            )),
+        let ground = rect.with_min_x(start.min(rect.right())).shrink2(vec2(
             0.,
-            fill,
-        );
+            if self.meta.is_some() {
+                space::MD
+            } else {
+                space::XS
+            } * 0.5,
+        ));
+        if selected {
+            let item = match &self.target {
+                Target::Tree(item) => egui::Id::unique(item),
+                Target::Agent(key) => match &key.identity {
+                    Identity::Session(id) => egui::Id::unique((&key.environment, "session", id)),
+                    Identity::Parent(id) => egui::Id::unique((&key.environment, "parent", id)),
+                    Identity::Project(id) => egui::Id::unique((&key.environment, "project", id)),
+                },
+                _ => id,
+            };
+            crate::motion::Selection::row(ui, item, ground, fill, 0, None);
+        } else {
+            painter.rect_filled(ground, 0., fill);
+        }
         for depth in 0..self.depth {
             let x = rect.left() + GUIDE + depth as f32 * INDENT;
             painter.line_segment(

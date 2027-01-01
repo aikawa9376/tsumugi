@@ -103,6 +103,12 @@ impl List {
             .show_viewport(ui, |ui, viewport| {
                 // A row is known by its place: two lists drawn at once would
                 // otherwise take each other's clicks.
+                let _selection = crate::motion::Selection::new(
+                    ui,
+                    id,
+                    egui::Id::unique(id),
+                    draw.state.view.config.settings.smooth_selection,
+                );
                 let rows = ui.make_persistent_id(id);
                 ui.set_min_height(self.height);
                 let origin = ui.max_rect().min;
@@ -532,6 +538,12 @@ fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
         Sense::hover(),
     );
     crate::tabs::baseline(ui, inner.expand2(vec2(space::LG, 0.)), draw.theme);
+    let mut strip = crate::motion::Selection::new(
+        ui,
+        "sidebar-tabs",
+        ui.scope_id(),
+        draw.state.view.config.settings.smooth_selection,
+    );
     let half = vec2(inner.width() * 0.5, inner.height());
     for (i, (section, label)) in [(Panel::Tree, "Tree"), (Panel::Agents, "Agents")]
         .into_iter()
@@ -547,7 +559,13 @@ fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
             (egui::FontId::proportional(13.), draw.theme.var("--text-3"))
         };
         if on {
-            crate::tabs::underline(ui, part, draw.theme);
+            strip.underline(
+                ui,
+                egui::Id::unique(label),
+                part,
+                draw.theme.var("--text"),
+                false,
+            );
         }
         ui.painter()
             .text(part.center(), egui::Align2::CENTER_CENTER, label, font, ink);

@@ -56,9 +56,17 @@ impl Line {
             egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &self.name)
         });
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        if selected || r.hovered() || r.has_focus() {
-            let ground = if selected { "--select" } else { "--raised" };
-            painter.rect_filled(rect, 6., theme.var(ground));
+        if selected {
+            crate::motion::Selection::row(
+                ui,
+                egui::Id::unique((&self.name, &self.title)),
+                rect,
+                theme.var("--select"),
+                6,
+                None,
+            );
+        } else if r.hovered() || r.has_focus() {
+            painter.rect_filled(rect, 6., theme.var("--raised"));
         }
         if let Some(ink) = self.accent {
             painter.rect_filled(

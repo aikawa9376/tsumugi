@@ -15,15 +15,6 @@ pub(crate) fn baseline(ui: &egui::Ui, rect: egui::Rect, theme: &crate::theme::Th
     );
 }
 
-/// Mark the active tab inside its hit rectangle.
-pub(crate) fn underline(ui: &egui::Ui, rect: egui::Rect, theme: &crate::theme::Theme) {
-    ui.painter().hline(
-        rect.x_range(),
-        rect.bottom() - 0.75,
-        (1.5, theme.var("--text")),
-    );
-}
-
 #[derive(Default)]
 pub struct Tabs {
     bar: bar::Bar,

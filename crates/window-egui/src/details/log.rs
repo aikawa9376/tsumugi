@@ -59,7 +59,16 @@ pub(super) fn show<'a>(
             } else {
                 "--panel"
             };
-            if ground != "--panel" {
+            if on {
+                crate::motion::Selection::row(
+                    ui,
+                    egui::Id::unique(&c.id),
+                    rect,
+                    theme.var(ground),
+                    6,
+                    None,
+                );
+            } else if ground != "--panel" {
                 p.rect_filled(rect, 6., theme.var(ground));
             }
             let y = rect.center().y;
