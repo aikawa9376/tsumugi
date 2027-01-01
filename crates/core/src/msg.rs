@@ -203,6 +203,10 @@ pub enum Msg {
         environment: EnvironmentId,
         inputs: BTreeMap<u128, u64>,
     },
+    LayoutOpened {
+        batch: Box<crate::content::LayoutBatch>,
+        ids: Vec<Option<u128>>,
+    },
     /// The window started this terminal in `environment`.
     TerminalOpened {
         environment: EnvironmentId,

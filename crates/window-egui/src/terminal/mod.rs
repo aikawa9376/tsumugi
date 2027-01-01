@@ -68,6 +68,7 @@ struct Store {
     typed: std::collections::BTreeMap<EnvironmentId, std::collections::BTreeMap<u128, u64>>,
     positions: HashMap<Tab, (u32, u32)>,
     pending: Vec<start::Pending>,
+    batches: Vec<start::Batch>,
     input_errors: Vec<mpsc::Receiver<String>>,
     shell: Option<shell::Pending>,
     ready: HashMap<Tab, start::Ready>,

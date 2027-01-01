@@ -132,6 +132,18 @@ impl Layouts {
         }
     }
 
+    pub(super) fn away_for(&mut self, group: TabGroup) -> &mut Content<Tab> {
+        let index = self
+            .away
+            .iter()
+            .position(|(g, _)| *g == group)
+            .unwrap_or_else(|| {
+                self.away.push((group, Content::default()));
+                self.away.len() - 1
+            });
+        &mut self.away[index].1
+    }
+
     /// Every layout put away.
     pub(super) fn each(&self) -> impl Iterator<Item = &Content<Tab>> {
         self.away.iter().map(|(_, c)| c)

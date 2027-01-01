@@ -1,5 +1,5 @@
 use super::*;
-use crate::content::{Content, Opening};
+use crate::content::Opening;
 use crate::testing::here;
 
 #[test]
@@ -75,4 +75,84 @@ fn a_command_must_be_a_whole_shell_line_or_is_reported_and_left_out() {
         capture(windows.current().unwrap(), &place, &[good, other], &signals).unwrap();
     assert_eq!(skipped, ["custom"]);
     assert_eq!(body.tabs[0].root.panes()[0].script.as_deref(), Some(script));
+}
+
+fn three() -> TemplateTab {
+    let pane = TemplateNode::Pane(Default::default());
+    TemplateTab {
+        title: None,
+        focus: 2,
+        root: TemplateNode::Split(
+            TemplateAxis::Row,
+            vec![
+                (0.3, pane.clone()),
+                (
+                    0.7,
+                    TemplateNode::Split(
+                        TemplateAxis::Column,
+                        vec![(0.6, pane.clone()), (0.4, pane)],
+                    ),
+                ),
+            ],
+        ),
+    }
+}
+
+#[test]
+fn a_batch_reserves_each_name_before_the_next() {
+    let panes = starts(
+        &three(),
+        &[TerminalSession {
+            name: "shell".into(),
+            ..Default::default()
+        }],
+    );
+    assert_eq!(
+        panes
+            .iter()
+            .map(|p| p.name.as_deref().unwrap())
+            .collect::<Vec<_>>(),
+        ["shell-2", "shell-3", "shell-4"]
+    );
+}
+
+#[test]
+fn a_layout_opens_once_with_shares_and_focus_and_closes_around_failed_panes() {
+    let mut windows = Content::default();
+    let place = Place::at(&here(), "/p");
+    windows.add_layout(&place, &three(), &[None, None, None]);
+    assert!(windows.is_empty());
+    windows.add_layout(&place, &three(), &[Some(9), Some(7), Some(3)]);
+    assert_eq!(windows.tabs().len(), 1);
+    let tab = windows.current().unwrap();
+    assert_eq!(tab.focused().shows, Tab::Terminal(here(), 3));
+    assert_eq!(tab.rects()[1].1.height, 0.6);
+    windows.add_layout(&place, &three(), &[Some(8), None, Some(1)]);
+    let tab = windows.current().unwrap();
+    assert_eq!(tab.windows().len(), 2);
+    assert_eq!(tab.rects()[0].1.width, 0.3);
+    assert_eq!(tab.focused().shows, Tab::Terminal(here(), 1));
+}
+
+#[test]
+fn leaving_the_group_during_startup_keeps_the_new_tab_in_its_own_group() {
+    let mut state = crate::state::ViewState::default();
+    let place = Place::at(&here(), "/p");
+    state.content.go_to_place(place.clone());
+    let batch = LayoutBatch::new(&state, place.clone(), three());
+    state.content.go_to_place(Place::at(&here(), "/else"));
+    state
+        .content
+        .windows
+        .open_tab(Tab::Session(here(), "active".into()));
+    batch.finish(&mut state, &[Some(7), None, None]);
+    assert_eq!(
+        state.content.windows.focused(),
+        Some(&Tab::Session(here(), "active".into()))
+    );
+    state.content.go_to_place(place);
+    assert_eq!(
+        state.content.windows.focused(),
+        Some(&Tab::Terminal(here(), 7))
+    );
 }

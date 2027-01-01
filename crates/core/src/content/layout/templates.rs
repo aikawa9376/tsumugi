@@ -116,3 +116,114 @@ pub(crate) fn capture(
     body.validate()?;
     Ok((body, skipped))
 }
+
+use super::Content;
+use crate::content::worktrees::TabGroup;
+use crate::state::ViewState;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutBatch {
+    pub place: Place,
+    pub tab: TemplateTab,
+    group: TabGroup,
+    origin: Option<TabGroup>,
+}
+
+impl LayoutBatch {
+    pub(crate) fn new(state: &ViewState, place: Place, tab: TemplateTab) -> Self {
+        let layouts = &state.content.layouts;
+        Self {
+            group: layouts.group(&place),
+            origin: layouts.shown_of.clone(),
+            place,
+            tab,
+        }
+    }
+
+    pub fn starts(&self, state: &ViewState) -> Vec<TemplatePane> {
+        starts(
+            &self.tab,
+            crate::tree::terminals(state.hosts.work(&self.place.environment)),
+        )
+    }
+
+    pub(crate) fn finish(self, state: &mut ViewState, ids: &[Option<u128>]) {
+        if ids.iter().all(Option::is_none) {
+            return;
+        }
+        let view = &mut state.content;
+        if view.layouts.shown_of != self.origin
+            && view.layouts.shown_of.as_ref() != Some(&self.group)
+        {
+            view.layouts
+                .away_for(self.group)
+                .add_layout(&self.place, &self.tab, ids);
+            return;
+        }
+        view.layouts.go_to(&mut view.windows, &self.group);
+        view.windows.add_layout(&self.place, &self.tab, ids);
+        view.place = Some(self.place);
+        crate::floating::blur(state);
+        crate::content::focus(&mut state.content, crate::content::Area::Console);
+    }
+}
+
+fn starts(tab: &TemplateTab, terminals: &[TerminalSession]) -> Vec<TemplatePane> {
+    let mut taken = terminals.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    tab.root
+        .panes()
+        .into_iter()
+        .cloned()
+        .map(|mut p| {
+            let base = p
+                .name
+                .take()
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| tsumugi_model::base_name(p.program, &[]));
+            let name = crate::content::fresh_name(
+                &base,
+                &taken.iter().map(String::as_str).collect::<Vec<_>>(),
+            );
+            taken.push(name.clone());
+            p.name = Some(name);
+            p
+        })
+        .collect()
+}
+
+impl Content<Tab> {
+    fn add_layout(&mut self, place: &Place, tab: &TemplateTab, ids: &[Option<u128>]) {
+        let mut answers = ids.iter().enumerate();
+        let mut focus = None;
+        let root = restore(&tab.root, &mut || {
+            let (index, id) = answers.next()?;
+            let window = self.window(Tab::Terminal(place.environment.clone(), (*id)?));
+            if index == tab.focus {
+                focus = Some(window.id)
+            }
+            Some(window)
+        });
+        let Some(root) = root else { return };
+        self.insert_layout(root, focus);
+    }
+}
+
+fn restore(
+    node: &TemplateNode,
+    next: &mut impl FnMut() -> Option<super::Window<Tab>>,
+) -> Option<Node<Tab>> {
+    match node {
+        TemplateNode::Pane(_) => next().map(Node::Window),
+        TemplateNode::Split(axis, parts) => {
+            let axis = match axis {
+                TemplateAxis::Row => Axis::Row,
+                TemplateAxis::Column => Axis::Column,
+            };
+            let children = parts
+                .iter()
+                .filter_map(|(size, n)| Some((*size, restore(n, next)?)))
+                .collect::<Vec<_>>();
+            (!children.is_empty()).then(|| Node::Split(axis, children).normalized())
+        }
+    }
+}

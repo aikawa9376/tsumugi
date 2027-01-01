@@ -7,6 +7,7 @@ mod node;
 mod tab;
 mod tabs;
 mod templates;
+pub use templates::LayoutBatch;
 pub(crate) use templates::capture;
 
 pub use kept::*;

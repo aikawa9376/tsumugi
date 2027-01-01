@@ -244,6 +244,10 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             environment,
             request: Request::Typed { inputs },
         }],
+        Msg::LayoutOpened { batch, ids } => {
+            batch.finish(state, &ids);
+            Vec::new()
+        }
         Msg::TerminalOpened {
             environment,
             terminal,
