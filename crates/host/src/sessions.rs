@@ -337,7 +337,7 @@ fn program_key(program: TerminalProgram) -> &'static str {
 }
 
 /// The program a terminal's tag spells as `key`.
-fn program_of(key: &str) -> Option<TerminalProgram> {
+pub(crate) fn program_of(key: &str) -> Option<TerminalProgram> {
     [
         TerminalProgram::Shell,
         TerminalProgram::Neovim,
