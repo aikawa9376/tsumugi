@@ -1,7 +1,12 @@
 use crate::motion;
 use eframe::egui::{self, Pos2, Rect, pos2, vec2};
+use std::cell::Cell;
 use std::time::Instant;
-use tsumugi_core::content::{Area, WindowId};
+use tsumugi_core::{
+    content::{Area, WindowId},
+    overlay::{self, Holder},
+    state::ViewState,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 struct FocusId {
@@ -30,13 +35,13 @@ impl Anchor {
             rect: Rect::from_center_size(pos2(pane.center().x, pane.top() + 5.), vec2(28., 6.)),
         }
     }
-    pub fn row(at: Pos2) -> Self {
+    fn row(at: Pos2) -> Self {
         Self {
             kind: Kind::Row,
             rect: Rect::from_center_size(at, vec2(18., 18.)),
         }
     }
-    pub fn cursor(rect: Rect) -> Self {
+    fn cursor(rect: Rect) -> Self {
         Self {
             kind: Kind::Cursor,
             rect: Rect::from_center_size(
@@ -83,7 +88,28 @@ pub(crate) struct Tracker {
     solver: motion::Corners,
 }
 
+fn blocked(dragging: bool, holder: Option<Holder>) -> bool {
+    dragging || holder.is_some_and(|h| h != Holder::PaneHints)
+}
+
 impl Tracker {
+    // Key handlers can consume the event before shell sees it.
+    pub fn input(&mut self, nr: u64, events: &[egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::PointerButton {
+                    pos, pressed: true, ..
+                } => self.press = Some((nr, *pos)),
+                egui::Event::Key { pressed: true, .. } => self.press = None,
+                _ => {}
+            }
+        }
+    }
+    fn press_at(&self, nr: u64) -> Option<Pos2> {
+        self.press
+            .filter(|(n, _)| nr.saturating_sub(*n) <= 2)
+            .map(|(_, p)| p)
+    }
     fn step(&mut self, next: Option<Sample>, press: Option<Pos2>, now: Instant, dt: f32) -> bool {
         let old = std::mem::replace(&mut self.previous, next);
         let Some(next) = next else {
@@ -103,12 +129,6 @@ impl Tracker {
         self.solver.advance(target, now, dt)
     }
 }
-use std::cell::Cell;
-use tsumugi_core::{
-    overlay::{self, Holder},
-    state::ViewState,
-};
-
 #[derive(Default)]
 pub(crate) struct Frame {
     pub panes: Cell<Vec<(WindowId, tsumugi_core::content::Rect)>>,
@@ -247,9 +267,8 @@ impl Tracker {
         let ctx = ui.ctx();
         let holder = overlay::holder(view);
         if !motion::enabled(ui, view.config.settings.focus_trail)
-            || frame.dragging.get()
-            || ctx.dragged_id().is_some()
-            || holder.is_some_and(|h| h != Holder::PaneHints)
+            || blocked(frame.dragging.get() || ctx.dragged_id().is_some(), holder)
+            || egui::Popup::is_any_open(ctx)
         {
             *self = Self::default();
             return;
@@ -259,22 +278,7 @@ impl Tracker {
             self.press = None;
             return;
         }
-        let nr = ctx.cumulative_frame_nr();
-        ui.input(|i| {
-            if i.pointer.any_pressed() {
-                self.press = i.pointer.interact_pos().map(|p| (nr, p));
-            } else if i
-                .events
-                .iter()
-                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
-            {
-                self.press = None;
-            }
-        });
-        let press = self
-            .press
-            .filter(|(n, _)| nr.saturating_sub(*n) <= 2)
-            .map(|(_, p)| p);
+        let press = self.press_at(ctx.cumulative_frame_nr());
         let tab = view.content.windows.current();
         let layout = Layout {
             whole,
@@ -342,8 +346,14 @@ impl Tracker {
                 // Compositing over the existing 70% line brings it to 70% + 30% * remaining.
                 let r = if sample.id.floating {
                     sample.pane.shrink2(vec2(9., 1.))
-                } else {
+                } else if matches!(sample.id.area, Area::Console | Area::Prompt)
+                    && tab.is_some_and(|t| {
+                        t.zoomed() || self.layout.as_ref().is_some_and(|l| l.panes.len() > 1)
+                    })
+                {
                     sample.pane
+                } else {
+                    keys
                 };
                 painter.hline(
                     r.x_range(),
@@ -435,6 +445,69 @@ mod tests {
         let frame = Frame::default();
         frame.conversation(Rect::from_min_size(pos2(30., 50.), vec2(400., 300.)));
         assert_eq!(frame.exact.get().unwrap().rect.min, pos2(46., 322.));
+    }
+    #[test]
+    fn deferred_focus_uses_the_last_press_until_a_key_or_the_third_frame() {
+        let mut tracker = Tracker::default();
+        let pos = pos2(10., 12.);
+        tracker.input(
+            1,
+            &[egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(tracker.press_at(3), Some(pos));
+        assert_eq!(tracker.press_at(4), None);
+        tracker.input(
+            3,
+            &[egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(tracker.press_at(3), None);
+    }
+    #[test]
+    fn disabled_background_drag_and_modal_frames_reset_motion() {
+        assert!(motion::allowed(true, true, 0.2));
+        assert!(!motion::allowed(false, true, 0.2));
+        assert!(!motion::allowed(true, false, 0.2));
+        assert!(!motion::allowed(true, true, 0.));
+        assert!(blocked(true, None));
+        for holder in [
+            Holder::Menu,
+            Holder::Switcher,
+            Holder::Confirm,
+            Holder::Picker,
+            Holder::Ended,
+            Holder::KeysHelp,
+        ] {
+            assert!(blocked(false, Some(holder)));
+        }
+        assert!(!blocked(false, Some(Holder::PaneHints)));
+    }
+    #[test]
+    fn split_and_prompt_jumps_do_not_restart_on_a_late_cursor() {
+        let now = Instant::now();
+        let mut t = Tracker::default();
+        let mut a = sample(Area::Console, 0.);
+        a.id.window = Some(1);
+        let mut b = sample(Area::Console, 400.);
+        b.id.window = Some(2);
+        assert!(!t.step(Some(a), None, now, 0.));
+        assert!(t.step(Some(b), None, now, 0.));
+        b.anchor = Anchor::cursor(Rect::from_center_size(b.pane.center(), vec2(2., 18.)));
+        assert!(!t.step(Some(b), None, now, 0.));
+        let mut prompt = sample(Area::Prompt, 440.);
+        prompt.id.window = b.id.window;
+        assert!(t.step(Some(prompt), None, now, 0.));
+        assert!(!t.step(Some(a), Some(a.pane.center()), now, 0.));
     }
     #[test]
     fn compact_targets() {

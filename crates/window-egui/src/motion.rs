@@ -1,9 +1,18 @@
 use eframe::egui::{self, Color32, Id, Pos2, Rect, Shape, Ui};
+use std::time::{Duration, Instant};
 
 pub(crate) const SETTLE_EPSILON: f32 = 0.5;
 
 pub(crate) fn enabled(ui: &egui::Ui, setting_on: bool) -> bool {
-    setting_on && ui.ctx().input(|i| i.focused) && ui.style().animation_time > 0.
+    allowed(
+        setting_on,
+        ui.ctx().input(|i| i.focused),
+        ui.style().animation_time,
+    )
+}
+
+pub(crate) fn allowed(setting_on: bool, focused: bool, animation_time: f32) -> bool {
+    setting_on && focused && animation_time > 0.
 }
 
 pub(crate) fn dt(ui: &egui::Ui) -> f32 {
@@ -241,7 +250,6 @@ impl Drop for Selection {
     }
 }
 
-use std::time::{Duration, Instant};
 pub(crate) const MAX_DURATION: Duration = Duration::from_millis(160);
 #[derive(Default)]
 pub(crate) struct Corners {

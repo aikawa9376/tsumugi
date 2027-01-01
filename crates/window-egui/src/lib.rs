@@ -24,13 +24,13 @@ mod details;
 mod diagrams;
 mod emoji;
 mod everyday;
+mod focus_trail;
 mod forms;
 mod issues;
 mod logins;
 mod machines;
 mod markdown;
 mod metrics;
-mod focus_trail;
 mod motion;
 mod options;
 mod pane_router;
@@ -114,6 +114,8 @@ impl eframe::App for App {
             drops.input(ctx, raw);
         }
         let now = Instant::now();
+        self.focus_trail
+            .input(ctx.cumulative_frame_nr(), &raw.events);
         if self.state.view.overlays.pane_hints.is_some() {
             let mut messages = Vec::new();
             raw.events

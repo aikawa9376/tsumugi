@@ -1423,6 +1423,11 @@ impl pane_router::Pane for Pane {
                             let counts = cache.stats.get(path).copied().unwrap_or((0, 0));
                             let is_viewed = seen.contains(path);
                             let is_collapsed = collapsed.contains(path);
+                            if i == cursor
+                                && let Some(focus) = focus
+                            {
+                                focus.row(ui, egui::pos2(rect.left() + 16., rect.center().y));
+                            }
                             let hc = render::file_header(
                                 &mut row_ui,
                                 size,
