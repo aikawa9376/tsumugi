@@ -110,6 +110,7 @@ const GROUPS: &[(&str, &[&[Action]])] = &[
             ],
             &[
                 A::WindowEqualize,
+                A::WindowZoomToggle,
                 A::WindowWider,
                 A::WindowNarrower,
                 A::WindowTaller,
