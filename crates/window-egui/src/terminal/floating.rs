@@ -193,6 +193,7 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
     }
     let bottom = room.max - vec2(chosen.right, chosen.bottom);
     let rect = Rect::from_min_max(bottom - vec2(chosen.width, chosen.height), bottom);
+    draw.state.focus_frame.floating(rect, drag.is_some());
     let size = rect.size() - vec2(2., 2.);
     if size.x <= 0. || size.y <= 0. {
         return;

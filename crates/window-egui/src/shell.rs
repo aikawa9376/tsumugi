@@ -90,6 +90,7 @@ impl App {
             pictures: &mut self.pictures,
             out: &mut out,
         };
+        draw.state.focus_frame.begin();
         chrome::header::show(ui, &mut draw);
         chrome::status_bar::show(ui, &self.state, &self.theme);
         chrome::banner::show(ui, &mut draw);
@@ -145,6 +146,7 @@ impl App {
         for part in draw.state.parts.borrow_mut().iter_mut() {
             part.show(ui.ctx(), &mut draw);
         }
+        self.focus_trail.paint(ui, &draw, whole, center, keys);
         chrome::sheets::show(ui.ctx(), &mut draw);
         chrome::ended::show(ui.ctx(), &mut draw);
         chrome::picker::show(ui.ctx(), &mut draw);

@@ -79,6 +79,9 @@ pub(super) fn show(
             *over = content::side_at(x.into(), y.into()).map(|side| DropAt::Side(id, side));
         }
         // At the press, so that what the pane itself makes of it comes after.
+        if id == tab.focused().id {
+            draw.state.focus_frame.split(rect);
+        }
         let pane = ui.interact(rect, ui.make_persistent_id(("focus", id)), Sense::click());
         if pane.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
             draw.out.push(Msg::WindowFocus(id));
@@ -284,6 +287,7 @@ pub(super) fn show(
     if let Some(hints) = &view.overlays.pane_hints {
         super::pane_hints::paint(ui, area, &panes, hints, draw.theme);
     }
+    draw.state.focus_frame.panes.set(panes);
     for (index, border) in tab.borders().into_iter().enumerate() {
         let r = bounds(area, border.within);
         let row = border.axis == Axis::Row;
