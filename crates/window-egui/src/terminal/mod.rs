@@ -579,7 +579,9 @@ impl Store {
             }
         }
         #[cfg(unix)]
+        // Kept until Neovim answers: the first tries come before its socket.
         if let Some(editor) = &e.editor
+            && editor.ready()
             && let Some((line, col)) = self.positions.remove(tab)
         {
             editor.cursor(line, col);
