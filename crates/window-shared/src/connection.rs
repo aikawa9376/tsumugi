@@ -308,3 +308,273 @@ pub fn refused(effect: &Effect, remote: impl Fn(&EnvironmentId) -> bool) -> Opti
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tsumugi_connect::environments::Environment;
+
+    use super::*;
+
+    #[test]
+    fn only_a_connection_being_reached_or_stopped_has_a_dot() {
+        assert_eq!(Mark::Connected.class(), None);
+        assert_eq!(Mark::Reaching.class(), Some("busy"));
+        assert_eq!(Mark::Stopped.class(), Some("fail"));
+    }
+
+    #[test]
+    fn what_a_heading_says_is_drawn_in_the_tone_of_its_state() {
+        assert_eq!(Note::Connecting.class(), "run");
+        assert_eq!(Note::Reconnecting.class(), "run");
+        assert_eq!(Note::Offline { age_ms: None }.class(), "fail");
+        assert_eq!(Note::Incompatible.class(), "fail");
+        assert_eq!(Note::SendUnconfirmed.class(), "wait");
+        assert_eq!(Note::ReadOnly.class(), "idle");
+    }
+
+    #[test]
+    fn only_an_environment_kept_on_a_work_machine_has_one_with_an_address_and_a_key() {
+        let machine = Environment::new(
+            "Box",
+            Target::Native {
+                address: "box.local:47130".into(),
+                server: "ab".repeat(32),
+            },
+        );
+        let here = Environment::new("Here", Target::Local);
+        let catalog = Catalog {
+            environments: vec![machine.clone(), here.clone()],
+            ..Catalog::default()
+        };
+        let kept = |e: &Environment| machine_in(&catalog, &EnvironmentId::new(&e.id));
+        assert_eq!(
+            kept(&machine),
+            Some(Machine {
+                address: "box.local:47130".into(),
+                server: "ab".repeat(32),
+            })
+        );
+        assert_eq!(kept(&here), None);
+        assert_eq!(machine_in(&catalog, &EnvironmentId::new("gone")), None);
+    }
+
+    #[test]
+    fn only_an_environment_made_through_ssh_has_a_destination_to_open_an_editor_on() {
+        let target = Target::Native {
+            address: "127.0.0.1:47201".into(),
+            server: "ab".repeat(32),
+        };
+        let mut through = Environment::new("Box (ssh)", target.clone());
+        through.ssh = Some("me@ai-box".into());
+        let plain = Environment::new("Box", target);
+        let catalog = Catalog {
+            environments: vec![through.clone(), plain.clone()],
+            ..Catalog::default()
+        };
+        let of = |e: &Environment| ssh_destination_in(&catalog, &EnvironmentId::new(&e.id));
+        assert_eq!(of(&through).as_deref(), Some("me@ai-box"));
+        assert_eq!(of(&plain), None);
+    }
+
+    fn remote(edit: impl FnOnce(&mut RemoteStatus)) -> RemoteStatus {
+        let mut status = RemoteStatus::connected("box");
+        edit(&mut status);
+        status
+    }
+
+    /// A change sent to the work machine whose outcome is not known.
+    fn sent() -> tsumugi_connect::journal::Record {
+        use tsumugi_connect::journal::{Intent, Record};
+        use tsumugi_protocol::{MutationStamp, Request};
+        Record {
+            intent: Intent {
+                stamp: MutationStamp {
+                    instance: "i".into(),
+                    work: "w".into(),
+                    terminal: "t".into(),
+                    epoch: 1,
+                    id: "1".into(),
+                },
+                request: Request::Snapshot,
+                prompt: None,
+            },
+            outcome: None,
+        }
+    }
+
+    fn ready() -> Link {
+        Link::Ready {
+            version: tsumugi_protocol::SPOKEN[0],
+        }
+    }
+
+    fn refused() -> Link {
+        Link::Refused {
+            versions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_environment_on_this_computer_stands_as_its_host_link_does() {
+        // (host link, mark, note)
+        let cases = [
+            (Link::Opening, Mark::Reaching, Some(Note::Connecting)),
+            (ready(), Mark::Connected, None),
+            (refused(), Mark::Stopped, Some(Note::Incompatible)),
+        ];
+        for (link, mark, note) in cases {
+            let got = standing(&link, None, 0);
+            assert_eq!(
+                got,
+                Standing {
+                    kind: Kind::Local,
+                    mark,
+                    note
+                },
+                "{link:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_environment_on_a_work_machine_is_noted_only_while_something_needs_saying() {
+        let pending = Arc::new(vec![sent()]);
+        // (how the work machine's link stands, mark, note)
+        let cases = [
+            (remote(|_| {}), Mark::Connected, None),
+            (
+                remote(|s| s.phase = RemotePhase::Connecting),
+                Mark::Reaching,
+                Some(Note::Connecting),
+            ),
+            (
+                remote(|s| s.phase = RemotePhase::Reconnecting),
+                Mark::Reaching,
+                Some(Note::Reconnecting),
+            ),
+            (
+                remote(|s| s.writable = false),
+                Mark::Connected,
+                Some(Note::ReadOnly),
+            ),
+            (
+                remote(|s| {
+                    s.writable = false;
+                    s.pending = pending.clone();
+                }),
+                Mark::Connected,
+                Some(Note::SendUnconfirmed),
+            ),
+            (
+                remote(|s| s.phase = RemotePhase::Error),
+                Mark::Stopped,
+                Some(Note::Offline { age_ms: None }),
+            ),
+            (
+                remote(|s| {
+                    s.phase = RemotePhase::Error;
+                    s.last_work_ms = Some(4_000);
+                }),
+                Mark::Stopped,
+                Some(Note::Offline {
+                    age_ms: Some(12_000),
+                }),
+            ),
+        ];
+        for (status, mark, note) in cases {
+            let got = standing(&ready(), Some(&status), 16_000);
+            assert_eq!(
+                got,
+                Standing {
+                    kind: Kind::Remote,
+                    mark,
+                    note
+                },
+                "{status:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_work_machine_connected_whose_host_speaks_no_version_of_the_window_s_is_incompatible() {
+        let got = standing(&refused(), Some(&remote(|_| {})), 0);
+        assert_eq!(got.mark, Mark::Stopped);
+        assert_eq!(got.note, Some(Note::Incompatible));
+    }
+
+    #[test]
+    fn how_long_offline_is_said_in_its_largest_whole_unit() {
+        // (age in ms, the note)
+        let cases = [
+            (None, "Offline"),
+            (Some(12_000), "Offline · 12s"),
+            (Some(5 * 60_000 + 1), "Offline · 5m"),
+            (Some(2 * 3_600_000), "Offline · 2h"),
+            (Some(3 * 86_400_000), "Offline · 3d"),
+        ];
+        for (age_ms, want) in cases {
+            assert_eq!(Note::Offline { age_ms }.text(), want, "{age_ms:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_read_only_note_carries_a_lock() {
+        assert_eq!(Note::ReadOnly.icon(), Some(Icon::Lock));
+        for note in [
+            Note::Connecting,
+            Note::Reconnecting,
+            Note::Offline { age_ms: None },
+            Note::SendUnconfirmed,
+            Note::Incompatible,
+        ] {
+            assert_eq!(note.icon(), None, "{note:?}");
+        }
+    }
+
+    #[test]
+    fn the_card_says_in_words_how_the_connection_stands() {
+        let words = |note| {
+            Standing {
+                kind: Kind::Remote,
+                mark: Mark::Connected,
+                note,
+            }
+            .words()
+        };
+        assert_eq!(words(None), "Connected");
+        assert_eq!(words(Some(Note::ReadOnly)), "Connected, read only");
+        assert_eq!(
+            words(Some(Note::Offline { age_ms: Some(1) })),
+            "Connection stopped"
+        );
+    }
+
+    #[test]
+    fn a_heading_s_menu_retries_a_work_machine_only_while_the_window_waits_to_try_it_again() {
+        assert_eq!(reach(None), Reach::Here);
+        assert_eq!(
+            reach(Some(&remote(|_| {}))),
+            Reach::Machine { retryable: false }
+        );
+        let waiting = |phase, retryable| {
+            reach(Some(&remote(|r| {
+                r.phase = phase;
+                r.retryable = retryable;
+            })))
+        };
+        assert_eq!(
+            waiting(RemotePhase::Error, true),
+            Reach::Machine { retryable: true }
+        );
+        assert_eq!(
+            waiting(RemotePhase::Reconnecting, true),
+            Reach::Machine { retryable: true }
+        );
+        assert_eq!(
+            waiting(RemotePhase::Error, false),
+            Reach::Machine { retryable: false }
+        );
+    }
+}

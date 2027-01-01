@@ -72,3 +72,25 @@ mod tests {
         assert_eq!(still_waited(Some(7), Some(6), None), Some(7));
     }
 }
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn a_login_terminal_is_refused_for_an_environment_on_a_work_machine() {
+        assert_eq!(login_terminal(false), Ok(()));
+        assert!(login_terminal(true).is_err());
+    }
+
+    #[test]
+    fn only_opencode_says_what_runs_without_a_login() {
+        for agent in Agent::ALL {
+            assert_eq!(
+                without_login(agent).is_some(),
+                agent == Agent::OpenCode,
+                "{agent:?}"
+            );
+        }
+    }
+}

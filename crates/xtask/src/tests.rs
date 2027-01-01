@@ -260,7 +260,7 @@ fn a_sweep_keeps_the_newest_incremental_caches_of_each_crate() {
         ("tsumugi_host-3utuit3d4agx0".to_string(), at(1)),
         ("tsumugi_host-0bka84qyr60uu".to_string(), at(3)),
         ("tsumugi_host-3vomvy109aj3b".to_string(), at(2)),
-        ("tsumugi_window-2ccle3zzth22a".to_string(), at(0)),
+        ("tsumugi_window_egui-2ccle3zzth22a".to_string(), at(0)),
         ("no_hash".to_string(), at(0)),
     ];
     assert_eq!(stale_caches(&caches, 2), ["tsumugi_host-3utuit3d4agx0"]);

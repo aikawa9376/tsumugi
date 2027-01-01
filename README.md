@@ -40,13 +40,11 @@ CLI versions; OpenCode requires 2.1 or later.
 
 ```sh
 # Debian / Ubuntu
-sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
-  libsoup-3.0-dev libssl-dev libxdo-dev wl-clipboard xclip xdg-utils \
-  libnotify-bin ghostscript
+sudo apt install build-essential pkg-config libssl-dev libx11-dev wl-clipboard xclip xdg-utils \
+  ghostscript
 
 # Arch Linux
-sudo pacman -S --needed base-devel pkgconf gtk3 webkit2gtk-4.1 libsoup3 \
-  openssl xdotool wl-clipboard xclip xdg-utils libnotify ghostscript
+sudo pacman -S --needed base-devel pkgconf openssl libx11 wl-clipboard xclip xdg-utils ghostscript
 
 cargo run --locked -p tsumugi
 ```
@@ -55,20 +53,8 @@ Choose a directory with `Ctrl+Shift+p`, select an agent profile, write a prompt
 and press `Ctrl+Enter`. `F1` shows the keys. Settings → Agents manages profiles;
 Settings → Programs chooses your shell and file editor.
 
-On Linux, Settings → Console → Terminal display can use VTE inside the focused
-terminal tab. Install GTK3 VTE (`vte3` on Arch Linux or `libvte-2.91-0` on
-Debian/Ubuntu) before starting Tsumugi. Without it the built-in display remains
-available.
-
-The same setting can use kitty itself on Linux. Install `kitty` and start
-Tsumugi with `GDK_BACKEND=x11` (XWayland works on a Wayland desktop). kitty
-draws agent session consoles and terminal tabs using its own font configuration;
-Tsumugi keeps running programs, history and input routing. Native Wayland windows use the built-in display
-when kitty is selected.
-
-Tsumugi uses Chromium on X11 and Wayland when the Chromium Embedded Framework
-is installed. Close all windows using Chromium before switching display
-backends to keep using the same sign-ins. Installation takes about 400 MB,
+The built-in browser requires the Chromium Embedded Framework. Installation
+takes about 400 MB,
 and some 4 GB while it runs.
 
 ```sh
@@ -77,11 +63,10 @@ cargo xtask cef
 
 It is fetched into `~/.local/share/cef`, or the folder `CEF_PATH` names, and
 used from the next start. Run it again after updating Tsumugi, which also brings
-Chromium's security fixes. To browse with WebKitGTK all the same, choose it as
-the browser engine in Settings › Window. Chromium's sandbox needs unprivileged
+Chromium's security fixes. Chromium's sandbox needs unprivileged
 user namespaces. Where the distribution restricts them, as Ubuntu does, make the
 `chrome-sandbox` in that folder owned by root with mode 4755; without a sandbox
-Chromium does not start and WebKitGTK is used.
+the built-in browser is unavailable.
 
 Configuration and state use the `tsumugi` directory beneath the corresponding
 XDG roots. Advanced controls use `TSUMUGI_*`. `--instance playground` separates
@@ -108,8 +93,7 @@ Tsumugi to Applications. The app carries Neovim; install and authenticate the
 agents you want to use separately.
 
 For a source build, install the Xcode Command Line Tools, Rust, Neovim and Git,
-then run the same `cargo run --locked -p tsumugi` command as on Linux. macOS
-uses its system webview and does not need GTK or WebKitGTK. With the
+then run the same `cargo run --locked -p tsumugi` command as on Linux. With the
 [development tools](docs/building.md) installed, build a standalone app with:
 
 ```sh

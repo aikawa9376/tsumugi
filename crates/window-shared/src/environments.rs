@@ -145,3 +145,276 @@ pub fn follow(
     }
     following
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pairing::{add, fresh_name, machine_name, of_machine};
+
+    fn environment(id: &str, archived: bool) -> Environment {
+        Environment {
+            id: id.into(),
+            name: id.to_uppercase(),
+            target: Target::Local,
+            scope: Some(id.into()),
+            archived,
+            legacy_client: None,
+            work_instance: None,
+            ssh: None,
+        }
+    }
+
+    fn catalog(environments: impl IntoIterator<Item = Environment>) -> Catalog {
+        Catalog {
+            environments: environments.into_iter().collect(),
+            ..Catalog::default()
+        }
+    }
+
+    fn ids<const N: usize>(ids: [&str; N]) -> [EnvironmentId; N] {
+        ids.map(EnvironmentId::new)
+    }
+
+    fn machine(id: &str, server: &str, archived: bool) -> Environment {
+        Environment {
+            target: Target::Native {
+                address: format!("{id}.local:47130"),
+                server: server.repeat(32),
+            },
+            ..environment(id, archived)
+        }
+    }
+
+    #[test]
+    fn a_work_machine_is_named_by_its_host() {
+        assert_eq!(machine_name("work-box.local:47130"), "work-box.local");
+        assert_eq!(machine_name("[fe80::1]:47130"), "fe80::1");
+        assert_eq!(machine_name("work-box"), "work-box");
+        assert_eq!(machine_name("127.0.0.1:47130"), "This computer's gateway");
+        assert_eq!(machine_name("[::1]:47130"), "This computer's gateway");
+        assert_eq!(machine_name("localhost:47130"), "This computer's gateway");
+    }
+
+    #[test]
+    fn a_name_an_environment_listed_has_is_numbered_but_one_archived_is_free() {
+        let mut kept = catalog([environment("a", false), environment("b", true)]);
+        kept.environments[0].name = "Box".into();
+        kept.environments[1].name = "Old".into();
+        assert_eq!(fresh_name(&kept, "Box"), "Box 2");
+        assert_eq!(fresh_name(&kept, "Old"), "Old");
+        kept.environments.push(Environment {
+            name: "Box 2".into(),
+            ..environment("c", false)
+        });
+        assert_eq!(fresh_name(&kept, "Box"), "Box 3");
+    }
+
+    #[test]
+    fn a_work_machine_s_environment_is_found_by_its_key_the_listed_one_first() {
+        let kept = catalog([
+            environment("local", false),
+            machine("old", "ab", true),
+            machine("box", "ab", false),
+            machine("other", "cd", false),
+        ]);
+        let by_key = |key: &str| {
+            of_machine(&kept, |_, server| server.starts_with(key)).map(|e| e.id.as_str())
+        };
+        assert_eq!(by_key("abab"), Some("box"));
+        assert_eq!(by_key("cdcd"), Some("other"));
+        assert_eq!(by_key("efef"), None);
+        let archived = catalog([machine("old", "ab", true)]);
+        assert_eq!(
+            of_machine(&archived, |_, server| server.starts_with("ab")).map(|e| e.id.as_str()),
+            Some("old")
+        );
+    }
+
+    #[test]
+    fn adding_keeps_a_new_environment_for_this_computer_each_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("environments.toml");
+        let first = add(&path, "Here", Target::Local).unwrap();
+        let second = add(&path, " Also here ", Target::Local).unwrap();
+        assert_ne!(first.id, second.id);
+        assert_eq!(second.name, "Also here");
+        assert_eq!(Catalog::load(&path).unwrap().environments, [first, second]);
+    }
+
+    #[test]
+    fn adding_a_work_machine_kept_before_restores_its_environment_under_the_name_typed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("environments.toml");
+        catalog([machine("box", "ab", true)])
+            .save(&path, 0)
+            .unwrap();
+        let moved = Target::Native {
+            address: "box.example.com:47130".into(),
+            server: "ab".repeat(32),
+        };
+        let added = add(&path, "Box", moved.clone()).unwrap();
+        assert_eq!(added.id, "box");
+        assert!(!added.archived);
+        assert_eq!(added.name, "Box");
+        assert_eq!(added.target, moved);
+        assert_eq!(Catalog::load(&path).unwrap().environments, [added]);
+    }
+
+    fn linked<const N: usize>(
+        ids: [&str; N],
+        where_: &Catalog,
+    ) -> Vec<(EnvironmentId, Option<Target>)> {
+        ids.map(|id| {
+            let target = where_
+                .environments
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| e.target.clone());
+            (EnvironmentId::new(id), target)
+        })
+        .into()
+    }
+
+    #[test]
+    fn every_environment_kept_and_not_linked_is_linked_but_the_own_one() {
+        let catalog = catalog([
+            environment("own", false),
+            machine("linked", "aa", false),
+            machine("added", "bb", false),
+            machine("archived", "cc", true),
+        ]);
+        let following = follow(
+            &catalog,
+            linked(["own", "linked"], &catalog),
+            &EnvironmentId::new("own"),
+        );
+        assert_eq!(following.link, [machine("added", "bb", false)]);
+        assert!(following.unlink.is_empty());
+    }
+
+    #[test]
+    fn an_environment_archived_or_no_longer_kept_is_unlinked_but_never_the_own_one() {
+        let catalog = catalog([environment("own", true), machine("archived", "aa", true)]);
+        let following = follow(
+            &catalog,
+            linked(["own", "archived", "deleted"], &catalog),
+            &EnvironmentId::new("own"),
+        );
+        assert!(following.link.is_empty());
+        assert_eq!(following.unlink, ids(["archived", "deleted"]));
+    }
+
+    #[test]
+    fn work_kept_on_this_computer_beside_the_window_s_own_is_never_linked_and_unlinked_when_it_was()
+    {
+        let catalog = catalog([
+            environment("own", false),
+            environment("beside", false),
+            machine("there", "aa", false),
+        ]);
+        let following = follow(
+            &catalog,
+            linked(["own", "beside"], &catalog),
+            &EnvironmentId::new("own"),
+        );
+        assert_eq!(following.link, [machine("there", "aa", false)]);
+        assert_eq!(following.unlink, ids(["beside"]));
+    }
+
+    #[test]
+    fn a_window_listing_what_the_catalog_keeps_changes_nothing() {
+        let catalog = catalog([environment("own", false), machine("there", "aa", false)]);
+        let following = follow(
+            &catalog,
+            linked(["own", "there"], &catalog),
+            &EnvironmentId::new("own"),
+        );
+        assert_eq!(following, crate::environments::Following::default());
+    }
+
+    #[test]
+    fn an_environment_moved_to_another_address_is_linked_again_there_but_never_the_own_one() {
+        let before = catalog([machine("own", "ab", false), machine("box", "cd", false)]);
+        let mut after = before.clone();
+        for moved in &mut after.environments {
+            if let Target::Native { address, .. } = &mut moved.target {
+                *address = format!("{}.example.com:47130", moved.id);
+            }
+        }
+        let following = follow(
+            &after,
+            linked(["own", "box"], &before),
+            &EnvironmentId::new("own"),
+        );
+        assert!(following.link.is_empty());
+        assert!(following.unlink.is_empty());
+        assert_eq!(following.moved, [after.environments[1].clone()]);
+    }
+
+    #[test]
+    fn an_entry_kept_for_another_machine_is_linked_anew() {
+        let before = catalog([machine("box", "ab", false)]);
+        let after = catalog([machine("box", "cd", false)]);
+        let following = follow(&after, linked(["box"], &before), &EnvironmentId::new("own"));
+        assert_eq!(following.unlink, ids(["box"]));
+        assert_eq!(following.link, after.environments);
+        assert!(following.moved.is_empty());
+    }
+
+    #[test]
+    fn an_environment_archived_stays_in_the_catalog_to_be_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("environments.toml");
+        let mut saved = catalog([environment("own", false), environment("there", false)]);
+        saved.save(&path, 0).unwrap();
+        archive(&path, &EnvironmentId::new("there")).unwrap();
+        assert_eq!(
+            Catalog::load(&path).unwrap().environments,
+            [environment("own", false), environment("there", true)]
+        );
+    }
+
+    #[test]
+    fn renaming_an_environment_keeps_its_identity_and_refuses_an_empty_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("environments.toml");
+        catalog([environment("there", false)])
+            .save(&path, 0)
+            .unwrap();
+        let seen = Catalog::load(&path).unwrap().revision;
+        rename(&path, &EnvironmentId::new("there"), "  Work box ", seen).unwrap();
+        let seen = Catalog::load(&path).unwrap().revision;
+        assert!(rename(&path, &EnvironmentId::new("there"), "  ", seen).is_err());
+        assert_eq!(
+            Catalog::load(&path).unwrap().environments,
+            [Environment {
+                name: "Work box".into(),
+                ..environment("there", false)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_name_typed_over_a_catalog_changed_since_it_was_read_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("environments.toml");
+        catalog([environment("there", false)])
+            .save(&path, 0)
+            .unwrap();
+        let seen = Catalog::load(&path).unwrap().revision;
+        rename(&path, &EnvironmentId::new("there"), "Elsewhere", seen).unwrap();
+        assert!(rename(&path, &EnvironmentId::new("there"), "Stale", seen).is_err());
+        assert_eq!(
+            Catalog::load(&path).unwrap().environments[0].name,
+            "Elsewhere"
+        );
+    }
+
+    #[test]
+    fn an_environment_the_catalog_no_longer_holds_is_not_archived() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("environments.toml");
+        catalog([environment("own", false)]).save(&path, 0).unwrap();
+        assert!(archive(&path, &EnvironmentId::new("there")).is_err());
+    }
+}

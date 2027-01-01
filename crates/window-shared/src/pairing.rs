@@ -153,3 +153,107 @@ pub fn add(path: &Path, name: &str, target: Target) -> Result<Environment, Strin
     catalog.save(path, revision)?;
     Ok(added)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kept(id: &str, name: &str, address: &str, archived: bool) -> Environment {
+        Environment {
+            archived,
+            ..Environment {
+                id: id.into(),
+                ..Environment::new(
+                    name,
+                    Target::Native {
+                        address: address.into(),
+                        server: format!("{id:0<64}"),
+                    },
+                )
+            }
+        }
+    }
+
+    fn catalog(environments: impl IntoIterator<Item = Environment>) -> Catalog {
+        Catalog {
+            environments: environments.into_iter().collect(),
+            ..Catalog::default()
+        }
+    }
+
+    fn found(name: &str, address: &str, key: &str) -> Heard {
+        Heard {
+            name: name.into(),
+            address: address.into(),
+            key: format!("{key:0<16}"),
+        }
+    }
+
+    #[test]
+    fn a_machine_heard_and_kept_is_paired_already_and_one_unknown_is_paired() {
+        let listed = kept("aa", "Box", "box.local:47130", false);
+        let catalog = catalog([listed.clone()]);
+        assert_eq!(
+            heard(&catalog, &found("box", "10.0.0.2:47130", "aa")),
+            Next::Kept(listed)
+        );
+        assert_eq!(
+            heard(&catalog, &found("gpu", "gpu.local:47130", "bb")),
+            Next::Step(Step::Pair {
+                address: "gpu.local:47130".into(),
+                name: "gpu".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_machine_forgotten_is_paired_again() {
+        let removed = kept("aa", "Box", "box.local:47130", true);
+        assert!(matches!(
+            heard(&catalog([removed]), &found("box", "box.local:47130", "aa")),
+            Next::Step(Step::Pair { .. })
+        ));
+    }
+
+    #[test]
+    fn an_address_typed_is_paired_named_after_its_host_unless_a_machine_is_kept_there() {
+        let listed = kept("aa", "Box", "box.local:47130", false);
+        let catalog = catalog([listed.clone()]);
+        assert_eq!(typed(&catalog, " box.local:47130 "), Next::Kept(listed));
+        assert_eq!(
+            typed(&catalog, "gpu.example.com:47130"),
+            Next::Step(Step::Pair {
+                address: "gpu.example.com:47130".into(),
+                name: "gpu.example.com".into()
+            })
+        );
+    }
+
+    #[test]
+    fn a_machine_paired_is_kept_under_the_name_it_had_or_else_one_of_its_own() {
+        let listed = kept("aa", "Box", "box.local:47130", true);
+        let catalog = catalog([listed.clone()]);
+        let new = Target::Native {
+            address: "gpu.local:47130".into(),
+            server: format!("{:0<64}", "bb"),
+        };
+        assert_eq!(
+            paired(&catalog, new.clone(), "gpu"),
+            Next::Keep {
+                target: new,
+                name: "gpu".into()
+            }
+        );
+        let moved = Target::Native {
+            address: "10.0.0.2:47130".into(),
+            server: format!("{:0<64}", "aa"),
+        };
+        assert_eq!(
+            paired(&catalog, moved.clone(), "box"),
+            Next::Keep {
+                target: moved,
+                name: "Box".into()
+            }
+        );
+    }
+}

@@ -25,8 +25,7 @@ use tsumugi_window_shared::link::{Link, Links, Route, Toward, journal_root};
 
 use crate::machines::{HostSignal, Machines};
 
-/// Said of what this window does not do yet.
-const NOT_YET: &str = "Not in this window yet: `tsumugi --classic` has it";
+const UNAVAILABLE: &str = "This action is unavailable in this window";
 
 #[derive(Default)]
 pub struct State {
@@ -694,7 +693,7 @@ impl State {
             }
         }
         if self.put_away_unseen() || missing && !from_host {
-            self.dispatch(Msg::Notice(NOT_YET.into()));
+            self.dispatch(Msg::Notice(UNAVAILABLE.into()));
         }
         if let Some(measurement) = measurement {
             self.metrics.pending.push(measurement.handled());

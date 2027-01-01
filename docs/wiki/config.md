@@ -122,14 +122,11 @@ Tsumugi がモデルサーバーを起動したり、モデルをダウンロー
 | --- | --- |
 | 拡大 / 縮小 / 元に戻す | `Mod+=` / `Mod+-` / `Mod+0` |
 | ライト・ダークを切り替える | Settings の外観の設定、または `settings.toml` の `appearance` |
-| コンソールの描き方を変える（Linux：内蔵 / kitty / VTE） | Settings → **Console panel** → **Terminal display** |
 | 自分の Neovim をテーマ色で描く | セッションに渡される `$TSUMUGI_THEME_FILE` を、同梱のカラースキームで読む |
 
 選択やフォーカスはテーマのアクセント色、フォルダー・ブランチ・ページなどのアイコンは種類ごとの色で出ます。どちらもテーマから決まり、状態の色（青・琥珀・緑・赤）とは別です。
 
 高解像度の画面では自動スケールが働きます。システムの倍率が優先です。ウィンドウを動かしても、あなたの Zoom の設定は上書きされません。
-
-kitty を選んだコンソールも、Tsumugi のフォントと配色を使います。外観を変えるには Tsumugi の Settings を調整してください。仕様は [Terminal display](../spec/settings.md#terminal-display) を参照してください。
 
 ## インスタンスを分ける
 
@@ -139,7 +136,6 @@ kitty を選んだコンソールも、Tsumugi のフォントと配色を使い
 tsumugi --instance playground        # playground インスタンスを開く（なければ作る）
 TSUMUGI_INSTANCE=playground tsumugi  # 同じ
 tsumugi --new-window                 # 同じインスタンスの別ウィンドウ（Mod+n でも可）
-tsumugi --classic                    # 以前のウィンドウで開く（移行中のみ）
 ```
 
 インスタンスのウィンドウがすでに開いていれば、`tsumugi` を起動しても新しいウィンドウは開かず、そのウィンドウが前に出ます。ウィンドウを閉じても、ホストとセッションは動き続けます。

@@ -94,7 +94,3 @@ tsumugi terminal stop --terminal <id> --json
 ```
 
 `--program command` のターミナルは、プログラムが終わっても画面と終了ステータスが残ります。
-
-## 表示の選択（Linux）
-
-Settings のコンソール設定で、端末を描く方法を選べます。内蔵の描画のほか、Linux では kitty（X11 / XWayland のウィンドウ）や GTK3 VTE を使えます。切り替えても、動いているプログラムとスクロールバックはそのままです。Wayland で開いているウィンドウで kitty を選ぶと、Tsumugi を起動し直したときから効きます。

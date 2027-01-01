@@ -21,7 +21,6 @@ tsumugi-vcs = { path = "crates/vcs", version = "0.0.0" }
 tsumugi-core = { path = "crates/core", version = "0.0.0" }
 tsumugi-protocol = { path = "crates/protocol", version = "0.0.0" }
 tsumugi-host = { path = "crates/host", version = "0.0.0" }
-tsumugi-window = { path = "crates/window", version = "0.0.0" }
 tsumugi-connect = { path = "crates/connect", version = "0.0.0" }
 tsumugi-net = { path = "crates/net", version = "0.0.0" }
 tsumugi-sys = { path = "crates/sys", version = "0.0.0" }
@@ -31,8 +30,6 @@ tsumugi-cef = { path = "crates/cef", version = "0.0.0" }
 felis-vt = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
 felis-grid = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
 felis-render-core = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
-felis-render-wgpu = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
-felis-shaping = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
 felis-protocol = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
 felis-daemon = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
 felis-transport = { git = "https://github.com/felis-terminal/felis", rev = "310c07ec7d1c63465d96395408dfa8812d184e49" }
@@ -57,7 +54,6 @@ ring = "0.17.14"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
-block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSEvent", "NSBitmapImageRep", "NSGraphics", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSTextInputContext", "NSWindow"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL"] }

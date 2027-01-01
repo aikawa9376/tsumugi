@@ -520,3 +520,6 @@ pub fn home_tab(
         .any(|id| id == terminal)
         .then(|| Tab::Session(environment.clone(), terminal.into()))
 }
+
+#[cfg(test)]
+mod tests;

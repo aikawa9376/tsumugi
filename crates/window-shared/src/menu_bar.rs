@@ -279,3 +279,70 @@ pub fn rgba(icon: Icon, px: u32) -> Option<Vec<u8>> {
     );
     Some(pixmap.take())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tsumugi_core::actions::ACTIONS;
+    fn offered() -> Vec<Action> {
+        sections()
+            .into_iter()
+            .flat_map(|s| s.entries)
+            .filter_map(|e| match e {
+                Entry::Action(a) => Some(a),
+                _ => None,
+            })
+            .collect()
+    }
+    #[test]
+    fn every_action_that_is_not_only_a_key_is_in_the_menu_bar_once() {
+        let offered = offered();
+        for spec in ACTIONS {
+            let times = offered.iter().filter(|a| **a == spec.action).count();
+            if spec.bar.is_none() {
+                assert_eq!(times, 0, "{} is only a key", spec.name);
+            } else {
+                assert_eq!(times, 1, "{}", spec.name);
+            }
+        }
+    }
+
+    #[test]
+    fn every_entry_of_the_menu_bar_is_called_what_the_table_of_actions_says() {
+        for action in offered() {
+            assert_eq!(Some(label(&action)), action.spec().bar, "{action}");
+        }
+        assert_eq!(label(&Action::SessionNew), "New Session");
+        assert_eq!(label(&Action::ZoomReset), "Actual Size");
+    }
+
+    #[test]
+    fn every_entry_that_runs_an_action_shows_its_icon() {
+        for action in offered() {
+            assert!(
+                action.icon().and_then(|icon| rgba(icon, ICON_PX)).is_some(),
+                "{action}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_two_entries_of_the_menu_bar_share_an_icon() {
+        let mut seen = std::collections::HashMap::new();
+        for action in offered() {
+            let icon = action.icon().unwrap();
+            if let Some(other) = seen.insert(icon, action.clone()) {
+                panic!("{action} and {other} both show {}", icon.name());
+            }
+        }
+    }
+
+    #[test]
+    fn a_menu_entry_runs_the_action_it_names() {
+        for action in offered() {
+            assert_eq!(action_of(&action.to_string()), Some(action.clone()));
+        }
+        assert_eq!(action_of("unknown-action"), None);
+        assert_eq!(action_of("7"), None);
+    }
+}

@@ -274,7 +274,7 @@ impl Preferences {
         table
             .entry("auto_scale")
             .or_insert(toml::Value::Boolean(true));
-        tsumugi_core::settings::remove_retired_console_settings(&mut table);
+        tsumugi_core::settings::remove_retired_display_settings(&mut table);
         // A panel this version cannot read, as one another version wrote,
         // leaves Tsumugi's in its place rather than every preference unread
         // and unwritable.
@@ -489,15 +489,19 @@ mod tests {
     }
 
     #[test]
-    fn retired_external_terminal_preferences_leave_the_other_console_preferences_usable() {
+    fn retired_display_preferences_leave_other_window_preferences_usable() {
         let mut file = toml::Table::try_from(Preferences::of(&Settings::default())).unwrap();
         let console = file.get_mut("console").unwrap().as_table_mut().unwrap();
+        console.insert("renderer".into(), "kitty".into());
         console.insert("display".into(), "kitty".into());
         console.insert(
             "external_command".into(),
             toml::Value::Array(vec!["kitty".into()]),
         );
         console.insert("cursor_blink".into(), true.into());
+        let browser = file.get_mut("browser").unwrap().as_table_mut().unwrap();
+        browser.insert("engine".into(), "webkit".into());
+        browser.insert("open_links_in_app".into(), true.into());
         let read = Preferences::read(&toml::to_string(&file).unwrap(), || {
             panic!("all preferences saved")
         })
@@ -505,6 +509,9 @@ mod tests {
         assert!(read.console.cursor_blink);
         let saved = toml::Table::try_from(&read).unwrap();
         let console = saved.get("console").unwrap().as_table().unwrap();
+        assert!(read.browser.open_links_in_app);
+        assert!(!saved["browser"].as_table().unwrap().contains_key("engine"));
+        assert!(!console.contains_key("renderer"));
         assert!(!console.contains_key("display"));
         assert!(!console.contains_key("external_command"));
     }

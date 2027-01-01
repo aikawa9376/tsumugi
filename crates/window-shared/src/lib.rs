@@ -44,3 +44,7 @@ pub mod window_socket;
 pub mod worktrees;
 
 pub mod summary;
+
+#[cfg(test)]
+#[path = "../../host/tests/support/daemon.rs"]
+mod native_test_daemon;

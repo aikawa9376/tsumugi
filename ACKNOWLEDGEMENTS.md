@@ -36,7 +36,7 @@ issues in the Tsumugi repository.
   file drops and retains its [MIT license](third_party/smithay-clipboard/LICENSE).
 - [Neovim](https://neovim.io/) provides the prompt, console reader and file editor.
   A bundled Neovim carries its own license and runtime notices.
-- [Dioxus](https://dioxuslabs.com/) and WebKitGTK provide the Linux desktop UI.
+- [egui](https://github.com/emilk/egui) provides the desktop UI.
 - [Arto](https://github.com/arto-app/Arto) components provide Markdown rendering;
   frontend package notices are under `assets/arto-frontend/`.
 - JetBrains Mono, Nerd Fonts, Tabler Icons (outline in `crates/core/icons/tabler/`
