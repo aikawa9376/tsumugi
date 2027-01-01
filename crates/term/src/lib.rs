@@ -21,6 +21,7 @@ pub use daemon::{
     Daemon, Error, Result, Session, Spawn, Status, detached, detached_with, listening, own_dir,
     stop_listening,
 };
+pub use felis_client_core::{GridPos, Selection};
 pub use felis_grid::UnderlineStyle;
 #[cfg(windows)]
 pub use held::{HOLD, hold};
