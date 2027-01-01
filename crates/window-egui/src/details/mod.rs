@@ -672,9 +672,10 @@ fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
     after_heading(ui);
 }
 
-/// How much of a limit or of the context is used.
+/// Runs of lines of parts, as [`d::runs`] makes them.
 type Runs = Vec<Vec<Vec<d::Part>>>;
 
+/// The parts of the body and of the foot that have something to draw.
 fn visible_runs(
     parts: Vec<d::Part>,
     gauges: &[d::Gauge],
@@ -782,6 +783,7 @@ impl Readings<'_> {
     }
 }
 
+/// How much of a limit or of the context is used.
 fn limit(ui: &mut Ui, draw: &mut Draw<'_>, g: &d::Gauge, left: bool) {
     let tone = match g.severity {
         _ if g.context() => "--usage-context",
