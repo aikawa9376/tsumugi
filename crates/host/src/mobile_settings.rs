@@ -987,6 +987,7 @@ mod tests {
             }),
             programs: Some(MobileProgramsPatch {
                 neovim_via_shell: Some(true),
+                neovim_follow_theme: Some(true),
             }),
             ..Default::default()
         };
@@ -1018,6 +1019,7 @@ mod tests {
         assert!(!reread.rename_sessions);
         assert_eq!(reread.scratch_dir, "~/work/scratch");
         assert!(reread.neovim.via_shell);
+        assert!(reread.neovim.follow_theme);
 
         // Hidden, secret, and PC-only fields preserved verbatim
         assert_eq!(reread.zoom, 1.5);
