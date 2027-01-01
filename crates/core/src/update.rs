@@ -221,6 +221,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::PanelDragMove { x } => panels::drag(&mut state.chrome.panels, x),
         Msg::PanelDragEnd => panels::drop(&mut state.chrome.panels),
         Msg::Status(line) => status_line::set(&mut state.chrome.status, line),
+        Msg::BroadcastUnavailable => crate::content::broadcast::disarm(state),
         Msg::Notice(text) => status_line::notice(&mut state.chrome.status, text),
         Msg::NoticeLapsed { notice, text } => {
             status_line::lapsed(&mut state.chrome.status, notice, &text)

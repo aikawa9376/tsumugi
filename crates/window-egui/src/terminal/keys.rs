@@ -1,7 +1,37 @@
 use super::*;
 use egui::{Event, ImeEvent};
 
+use tsumugi_core::content::broadcast;
 use tsumugi_nvim::notation;
+
+fn shared_input(effect: &Effect) -> bool {
+    matches!(effect, Effect::PaneKey(_))
+        || matches!(effect, Effect::PaneText { text, .. } if !text.is_empty())
+}
+
+fn available(entry: &Entry) -> bool {
+    #[cfg(unix)]
+    if entry.editor.is_some() {
+        return false;
+    }
+    entry.reader.is_none() && entry.pane.as_ref().is_some_and(|p| !p.exited())
+}
+
+fn deliver(entry: &mut Entry, effect: &Effect) {
+    let Some(p) = &entry.pane else { return };
+    entry.selection = None;
+    match effect {
+        Effect::PaneKey(key) | Effect::PaneScrollKey(key) => {
+            p.key(key);
+        }
+        Effect::PaneText { text, pasted: true } => p.paste(text),
+        Effect::PaneText {
+            text,
+            pasted: false,
+        } => p.type_text(text),
+        _ => unreachable!(),
+    }
+}
 
 pub(super) fn target(view: &ViewState) -> Option<&Tab> {
     let tab = view.content.active()?;
@@ -26,6 +56,52 @@ impl Hub {
         probe.reader = e.reader.as_ref().map(reader::Reader::at);
     }
     pub fn effect(&self, view: &ViewState, effect: &Effect) -> bool {
+        if !self.focused_effect(view, effect) {
+            return false;
+        }
+        if shared_input(effect) && broadcast::accepts_input(view) {
+            let targets = self.broadcast_targets(view);
+            let mut store = self.0.borrow_mut();
+            if store.search.is_none()
+                && store.hints.is_none()
+                && let Some(source) = target(view)
+                && targets.contains(&source)
+            {
+                for tab in targets {
+                    if tab != source
+                        && let Some(entry) = store.entries.get_mut(tab).filter(|e| available(e))
+                    {
+                        deliver(entry, effect);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub(crate) fn broadcast_targets<'a>(&self, view: &'a ViewState) -> Vec<&'a Tab> {
+        if !broadcast::enabled(view) {
+            return vec![];
+        }
+        let store = self.0.borrow();
+        let Some(context) = &store.context else {
+            return vec![];
+        };
+        let mut targets = broadcast::targets(view);
+        targets.retain(|tab| {
+            context
+                .link(tab.environment())
+                .and_then(|link| link.writable_epoch())
+                .is_some()
+                && store.entries.get(*tab).is_some_and(available)
+        });
+        if targets.len() < 2 {
+            targets.clear();
+        }
+        targets
+    }
+
+    pub(crate) fn focused_effect(&self, view: &ViewState, effect: &Effect) -> bool {
         if matches!(effect, Effect::ConsoleLive) {
             // The tab may already show the conversation over its console.
             if let Some(tab) = view.content.active()
@@ -68,19 +144,10 @@ impl Hub {
             return true;
         }
         match effect {
-            Effect::PaneKey(k) | Effect::PaneScrollKey(k) => {
-                e.selection = None;
-                p.key(k);
+            Effect::PaneKey(_) | Effect::PaneScrollKey(_) | Effect::PaneText { .. } => {
+                deliver(e, effect)
             }
             Effect::PaneWheel(lines) => p.wheel(*lines, 0, 0),
-            Effect::PaneText { text, pasted } => {
-                e.selection = None;
-                if *pasted {
-                    p.paste(text)
-                } else {
-                    p.type_text(text)
-                }
-            }
             Effect::ReadConsole(keys) => {
                 let Some(daemon) = s.daemon(tab.environment()) else {
                     return false;
@@ -286,4 +353,22 @@ fn the_picker_takes_the_clipboard_s_keys_from_the_prompt_behind_it() {
     shortcuts(&egui::Context::default(), &state, &mut events, false);
     // The first pastes; the second still closes the picker.
     assert_eq!(events, [pressed(egui::Key::C)]);
+}
+
+#[test]
+fn broadcast_shares_keys_and_committed_text_but_never_images_or_scrolling() {
+    let key = tsumugi_model::Key::new("Enter");
+    assert!(shared_input(&Effect::PaneKey(key.clone())));
+    assert!(!shared_input(&Effect::PaneScrollKey(key)));
+    assert!(!shared_input(&Effect::PaneWheel(1)));
+    for pasted in [false, true] {
+        assert!(shared_input(&Effect::PaneText {
+            text: "hello".into(),
+            pasted
+        }));
+        assert!(!shared_input(&Effect::PaneText {
+            text: String::new(),
+            pasted
+        }));
+    }
 }

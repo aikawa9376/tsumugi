@@ -50,6 +50,7 @@ pub struct Repeat {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConsoleView {
+    pub(crate) broadcast: Option<crate::content::broadcast::Scope>,
     /// Where a second Escape can complete the pair.
     pub(crate) escaped_from: Option<(crate::content::Spot, Option<Tab>)>,
     /// The keys pressed so far of a binding not complete yet.

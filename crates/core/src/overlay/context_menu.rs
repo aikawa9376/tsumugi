@@ -332,7 +332,11 @@ pub fn entries(
                 Tab::Session(..) => {
                     items.extend([close_tab].into_iter().chain(rename).chain(ending))
                 }
-                Tab::Terminal(..) => items.extend([close_tab, stop_terminal]),
+                Tab::Terminal(..) => items.extend([
+                    offer(Action::ConsoleBroadcastToggle),
+                    close_tab,
+                    stop_terminal,
+                ]),
                 Tab::Draft { .. } => {}
                 _ => items.push(close_tab),
             }

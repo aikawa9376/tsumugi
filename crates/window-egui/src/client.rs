@@ -329,6 +329,7 @@ impl State {
         for msg in self.terminals.shell_reply(&self.view) {
             self.dispatch(msg);
         }
+        self.check_broadcast();
         for msg in self.terminals.receive() {
             self.dispatch(msg);
         }
@@ -394,13 +395,28 @@ impl State {
         }
     }
 
-    pub fn dispatch(&mut self, mut msg: Msg) {
+    fn check_broadcast(&mut self) {
+        if tsumugi_core::content::broadcast::enabled(&self.view)
+            && self.terminals.broadcast_targets(&self.view).is_empty()
+        {
+            self.dispatch(Msg::BroadcastUnavailable);
+        }
+    }
+
+    pub fn dispatch(&mut self, msg: Msg) {
         if let Some(chosen) = self.terminals.hint_key(&msg) {
             for msg in chosen {
-                self.dispatch(msg);
+                // A hint belongs only to the pane that offered it.
+                self.dispatch_inner(msg, false);
             }
             return;
         }
+        // A key may dismiss the overlay that originally held it.
+        let share = tsumugi_core::content::broadcast::accepts_input(&self.view);
+        self.dispatch_inner(msg, share);
+    }
+
+    fn dispatch_inner(&mut self, mut msg: Msg, share: bool) {
         if let Msg::PromptTaken(taken) = &mut msg
             && taken.tab.is_none()
         {
@@ -687,12 +703,16 @@ impl State {
                     }
                 }
                 ref e if self.editors.effect(&self.view, e) => {}
+                ref e @ (Effect::PaneText { .. } | Effect::PaneKey(_)) if !share => {
+                    self.terminals.focused_effect(&self.view, e);
+                }
                 ref e if self.terminals.effect(&self.view, e) => {}
                 // No live reader or editor remains to update.
                 Effect::ConsoleLive | Effect::PromptRecall { tab: None, .. } => {}
                 other => missing |= self.unsupported(&other) || asked,
             }
         }
+        self.check_broadcast();
         if self.put_away_unseen() || missing && !from_host {
             self.dispatch(Msg::Notice(UNAVAILABLE.into()));
         }

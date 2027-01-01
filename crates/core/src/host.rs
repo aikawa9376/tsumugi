@@ -53,6 +53,10 @@ pub struct Host {
 pub(crate) type Revision = (u64, tsumugi_protocol::Seq);
 
 impl Host {
+    pub(crate) fn failed(&self) -> bool {
+        self.failed.is_some()
+    }
+
     pub(crate) fn versioned_work(&self) -> Option<(Revision, &WorkSnapshot)> {
         self.work.as_ref().map(|w| ((self.snapshots, w.seq), w))
     }

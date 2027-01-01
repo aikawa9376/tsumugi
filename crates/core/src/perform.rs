@@ -336,6 +336,7 @@ pub(crate) fn perform(
             }));
             effects
         }
+        Action::ConsoleBroadcastToggle => crate::content::broadcast::toggle(state),
         Action::ConsoleSearch if state.floating.focused => vec![Effect::ConsoleSearch],
         Action::ConsoleSearch => {
             if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))

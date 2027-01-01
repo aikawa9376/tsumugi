@@ -90,6 +90,14 @@ pub fn show(ui: &mut egui::Ui, state: &State, theme: &Theme) {
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
                 let font = egui::FontId::new(11., egui::FontFamily::Name("Bold Code".into()));
+                let n = state.terminals.broadcast_targets(v).len();
+                if n > 0 {
+                    let warning = egui::RichText::new(format!("BROADCAST ({n})"))
+                        .font(font.clone())
+                        .color(theme.var("--fail"));
+                    ui.add(egui::Label::new(warning).extend());
+                    ui.add_space(8.);
+                }
                 let ink = theme.var(fg);
                 let text = ui.painter().layout_no_wrap(word.clone(), font, ink);
                 let (chip, r) = ui.allocate_exact_size(text.size(), egui::Sense::hover());

@@ -2,6 +2,7 @@
 //! into, what each window shows, the worktree in the middle, which area has
 //! the keys, and the options a draft starts with.
 
+pub mod broadcast;
 mod conversation;
 pub mod draft;
 mod editing;
