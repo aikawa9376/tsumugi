@@ -94,7 +94,9 @@ changes them ([keys](../keys.md)).
 | `notifications.mute` |  | silence the notifications outside the window of the workspace, worktree or project of the selected row, or tell them again; its rows keep showing how its sessions stand ([details](../notices.md#outside-the-window)) | `tree`: `M` |
 | `session.profile_next` | Next Profile of New Session | while a session not started yet is shown, switch the profile it is to start from to the next one ([details](../sessions.md#agents)) | `draft`: `Ctrl+g p` |
 | `session.profile_prev` | Previous Profile of New Session | while a session not started yet is shown, switch the profile it is to start from to the previous one ([details](../sessions.md#agents)) | `draft`: `Ctrl+g P` |
-| `shell.open` | Open Shell | open a shell in the worktree | `global`: `Mod+s`<br>`tree`: `$` |
+| `shell.open` | Open Shell | open a shell in a new tab, following the active local terminal’s directory when available | `global`: `Mod+s`<br>`tree`: `$` |
+| `shell.vsplit` | Split Shell Right | open a shell to the right of the focused window ([shells](../content.md#terminals)) | `global`: `Ctrl+q V` |
+| `shell.split` | Split Shell Below | open a shell below the focused window ([shells](../content.md#terminals)) | `global`: `Ctrl+q S` |
 | `terminal.stop` | Stop Terminal | end the terminal selected in the tree, or else the one shown |  |
 | `neovim.open` | Open Neovim | open Neovim, with your own configuration, in the worktree as `shell.open` opens a shell ([shells](../content.md#terminals)) | `global`: `Mod+e`<br>`tree`: `e` |
 | `browser.open` | Open Browser | open a new page of the machine's browser, listed under the worktree it is opened in |  |
@@ -348,6 +350,8 @@ changes them ([keys](../keys.md)).
 "Ctrl+q p" = "window.back"
 "Ctrl+q v" = "window.vsplit"
 "Ctrl+q s" = "window.split"
+"Ctrl+q V" = "shell.vsplit"
+"Ctrl+q S" = "shell.split"
 "Ctrl+q n" = "window.new"
 "Ctrl+q i" = "notices.open"
 "Ctrl+q u" = "catch_up.open"
