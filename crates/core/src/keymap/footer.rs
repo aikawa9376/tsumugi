@@ -182,6 +182,13 @@ impl Hints<'_> {
         }
     }
     fn moves(&mut self) -> bool {
+        let Some(last) = self
+            .contexts
+            .iter()
+            .rposition(|c| matches!(c, Context::Terminal | Context::PromptNormal))
+        else {
+            return false;
+        };
         let keys: Vec<_> = [
             Action::WindowLeft,
             Action::WindowDown,
@@ -189,22 +196,7 @@ impl Hints<'_> {
             Action::WindowRight,
         ]
         .iter()
-        .filter_map(|action| {
-            let keys = self.km.visible_keys(&self.contexts, action)?;
-            self.contexts
-                .iter()
-                .any(|c| {
-                    matches!(
-                        c,
-                        Context::Terminal | Context::Program(_) | Context::PromptNormal
-                    ) && self
-                        .km
-                        .sequences_for(*c, action)
-                        .iter()
-                        .any(|seq| super::show_sequence(seq) == keys)
-                })
-                .then_some(keys)
-        })
+        .filter_map(|action| self.km.visible_keys(&self.contexts[..=last], action))
         .collect();
         if keys.is_empty() {
             return false;

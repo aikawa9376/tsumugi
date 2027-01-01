@@ -503,6 +503,11 @@ impl Store {
                 held.remove(tab),
             ) {
                 Ok(e) => {
+                    // An already attached shell can be silent from here
+                    // on. Let the focus check see the new entry once.
+                    if e.pane.is_some() && view.chrome.keymap.has_programs() {
+                        ui.ctx().request_repaint();
+                    }
                     entries.insert(tab.clone(), e);
                 }
                 Err(err) => {

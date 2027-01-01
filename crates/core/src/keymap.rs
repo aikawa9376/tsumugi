@@ -417,6 +417,12 @@ impl Keymap {
                 if c != ctx || seq.len() < pressed.len() {
                     continue;
                 }
+                // Extending lookup for an Alt prefix must not import a
+                // single-key global binding of the same chord.
+                if global == Some(*ctx) && first.alt && !first.ctrl && !first.meta && seq.len() == 1
+                {
+                    continue;
+                }
                 if !seq.iter().zip(pressed).all(|(chord, k)| chord.matches(k)) {
                     continue;
                 }

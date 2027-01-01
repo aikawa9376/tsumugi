@@ -1093,6 +1093,14 @@ fn only_alt_sequences_reach_global_while_inserting() {
     )
     .unwrap();
     let here = [Context::Prompt];
+    let both =
+        Keymap::with_user("[global]\n'Alt+Space' = 'window.up'\n'Alt+Space n' = 'shell.open'")
+            .unwrap();
+    assert_eq!(step(&both, &here, &[], "Alt+Space"), Step::Wait);
+    assert_eq!(
+        step(&both, &[Context::Global], &[], "Alt+Space"),
+        Step::Run(Action::WindowUp)
+    );
     assert_eq!(step(&map, &here, &[], "Alt+Space"), Step::Wait);
     assert_eq!(
         step(&map, &here, &["Alt+Space"], "n"),

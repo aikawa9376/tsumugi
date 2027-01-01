@@ -3,7 +3,7 @@
 
 use toml_edit::{DocumentMut, Item, Table, value};
 
-use crate::keymap::{Chord, Context, Keymap};
+use crate::keymap::{Chord, Keymap};
 
 pub type Error = toml_edit::TomlError;
 
@@ -162,6 +162,7 @@ pub fn removed<'a>(text: &str, map: &'a Keymap) -> Vec<(&'a str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keymap::Context;
 
     const FILE: &str = "# my keys\n\n[tree]\n# down twice\n\"J\" = \"cursor.down\"\n";
 
