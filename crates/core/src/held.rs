@@ -52,6 +52,7 @@ pub(crate) mod tests {
             left: 14,
             resets_ms: Some(6_660_000),
             paused: false,
+            no_configured_fallbacks: false,
             question: QuestionRead {
                 wait: key,
                 questions: Vec::new(),

@@ -121,6 +121,7 @@ Stacked elements must never collide (`0px` / `0dp` gaps between distinct rows, b
   - `Conversation`: turn boundary `16.dp`, intra-turn `10.dp`, `WorkRun` `spacedBy(6.dp)` with `min = 44.dp` rows + `6.dp` expanded body top padding, `TurnErrorCard` `spacedBy(8.dp)`, `QueuedMessages` `spacedBy(6.dp)`, `Markdown` heading `16.dp` top / paragraph `10.dp` / list `6.dp` / code `12.dp`.
   - `Review`: `ReviewDiff` comment container `padding(vertical = 6.dp)` + `spacedBy(6.dp)`, `HunkBlock` `8.dp`, mode tabs `vertical = 6.dp`, file list `spacedBy(6.dp)`.
   - `Overview` / `CatchUp` / `Questions` / `Issues`: inner multi-line rows `spacedBy(4.dp)` (never `0.dp`), `LimitBar` groups `10.dp`, project dividers `14.dp` top.
+  - `HeldStartCard`: outer `horizontal = 16.dp, vertical = 8.dp` in `SessionDetail`, header `start = 16.dp, end = 8.dp, vertical = 12.dp`, meta column `spacedBy(4.dp)`, questions of the docked card at most `260.dp` or 38% of the screen.
   - Home widget: title-to-project `2dp`, header bottom `6dp`, reply list `marginVertical 8dp`, reply blocks `paddingVertical 4dp`, buttons `44dp`.
 
 ---

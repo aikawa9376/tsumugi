@@ -199,7 +199,7 @@ class CatchUpTest {
         val review = ready.copy(snapshot = snapshot.copy(groups = listOf(group)))
         val held = HeldStartEntry(
             id = "held", name = "Build", profile = "Main", agentKey = "claude",
-            reading = "Low", resetsMs = 100uL, paused = false, issue = null, opener = null,
+            reading = "Low", resetsMs = 100uL, paused = false, noConfiguredFallbacks = false, issue = null, opener = null,
             wait = 1uL, questions = listOf(PendingQuestion("", "Wait?", emptyList(), false, true, secrets = emptyList())),
         )
         val pull = PullRequest("org/repo", 1uL, "Build", "url", "Open", MobileStatusTone.IDLE)

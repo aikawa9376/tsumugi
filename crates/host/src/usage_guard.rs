@@ -46,6 +46,8 @@ pub(crate) enum Reading {
     Unread,
     /// They cannot be read, or the account has none.
     Unknown,
+    /// Nor is the agent's program found, said of an automatic candidate.
+    Missing,
 }
 
 #[derive(Debug, Default)]
@@ -210,6 +212,10 @@ pub(crate) struct Alternative {
     pub effort: Option<String>,
     pub profile: ProfileId,
     pub label: String,
+    /// Offered because no configured fallback could be, and so never moved to
+    /// without the user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
 }
 
 impl Alternative {
@@ -504,9 +510,65 @@ fn account(profile: &AgentProfile) -> Account {
     }
 }
 
+/// How short a start as `to` from `other` would be by `reading` of its
+/// account; none while that is being read or where it cannot start.
+fn lacks(
+    guard: &UsageGuardSettings,
+    other: &AgentProfile,
+    to: &Alternative,
+    reading: Reading,
+    now_ms: u64,
+) -> Option<Option<Shortage>> {
+    let (limits, reserved, running) = match reading {
+        Reading::Known(limits) => (limits, 0., 0),
+        Reading::Reserved(limits, reserved, running, _) => (limits, reserved, running),
+        Reading::Unknown => return Some(None),
+        Reading::Unread | Reading::Missing => return None,
+    };
+    Some(shortage(
+        guard,
+        other,
+        to.model.as_deref(),
+        &limits,
+        reserved,
+        running,
+        None,
+        now_ms,
+    ))
+}
+
+/// The least left, in percent, of the limits a start from `profile` draws on;
+/// none when none of them is known.
+fn room(profile: &AgentProfile, reading: &Reading, now_ms: u64) -> Option<f64> {
+    let (limits, reserved) = match reading {
+        Reading::Known(limits) => (limits, 0.),
+        Reading::Reserved(limits, reserved, ..) => (limits, *reserved),
+        Reading::Unread | Reading::Unknown | Reading::Missing => return None,
+    };
+    let (session, week) =
+        tsumugi_agents::adapter(profile.agent()).usage_windows(profile.options.model());
+    limits
+        .iter()
+        .filter(|limit| limit.window == session || limit.window == week)
+        .map(|limit| {
+            let left = if limit.resets_ms.is_some_and(|at| at <= now_ms) {
+                100.0
+            } else {
+                (100.0 - limit.percent).clamp(0.0, 100.0)
+            };
+            if limit.window == Window::Session && reserved > 0. {
+                crate::delegation::store::history::effective_left(left, reserved)
+            } else {
+                left
+            }
+        })
+        .min_by(f64::total_cmp)
+}
+
 /// What becomes of a start from the profile `id` with `model`, the profile's
 /// own when none is named, by what `read` knows of each profile's account. The fallback has to be of another account, one
-/// `runs` takes and one that is not short itself.
+/// `runs` takes and one that is not short itself. A start held with no such
+/// fallback is offered the other profiles that are all of these.
 fn judge(
     settings: &Settings,
     (id, model): (&ProfileId, Option<&str>),
@@ -525,7 +587,7 @@ fn judge(
         Reading::Reserved(l, p, n, t) => (l, p, n, t),
         Reading::Known(limits) => (limits, 0., 0, None),
         Reading::Unread => return Verdict::Unread,
-        Reading::Unknown => return Verdict::Go,
+        Reading::Unknown | Reading::Missing => return Verdict::Go,
     };
     let Some(short) = shortage(
         guard,
@@ -548,38 +610,39 @@ fn judge(
         .flat_map(|t| &t.fallbacks)
         .map(|f| (&f.profile, f.model.as_str(), f.effort.as_str()));
     let mut earliest = short.resets_ms;
+    let candidate = |other: &AgentProfile, model: &str, effort: &str, automatic: bool| {
+        if account(other) == account(profile) || !runs(other.agent()) {
+            return None;
+        }
+        let to = Alternative {
+            profile: other.id.clone(),
+            label: other.label().to_owned(),
+            model: (!model.is_empty()).then(|| model.to_owned()),
+            effort: (!effort.is_empty()).then(|| effort.to_owned()),
+            automatic,
+        };
+        to.offered(
+            &crate::environment::models()
+                .lock()
+                .expect("the models' lock"),
+            other.options.model(),
+        )
+        .then_some(to)
+    };
     for (id, model, effort) in tiers.chain(guard.candidates().map(|id| (id, "", ""))) {
         let Some(other) = settings.find_profile(id) else {
             continue;
         };
         let other = other.as_ref();
-        if account(other) == account(profile) || !runs(other.agent()) || seen.contains(id) {
+        if seen.contains(id) {
             continue;
         }
-        let to = Alternative {
-            profile: id.clone(),
-            label: other.label().to_owned(),
-            model: (!model.is_empty()).then(|| model.to_owned()),
-            effort: (!effort.is_empty()).then(|| effort.to_owned()),
+        let Some(to) = candidate(other, model, effort, false) else {
+            continue;
         };
-        if !to.offered(
-            &crate::environment::models()
-                .lock()
-                .expect("the models' lock"),
-            other.options.model(),
-        ) {
-            continue;
-        }
         seen.insert(id.clone());
-        let deficit = match read(other, Some(&to)) {
-            Reading::Known(l) => {
-                shortage(guard, other, to.model.as_deref(), &l, 0., 0, None, now_ms)
-            }
-            Reading::Reserved(l, p, n, _) => {
-                shortage(guard, other, to.model.as_deref(), &l, p, n, None, now_ms)
-            }
-            Reading::Unknown => None,
-            Reading::Unread => return Verdict::Unread,
+        let Some(deficit) = lacks(guard, other, &to, read(other, Some(&to)), now_ms) else {
+            return Verdict::Unread;
         };
         if let Some(low) = deficit {
             earliest = earliest.into_iter().chain(low.resets_ms).min();
@@ -591,6 +654,24 @@ fn judge(
     }
     if alternative.is_empty() {
         short.resets_ms = earliest;
+        let mut others = Vec::new();
+        for other in &settings.profiles {
+            if seen.contains(&other.id) {
+                continue;
+            }
+            let Some(to) = candidate(other, "", "", true) else {
+                continue;
+            };
+            let reading = read(other, Some(&to));
+            let left = room(other, &reading, now_ms);
+            // One still being read is left out, not waited for.
+            if lacks(guard, other, &to, reading, now_ms) == Some(None) {
+                others.push((left, to));
+            }
+        }
+        // Stable, so that equals keep the settings' order; unknown goes last.
+        others.sort_by(|(a, _), (b, _)| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        alternative.extend(others.into_iter().map(|(_, to)| to));
     }
     let standing = if guard.action == GuardAction::Pause {
         Standing::Paused
@@ -674,12 +755,31 @@ impl Review {
             tier,
             runs,
             |profile, to| {
-                self.reports
-                    .read(&self.inputs, self.since, now, profile, to)
+                let reading = self
+                    .reports
+                    .read(&self.inputs, self.since, now, profile, to);
+                let automatic = to.is_some_and(|to| to.automatic);
+                if automatic && matches!(reading, Reading::Unknown) && !installed(profile) {
+                    return Reading::Missing;
+                }
+                reading
             },
             tsumugi_model::time::now_ms(),
         )
     }
+}
+
+/// Whether the program of `profile` is found without its shell's startup
+/// files, which are not run to offer it.
+fn installed(profile: &AgentProfile) -> bool {
+    let launch = &profile.launch;
+    let program = launch
+        .command
+        .first()
+        .cloned()
+        .unwrap_or_else(|| tsumugi_agents::adapter(profile.agent()).program());
+    let env: Vec<_> = launch.env.clone().into_iter().collect();
+    tsumugi_sys::path::runnable(&program, std::path::Path::new("/"), &env)
 }
 
 impl Reports {
@@ -805,9 +905,15 @@ pub(crate) fn again(held: &Held, verdict: &Verdict, now_ms: u64) -> Option<Verdi
             || short.resets_ms != held.short.resets_ms
             || short.spent != held.short.spent
             || *standing != held.standing
-            || *alternative != held.alternative)
-            .then(|| verdict.clone()),
+            || !same_choices(alternative, &held.alternative))
+        .then(|| verdict.clone()),
     }
+}
+
+/// Whether the two offer the same. Automatic candidates change order with
+/// what is left of each, which is no reason to ask anew.
+fn same_choices(new: &[Alternative], old: &[Alternative]) -> bool {
+    new == old || new.len() == old.len() && new.iter().all(|to| to.automatic && old.contains(to))
 }
 
 /// Judge the issues the queue would start now: those that may, each from
@@ -940,6 +1046,7 @@ pub(crate) fn shown(
         left: held.short.left,
         resets_ms: held.short.resets_ms,
         paused: held.standing == Standing::Paused,
+        no_configured_fallbacks: held.alternative.iter().all(|to| to.automatic),
         question: QuestionRead {
             wait: key,
             questions: vec![held.question()],

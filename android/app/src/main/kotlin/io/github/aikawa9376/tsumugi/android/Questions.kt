@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.ConversationQuestion
 import io.github.aikawa9376.tsumugi.core.PendingQuestion
@@ -175,6 +176,7 @@ internal fun QuestionPanel(
     connected: Boolean,
     onChoose: (List<QuestionChoice>) -> Unit,
     onSecrets: (List<String>) -> Unit = {},
+    maxHeight: Dp = 420.dp,
 ) {
     val colors = MaterialTheme.colorScheme
     val enabled = connected && status?.sending != true
@@ -190,7 +192,7 @@ internal fun QuestionPanel(
     }
     Surface(color = colors.surface) {
         Column(
-            Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+            Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

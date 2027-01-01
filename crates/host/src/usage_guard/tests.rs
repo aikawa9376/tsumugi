@@ -211,6 +211,7 @@ fn each_action_holds_or_moves_a_short_start_as_it_says() {
         effort: None,
         profile: id("work"),
         label: "Work".into(),
+        automatic: false,
     };
     assert_eq!(ask.alternative, vec![work.clone()]);
 
@@ -260,10 +261,10 @@ fn a_fallback_of_the_same_account_is_not_offered() {
         let mut settings = settings("action = 'fallback'");
         settings.governor.usage_guard.fallback_profile = Some(id(guard.trim_matches('\'')));
         let asked = held(judged(&settings, session(86.0), session(0.0)));
-        assert_eq!(
-            (asked.standing, asked.alternative),
-            (Standing::Asking, vec![])
-        );
+        assert_eq!(asked.standing, Standing::Asking);
+        // Others are offered in its place, none of the same account.
+        assert_eq!(offered(&asked), ["work", "codex"]);
+        assert!(asked.alternative.iter().all(|to| to.automatic));
     }
     // Nor one that cannot do what is started.
     let refused = judge(
@@ -275,6 +276,125 @@ fn a_fallback_of_the_same_account_is_not_offered() {
         NOW,
     );
     assert_eq!(held(refused).alternative, vec![]);
+}
+
+/// [`settings`] with no fallback set.
+fn unconfigured(guard: &str) -> Settings {
+    let mut settings = settings(guard);
+    settings.governor.usage_guard.fallback_profile = None;
+    settings
+}
+
+/// What becomes of a short start from Main, with what is read of Work and of
+/// Codex.
+fn judged_each(settings: &Settings, work: Reading, codex: Reading) -> Verdict {
+    judge(
+        settings,
+        (&id("main"), None),
+        None,
+        |_| true,
+        |profile, _| match profile.id.as_str() {
+            "work" => work.clone(),
+            "codex" => codex.clone(),
+            _ => session(86.0),
+        },
+        NOW,
+    )
+}
+
+fn offered(held: &Held) -> Vec<&str> {
+    held.alternative
+        .iter()
+        .map(|to| to.profile.as_str())
+        .collect()
+}
+
+#[test]
+fn with_no_fallback_the_other_profiles_with_room_are_offered_the_most_left_first() {
+    let settings = unconfigured("");
+    let asked = |work, codex| held(judged_each(&settings, work, codex));
+    // Twin is of Main's account.
+    let mut ask = asked(session(50.0), session(10.0));
+    assert_eq!(offered(&ask), ["codex", "work"]);
+    assert_eq!(ask.question().options[0].label, "Start it from Codex");
+    assert_eq!(
+        offered(&asked(session(10.0), session(50.0))),
+        ["work", "codex"]
+    );
+    assert_eq!(
+        offered(&asked(Reading::Unknown, session(50.0))),
+        ["codex", "work"]
+    );
+    assert_eq!(offered(&asked(session(90.0), session(0.0))), ["codex"]);
+    // One still being read neither delays the question nor joins it.
+    assert_eq!(offered(&asked(Reading::Unread, session(0.0))), ["codex"]);
+    assert_eq!(offered(&asked(Reading::Missing, session(0.0))), ["codex"]);
+
+    ask.standing = ask.chosen(1).unwrap();
+    let launch = ask.cleared().unwrap().unwrap().launch();
+    assert_eq!(launch.profile.as_deref(), Some("codex"));
+    assert_eq!((launch.model, launch.effort), (None, None));
+}
+
+#[test]
+fn an_automatic_candidate_is_offered_to_choose_and_never_moved_to() {
+    let none = unconfigured("action = 'fallback'");
+    let asked = held(judged_each(&none, session(0.0), session(10.0)));
+    assert_eq!(asked.standing, Standing::Asking);
+    assert_eq!(offered(&asked), ["work", "codex"]);
+
+    let short = settings("action = 'fallback'");
+    let asked = held(judged_each(&short, session(90.0), session(0.0)));
+    assert_eq!(offered(&asked), ["codex"]);
+    assert_eq!(asked.short.resets_ms, Some(NOW + 10));
+}
+
+#[test]
+fn a_profile_whose_program_is_not_found_is_not_installed() {
+    let mut profile = AgentProfile::builtin(Agent::Codex);
+    profile.launch.command = vec!["/bin/sh".into()];
+    assert!(installed(&profile));
+    profile.launch.command = vec!["/nowhere/codex".into()];
+    assert!(!installed(&profile));
+}
+
+#[test]
+fn a_configured_fallback_that_can_be_offered_brings_no_other_profile() {
+    let asked = held(judged_each(&settings(""), session(0.0), session(0.0)));
+    assert_eq!(offered(&asked), ["work"]);
+    assert!(!asked.alternative[0].automatic);
+}
+
+#[test]
+fn another_order_of_automatic_candidates_does_not_ask_anew() {
+    let settings = unconfigured("");
+    let run = |work, codex| judged_each(&settings, session(work), session(codex));
+    let ask = held(run(10.0, 50.0));
+    assert_eq!(again(&ask, &run(50.0, 10.0), NOW), None);
+    assert!(again(&ask, &run(10.0, 90.0), NOW).is_some());
+}
+
+#[test]
+fn a_held_start_says_when_no_configured_fallback_could_be_offered_and_old_data_reads_without() {
+    let told = |held: &Held| {
+        shown(1, None, None, held)
+            .expect("it is held")
+            .no_configured_fallbacks
+    };
+    assert!(!told(&a_held()));
+    let none = unconfigured("");
+    let auto = held(judged_each(&none, session(0.0), session(0.0)));
+    assert!(told(&auto));
+    assert!(told(&held(judged_each(
+        &none,
+        session(90.0),
+        session(90.0)
+    ))));
+    let written = serde_json::to_value(&auto).unwrap();
+    assert_eq!(serde_json::from_value::<Held>(written).unwrap(), auto);
+    let old: Alternative =
+        serde_json::from_value(serde_json::json!({"profile": "work", "label": "Work"})).unwrap();
+    assert!(!old.automatic);
 }
 
 #[test]
@@ -699,6 +819,7 @@ fn an_unlisted_model_is_skipped_when_the_account_has_answered() {
         label: "Work".into(),
         model: Some("gone".into()),
         effort: None,
+        automatic: false,
     };
     assert!(to.offered(&catalog, ""));
     let generation = catalog.to_ask()[0].1;
