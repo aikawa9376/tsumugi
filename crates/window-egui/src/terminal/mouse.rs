@@ -161,7 +161,7 @@ impl Entry {
         }
         let inside = r.contains_pointer() || r.is_pointer_button_down_on() || r.clicked();
         if !inside && self.mouse.local.is_none() && self.mouse.held.is_empty() {
-            self.mouse.last = None;
+            self.mouse.leave();
             return;
         }
         let events = ui.input(|i| events(&i.events, tracks(protocol, true)));
@@ -219,6 +219,9 @@ impl Entry {
                                 MouseAction::Release,
                             ),
                         );
+                        if !rect.contains(pos) {
+                            self.mouse.leave();
+                        }
                     } else if button == MouseButton::Left
                         && let Some((origin, start, keys)) = self.mouse.local.take()
                     {
@@ -249,12 +252,17 @@ impl Entry {
                         }
                     }
                 }
+                egui::Event::PointerGone => self.mouse.leave(),
                 egui::Event::PointerMoved(pos) => {
+                    if !rect.contains(pos) {
+                        self.mouse.leave();
+                        continue;
+                    }
                     let button = self.mouse.held.last().copied();
                     if self.mouse.local.is_some()
                         || mods.shift
                         || !tracks(protocol, button.is_some())
-                        || (button.is_none() && !(inside && rect.contains(pos)))
+                        || (button.is_none() && !inside)
                     {
                         continue;
                     }
@@ -264,13 +272,8 @@ impl Entry {
                         MouseAction::Motion
                     };
                     let moved = event(rect, size, scale, pos, mods, button, action);
-                    // ModeFlags carries the tracking level but not the pixel encoding.
-                    if self
-                        .mouse
-                        .last
-                        .is_none_or(|e| (e.px, e.py) != (moved.px, moved.py))
-                    {
-                        self.mouse.send(p, moved);
+                    if self.mouse.update(moved) {
+                        p.mouse(moved);
                     }
                 }
                 _ => {}
@@ -323,11 +326,23 @@ pub(super) struct Pointer {
     next_scroll: Option<Instant>,
     held: Vec<MouseButton>,
     last: Option<MouseEvent>,
+    cell: Option<(u16, u16)>,
 }
 
 impl Pointer {
-    fn send(&mut self, pane: &Pane, event: MouseEvent) {
+    pub(super) fn leave(&mut self) {
+        self.cell = None;
+    }
+
+    pub(super) fn update(&mut self, event: MouseEvent) -> bool {
+        // A synthetic release on blur still needs the most recent pixel pair.
         self.last = Some(event);
+        let cell = (event.x, event.y);
+        self.cell.replace(cell) != Some(cell)
+    }
+
+    fn send(&mut self, pane: &Pane, event: MouseEvent) {
+        self.update(event);
         pane.mouse(event);
     }
 
@@ -349,24 +364,17 @@ pub(super) fn forward(tracking: bool, button: MouseButton, shift: bool, reserved
     tracking && !shift && (button != MouseButton::Left || !reserved)
 }
 
-// A frame may include a complete click. Collapse only motion between edges.
+// A frame can cross several cells and include both edges of a click.
 pub(super) fn events(input: &[egui::Event], motion: bool) -> Vec<egui::Event> {
-    use egui::Event::{PointerButton, PointerMoved};
-    let mut out = Vec::new();
-    for event in input {
-        match event {
-            PointerButton { .. } => out.push(event.clone()),
-            PointerMoved(pos) if motion => {
-                if let Some(PointerMoved(last)) = out.last_mut() {
-                    *last = *pos;
-                } else {
-                    out.push(event.clone());
-                }
-            }
-            _ => {}
-        }
-    }
-    out
+    use egui::Event::{PointerButton, PointerGone, PointerMoved};
+    input
+        .iter()
+        .filter(|e| {
+            matches!(e, PointerButton { .. } | PointerGone)
+                || motion && matches!(e, PointerMoved(_))
+        })
+        .cloned()
+        .collect()
 }
 
 pub(super) fn tracks(protocol: MouseProtocol, pressed: bool) -> bool {
