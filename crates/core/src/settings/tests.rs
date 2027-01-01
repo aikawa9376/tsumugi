@@ -1686,3 +1686,11 @@ fn console_ligatures_default_on_and_only_nondefault_options_are_written() {
     );
     assert_eq!(written_and_read(&settings).console, settings.console);
 }
+
+#[test]
+fn console_feature_tags_are_checked_even_when_read_as_window_preferences() {
+    let console: ConsoleSettings =
+        toml::from_str("font_features = ['  zero ', '', 'oops!', '-liga']").unwrap();
+    assert_eq!(console.font_features, ["zero", "-liga"]);
+    assert!(console.ligatures);
+}

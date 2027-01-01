@@ -257,8 +257,34 @@ pub struct ConsoleSettings {
     #[serde(skip_serializing_if = "is_enabled")]
     pub ligatures: bool,
     /// Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "read_features"
+    )]
     pub font_features: Vec<String>,
+}
+
+fn read_features<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<String>, D::Error> {
+    let mut features = Vec::<String>::deserialize(reader)?;
+    check_features(&mut features);
+    Ok(features)
+}
+
+fn check_features(features: &mut Vec<String>) {
+    features.retain_mut(|entry| {
+        if entry.trim().len() != entry.len() {
+            *entry = entry.trim().to_owned();
+        }
+        let tag = entry.strip_prefix('-').unwrap_or(entry);
+        tag.len() == 4 && tag.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+}
+
+impl ConsoleSettings {
+    pub fn set_font_features(&mut self, text: &str) {
+        self.font_features = text.split([',', ' ']).map(str::to_owned).collect();
+        check_features(&mut self.font_features);
+    }
 }
 
 fn is_enabled(value: &bool) -> bool {
@@ -836,11 +862,7 @@ impl Settings {
             .filter(|t| !t.trim().is_empty())
             .map(|t| named(&t, DARK_THEME));
         self.font_size = self.font_size.clamp(8.0, 32.0);
-        self.console.font_features.retain_mut(|entry| {
-            *entry = entry.trim().to_owned();
-            let tag = entry.strip_prefix('-').unwrap_or(entry);
-            tag.len() == 4 && tag.bytes().all(|b| b.is_ascii_alphanumeric())
-        });
+        check_features(&mut self.console.font_features);
         self.font_weight = (self.font_weight.clamp(100, 900) + 50) / 100 * 100;
         let words = |c: Vec<String>| -> Vec<String> {
             c.into_iter()

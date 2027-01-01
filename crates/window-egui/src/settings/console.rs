@@ -123,7 +123,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         &now.console.font_features.join(", "),
         1,
         "calt, liga, ss01",
-        |s, text| s.console.font_features = text.split([',', ' ']).map(str::to_owned).collect(),
+        |s, text| s.console.set_font_features(text),
     );
     super::neovim::show(ui, cx, "console");
     section(ui, theme, "Prompt");
