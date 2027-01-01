@@ -2,6 +2,7 @@
 //! the files to move between, how long lines and pictures are drawn, and
 //! what a worktree's tabs keep of those choices.
 
+pub mod aligned;
 mod guide;
 
 pub use guide::{GuideHeading, GuideLayout, GuideOffer};
