@@ -1,6 +1,5 @@
 use super::*;
 use eframe::wgpu::FilterMode;
-use felis_grid::image_layout::ImageLayout;
 use felis_protocol::ImageId;
 use felis_render_core::SelectionRange;
 use felis_render_core::{
@@ -10,11 +9,18 @@ use felis_render_core::{
 };
 use felis_render_wgpu::{Renderer, RendererConfig};
 use tsumugi_core::settings::Settings;
-use tsumugi_term::{GridFrame, Rgb};
-struct NoImages;
-impl ImageSource for NoImages {
-    fn image_data(&self, _: ImageId) -> Option<ImageData<'_>> {
-        None
+use tsumugi_term::{GridFrame, ImageFrame, Rgb};
+
+struct Pixels<'a>(&'a ImageFrame);
+impl ImageSource for Pixels<'_> {
+    fn image_data(&self, id: ImageId) -> Option<ImageData<'_>> {
+        let image = self.0.pixels(id)?;
+        Some(ImageData {
+            width: image.width,
+            height: image.height,
+            format: felis_protocol::messages::ImageFormat::Rgba32,
+            pixels: &image.rgba,
+        })
     }
 }
 
@@ -91,6 +97,7 @@ pub(crate) struct Display {
     editor: Option<Arc<Screen>>,
     gpu: RenderState,
     renderer: Renderer,
+    pub(super) images: ImageFrame,
     texture: Option<egui::TextureId>,
     pixels: [u32; 2],
     font: f32,
@@ -160,6 +167,7 @@ impl Display {
             gpu: gpu.clone(),
             editor: None,
             renderer,
+            images: ImageFrame::default(),
             texture: None,
             pixels: [0; 2],
             font,
@@ -209,6 +217,11 @@ impl Display {
         let c = self.renderer.cell_metrics();
         dimensions(pixels, [c.width, c.height], scale)
     }
+    pub(super) fn cell_px(&self) -> (f32, f32) {
+        let c = self.renderer.cell_metrics();
+        (c.width as f32, c.height as f32)
+    }
+
     pub fn paint(
         &mut self,
         ui: &egui::Ui,
@@ -230,13 +243,17 @@ impl Display {
         if switch {
             self.previous = None;
         }
+        let cell = self.cell_px();
         let prior = self.previous.as_ref().filter(|_| !force);
         let next = match source {
             Source::Live(p, _) => {
                 self.editor = None;
-                p.take_grid(prior)
+                p.take_grid_with_images(prior, cell, &mut self.images)
             }
             Source::Editor(screen, palette, text) => {
+                if switch {
+                    self.images = ImageFrame::default();
+                }
                 let changed = prior.is_none_or(|old| {
                     old.composed != text
                         || old.palette.foreground != palette.foreground
@@ -290,15 +307,15 @@ impl Display {
             ui.ctx()
                 .request_repaint_after(Duration::from_millis(500 - ms % 500));
         }
-        if dirty || visible != self.visible {
+        if dirty || self.images.changed || visible != self.visible {
             self.visible = visible;
             self.renderer.set_cursor_blink_visible(visible);
             self.renderer
                 .render(
                     &frame.screen,
-                    &[],
-                    &NoImages,
-                    &ImageLayout::new(),
+                    &self.images.dirty,
+                    &Pixels(&self.images),
+                    &self.images.layout,
                     frame.viewport,
                     frame.viewport_max,
                 )
