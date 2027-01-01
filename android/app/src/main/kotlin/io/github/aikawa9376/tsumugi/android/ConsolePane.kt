@@ -23,7 +23,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -63,7 +62,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aikawa9376.tsumugi.core.ConsoleScreen
 import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
-import io.github.aikawa9376.tsumugi.core.SessionEntry
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -102,6 +112,11 @@ internal fun consoleText(screen: ConsoleScreen): AnnotatedString = buildAnnotate
 internal fun ConsoleEntryRow(onOpen: () -> Unit) {
     val console = LocalSessionConsole.current ?: return
     val unavailable = consoleUnavailable(console.live, console.supported)
+    ConsoleLink("Console", "The agent's own screen", unavailable, onOpen)
+}
+
+@Composable
+internal fun ConsoleLink(title: String, detail: String, unavailable: String?, onOpen: () -> Unit) {
     Surface(
         onClick = onOpen,
         enabled = unavailable == null,
@@ -114,11 +129,11 @@ internal fun ConsoleEntryRow(onOpen: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WorkspaceIcon(R.drawable.ic_terminal_2, Modifier.size(20.dp))
+            WorkspaceIcon(R.drawable.ic_terminal_2, Modifier.size(20.dp), tint = LocalKindColors.current.port)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Console", style = MaterialTheme.typography.titleSmall)
+                Text(title, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    unavailable ?: "The screen of the work machine's terminal",
+                    unavailable ?: detail, maxLines = if (unavailable == null) 1 else 3,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -134,12 +149,15 @@ internal fun ConsoleEntryRow(onOpen: () -> Unit) {
  * foreground and the connection is live; leaving it, or the app, stops the reading at once.
  */
 @Composable
-internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
-    val console = LocalSessionConsole.current
-    val source = console?.source(session.session)
+internal fun ConsoleDialog(target: ConsoleTarget, onClose: () -> Unit) {
+    val base = LocalSessionConsole.current
+    val console = if (target.entry == null || base == null) base else base.copy(
+        supported = base.terminalSupported, inputSupported = true, terminal = true,
+    )
+    val source = console?.source(target.id)
     val available = console != null && console.available && source != null
     val actions = console?.actions
-    var view by remember(source?.session) { mutableStateOf(ConsoleView()) }
+    var view by remember(console?.machine, target.id) { mutableStateOf(ConsoleView()) }
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("console", Context.MODE_PRIVATE) }
     var fontSize by remember(preferences) {
@@ -174,10 +192,28 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
     }
     val scope = rememberCoroutineScope()
     var confirming by remember(source) { mutableStateOf<RescueKey?>(null) }
-    var draft by remember(source) { mutableStateOf("") }
+    var input by remember(source) { mutableStateOf(ConsoleInput()) }
+    var sent by remember(source) { mutableIntStateOf(0) }
+    var marked by remember(source) { mutableStateOf(false) }
+    LaunchedEffect(source, sent) {
+        if (sent > 0) {
+            marked = true
+            delay(SentMarkMs)
+            marked = false
+        }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, source) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) input = input.leaving()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val writable = target.acceptsInput(view.screen?.exit)
     fun send(key: RescueKey? = null, submit: Boolean = true) {
-        if (source == null || console == null || !view.canSend(available)) return
-        val text = draft
+        if (source == null || console == null || !view.canSend(available) || !writable) return
+        val text = if (key == null) input.text else ""
         if (key == null && !console.allows(text)) return
         if (key != null && !console.allows(key)) return
         view = view.sending()
@@ -186,7 +222,10 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
             else console.actions.sendText(source, text, submit)
             view = view.sent(outcome)
             if (outcome == ConsoleSendOutcome.Sent || outcome is ConsoleSendOutcome.Unconfirmed) {
-                if (key == null && draft == text) draft = ""
+                if (key == null) {
+                    input = input.after(outcome)
+                    if (outcome == ConsoleSendOutcome.Sent) sent++
+                }
                 refresh.tryEmit(ConsoleRefresh.Input)
             }
         }
@@ -201,9 +240,10 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                 ) {
                     IconButton(onClick = onClose) { WorkspaceIcon(R.drawable.ic_x, description = "Close the console") }
                     Column(Modifier.weight(1f)) {
-                        Text("Console", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        Text(
-                            session.name,
+                        Text(target.entry?.name ?: "Console", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        val subtitle = if (target.entry == null) target.name else view.screen?.title
+                        if (!subtitle.isNullOrBlank()) Text(
+                            subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -229,7 +269,8 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                     ) { WorkspaceIcon(R.drawable.ic_refresh, description = "Refresh the console") }
                 }
                 HorizontalDivider()
-                val status = view.status(consoleUnavailable(console?.live == true, console?.supported == true))
+                val status = view.status(if (target.entry == null) consoleUnavailable(console?.live == true, console?.supported == true)
+                    else terminalUnavailable(console?.live == true, console?.supported == true))
                 val captured = view.screen?.capturedAtMs
                 if (status != null) {
                     Text(
@@ -256,39 +297,18 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
                     )
                 }
                 HorizontalDivider()
+                if (!writable) {
+                    TerminalStatus(false, view.screen?.exit ?: target.entry?.exit, Modifier.padding(16.dp, 12.dp))
+                    return@Column
+                }
                 val enabled = view.canSend(available)
                 RescueKeys(console, enabled) { key ->
                     if (key.confirms) confirming = key else send(key)
                 }
                 if (console?.inputSupported == true) {
-                    val allowed = remember(console, draft) { console.allows(draft) }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f),
-                            enabled = available,
-                            readOnly = view.sending,
-                            singleLine = true,
-                            isError = draft.isNotEmpty() && !allowed,
-                            placeholder = { Text("Input") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, autoCorrectEnabled = false),
-                            keyboardActions = KeyboardActions(onSend = { send() }),
-                        )
-                        Button(onClick = { send() }, enabled = enabled && allowed, contentPadding = PaddingValues(8.dp)) {
-                            Text("Send + Enter")
-                        }
-                        FilledTonalButton(
-                            onClick = { send(submit = false) },
-                            enabled = enabled && allowed,
-                            contentPadding = PaddingValues(8.dp),
-                        ) { Text("Paste only") }
-                    }
-                    if (draft.isNotEmpty() && !allowed) {
+                    val allowed = console.allows(input.text)
+                    ConsoleField(input, { input = it }, available, view.sending, allowed, marked) { send(submit = it) }
+                    if (input.text.isNotEmpty() && !allowed) {
                         Text(
                             "Use up to 4096 UTF-8 bytes. Only tabs and newlines may be control characters.",
                             Modifier.padding(horizontal = 16.dp),
@@ -307,15 +327,12 @@ internal fun ConsoleDialog(session: SessionEntry, onClose: () -> Unit) {
         }
     }
 
-    confirming?.let { key ->
+    if (writable) confirming?.let { key ->
         AlertDialog(
             onDismissRequest = { confirming = null },
             title = { Text("Send ${key.label}?") },
             text = {
-                Text(
-                    if (key == RescueKey.CtrlD) "This can signal the end of input and close the agent."
-                    else "This interrupts the running program and can end the agent.",
-                )
+                Text(target.warning(key))
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -388,6 +405,70 @@ private fun RescueKeys(console: SessionConsole?, enabled: Boolean, onKey: (Rescu
                     )
                 } else ButtonDefaults.filledTonalButtonColors(),
             ) { Text(key.label, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
+
+@Composable
+private fun ConsoleField(
+    input: ConsoleInput,
+    change: (ConsoleInput) -> Unit,
+    available: Boolean,
+    sending: Boolean,
+    allowed: Boolean,
+    marked: Boolean,
+    send: (Boolean) -> Unit,
+) {
+    val enabled = available && !sending
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(
+            value = input.text,
+            onValueChange = { change(ConsoleInput(it, input.hidden)) },
+            modifier = modifier,
+            enabled = available,
+            readOnly = sending,
+            singleLine = true,
+            isError = input.text.isNotEmpty() && !allowed,
+            placeholder = { Text(if (input.hidden) "Hidden" else "Input") },
+            visualTransformation = if (input.hidden) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (input.hidden) KeyboardType.Password else KeyboardType.Text,
+                imeAction = ImeAction.Send, autoCorrectEnabled = false,
+            ),
+            keyboardActions = KeyboardActions(onSend = { send(true) }),
+            trailingIcon = {
+                val colors = MaterialTheme.colorScheme
+                IconToggleButton(
+                    checked = input.hidden,
+                    onCheckedChange = { change(ConsoleInput(input.text, it)) },
+                    enabled = enabled,
+                    modifier = Modifier.size(48.dp).semantics { role = Role.Switch }.background(
+                        if (input.hidden) colors.secondaryContainer else Color.Transparent,
+                        androidx.compose.foundation.shape.CircleShape,
+                    ),
+                ) {
+                    WorkspaceIcon(
+                        if (input.hidden) R.drawable.ic_eye_off else R.drawable.ic_eye,
+                        description = "Hide typing",
+                        tint = if (input.hidden) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+    }
+    val large = LocalDensity.current.fontScale > 1.5f
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        if (large) field(Modifier.fillMaxWidth())
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!large) field(Modifier.weight(1f))
+            SendButton({ send(true) }, enabled && allowed, sending, marked, allowed, description = "Send and press Enter")
+            FilledTonalButton(
+                onClick = { send(false) }, enabled = enabled && allowed, contentPadding = PaddingValues(8.dp),
+            ) { Text("Paste only") }
         }
     }
 }

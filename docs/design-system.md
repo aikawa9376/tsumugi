@@ -167,6 +167,7 @@ Bot portraits never alter surrounding row height. Fix layout overlaps by adjusti
 
 ### 5.3 Android Surfaces & Navigation (`android/`)
 
+- **Terminals:** Use the Port hue and a still Working dot for Running. The trailing Hide typing switch shows an eye when off and a crossed eye on a secondaryContainer circle when on.
 - **Card surfaces:** Primary cards (`SessionCard`, `Overview Panel`, `IssueRow`, `TimelineCard`, Guided Review chapters) use `surface` + `1.dp outlineVariant`. Reserve `surfaceContainerLow` for nested insets and secondary bands.
 - **Hierarchy without indentation collapse:** Expand child workers at full card width with a left gutter rail (max 2 levels, never a nested tree).
 - **Navigation icons:** Left top bar (`TsumugiBar`) shows `ic_menu_2` to open the drawer; session detail top-right shows `ic_info_circle` (never `ic_menu_2`).

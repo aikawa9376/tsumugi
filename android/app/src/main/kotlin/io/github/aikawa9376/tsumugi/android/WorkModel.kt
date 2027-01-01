@@ -171,6 +171,8 @@ data class Screen(
     val reviewSupported: Boolean = false,
     /** Whether the work machine takes the asks that pause a session and read its console. */
     val consoleSupported: Boolean = false,
+    val terminalSupported: Boolean = false,
+    val terminals: List<io.github.aikawa9376.tsumugi.core.TerminalEntry> = emptyList(),
     val consoleInputSupported: Boolean = false,
     val pauses: Pauses = Pauses(),
     val reviewDrafts: ReviewDrafts = ReviewDrafts(),
@@ -557,6 +559,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (key == machine) return this
         return copy(
             machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
+            terminalSupported = false, terminals = emptyList(),
             pullComments = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null, configRevision = 0uL,
             agentLoginProfiles = null, workGeneration = null, machinePorts = emptyList(), usage = emptyList(), usageProfiles = UsageProfiles.Asking,
@@ -1386,6 +1389,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         board = told.board ?: screen.board,
                         reviewSupported = told.reviewSupported,
                         consoleSupported = told.consoleSupported,
+                        terminalSupported = told.terminalConsoleSupported,
+                        terminals = told.terminals ?: screen.terminals,
                         consoleInputSupported = told.consoleInputSupported,
                         queueSends = if (machine == null || screen.queueSends.isEmpty) screen.queueSends else screen.queueSends.prune(
                             sessions.mapTo(mutableSetOf()) { SessionKey(machine, it.session) },
@@ -1936,8 +1941,9 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun Screen.showsConsole(source: ConsoleSource): Boolean =
-        consoleSupported && standing == Standing.Live && machine == source.session.machine &&
-            generation == source.generation && sessions.any { it.session == source.session.session }
+        standing == Standing.Live && machine == source.session.machine && generation == source.generation &&
+            if (source.terminal) terminalSupported && terminals.any { it.id == source.session.session }
+            else consoleSupported && sessions.any { it.session == source.session.session }
 
     /** Run one console ask only while the connection it was made for is still the live one. */
     private suspend fun <T> consoleCall(
@@ -1962,17 +1968,20 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         textAllowed = ::consoleTextAllowed,
         sendText = { source, text, submit ->
             consoleCall(source, { ConsoleSendOutcome.NotSent(it) }) {
-                phone.sendSessionText(it, source.generation, source.session.session, text, submit)
+                if (source.terminal) phone.sendTerminalText(it, source.generation, source.session.session, text, submit)
+                else phone.sendSessionText(it, source.generation, source.session.session, text, submit)
             }
         },
         read = { source ->
             consoleCall(source, { ConsoleReadOutcome.Failed(it) }) {
-                phone.readSessionScreen(it, source.generation, source.session.session)
+                if (source.terminal) phone.readTerminalScreen(it, source.generation, source.session.session)
+                else phone.readSessionScreen(it, source.generation, source.session.session)
             }
         },
         send = { source, keys ->
             consoleCall(source, { ConsoleSendOutcome.NotSent(it) }) {
-                phone.sendSessionKeys(it, source.generation, source.session.session, keys)
+                if (source.terminal) phone.sendTerminalKeys(it, source.generation, source.session.session, keys)
+                else phone.sendSessionKeys(it, source.generation, source.session.session, keys)
             }
         },
     )

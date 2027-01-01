@@ -144,10 +144,12 @@ internal fun App(
             LocalVoiceDrafts provides model.voiceDrafts,
             LocalSessionConsole provides remember(
                 screen.consoleSupported, screen.standing == Standing.Live, screen.machine, screen.generation, screen.consoleInputSupported, model,
+                screen.terminalSupported, screen.terminals,
             ) {
                 SessionConsole(
                     screen.consoleSupported, screen.standing == Standing.Live, screen.machine, screen.generation,
                     model.consoleActions, screen.consoleInputSupported,
+                    screen.terminalSupported, screen.terminals,
                 )
             },
             LocalAnswerPermission provides model::answerPermission,

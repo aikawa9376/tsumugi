@@ -1,0 +1,45 @@
+package io.github.aikawa9376.tsumugi.android
+
+import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
+import io.github.aikawa9376.tsumugi.core.TerminalEntry
+import io.github.aikawa9376.tsumugi.core.TerminalKind
+import org.junit.Assert.*
+import org.junit.Test
+
+class TerminalTest {
+    private fun shell(id: String, agent: Boolean = false, running: Boolean = true) =
+        TerminalEntry(id, id, TerminalKind.SHELL, "/", null, false, running, null, agent, null, null)
+
+    @Test fun groupsKeepHostOrderAndEmptyListsHaveNoHeadings() {
+        val rows = listOf(shell("z", true), shell("b"), shell("a"), shell("x", running = false))
+        assertEquals(listOf("Opened by agents", "Other running", "Exited"), terminalGroups(rows).keys.toList())
+        assertEquals(rows, terminalGroups(rows).values.flatten())
+        assertTrue(terminalGroups(emptyList()).isEmpty())
+        assertEquals("No terminals open", EmptyTerminals)
+    }
+
+    @Test fun exitedEvenWithoutCodeCannotSend() {
+        assertFalse(shell("x", running = false).target().acceptsInput(null))
+        assertFalse(shell("x").target().acceptsInput(0))
+        assertTrue(shell("x").target().warning(RescueKey.CtrlD).contains("running program"))
+        assertTrue(ConsoleTarget("a", "Agent").warning(RescueKey.CtrlC).contains("agent"))
+    }
+
+    @Test fun offlineTakesPrecedenceOverUpgrade() {
+        assertTrue(terminalUnavailable(false, false)!!.contains("Offline"))
+        assertTrue(terminalUnavailable(true, false)!!.contains("update"))
+        assertNull(terminalUnavailable(true, true))
+    }
+
+    @Test fun secretsDisappearOnLeavingOrPossibleDeliveryAndNeverPrint() {
+        val input = ConsoleInput("secret", true)
+        assertFalse(input.toString().contains("secret"))
+        assertEquals("", input.leaving().text)
+        assertSame(input, input.after(ConsoleSendOutcome.NotSent("offline")))
+        assertSame(input, input.after(ConsoleSendOutcome.Refused("busy")))
+        for (result in listOf(ConsoleSendOutcome.Sent, ConsoleSendOutcome.Unconfirmed("lost"))) {
+            assertEquals("", input.after(result).text)
+            assertFalse(input.after(result).hidden)
+        }
+    }
+}

@@ -112,41 +112,56 @@ internal fun OverviewScreen(
     Column(modifier.fillMaxSize()) {
         PageHeading("Overview")
         val canOpenBot = screen.standing == Standing.Live && !screen.openingBot
-        Row(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            BadgedBox(
-                modifier = Modifier.weight(1f),
-                badge = {
-                    if (badge != null) {
-                        val colors = MaterialTheme.colorScheme
-                        Box(Modifier.offset(x = (-16).dp, y = 6.dp).clearAndSetSemantics {}) {
-                            CountBadge(badge.label, if (badge.urgent) colors.error else colors.primary)
-                        }
-                    }
-                },
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                maxItemsInEachRow = if (maxWidth >= 480.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale) 4 else 2,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                FilledTonalButton(
-                    onClick = onCatchUp,
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        if (badge != null) contentDescription = "Catch Up, ${badge.count} to catch up on"
+                BadgedBox(
+                    modifier = Modifier.weight(1f),
+                    badge = {
+                        if (badge != null) {
+                            val colors = MaterialTheme.colorScheme
+                            Box(Modifier.offset(x = (-16).dp, y = 6.dp).clearAndSetSemantics {}) {
+                                CountBadge(badge.label, if (badge.urgent) colors.error else colors.primary)
+                            }
+                        }
                     },
+                ) {
+                    FilledTonalButton(
+                        onClick = onCatchUp,
+                        modifier = Modifier.fillMaxWidth().semantics {
+                            if (badge != null) contentDescription = "Catch Up, ${badge.count} to catch up on"
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                    ) {
+                        WorkspaceIcon(R.drawable.ic_timeline_event, Modifier.size(18.dp))
+                        Text("Catch Up", Modifier.padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                FilledTonalButton(
+                    onClick = onBots, Modifier.weight(1f),
+                    enabled = canOpenBot,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                 ) {
-                    WorkspaceIcon(R.drawable.ic_timeline_event, Modifier.size(18.dp))
-                    Text("Catch Up", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
+                    KindIcon(Kind.Bot, 18.dp, enabled = canOpenBot)
+                    Text("Bots", Modifier.padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                MachineTerminalsButton(screen, Modifier.weight(1f))
+                MachinePortsButton(screen, Modifier.weight(1f))
             }
-            FilledTonalButton(
-                onClick = onBots, Modifier.weight(1f),
-                enabled = canOpenBot,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            ) {
-                KindIcon(Kind.Bot, 18.dp, enabled = canOpenBot)
-                Text("Bots", Modifier.padding(start = 4.dp), maxLines = 1, softWrap = false)
-            }
-            MachinePortsButton(screen, Modifier.weight(1f))
+        }
+        if (screen.standing == Standing.Live && !screen.terminalSupported) {
+            Text(
+                terminalUnavailable(true, false).orEmpty(),
+                Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (overview == null) {
             Box(Modifier.fillMaxSize().padding(top = 24.dp), contentAlignment = Alignment.TopCenter) {

@@ -6,6 +6,7 @@ import io.github.aikawa9376.tsumugi.core.ConsoleReadOutcome
 import io.github.aikawa9376.tsumugi.core.ConsoleScreen
 import io.github.aikawa9376.tsumugi.core.ConsoleSendOutcome
 import io.github.aikawa9376.tsumugi.core.ConsoleSpan
+import io.github.aikawa9376.tsumugi.core.TerminalEntry
 
 /** What the button beside the message field does. */
 internal enum class ComposerButton { Send, Pause }
@@ -76,7 +77,7 @@ internal fun keysNote(outcome: ConsoleSendOutcome): String? = when (outcome) {
 }
 
 /** A console of one session on one connection; reads for another are refused. */
-internal data class ConsoleSource(val session: SessionKey, val generation: String)
+internal data class ConsoleSource(val session: SessionKey, val generation: String, val terminal: Boolean = false)
 
 internal class ConsoleActions(
     val read: suspend (ConsoleSource) -> ConsoleReadOutcome,
@@ -87,13 +88,16 @@ internal class ConsoleActions(
 )
 
 /** What the session sheet needs to open the console view, and what the view reads through. */
-internal class SessionConsole(
+internal data class SessionConsole(
     val supported: Boolean,
     val live: Boolean,
     val machine: String?,
     val generation: String?,
     val actions: ConsoleActions,
     val inputSupported: Boolean = false,
+    val terminalSupported: Boolean = false,
+    val terminals: List<TerminalEntry> = emptyList(),
+    val terminal: Boolean = false,
 ) {
     fun allows(key: RescueKey) = actions.keyAllowed(key.key, inputSupported)
     fun allows(text: String) = actions.textAllowed(text, inputSupported)
@@ -104,7 +108,7 @@ internal class SessionConsole(
     fun source(session: String): ConsoleSource? {
         val machine = machine ?: return null
         val generation = generation ?: return null
-        return ConsoleSource(SessionKey(machine, session), generation)
+        return ConsoleSource(SessionKey(machine, session), generation, terminal)
     }
 }
 
@@ -204,3 +208,36 @@ internal fun spanColors(span: ConsoleSpan, defaultForeground: UInt, defaultBackg
     return if (span.inverse) SpanColors(background ?: defaultBackground, foreground)
     else SpanColors(foreground, background)
 }
+
+internal class ConsoleInput(val text: String = "", val hidden: Boolean = false) {
+    fun leaving() = if (hidden) ConsoleInput() else this
+    fun after(result: ConsoleSendOutcome) =
+        if (result == ConsoleSendOutcome.Sent || result is ConsoleSendOutcome.Unconfirmed) ConsoleInput() else this
+}
+
+internal data class ConsoleTarget(val id: String, val name: String, val entry: TerminalEntry? = null) {
+    fun acceptsInput(exit: Int?) = entry == null || (entry.running && exit == null)
+
+    fun warning(key: RescueKey): String {
+        val subject = if (entry == null) "the agent" else "the running program"
+        return if (key == RescueKey.CtrlD) "This can signal the end of input and close $subject."
+        else if (entry == null) "This interrupts the running program and can end the agent."
+        else "This can interrupt and end $subject."
+    }
+}
+
+internal fun TerminalEntry.target() = ConsoleTarget(id, name, this)
+
+internal const val EmptyTerminals = "No terminals open"
+
+internal fun terminalGroups(entries: List<TerminalEntry>) = entries.groupBy {
+    when {
+        !it.running -> "Exited"
+        it.openedByAgent -> "Opened by agents"
+        else -> "Other running"
+    }
+}
+
+internal fun terminalUnavailable(live: Boolean, supported: Boolean) =
+    if (live && !supported) "The work machine is too old to show terminals; update it."
+    else consoleUnavailable(live, supported)

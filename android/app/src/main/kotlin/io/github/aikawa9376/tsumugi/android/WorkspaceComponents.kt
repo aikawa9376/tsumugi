@@ -126,7 +126,7 @@ internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Mo
  * `maxLines` lets a sentence run on, when the dot keeps to the first line.
  */
 @Composable
-internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Modifier, maxLines: Int = 1) {
+internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Modifier, maxLines: Int = 1, pulse: Boolean = tone.pulses) {
     val color = LocalStatusColors.current.of(tone).content
     val oneLine = maxLines == 1
     Row(
@@ -134,7 +134,7 @@ internal fun StatusWords(text: String, tone: StatusTone, modifier: Modifier = Mo
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = if (oneLine) Alignment.CenterVertically else Alignment.Top,
     ) {
-        StatusDot(color, tone.pulses, Modifier.padding(top = if (oneLine) 0.dp else 6.dp))
+        StatusDot(color, pulse, Modifier.padding(top = if (oneLine) 0.dp else 6.dp))
         Text(
             text,
             color = color,

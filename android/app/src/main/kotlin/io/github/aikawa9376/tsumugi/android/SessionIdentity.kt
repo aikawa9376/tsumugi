@@ -201,7 +201,7 @@ internal fun SessionDetailsButton(session: SessionEntry, liveModel: String?, liv
             console = true
         }) { open = false }
     }
-    if (console) ConsoleDialog(session) { console = false }
+    if (console) ConsoleDialog(ConsoleTarget(session.session, session.name)) { console = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -227,6 +227,7 @@ private fun SessionDetailsSheet(
             }
             onEditBot?.let { TextButton(onClick = it) { Text("Edit Bot") } }
             ReadinessEntryRow(sessionReadinessPlace(session), beforeOpen = onClose)
+            SessionTerminals(session.session)
             ConsoleEntryRow(onOpenConsole)
             AutoNudgeRow(session)
             SessionSchedules(session.session, session.schedules, onEditBot)

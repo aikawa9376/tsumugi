@@ -511,6 +511,16 @@ afterwards, even when delivery is uncertain. It never retries on its own.
 Older work machines that support Console keep screen reading and the original
 six keys, with a note explaining why the other controls are unavailable.
 
+**Terminals.** From Overview, inspect shells and commands on the work machine.
+Session details also link to terminals started by that agent while any are
+running. They use the same console controls without resizing the terminal.
+Exited terminals remain readable but accept no input.
+
+In either console, **Hide typing** masks input and requests a password keyboard.
+The phone never saves hidden input as a draft. Leaving the app or closing the
+view clears it. Sending text, even with uncertain delivery, clears the field
+and turns hiding off. The remote program may still echo what it receives.
+
 ### Editing attached images
 
 Tap an image in a message or issue draft to open its annotation editor. Draw
@@ -828,7 +838,7 @@ while disconnected.
 
 Under the heading, **Catch Up** shows how many items await review. Its
 badge disappears when there are none and draws attention to questions,
-held starts and failures. The other actions open **Bots** and **Ports**.
+held starts and failures. The other actions open **Bots**, **Terminals** and **Ports**.
 
 Overview checks Catch Up on connection, work changes and return to the
 screen or app, reusing recent readings without polling. Opening Catch Up
