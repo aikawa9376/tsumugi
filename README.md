@@ -53,8 +53,8 @@ Choose a directory with `Ctrl+Shift+p`, select an agent profile, write a prompt
 and press `Ctrl+Enter`. `F1` shows the keys. Settings → Agents manages profiles;
 Settings → Programs chooses your shell and file editor.
 
-The built-in browser requires Wayland and the Chromium Embedded Framework.
-Installation takes about 400 MB,
+The built-in browser requires the Chromium Embedded Framework. Installation
+takes about 400 MB,
 and some 4 GB while it runs.
 
 ```sh

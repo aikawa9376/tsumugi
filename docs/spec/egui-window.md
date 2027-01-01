@@ -62,7 +62,7 @@ and any recorded token counts. Open it to read the full summary.
 A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
 leads to the tree from any of them.
 
-On Wayland, web pages open in tabs, drawn by Chromium off screen and shown as pictures;
+Web pages open in tabs, drawn by Chromium off screen and shown as pictures;
 the rest of the window holds no web view. A page takes the keys, the input
 method, the clipboard with its pictures, file choosers, dialogs, downloads and
 the windows it opens until `Ctrl+Shift+Escape`. A page whose window shows

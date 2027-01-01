@@ -39,6 +39,10 @@ The [browser](content.md#browsing) draws its pages with the Chromium
 Embedded Framework, on Wayland and X11, installed as described in the README.
 If Chromium cannot start, the window reports why.
 
+Chromium keeps sign-ins when switching between X11 and Wayland. While a
+Chromium profile directory is served on one display backend, windows on
+the other backend report Chromium unavailable for that data directory.
+
 On Wayland, Paste in Chromium sends desktop text, HTML or a PNG image to
 the focused frame. Only a paste shortcut or the Paste menu item starts this
 transfer. Where Chromium refuses clipboard writes, plain text still goes
