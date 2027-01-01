@@ -95,7 +95,7 @@ impl<'a> Membership<'a> {
                     || session.is_some_and(|s| bot.is_home(s.started_dir()))
             })
             || self.issues.iter().any(|issue| {
-                cwd.starts_with(&issue.dir)
+                (!issue.dir.as_os_str().is_empty() && cwd.starts_with(&issue.dir))
                     || session.is_some_and(|s| issue.session.as_ref() == Some(&s.id))
             })
     }
