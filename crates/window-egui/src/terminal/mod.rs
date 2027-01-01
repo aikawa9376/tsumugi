@@ -150,7 +150,9 @@ impl Hub {
         true
     }
     pub fn close(&self, tab: &Tab) {
-        self.0.borrow_mut().entries.remove(tab);
+        let mut store = self.0.borrow_mut();
+        store.ready.remove(tab);
+        store.entries.remove(tab);
     }
     pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
         self.0
@@ -279,14 +281,17 @@ impl pane_router::Pane for Viewer {
             .borrow_mut()
             .wakes
             .retain(|tab, _| !matches!(tab,Tab::Session(e,id) if e==env && !sessions.contains(id)));
-        self.hub.0.borrow_mut().entries.retain(|tab, _| {
+        let mut store = self.hub.0.borrow_mut();
+        let keep = |tab: &Tab| {
             tab.environment() != env
                 || match tab {
                     Tab::Session(_, s) => sessions.contains(s),
                     Tab::Terminal(_, n) => terminals.contains(n),
                     _ => false,
                 }
-        });
+        };
+        store.ready.retain(|tab, _| keep(tab));
+        store.entries.retain(|tab, _| keep(tab));
     }
     fn show(
         &mut self,
