@@ -145,7 +145,8 @@ program not found, as the profile's program says when asked there; Tsumugi
 takes no login for granted. It is asked while it is on screen, at most once a
 minute, when asked again, and when its login terminal ends; Settings, a draft
 and the details panel share one answer. Open
-login terminal starts a terminal, listed in the tree as any other, that runs
+login terminal starts a terminal, shown in a tab and listed in the tree as
+any other, that runs
 the program's own login where the profile's sessions run, the way a session
 of it is started; the user logs in in it. Pi logs in only from its own
 interface, so its login terminal opens Pi with `/login` typed in. OpenCode's
