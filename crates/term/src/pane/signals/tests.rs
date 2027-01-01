@@ -74,3 +74,33 @@ fn osc52_accepts_only_text_up_to_one_mib_and_keeps_the_last_write() {
     assert_eq!(state.take_signals().clipboard.as_deref(), Some("two"));
     assert!(state.take_signals().clipboard.is_none());
 }
+
+#[test]
+fn observer_notifications_wake_only_the_matching_live_pane_once() {
+    use felis_protocol::messages::{Notification, Urgency};
+    let mut state = pane();
+    let notification = NotifyToClientMsg::Event {
+        session_id: 42,
+        notification: Notification {
+            title: None,
+            body: "done".into(),
+            urgency: Urgency::Normal,
+        },
+        notify_id: None,
+        session_title: None,
+        cwd: None,
+        attached: true,
+    };
+    state.signal_wake = Some(Box::new(|| {}));
+    state.notify(41, &notification);
+    assert!(state.signal_waker().is_none());
+    assert!(state.grid(&GridMsg::RehydrateBegin));
+    state.notify(42, &notification);
+    assert!(state.signal_waker().is_none());
+    assert!(state.grid(&GridMsg::RehydrateEnd));
+    state.notify(42, &notification);
+    assert!(state.signal_waker().is_some());
+    state.notify(42, &notification);
+    assert!(state.signal_waker().is_none());
+    assert!(state.take_signals().attention);
+}
