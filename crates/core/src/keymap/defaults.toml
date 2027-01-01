@@ -20,6 +20,7 @@
 "Ctrl+q a" = "board.open"
 "Ctrl+q c" = "window.quit"
 "Ctrl+q o" = "window.only"
+"Ctrl+q z" = "window.zoom"
 "Ctrl+q H" = "window.move_left"
 "Ctrl+q J" = "window.move_down"
 "Ctrl+q K" = "window.move_up"

@@ -166,6 +166,11 @@ impl Bar {
                             } else {
                                 0.
                             }
+                            + if windows.tabs()[i].zoomed() {
+                                space::XXL
+                            } else {
+                                0.
+                            }
                             + if e.freed { 40. } else { 0. };
                         (name.size().x.ceil() + 82. + extras).min((area.width() - 44.).max(80.))
                     })
@@ -348,6 +353,19 @@ impl Bar {
                                     draw.theme.accent,
                                 );
                             }
+                            let zoomed = windows.tabs()[i].zoomed();
+                            if zoomed && label.width() >= space::XL {
+                                draw.pictures.icon(
+                                    ui,
+                                    Icon::Maximize,
+                                    Rect::from_center_size(
+                                        label.right_center() - vec2(space::BASE, 0.),
+                                        vec2(space::XL, space::XL),
+                                    ),
+                                    draw.theme.var("--text-2"),
+                                );
+                                label.max.x -= space::XXL;
+                            }
                             let count = windows.tabs()[i].windows().len();
                             if count > 1 && label.width() > space::XXL {
                                 label.max.x = ui
@@ -520,7 +538,9 @@ impl Bar {
                             } else {
                                 emoji::plain(&entry.name)
                             };
-                            let windows_label = if count == 1 {
+                            let windows_label = if zoomed {
+                                format!("{count} windows · Pane zoomed")
+                            } else if count == 1 {
                                 "1 window".to_owned()
                             } else {
                                 format!("{count} windows")

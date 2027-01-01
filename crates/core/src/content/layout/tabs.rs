@@ -121,13 +121,17 @@ impl<T: Clone + PartialEq> Content<T> {
 
     /// Everything some window shows, in any tab.
     pub fn shown(&self) -> Vec<&T> {
+        self.distinct(ContentTab::windows)
+    }
+
+    /// What the host keeps watching across tabs, excluding panes hidden by zoom.
+    pub(crate) fn in_sight(&self) -> Vec<&T> {
+        self.distinct(ContentTab::visible_windows)
+    }
+
+    fn distinct<'a>(&'a self, of: impl Fn(&'a ContentTab<T>) -> Vec<&'a Window<T>>) -> Vec<&'a T> {
         let mut out: Vec<&T> = Vec::new();
-        for w in self
-            .tabs
-            .iter()
-            .chain(&self.preview)
-            .flat_map(|t| t.windows())
-        {
+        for w in self.tabs.iter().chain(&self.preview).flat_map(of) {
             if !out.contains(&&w.shows) {
                 out.push(&w.shows);
             }
@@ -322,9 +326,23 @@ impl<T: Clone + PartialEq> Content<T> {
             .retain(|r| Some(*r) != shown && tabs.iter().any(|t| t.id == *r));
     }
 
+    pub fn toggle_zoom(&mut self) {
+        if let Some(tab) = self.current_mut()
+            && matches!(tab.root, Node::Split(..))
+        {
+            tab.zoomed = !tab.zoomed;
+        }
+    }
+
+    fn edit_splits(&mut self) -> Option<&mut ContentTab<T>> {
+        let tab = self.current_mut()?;
+        tab.zoomed = false;
+        Some(tab)
+    }
+
     /// Close every window but the focused one.
     pub fn only(&mut self) {
-        if let Some(tab) = self.current_mut() {
+        if let Some(tab) = self.edit_splits() {
             let w = tab.focused().clone();
             tab.root = Node::Window(w);
             tab.previous = None;
@@ -334,7 +352,7 @@ impl<T: Clone + PartialEq> Content<T> {
     /// Move the focused window to the far side of its tab, as wide or as high
     /// as the tab.
     pub fn move_to_edge(&mut self, dir: Dir) {
-        let Some(tab) = self.current_mut() else {
+        let Some(tab) = self.edit_splits() else {
             return;
         };
         let id = tab.focus;
@@ -362,7 +380,7 @@ impl<T: Clone + PartialEq> Content<T> {
     /// before it when it is the last, the focus staying where it was. A
     /// window beside a split stays.
     pub fn exchange(&mut self) {
-        let Some(tab) = self.current_mut() else {
+        let Some(tab) = self.edit_splits() else {
             return;
         };
         let path = tab.root.path(tab.focus).unwrap_or_default();
@@ -387,7 +405,7 @@ impl<T: Clone + PartialEq> Content<T> {
     /// becoming the first, the focus going with its window. A split holding
     /// another split stays.
     pub fn rotate(&mut self) {
-        let Some(tab) = self.current_mut() else {
+        let Some(tab) = self.edit_splits() else {
             return;
         };
         let path = tab.root.path(tab.focus).unwrap_or_default();
@@ -409,7 +427,7 @@ impl<T: Clone + PartialEq> Content<T> {
 
     /// Give every part of every split of the shown tab the same share.
     pub fn equalize(&mut self) {
-        if let Some(tab) = self.current_mut() {
+        if let Some(tab) = self.edit_splits() {
             tab.root.equalize();
         }
     }
@@ -418,7 +436,7 @@ impl<T: Clone + PartialEq> Content<T> {
     /// it when `by` is negative, from the part after it, or before it when it
     /// is the last; no part goes below [`MIN_SIZE`].
     pub fn resize(&mut self, axis: Axis, by: f64) {
-        let Some(tab) = self.current_mut() else {
+        let Some(tab) = self.edit_splits() else {
             return;
         };
         let Some((split, at)) = tab.splits_along(axis).into_iter().next() else {
@@ -434,7 +452,7 @@ impl<T: Clone + PartialEq> Content<T> {
 
     /// Make the focused window as large along `axis` as the others allow.
     pub fn maximize(&mut self, axis: Axis) {
-        let Some(tab) = self.current_mut() else {
+        let Some(tab) = self.edit_splits() else {
             return;
         };
         for (split, at) in tab.splits_along(axis) {
@@ -457,7 +475,7 @@ impl<T: Clone + PartialEq> Content<T> {
     /// shown tab to `at`, a share of that split, keeping both parts beside
     /// it at least [`MIN_SIZE`].
     pub fn drag(&mut self, split: &[usize], border: usize, at: f64) {
-        let Some(tab) = self.current_mut() else {
+        let Some(tab) = self.current_mut().filter(|tab| !tab.zoomed) else {
             return;
         };
         // A window may have closed since the pointer grabbed the border.
@@ -712,7 +730,7 @@ impl<T: Clone + PartialEq> Content<T> {
     /// its side.
     pub fn neighbour(&self, dir: Dir) -> Option<WindowId> {
         let tab = self.current()?;
-        let rects = tab.rects();
+        let rects = tab.layout_rects();
         let (_, r) = *rects.iter().find(|(id, _)| *id == tab.focus)?;
         let near = |a: f64, b: f64| (a - b).abs() < EPS;
         let overlap = |a: (f64, f64), b: (f64, f64)| a.1.min(b.1) - a.0.max(b.0);

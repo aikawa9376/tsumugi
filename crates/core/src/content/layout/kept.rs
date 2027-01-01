@@ -85,6 +85,7 @@ impl<T> Content<T> {
                 id: t.id,
                 root: t.root.map(&f),
                 focus: t.focus,
+                zoomed: t.zoomed,
                 previous: t.previous,
             })
             .collect();
@@ -187,6 +188,7 @@ impl<T: Clone + PartialEq> Content<T> {
                 id,
                 root,
                 focus,
+                zoomed: false,
                 previous: None,
             });
         }

@@ -43,6 +43,8 @@ icons! {
     AppWindow => "app-window",
     ArrowAutofitHeight => "arrow-autofit-height",
     ArrowAutofitWidth => "arrow-autofit-width",
+    Maximize => "maximize",
+    Minimize => "minimize",
     ArrowBack => "arrow-back",
     ArrowBackUp => "arrow-back-up",
     ArrowBarToDown => "arrow-bar-to-down",

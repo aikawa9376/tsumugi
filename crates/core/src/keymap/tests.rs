@@ -922,6 +922,7 @@ fn ctrl_q_splits_closes_moves_and_resizes_the_content_s_windows_in_every_area() 
             ("-", Action::WindowShorter),
             ("_", Action::WindowMaximizeHeight),
             ("|", Action::WindowMaximizeWidth),
+            ("z", Action::WindowZoomToggle),
             ("T", Action::WindowToTab),
             ("e", Action::WindowEdit),
             ("1", Action::TabGo(1)),
