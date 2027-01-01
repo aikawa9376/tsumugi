@@ -16,6 +16,23 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 
 class BulkIssuesTest {
+    @Test
+    fun action_buttons_share_spare_pixels_but_never_squeeze_their_labels() {
+        val labels = listOf(76, 108, 64)
+        assertEquals(listOf(92, 124, 80), actionWidths(labels, 296))
+        assertEquals(listOf(77, 109, 64), actionWidths(labels, 250))
+        assertEquals(labels, actionWidths(labels, 200))
+        for (screen in listOf(320, 360, 411)) {
+            for (scale in listOf(100, 130, 200)) {
+                val natural = labels.map { it * scale / 100 }
+                val room = screen - 24 - 16
+                val widths = actionWidths(natural, room)
+                assertEquals(maxOf(room, natural.sum()), widths.sum())
+                assertTrue(widths.zip(natural).all { (width, minimum) -> width >= minimum })
+            }
+        }
+    }
+
     private fun entry(number: ULong, state: String = "open", title: String = "Title $number", id: String = "id$number") =
         IssueEntry(number, id, title, "", state, state, state, MobileStatusTone.IDLE, "normal", emptyList(), emptyList(), emptyList(), null, null, null, emptyList(), null, emptyList(), false, null)
 
