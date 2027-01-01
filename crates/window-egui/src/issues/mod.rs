@@ -5,6 +5,7 @@ mod card;
 pub(crate) use card::Overview;
 mod edit;
 mod held;
+pub(crate) use held::fallbacks_link;
 mod list;
 pub(crate) mod schedules;
 mod start;
