@@ -958,6 +958,13 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         Some(Choice::Action(a)) => {
             close(&mut state.picker);
             match a.action() {
+                // Only the window has the attached pane and its viewport.
+                Some(
+                    action @ (Action::ConsolePrevPrompt
+                    | Action::ConsoleNextPrompt
+                    | Action::ConsoleCopyLastOutput
+                    | Action::ConsoleReadLastOutput),
+                ) => vec![Effect::Perform(action)],
                 Some(action) => step(
                     state,
                     Msg::Perform {

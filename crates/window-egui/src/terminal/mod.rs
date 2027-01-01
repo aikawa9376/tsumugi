@@ -12,6 +12,7 @@ mod mouse;
 mod nvim;
 mod reader;
 mod selection;
+mod shell;
 mod signals;
 mod start;
 #[cfg(test)]
@@ -60,6 +61,7 @@ struct Store {
     typed: std::collections::BTreeMap<EnvironmentId, std::collections::BTreeMap<u128, u64>>,
     pending: Vec<start::Pending>,
     input_errors: Vec<mpsc::Receiver<String>>,
+    shell: Option<shell::Pending>,
     ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
@@ -548,7 +550,7 @@ impl Store {
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
         let editor: Option<Arc<Screen>> = None;
-        let pictures = editor.is_none();
+        let pictures = editor.is_none() && !e.reader.as_ref().is_some_and(|r| r.snapshot);
         let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
         let caret = screen
             .as_ref()

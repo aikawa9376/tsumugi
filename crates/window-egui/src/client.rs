@@ -326,6 +326,9 @@ impl State {
         {
             self.problem = Some(text);
         }
+        for msg in self.terminals.shell_reply(&self.view) {
+            self.dispatch(msg);
+        }
         for msg in self.terminals.receive() {
             self.dispatch(msg);
         }
@@ -424,6 +427,9 @@ impl State {
             self.revision = self.revision.wrapping_add(1);
         }
         self.terminals.probe_message(&self.view, &mut msg);
+        if let Msg::Perform { action, .. } = &msg {
+            self.terminals.shell_action(&self.view, action);
+        }
         let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
             || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
         let mut missing = false;
