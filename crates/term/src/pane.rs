@@ -1237,7 +1237,9 @@ mod tests {
     use super::*;
     use crate::held::gated;
 
-    pub(super) fn queued_pane() -> (Pane, mpsc::UnboundedReceiver<QueuedWrite>) {
+    mod osc133_tests;
+
+    fn queued_pane() -> (Pane, mpsc::UnboundedReceiver<QueuedWrite>) {
         let dims = GridDims {
             cols: 43,
             rows: 7,
@@ -1474,7 +1476,7 @@ mod tests {
         assert_eq!((dims.pixel_w, dims.pixel_h), (800, 540));
     }
 
-    pub(super) async fn daemon(dir: &std::path::Path) -> Daemon {
+    async fn daemon(dir: &std::path::Path) -> Daemon {
         tsumugi_sys::fs::set_mode(dir, 0o700).unwrap();
         let socket = dir.join("d.sock");
         let serving = socket.clone();
@@ -1572,62 +1574,5 @@ mod tests {
     #[test]
     fn tiles_of_different_images_stay_apart() {
         assert_eq!(merged(vec![draw(1, 0.0, 0.0), draw(2, 1.0, 0.0)]).len(), 2);
-    }
-}
-
-#[cfg(test)]
-mod osc133_tests {
-    use super::*;
-    use crate::{PromptJump, RegionSource};
-
-    #[tokio::test]
-    async fn prompt_jumps_queue_one_frame_without_input_permission() {
-        let (pane, mut queue) = tests::queued_pane();
-        pane.input.set(false);
-        for direction in [PromptJump::Previous, PromptJump::Next] {
-            pane.jump_prompt(direction);
-            let WriteRequest::Frames { frames, input } = queue.try_recv().unwrap().request else {
-                panic!("expected a prompt jump");
-            };
-            assert_eq!(frames.len(), 1);
-            assert!(input.is_none());
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn command_regions_join_soft_wraps_and_keep_real_newlines() {
-        let dir = tempfile::Builder::new()
-            .prefix("tsumugi-")
-            .tempdir_in(tsumugi_sys::local::temp_dir())
-            .unwrap();
-        let d = tests::daemon(dir.path()).await;
-        let id = d.spawn(Spawn {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), r"printf '\033]133;A\007\033]133;B\007cmd\n\033]133;C\007abcdefghijklmnopqrstuvwxyz\nend\n\033]133;D;0\007ready'; sleep 10".into()],
-            cwd: std::env::temp_dir(),
-            cols: 12,
-            rows: 8,
-            ..Spawn::default()
-        }).await.unwrap();
-        let pane = Pane::attach(&d, id, Size::new(12, 8), &Palette::default(), || {})
-            .await
-            .unwrap();
-        for _ in 0..100 {
-            if pane.screen().text().iter().any(|s| s.contains("ready")) {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        let output = "abcdefghijklmnopqrstuvwxyz\nend\n";
-        assert_eq!(
-            pane.region(&d, RegionSource::CommandOutput).await.unwrap(),
-            output
-        );
-        assert_eq!(
-            pane.region(&d, RegionSource::LastCommand).await.unwrap(),
-            format!("cmd\n{output}")
-        );
-        d.end(id).await.unwrap();
     }
 }
