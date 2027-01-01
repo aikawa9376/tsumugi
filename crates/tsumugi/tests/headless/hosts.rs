@@ -1242,6 +1242,12 @@ fn terminal_cli_reads_coloured_history_and_requires_marks_for_last_output() {
         if marked {
             assert_eq!(hosts.run(&last)["lines"], serde_json::json!(["result"]));
         } else {
+            let moved = isolated(hosts.0.path())
+                .args(["terminal", "float", "--terminal", id])
+                .output()
+                .unwrap();
+            assert_eq!(moved.status.code(), Some(1));
+            assert!(String::from_utf8_lossy(&moved.stderr).contains("not a shell"));
             let output = isolated(hosts.0.path()).args(last).output().unwrap();
             assert_eq!(output.status.code(), Some(1));
             assert!(String::from_utf8_lossy(&output.stderr).contains("OSC 133"));
@@ -1257,5 +1263,46 @@ fn terminal_cli_reads_coloured_history_and_requires_marks_for_last_output() {
             let first = history["lines"][0].as_str().unwrap();
             assert!(first.contains("early") && first.contains('\x1b'));
         }
+    }
+}
+
+#[tokio::test]
+async fn terminal_cli_refuses_agent_ids_even_when_they_parse_as_resource_ids() {
+    use tsumugi_host::sessions;
+    use tsumugi_model::{Agent, AgentPermissions};
+
+    let hosts = Hosts::new();
+    let _terminal = Service::terminal(&hosts);
+    let daemon = answering_terminal(&hosts).await;
+    let root = hosts.0.path();
+    let id = daemon
+        .spawn(tsumugi_term::Spawn {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "read line".into()],
+            cwd: root.into(),
+            tags: sessions::agent_tags(
+                Agent::Codex,
+                "probe",
+                root,
+                "",
+                &AgentPermissions::Default,
+                0,
+            ),
+            cols: 80,
+            rows: 24,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let agent = sessions::hex(id);
+    for args in [
+        &["rename", "--terminal", &agent, "--name", "changed"][..],
+        &["float", "--terminal", &agent],
+        &["dock", "--terminal", &agent],
+        &["screen", "--terminal", &agent, "--scrollback"],
+    ] {
+        let output = isolated(root).arg("terminal").args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("no terminal resource"));
     }
 }
