@@ -167,7 +167,11 @@ private fun ScheduleLine(schedule: SessionSchedule, nowMs: Long, onCancel: (() -
                 }
             }
         }
-        Text(scheduleTag(schedule, nowMs), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Text(
+            scheduleTag(schedule, nowMs),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = colors.onSurfaceVariant,
+        )
         onCancel?.let {
             IconButton(onClick = it, modifier = Modifier.size(TsumugiSpacing.touchTarget)) {
                 WorkspaceIcon(R.drawable.ic_x, Modifier.size(18.dp), description = "Cancel wake")
