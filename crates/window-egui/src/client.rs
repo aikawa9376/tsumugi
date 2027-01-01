@@ -329,6 +329,7 @@ impl State {
         for msg in self.terminals.shell_reply(&self.view) {
             self.dispatch(msg);
         }
+        self.check_broadcast();
         for msg in self.terminals.receive() {
             self.dispatch(msg);
         }
@@ -394,10 +395,24 @@ impl State {
         }
     }
 
+    fn check_broadcast(&mut self) {
+        if tsumugi_core::content::broadcast::enabled(&self.view)
+            && self.terminals.broadcast_targets(&self.view).is_empty()
+        {
+            self.dispatch(Msg::BroadcastUnavailable);
+        }
+    }
+
     pub fn dispatch(&mut self, mut msg: Msg) {
         if let Some(chosen) = self.terminals.hint_key(&msg) {
             for msg in chosen {
-                self.dispatch(msg);
+                // A hint belongs only to the pane that offered it.
+                if let Msg::Text { text, pasted } = msg {
+                    self.terminals
+                        .focused_effect(&self.view, &Effect::PaneText { text, pasted });
+                } else {
+                    self.dispatch(msg);
+                }
             }
             return;
         }
@@ -693,6 +708,7 @@ impl State {
                 other => missing |= self.unsupported(&other) || asked,
             }
         }
+        self.check_broadcast();
         if self.put_away_unseen() || missing && !from_host {
             self.dispatch(Msg::Notice(UNAVAILABLE.into()));
         }
