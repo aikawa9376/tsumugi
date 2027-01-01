@@ -87,3 +87,21 @@ impl TerminalSignals {
         self.unread.retain(live);
     }
 }
+
+pub(crate) fn clear_focused(state: &mut crate::state::ViewState) {
+    if state.content.terminal_signals.unread.is_empty()
+        || !state.chrome.focused
+        || crate::overlay::holder(state).is_some()
+    {
+        return;
+    }
+    if state.floating.focused {
+        if let Some(tab) = crate::floating::shown(state) {
+            state.content.terminal_signals.focus(&tab);
+        }
+    } else if state.content.focus == super::Area::Console
+        && let Some(tab) = state.content.windows.focused()
+    {
+        state.content.terminal_signals.focus(tab);
+    }
+}

@@ -615,6 +615,7 @@ pub(crate) fn passes_rows(msg: &crate::msg::Msg) -> bool {
     matches!(
         msg,
         Msg::PreviewDue(_)
+            | Msg::TerminalSignal { .. }
             | Msg::Host { .. }
             | Msg::Key { .. }
             | Msg::BoardClock(_)
