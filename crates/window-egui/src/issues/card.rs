@@ -2,7 +2,7 @@
 //! it.
 use super::{Change, Listed, Then, after, edit, held, start};
 use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{RichText, Ui, vec2};
 use tsumugi_core::{
     content::Area,
     details::{Fact, issue_facts},
@@ -327,7 +327,7 @@ fn actions(
         ui.add_enabled_ui(free, |ui| {
             let key = ("issue-priority", &issue.id);
             let of = edit::priorities();
-            if parts::select_wide(ui, theme, editing, key, &mut priority, of, 160.) {
+            if parts::select_sized(ui, theme, editing, key, &mut priority, of, vec2(160., 28.)) {
                 let order = Ask::OrderLocalIssue {
                     id: id.clone(),
                     priority: Some(priority),

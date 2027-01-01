@@ -140,9 +140,14 @@ pub fn to_right<R>(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
         ui.spacing_mut().item_spacing.x = 0.;
         ui.add_space((room - known.unwrap_or(room)).max(0.));
         ui.spacing_mut().item_spacing.x = gap;
-        let start = ui.cursor().left();
+        let (start, top) = (ui.cursor().left(), ui.cursor().top());
         let inner = add(ui);
-        let width = (ui.min_rect().right() - start).max(0.).ceil();
+        let mut width = (ui.min_rect().right() - start).max(0.).ceil();
+        // A line that grew wraps in the room it had before: it is measured
+        // again from the left edge, or it would stay that narrow.
+        if ui.cursor().top() > top + 1. {
+            width = room.floor();
+        }
         if known != Some(width) {
             ui.data_mut(|d| d.insert_temp(id, width));
             ui.ctx().request_repaint();
@@ -1195,6 +1200,29 @@ mod tests {
         let sheet = Sheet::new("test", "Test");
         assert_eq!(sheet.content_width(1000.), 686.);
         assert_eq!(sheet.content_width(600.), 534.);
+    }
+
+    #[test]
+    fn a_line_at_the_right_edge_that_grows_stays_one_line() {
+        let ctx = egui::Context::default();
+        let mut rects = Vec::new();
+        for count in [1, 1, 5, 5, 5, 5] {
+            rects.clear();
+            let mut drawn = ctx.run_ui(Default::default(), |ui| {
+                ui.set_max_width(400.);
+                to_right(ui, "grows", |ui| {
+                    for _ in 0..count {
+                        let size = vec2(50., 20.);
+                        rects.push(ui.allocate_exact_size(size, Sense::hover()).0);
+                    }
+                });
+            });
+            drawn.textures_delta.clear();
+        }
+        let (first, last) = (rects[0], rects[rects.len() - 1]);
+        assert_eq!(first.top(), last.top(), "{rects:?}");
+        assert!(last.right() - first.left() < 300., "{rects:?}");
+        assert!(last.right() > 390., "{rects:?}");
     }
 
     #[test]
