@@ -2990,3 +2990,13 @@ fn a_shell_tab_follows_the_terminal_only_when_opened_from_the_content() {
         )));
     }
 }
+
+#[test]
+fn file_locations_reach_the_editor_or_the_document_viewer() {
+    let open = |path: &str| listed_with([session("a").cwd("/r/a")]).send(show(session_tab("a")))
+        .send(Msg::OpenFileAt { environment: here(), path: path.into(), line: Some(42), col: Some(10) });
+    assert!(open("/r/a/main.rs").last_effects().iter().any(|e| matches!(e,
+        Effect::StartTerminal(TerminalAsk { line: Some(42), col: Some(10), .. }))));
+    assert!(open("/r/a/docs.md").last_effects().iter().any(|e| matches!(e,
+        Effect::Viewer { action: crate::viewers::ViewerAction::Location(42, Some(10)), .. })));
+}
