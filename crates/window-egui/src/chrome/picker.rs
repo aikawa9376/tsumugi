@@ -525,3 +525,19 @@ fn text_editing_leaves_picker_shortcuts_and_resume_select_all_to_core() {
     picker.toggle_mode();
     assert!(!types(&Picking::Go(Box::new(picker)), Key::V, ctrl));
 }
+
+#[test]
+fn a_picker_s_shifted_actions_are_not_typed_into_its_field() {
+    let held = egui::Modifiers::CTRL | egui::Modifiers::SHIFT;
+    let go = Picking::Go(Box::default());
+    for picking in [
+        go,
+        Picking::Resume(Default::default()),
+        Picking::Notices(Default::default()),
+    ] {
+        for key in [Key::D, Key::E, Key::L, Key::M, Key::N, Key::Y] {
+            assert!(!types(&picking, key, held), "{key:?}");
+        }
+    }
+    assert!(types(&Picking::Go(Box::default()), Key::A, held));
+}

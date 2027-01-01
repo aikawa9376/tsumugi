@@ -389,6 +389,22 @@ fn ctrl_s_and_ctrl_e_open_a_shell_and_neovim_where_the_row_works() {
 }
 
 #[test]
+fn ctrl_shift_e_opens_neovim_where_the_row_works() {
+    let shifted = || Msg::PickerKey(Key::new("E").ctrl().shift());
+    let run = on_row(picking(), 1).send(shifted());
+    assert_eq!(run.state().picker.open, None);
+    assert_eq!(
+        started(&run),
+        Some(("/r/a".into(), TerminalProgram::Neovim))
+    );
+    let run = in_tree().send(shifted());
+    assert_eq!(
+        started(&run),
+        Some(("/Users/me/docs".into(), TerminalProgram::Neovim))
+    );
+}
+
+#[test]
 fn ctrl_t_keeps_the_row_s_directory_in_the_tree() {
     let run = on_row(picking(), 2).send(ctrl("t"));
     assert_eq!(run.state().picker.open, None);
