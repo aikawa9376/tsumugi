@@ -1423,6 +1423,7 @@ async fn start_terminal(watched: &Watched, start: TerminalStart) -> Result<Answe
     let mut resolved = crate::execution::resolve_terminal(
         &settings,
         TerminalStartRequest {
+            name_given: false,
             name: start.name,
             cwd,
             program: start.program,

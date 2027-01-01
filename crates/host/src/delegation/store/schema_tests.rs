@@ -1003,3 +1003,37 @@ fn floating_survives_restart_and_interruption_and_old_shells_start_docked() {
     assert!(db.interrupted_terminals().unwrap()[0].terminal.floating);
     assert!(!db.terminals().unwrap()[0].terminal.floating);
 }
+
+#[test]
+fn terminal_names_migrate_from_60_and_clearing_keeps_the_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    db.open_terminal(
+        &TerminalSession {
+            id: 1,
+            ..Default::default()
+        },
+        None,
+        1,
+    )
+    .unwrap();
+    db.connection
+        .execute_batch("ALTER TABLE terminals DROP COLUMN name_given; PRAGMA user_version=60")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert!(!db.terminals().unwrap()[0].terminal.name_given);
+    db.set_terminal_name(1, Some("build")).unwrap();
+    db.connection
+        .execute_batch("PRAGMA user_version=60")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert!(db.terminals().unwrap()[0].terminal.name_given);
+    db.set_terminal_name(1, None).unwrap();
+    db.interrupt_terminal(1).unwrap();
+    let kept = &db.interrupted_terminals().unwrap()[0].terminal;
+    assert!(!kept.name_given);
+    assert_eq!(kept.name, "build");
+}

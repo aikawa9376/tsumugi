@@ -98,6 +98,9 @@ fn only_independent_terminals_follow_titles_and_short_folders() {
     assert!(signals.titles.is_empty());
     signals.set_title(&tab, "build".into());
     assert_eq!(signals.name(&env, &shell), "build");
+    let mut named = shell.clone();
+    named.name_given = true;
+    assert_eq!(signals.name(&env, &named), named.name);
     signals.set_cwd(&tab, "file:///work/project/src", None);
     signals.set_title(&tab, String::new());
     assert_eq!(signals.name(&env, &shell), "project/src");

@@ -270,6 +270,7 @@ pub const PRESETS: Version = Version(104);
 pub const VIEWER_FILES: Version = Version(105);
 /// Moving running shells between tabs and the floating panel.
 pub const TERMINAL_FLOATING: Version = Version(106);
+pub const TERMINAL_NAMES: Version = Version(107);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -352,6 +353,7 @@ pub const SPOKEN: &[Version] = &[
     PRESETS,
     VIEWER_FILES,
     TERMINAL_FLOATING,
+    TERMINAL_NAMES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -375,6 +377,10 @@ pub struct Hello {
 }
 
 impl Hello {
+    pub fn supports_terminal_names(&self, negotiated: Version) -> bool {
+        negotiated >= TERMINAL_NAMES && self.speaks.contains(&TERMINAL_NAMES)
+    }
+
     pub fn supports_terminal_floating(&self, negotiated: Version) -> bool {
         negotiated >= TERMINAL_FLOATING && self.speaks.contains(&TERMINAL_FLOATING)
     }
@@ -1250,4 +1256,23 @@ fn moving_a_terminal_requires_version_106_and_an_advertisement() {
         crate::decode::<crate::Request>(&crate::encode(&request)).unwrap(),
         request
     );
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_names_require_version_107_and_an_advertisement() {
+    assert!(peer(SPOKEN).supports_terminal_names(TERMINAL_NAMES));
+    assert!(!peer(SPOKEN).supports_terminal_names(TERMINAL_FLOATING));
+    assert!(!peer(&[TERMINAL_FLOATING]).supports_terminal_names(TERMINAL_NAMES));
+    for name in [None, Some("開発".into())] {
+        let request = crate::Request::RenameTerminal {
+            id: u128::MAX,
+            name,
+        };
+        assert!(request.mutates());
+        assert_eq!(
+            crate::decode::<crate::Request>(&crate::encode(&request)).unwrap(),
+            request
+        );
+    }
 }

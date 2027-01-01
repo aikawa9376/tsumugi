@@ -26,6 +26,20 @@ pub(crate) async fn run(watched: Watched, mut jobs: UnboundedReceiver<(WindowId,
 }
 
 pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request) -> Answer {
+    if let Request::RenameTerminal { id, name } = job {
+        let result = rename_terminal(watched, id, name).await;
+        return match result {
+            Ok(()) => Answer::Done,
+            Err(text) => {
+                watched.tell(window, failure(text.clone()));
+                if crate::remote::active() {
+                    Answer::Unconfirmed { text }
+                } else {
+                    Answer::Failed { text }
+                }
+            }
+        };
+    }
     if let Request::SetTerminalFloating { id, floating } = job {
         return move_shell(watched, id, floating).await;
     }
@@ -85,6 +99,48 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
         Err(text) if uncertain_error => Answer::Unconfirmed { text },
         Err(text) => Answer::Failed { text },
     }
+}
+
+async fn rename_terminal(watched: &Watched, id: u128, name: Option<String>) -> Result<(), String> {
+    use tsumugi_term::tags;
+    // Serialize the read and both writes when two windows edit one terminal.
+    static NAMES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = NAMES.lock().await;
+    let daemon = crate::daemon::daemon();
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
+    let actual = listed
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or("the terminal no longer exists")?;
+    if !matches!(sessions::read(actual), Some(sessions::Kept::Terminal(_))) {
+        return Err("the target is not a terminal in this environment".into());
+    }
+    let name = name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned);
+    let mut remove = tags::holding(&actual.tags, sessions::NAME_GIVEN);
+    let mut add = Vec::new();
+    if let Some(name) = &name {
+        remove.extend(tags::holding(&actual.tags, sessions::NAME));
+        add.extend(tags::tagged(sessions::NAME, name));
+        add.extend(tags::tagged(sessions::NAME_GIVEN, "1"));
+    }
+    remove.retain(|tag| !add.contains(tag));
+    add.retain(|tag| !actual.tags.contains(tag));
+    if !add.is_empty() || !remove.is_empty() {
+        daemon
+            .tag(id, add, remove)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let saved = crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
+        store.set_terminal_name(id, name.as_deref())
+    })
+    .await;
+    watched.relist();
+    saved.map_err(|e| format!("Terminal renamed but its name could not be saved: {e}"))
 }
 
 pub(crate) async fn move_shell(watched: &Watched, id: u128, floating: bool) -> Answer {

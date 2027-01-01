@@ -29,12 +29,16 @@ impl Watch {
         &self,
         ctx: &egui::Context,
         policy: Osc52,
+        view: &ViewState,
         tab: &Tab,
         pane: &Pane,
         out: &mut Vec<Msg>,
     ) {
         let now = Instant::now();
-        let title = if matches!(tab, Tab::Terminal(..))
+        let title = if let Tab::Terminal(env, id) = tab
+            && !tsumugi_core::tree::terminals(view.hosts.work(env))
+                .iter()
+                .any(|t| t.id == *id && t.name_given)
             && self.next.get().is_none_or(|next| now >= next)
             && self.title.swap(false, Ordering::Relaxed)
         {
@@ -76,13 +80,13 @@ impl Watch {
 }
 
 impl Hub {
-    pub(crate) fn signals(&self, ctx: &egui::Context, policy: Osc52) -> Vec<Msg> {
+    pub(crate) fn signals(&self, ctx: &egui::Context, policy: Osc52, view: &ViewState) -> Vec<Msg> {
         let mut store = self.0.borrow_mut();
         let mut out = Vec::new();
         for (tab, ready) in &store.ready {
             ready
                 .signals
-                .receive(ctx, policy, tab, &ready.pane, &mut out);
+                .receive(ctx, policy, view, tab, &ready.pane, &mut out);
         }
         for (tab, entry) in &mut store.entries {
             if entry.pane.is_none()
@@ -94,7 +98,9 @@ impl Hub {
                 }
             }
             if let Some(pane) = &entry.pane {
-                entry.signals.receive(ctx, policy, tab, pane, &mut out);
+                entry
+                    .signals
+                    .receive(ctx, policy, view, tab, pane, &mut out);
             }
         }
         out

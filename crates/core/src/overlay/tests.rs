@@ -220,7 +220,7 @@ fn what_is_drawn_over_the_window_holds_the_keys_the_text_and_the_menu_bar() {
         (
             vec![Msg::RenameStart {
                 environment: here(),
-                id: "a".into(),
+                id: super::rename::Target::Session("a".into()),
                 place: RenamePlace::Tab,
             }],
             (Some(Holder::Rename), true, true),
@@ -462,7 +462,7 @@ fn ending_a_session_shown_from_another_environment_asks_that_environments_host()
 fn renaming(id: &str, place: RenamePlace) -> Msg {
     Msg::RenameStart {
         environment: here(),
-        id: id.into(),
+        id: super::rename::Target::Session(id.into()),
         place,
     }
 }
@@ -470,7 +470,7 @@ fn renaming(id: &str, place: RenamePlace) -> Msg {
 fn typed(id: &str, place: RenamePlace, text: &str) -> Msg {
     Msg::RenameText {
         environment: here(),
-        id: id.into(),
+        id: super::rename::Target::Session(id.into()),
         place,
         text: text.into(),
     }
@@ -479,7 +479,7 @@ fn typed(id: &str, place: RenamePlace, text: &str) -> Msg {
 fn ended(id: &str, place: RenamePlace, commit: bool) -> Msg {
     Msg::RenameEnd {
         environment: here(),
-        id: id.into(),
+        id: super::rename::Target::Session(id.into()),
         place,
         commit,
     }
@@ -778,18 +778,18 @@ fn renaming_another_environment_s_session_asks_that_environment_s_host() {
     let run = crate::testing::shows_there(window(), [session("a").name("there-a")])
         .send(Msg::RenameStart {
             environment: there(),
-            id: "a".into(),
+            id: super::rename::Target::Session("a".into()),
             place: RenamePlace::Sidebar,
         })
         .send(Msg::RenameText {
             environment: there(),
-            id: "a".into(),
+            id: super::rename::Target::Session("a".into()),
             place: RenamePlace::Sidebar,
             text: "new".into(),
         })
         .send(Msg::RenameEnd {
             environment: there(),
-            id: "a".into(),
+            id: super::rename::Target::Session("a".into()),
             place: RenamePlace::Sidebar,
             commit: true,
         });
@@ -929,4 +929,37 @@ fn what_did_not_come_back_is_said_with_why() {
         run.state().chrome.status.line.as_deref(),
         Some("probe did not come back: /gone is not there any more")
     );
+}
+
+#[test]
+fn a_shell_rename_only_asks_for_metadata_and_blank_returns_control_to_the_shell() {
+    use super::rename::Target;
+    for (text, expected) in [(" build ", Some("build")), ("  ", None)] {
+        let run = Scenario::new()
+            .event(listing([session("a")]).terminal(tsumugi_model::testing::shell(7, "/r/a")))
+            .send(crate::testing::show(crate::content::Tab::Terminal(
+                here(),
+                7,
+            )))
+            .send(Msg::Perform {
+                action: Action::TerminalRename,
+                key: None,
+                probe: Box::default(),
+            })
+            .send(Msg::RenameText {
+                environment: here(),
+                id: Target::Terminal(7),
+                place: RenamePlace::Tab,
+                text: text.into(),
+            })
+            .send(Msg::RenameEnd {
+                environment: here(),
+                id: Target::Terminal(7),
+                place: RenamePlace::Tab,
+                commit: true,
+            });
+        assert!(
+            matches!(run.last_effects().first(), Some(Effect::Host { request: Request::RenameTerminal { id: 7, name }, .. }) if name.as_deref() == expected)
+        );
+    }
 }

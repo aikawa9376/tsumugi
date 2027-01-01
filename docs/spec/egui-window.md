@@ -135,6 +135,10 @@ shell turns broadcast off with a notice.
 An independent terminal follows its program’s title or the folder reported
 by its shell. These titles stay in the window that received them. Agent
 conversations keep their own names.
+A name you give a terminal takes precedence until you clear it. Renaming
+a terminal never types into the program it runs.
+Double-click its tab, split header or sidebar row to edit the name in place.
+The pane rename action also works on the selected floating shell.
 
 A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
 its tab until that pane receives focus. Agent sessions keep their own status.

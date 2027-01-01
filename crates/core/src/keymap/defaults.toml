@@ -122,6 +122,7 @@
 "Mod+d" = "details.toggle"
 "Ctrl+Alt+a" = "floating.toggle"
 "Ctrl+q g f" = "floating.move"
+"Ctrl+q R" = "terminal.rename"
 "F1" = "keys.help"
 
 [draft]

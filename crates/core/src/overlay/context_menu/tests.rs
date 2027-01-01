@@ -133,6 +133,7 @@ fn a_menu_draws_going_starting_and_ending_apart() {
                 Action::WindowLayoutGrid,
                 Action::ConsoleBroadcastToggle
             ],
+            vec![Action::TerminalRename],
             vec![Action::TabClose, Action::TerminalStop]
         ]
     );
@@ -389,6 +390,7 @@ fn a_terminal_row_opens_it_starts_beside_it_and_offers_an_explicit_stop() {
         [
             &OPENS[..],
             &[
+                Action::TerminalRename,
                 Action::CursorCopy,
                 Action::SessionNew,
                 Action::ShellOpen,
@@ -490,6 +492,7 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
             Action::WindowLayoutFat,
             Action::WindowLayoutGrid,
             Action::ConsoleBroadcastToggle,
+            Action::TerminalRename,
             Action::TabClose,
             Action::TerminalStop
         ]

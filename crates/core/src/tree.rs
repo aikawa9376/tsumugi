@@ -1705,7 +1705,9 @@ pub fn crumbs(
             .map(|(_, s)| s.name.clone())
             .unwrap_or_else(|| id.clone()),
         Tab::Draft { .. } => "new session".into(),
-        Tab::Terminal(..) | Tab::Diff { .. } => crate::content::thing_name(signals, tree, terminals(work), tab),
+        Tab::Terminal(..) | Tab::Diff { .. } => {
+            crate::content::thing_name(signals, tree, terminals(work), tab)
+        }
         Tab::Viewer(_, path) => path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

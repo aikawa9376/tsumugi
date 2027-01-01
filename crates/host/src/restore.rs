@@ -677,6 +677,7 @@ async fn reopen(
 ) -> BroughtBack {
     let old = kept.terminal.id;
     let request = crate::execution::TerminalStartRequest {
+        name_given: kept.terminal.name_given,
         floating: kept.terminal.floating,
         name: kept.terminal.name.clone(),
         cwd: kept.terminal.cwd.clone(),

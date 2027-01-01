@@ -120,6 +120,9 @@ impl eframe::App for App {
         }
         self.state.terminals.hint_events(&mut raw.events);
         self.input.guard(&mut raw.events, now);
+        if self.state.view.overlays.rename.is_some() {
+            return;
+        }
         let (view, hub) = (&self.state.view, &self.state.terminals);
         if conversation::queue_input(ctx, &mut raw.events)
             || hub.search_events(ctx, view, &mut raw.events)
@@ -324,7 +327,7 @@ impl eframe::App for App {
             self.state.dispatch(Msg::WindowFocused(focused));
         }
         let policy = self.state.view.config.settings.console.osc52;
-        for msg in self.state.terminals.signals(ctx, policy) {
+        for msg in self.state.terminals.signals(ctx, policy, &self.state.view) {
             self.state.dispatch(msg);
         }
         self.state.timers(ctx);

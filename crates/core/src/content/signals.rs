@@ -73,6 +73,9 @@ impl TerminalSignals {
         env: &tsumugi_model::EnvironmentId,
         terminal: &tsumugi_model::TerminalSession,
     ) -> String {
+        if terminal.name_given {
+            return terminal.name.clone();
+        }
         let tab = Tab::Terminal(env.clone(), terminal.id);
         if let Some(title) = self.titles.get(&tab) {
             return title.clone();

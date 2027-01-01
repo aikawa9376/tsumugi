@@ -13,7 +13,11 @@ use tsumugi_core::{
     actions::Action,
     icons::Icon,
     msg::Msg,
-    overlay::{context_menu::Target as MenuTarget, naming::Kind as NamingKind, rename::Place},
+    overlay::{
+        context_menu::Target as MenuTarget,
+        naming::Kind as NamingKind,
+        rename::{Place, Target as RenameTarget},
+    },
     sidebar::{Identity, NodeKey, Panel},
     standing::{Standing, Tone},
     state::ViewState,
@@ -123,6 +127,16 @@ impl Target {
             _ => None,
         }
     }
+    fn rename_target(&self) -> Option<(&tsumugi_model::EnvironmentId, RenameTarget)> {
+        if let Self::Tree(item) = self
+            && let Item::Terminal(env, id) = item.own()
+        {
+            return Some((env, RenameTarget::Terminal(*id)));
+        }
+        self.session()
+            .map(|(env, id)| (env, RenameTarget::Session(id.to_owned())))
+    }
+
     fn renames_here(&self, view: &ViewState, selected: bool) -> bool {
         selected
             || match self {
@@ -678,8 +692,8 @@ impl Row {
         }
         let name_rect = Rect::from_min_max(pos2(x, rect.top()), pos2(right.max(x), rect.bottom()));
         if let Some(edit) = view.overlays.rename.as_ref()
-            && let Some((env, id)) = self.target.session()
-            && edit.is_for(env, id, Place::Sidebar)
+            && let Some((env, id)) = self.target.rename_target()
+            && edit.is_for(env, &id, Place::Sidebar)
             && self.target.renames_here(view, selected)
         {
             let field =
@@ -772,7 +786,7 @@ impl Row {
         }
         if !checkbox_clicked
             && response.double_clicked()
-            && let Some((env, id)) = self.target.session()
+            && let Some((env, id)) = self.target.rename_target()
         {
             let panel = match &self.target {
                 Target::Agent(_) => Panel::Agents,
@@ -781,7 +795,7 @@ impl Row {
             draw.out.push(Msg::SidebarPanel(panel));
             draw.out.push(Msg::RenameStart {
                 environment: env.clone(),
-                id: id.to_owned(),
+                id,
                 place: Place::Sidebar,
             });
             return;

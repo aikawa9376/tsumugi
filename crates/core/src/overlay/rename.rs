@@ -1,4 +1,4 @@
-//! A session's name being edited where it is shown.
+//! A name being edited where it is shown.
 
 use tsumugi_model::{EnvironmentId, Session};
 use tsumugi_protocol::Request;
@@ -13,14 +13,31 @@ use crate::tree::nav::Item;
 pub enum Place {
     Sidebar,
     Tab,
+    Pane,
+    Floating,
 }
 
-/// A session being renamed, and the name typed for it so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Session(String),
+    Terminal(u128),
+}
+
+impl Target {
+    pub fn pane(tab: &Tab) -> Option<Self> {
+        match tab {
+            Tab::Session(_, id) => Some(Self::Session(id.clone())),
+            Tab::Terminal(_, id) => Some(Self::Terminal(*id)),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rename {
     /// The environment the session runs in.
     pub environment: EnvironmentId,
-    pub id: String,
+    pub id: Target,
     /// What it is called now.
     pub was: String,
     pub text: String,
@@ -32,21 +49,21 @@ impl Rename {
     pub fn of(environment: &EnvironmentId, session: &Session, place: Place) -> Self {
         Self {
             environment: environment.clone(),
-            id: session.id.clone(),
+            id: Target::Session(session.id.clone()),
             was: session.name.clone(),
             text: session.name.clone(),
             place,
         }
     }
 
-    pub fn is_for(&self, environment: &EnvironmentId, id: &str, place: Place) -> bool {
-        self.environment == *environment && self.id == id && self.place == place
+    pub fn is_for(&self, environment: &EnvironmentId, id: &Target, place: Place) -> bool {
+        self.environment == *environment && self.id == *id && self.place == place
     }
 
     pub fn take(
         editing: &mut Option<Self>,
         environment: &EnvironmentId,
-        id: &str,
+        id: &Target,
         place: Place,
     ) -> Option<Self> {
         if editing
@@ -76,9 +93,27 @@ impl Rename {
 pub(crate) fn start_rename(
     state: &mut ViewState,
     environment: &EnvironmentId,
-    id: &str,
+    id: &Target,
     place: Place,
 ) -> Vec<Effect> {
+    let id = match id {
+        Target::Session(id) => id,
+        Target::Terminal(number) => {
+            if let Some(t) = crate::tree::terminals(state.hosts.work(environment))
+                .iter()
+                .find(|t| t.id == *number)
+            {
+                state.overlays.rename = Some(Rename {
+                    environment: environment.clone(),
+                    id: id.clone(),
+                    was: t.name.clone(),
+                    text: t.name.clone(),
+                    place,
+                });
+            }
+            return Vec::new();
+        }
+    };
     match state.hosts.session(environment, id).map(|(_, s)| s) {
         Some(s) if s.state.takes_every_key() => {
             let text = format!("Answer {} first, then rename it", s.name);
@@ -97,7 +132,7 @@ pub(crate) fn start_rename(
 pub(crate) fn type_name(
     state: &mut ViewState,
     environment: &EnvironmentId,
-    id: &str,
+    id: &Target,
     place: Place,
     text: String,
 ) -> Vec<Effect> {
@@ -118,33 +153,41 @@ pub(crate) fn type_name(
 pub(crate) fn end_rename(
     state: &mut ViewState,
     environment: &EnvironmentId,
-    id: &str,
+    id: &Target,
     place: Place,
     commit: bool,
 ) -> Vec<Effect> {
-    match Rename::take(&mut state.overlays.rename, environment, id, place) {
-        Some(r) if commit => match r.name() {
-            Some(name) => {
-                let tab = Tab::Session(r.environment.clone(), r.id.clone());
-                let agent = crate::content::agent_of(state, Some(&tab));
-                vec![Effect::Host {
-                    environment: r.environment,
-                    request: Request::Rename {
-                        id: r.id,
-                        name,
-                        was: r.was,
-                        agent,
-                    },
-                }]
-            }
-            None if r.emptied() => vec![Effect::Host {
-                environment: r.environment,
-                request: Request::HandBackName { id: r.id },
-            }],
-            None => Vec::new(),
+    let Some(r) =
+        Rename::take(&mut state.overlays.rename, environment, id, place).filter(|_| commit)
+    else {
+        return Vec::new();
+    };
+    let name = r.name();
+    let empty = r.emptied();
+    let request = match r.id {
+        Target::Terminal(id) => Request::RenameTerminal {
+            id,
+            name: (!empty).then(|| r.text.trim().to_owned()),
         },
-        _ => Vec::new(),
-    }
+        Target::Session(id) => match name {
+            Some(name) => {
+                let tab = Tab::Session(r.environment.clone(), id.clone());
+                let agent = crate::content::agent_of(state, Some(&tab));
+                Request::Rename {
+                    id,
+                    name,
+                    was: r.was,
+                    agent,
+                }
+            }
+            None if empty => Request::HandBackName { id },
+            None => return Vec::new(),
+        },
+    };
+    vec![Effect::Host {
+        environment: r.environment,
+        request,
+    }]
 }
 
 /// A name being typed goes when its row or its tab is no longer shown.
@@ -152,19 +195,38 @@ pub(crate) fn keep_rename(state: &mut ViewState) {
     let Some(r) = &state.overlays.rename else {
         return;
     };
+    let matches = |tab: &Tab| {
+        tab.environment() == &r.environment && Target::pane(tab).as_ref() == Some(&r.id)
+    };
+    let windows = &state.content.windows;
     let shown = match r.place {
-        Place::Sidebar if state.sidebar.panel == crate::sidebar::Panel::Agents => state.chrome.panels.layout.show_sidebar
-            && state.sidebar.rows().iter().any(|row| row.key == crate::sidebar::NodeKey::session(r.environment.clone(), r.id.clone())),
-        Place::Sidebar => state.chrome.panels.layout.show_sidebar
-            && state.tree.rows().iter().any(
-                |item| matches!(item.own(), Item::Session(e, id) | Item::Waiting(e, id) if *e == r.environment && *id == r.id),
-            ),
-        Place::Tab => state
-            .content
-            .windows
-            .tabs()
-            .iter()
-            .any(|t| matches!(&t.focused().shows, Tab::Session(e, id) if *e == r.environment && *id == r.id)),
+        Place::Sidebar if state.sidebar.panel == crate::sidebar::Panel::Agents => {
+            state.chrome.panels.layout.show_sidebar
+                && matches!(&r.id, Target::Session(id) if state.sidebar.rows().iter().any(|row| row.key == crate::sidebar::NodeKey::session(r.environment.clone(), id.clone())))
+        }
+        Place::Sidebar => {
+            state.chrome.panels.layout.show_sidebar
+                && state
+                    .tree
+                    .rows()
+                    .iter()
+                    .any(|item| match (item.own(), &r.id) {
+                        (Item::Session(e, id) | Item::Waiting(e, id), Target::Session(target)) => {
+                            *e == r.environment && id == target
+                        }
+                        (Item::Terminal(e, id), Target::Terminal(target)) => {
+                            *e == r.environment && id == target
+                        }
+                        _ => false,
+                    })
+        }
+        Place::Tab => windows.tabs().iter().any(|t| matches(&t.focused().shows)),
+        Place::Pane => windows.current().is_some_and(|t| {
+            t.windows().len() > 1 && t.visible_windows().iter().any(|w| matches(&w.shows))
+        }),
+        Place::Floating => {
+            state.floating.open && crate::floating::shown(state).as_ref().is_some_and(matches)
+        }
     };
     if !shown {
         state.overlays.rename = None;
@@ -187,20 +249,56 @@ mod tests {
     #[test]
     fn only_the_name_and_surface_that_started_editing_hold_the_input() {
         let rename = Rename::of(&here(), &session("api"), Place::Tab);
-        assert!(rename.is_for(&here(), "a", Place::Tab));
-        assert!(!rename.is_for(&EnvironmentId::new("there"), "a", Place::Tab));
-        assert!(!rename.is_for(&here(), "a", Place::Sidebar));
-        assert!(!rename.is_for(&here(), "other", Place::Tab));
+        assert!(rename.is_for(&here(), &Target::Session("a".into()), Place::Tab));
+        assert!(!rename.is_for(
+            &EnvironmentId::new("there"),
+            &Target::Session("a".into()),
+            Place::Tab
+        ));
+        assert!(!rename.is_for(&here(), &Target::Session("a".into()), Place::Sidebar));
+        assert!(!rename.is_for(&here(), &Target::Session("other".into()), Place::Tab));
     }
 
     #[test]
     fn finishing_an_old_field_cannot_submit_or_cancel_a_new_one() {
         let mut editing = Some(Rename::of(&here(), &session("api"), Place::Tab));
-        assert!(Rename::take(&mut editing, &here(), "a", Place::Sidebar).is_none());
+        assert!(
+            Rename::take(
+                &mut editing,
+                &here(),
+                &Target::Session("a".into()),
+                Place::Sidebar
+            )
+            .is_none()
+        );
         assert!(editing.is_some());
-        assert!(Rename::take(&mut editing, &here(), "other", Place::Tab).is_none());
-        assert!(Rename::take(&mut editing, &here(), "a", Place::Tab).is_some());
-        assert!(Rename::take(&mut editing, &here(), "a", Place::Tab).is_none());
+        assert!(
+            Rename::take(
+                &mut editing,
+                &here(),
+                &Target::Session("other".into()),
+                Place::Tab
+            )
+            .is_none()
+        );
+        assert!(
+            Rename::take(
+                &mut editing,
+                &here(),
+                &Target::Session("a".into()),
+                Place::Tab
+            )
+            .is_some()
+        );
+        assert!(
+            Rename::take(
+                &mut editing,
+                &here(),
+                &Target::Session("a".into()),
+                Place::Tab
+            )
+            .is_none()
+        );
     }
 
     #[test]

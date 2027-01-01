@@ -96,6 +96,7 @@ pub enum Action {
     CatchUpOpen,
     SessionStop,
     SessionRename,
+    TerminalRename,
     SessionMarkUnread,
     SessionDismissReplyWait,
     NotificationsMute,
@@ -596,6 +597,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::ShellSplit, "shell.split", "open a shell below the focused window ([shells](content.md#terminals))")
         .bar("Split Shell Below", Icon::BoxAlignBottom)
         .row("Split shell below", Start),
+    S::new(A::TerminalRename, "terminal.rename", "rename the focused terminal or session in place")
+        .icon(Icon::Pencil)
+        .row("Rename pane…", Go),
     S::new(A::TerminalStop, "terminal.stop", "end the terminal selected in the tree, or else the one shown")
         .bar("Stop Terminal", Icon::SquareX)
         .row("Stop terminal", End),
@@ -1208,6 +1212,7 @@ mod tests {
             CatchUpOpen,
             SessionStop,
             SessionRename,
+            TerminalRename,
             SessionMarkUnread,
             SessionDismissReplyWait,
             NotificationsMute,

@@ -12,6 +12,8 @@ pub struct TerminalSession {
     #[serde(skip)]
     pub id: u128,
     pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub name_given: bool,
     pub cwd: PathBuf,
     pub program: TerminalProgram,
     /// The file Neovim was started on, if it was.
