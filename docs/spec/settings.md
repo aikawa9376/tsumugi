@@ -142,8 +142,9 @@ deleted, and are resumed, as the settings they started with say.
 
 The login is shown as logged in, not logged in, unknown, or with its agent's
 program not found, as the profile's program says when asked there; Tsumugi
-takes no login for granted. It is asked when the page is first shown, when
-asked again, and when its login terminal ends, never over and over. Open
+takes no login for granted. It is asked while it is on screen, at most once a
+minute, when asked again, and when its login terminal ends; Settings, a draft
+and the details panel share one answer. Open
 login terminal starts a terminal, listed in the tree as any other, that runs
 the program's own login where the profile's sessions run, the way a session
 of it is started; the user logs in in it. Pi logs in only from its own
@@ -151,7 +152,9 @@ interface, so its login terminal opens Pi with `/login` typed in. OpenCode's
 login terminal runs its own `auth login`, which asks which provider to
 connect. While that terminal is open the login is waited for: asking again
 ends the wait only when the program says it is logged in, and cancelling
-ends the terminal, as closing it does, and asks again.
+ends the terminal, as closing it does, and asks again. A work machine's
+login terminals cannot be opened from another computer: the page says to log
+in there, and does not offer to choose the login.
 
 The Settings window offers the font among Tsumugi's own, which is drawn when
 none is named, and the families installed whose letters and digits are all
