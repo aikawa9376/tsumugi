@@ -21,6 +21,10 @@ talk as peers; none of them reports to another unless A supervises B.
 
 ## What a session can do
 
+Command-line help is available offline with `tsumugi --help` or `-h`, also
+after a command or operation. It never starts the work host. The editor
+receives its own arguments, as does a program named after `--`.
+
 Each session Tsumugi starts has these as tools of its agent, through an MCP
 server named `tsumugi`. The tools act as the session that calls them; a session
 cannot act as another. Session and external MCP clients receive compact input
@@ -217,6 +221,7 @@ schemas that retain field guidance and the same argument constraints.
   `click`, `fill`, `wait`, `screenshot`, `full-screenshot`, `pdf`, `console`,
   `network`, `capture start|stop`, `set device` and `tab list|create|switch` do
   the same from a terminal inside the session, and are refused anywhere else.
+  Read the workflow for this version with `tsumugi skills get browser`.
   A screenshot or a PDF is saved on the work machine and its path returned.
   Long snapshots show the first complete lines and suggest how to narrow
   the request. Long console and network answers keep the newest entries
