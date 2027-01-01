@@ -83,6 +83,11 @@ opened in several places by explicitly asking for a tab or split.
 A program is told its window's size when the size changes, not each time the
 tree refreshes, so its screen does not flash while nothing about it changes.
 
+A split window can fill its tab temporarily. Toggle zoom from its strip or
+with the keyboard to return to the same split sizes. Hidden sessions keep
+running. Each tab remembers its zoom until you focus another pane, change
+the splits or restart Tsumugi.
+
 In a split, each window has a strip on top that tells what it shows: its state, its name,
 its agent's icon, and the worktree it is in; a file's window shows the file's icon
 and name, and a `×` at its right end closes the window. The focused window is
