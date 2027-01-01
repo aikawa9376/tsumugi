@@ -96,6 +96,7 @@ import io.github.aikawa9376.tsumugi.core.MachineEntry
 import io.github.aikawa9376.tsumugi.core.Prompt
 import io.github.aikawa9376.tsumugi.core.SessionEntry
 import io.github.aikawa9376.tsumugi.core.Standing
+import io.github.aikawa9376.tsumugi.core.newProjectId
 import io.github.aikawa9376.tsumugi.core.AgentLoginProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -319,6 +320,10 @@ internal fun WorkScreen(
                                 settingsRoute = SettingsRoute.Home
                                 view = WorkView.Overview
                             }
+                            DrawerDestination.Projects -> {
+                                settingsRoute = SettingsRoute.Home
+                                view = WorkView.Projects
+                            }
                             DrawerDestination.Issues -> {
                                 settingsRoute = SettingsRoute.Home
                                 view = WorkView.Issues
@@ -350,13 +355,14 @@ internal fun WorkScreen(
                         manageActions = manageActions,
                         selection, selected, paneState, open,
                         onOpenSessionFromOverview = { session ->
-                            leaveOverviewFor(WorkView.Sessions)
+                            if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions) else view = WorkView.Sessions
                             open(SessionKey(machine.key, session))
                         },
                         onProjectBot = { project, bot ->
-                            leaveOverviewFor(WorkView.Sessions)
+                            if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions) else view = WorkView.Sessions
                             onOpenBot(project, bot, null)
                         },
+                        onOpenProjects = { leaveOverviewFor(WorkView.Projects) },
                         onOpenSessions = { leaveOverviewFor(WorkView.Sessions) },
                         onOpenIssues = { filter ->
                             issueFilter = filter
@@ -495,6 +501,7 @@ private fun WorkContent(
     open: (SessionKey?) -> Unit,
     onOpenSessionFromOverview: (String) -> Unit,
     onProjectBot: (String, String) -> Unit,
+    onOpenProjects: () -> Unit,
     onOpenSessions: () -> Unit,
     onOpenIssues: (IssueFilter) -> Unit,
     issueFilter: IssueFilter,
@@ -529,6 +536,47 @@ private fun WorkContent(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .imePadding(),
     ) {
+        val overview = screen.board?.overview
+        var selectedProject by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
+        var creating by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
+        var editing by rememberSaveable(screen.machine) { mutableStateOf(false) }
+        if (view == WorkView.Overview || view == WorkView.Projects) {
+            val selected = overview?.projects?.find { it.id == selectedProject }
+                ?: overview?.archivedProjects?.find { it.id == selectedProject }
+            selected?.let { project ->
+                ProjectDetailScreen(
+                    project, onOpenSessionFromOverview, issueNavigation.show,
+                    machine = screen.machine,
+                    secretSource = screen.secretSource(project.id, secretActions.supported),
+                    secretActions = secretActions,
+                    onBot = { onProjectBot(project.id, it) },
+                    onReport = { onCatchUpDestination(CatchUpDestination.Report(it)) },
+                    canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
+                    onEdit = if (screen.standing == Standing.Live) ({ editing = true }) else null,
+                    onClose = { selectedProject = null },
+                )
+            }
+            val draftId = creating
+            if (draftId != null) {
+                val arrived = (overview?.projects?.any { it.id == draftId } == true ||
+                    overview?.archivedProjects?.any { it.id == draftId } == true) &&
+                    !projectChanges.pending(screen.machine, draftId)
+                LaunchedEffect(arrived) {
+                    if (arrived) {
+                        selectedProject = draftId
+                        creating = null
+                    }
+                }
+                ProjectEditor(screen, draftId, null, projectChanges, onCancel = { creating = null }) {
+                    selectedProject = draftId
+                    creating = null
+                }
+            } else if (editing && selected != null) {
+                ProjectEditor(screen, selected.id, selected, projectChanges, onCancel = { editing = false }) {
+                    editing = false
+                }
+            }
+        }
         val sessionsShown = view == WorkView.Sessions
         val panes = if (sessionsShown) sessionPanes(maxWidth.value, hasSession = selection != null) else SessionPanes.List
         val split = panes == SessionPanes.SideBySide
@@ -620,11 +668,16 @@ private fun WorkContent(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                     }
+                    WorkView.Projects -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("projects/${machine.key}") {
+                            ProjectsScreen(screen, { selectedProject = it }, { creating = newProjectId() })
+                        }
+                    }
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(
-                                screen, usageActions, secretActions, projectChanges, catchUpActions.refresh, onOpenSessionFromOverview, onProjectBot,
-                                { onCatchUpDestination(CatchUpDestination.Report(it)) }, onCatchUp, onBots, onOpenSessions,
+                                screen, usageActions, catchUpActions.refresh, onOpenSessionFromOverview,
+                                onCatchUp, onBots, onOpenProjects, { selectedProject = it }, onOpenSessions,
                                 onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )
                         }

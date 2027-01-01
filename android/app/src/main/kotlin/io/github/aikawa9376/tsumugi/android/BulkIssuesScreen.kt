@@ -3,6 +3,7 @@ package io.github.aikawa9376.tsumugi.android
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,9 +34,16 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.aikawa9376.tsumugi.core.Board
 import io.github.aikawa9376.tsumugi.core.IssueEntry
@@ -68,7 +76,11 @@ internal fun copyToClipboard(context: Context, text: String, label: String = "Is
 @Composable
 internal fun SelectionBar(selection: IssueSelection, groups: List<IssueGroup>, bulk: IssueBulk) {
     val total = groups.firstOrNull { it.ref() == selection.group }?.issues?.size ?: 0
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)
+            .heightIn(min = TsumugiSpacing.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         IconButton(onClick = { bulk.change { it.cancelled() } }) {
             WorkspaceIcon(R.drawable.ic_x, description = "Stop selecting")
         }
@@ -83,6 +95,55 @@ internal fun SelectionBar(selection: IssueSelection, groups: List<IssueGroup>, b
     }
 }
 
+internal fun actionWidths(natural: List<Int>, available: Int): List<Int> {
+    val extra = (available - natural.sum()).coerceAtLeast(0)
+    return natural.mapIndexed { index, width ->
+        width + extra / natural.size + if (index < extra % natural.size) 1 else 0
+    }
+}
+
+@Composable
+private fun ActionStrip(content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
+    val surface = MaterialTheme.colorScheme.surface
+    Layout(
+        content = content,
+        modifier = Modifier.fillMaxWidth().drawWithContent {
+            drawContent()
+            val fade = 16.dp.toPx()
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            val clear = surface.copy(alpha = 0f)
+            if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) {
+                drawRect(Brush.horizontalGradient(listOf(surface, clear), 0f, fade), size = Size(fade, size.height))
+            }
+            if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) {
+                val start = size.width - fade
+                drawRect(
+                    Brush.horizontalGradient(listOf(clear, surface), start, size.width),
+                    topLeft = Offset(start, 0f), size = Size(fade, size.height),
+                )
+            }
+        }.horizontalScroll(scroll),
+    ) { buttons, constraints ->
+        val gap = TsumugiSpacing.md.roundToPx()
+        val target = TsumugiSpacing.touchTarget.roundToPx()
+        val natural = buttons.map { maxOf(target, it.maxIntrinsicWidth(Constraints.Infinity)) }
+        val gaps = gap * (buttons.size - 1)
+        val widths = actionWidths(natural, constraints.minWidth - gaps)
+        val places = buttons.mapIndexed { index, button ->
+            button.measure(Constraints.fixedWidth(widths[index]))
+        }
+        val height = places.maxOf { it.height }
+        layout(widths.sum() + gaps, height) {
+            var x = 0
+            for (place in places) {
+                place.placeRelative(x, (height - place.height) / 2)
+                x += place.width + gap
+            }
+        }
+    }
+}
+
 /** What can be done to the selected issues, at the foot of the list. */
 @Composable
 internal fun SelectionActions(selection: IssueSelection, groups: List<IssueGroup>, live: Boolean, bulk: IssueBulk) {
@@ -91,7 +152,7 @@ internal fun SelectionActions(selection: IssueSelection, groups: List<IssueGroup
     var more by remember { mutableStateOf(false) }
     var priorities by remember { mutableStateOf(false) }
     Surface(tonalElevation = 3.dp) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
             val note = bulk.notice ?: "Reconnect to ask a bot or change issues.".takeUnless { live }
             note?.let {
                 Text(
@@ -99,7 +160,7 @@ internal fun SelectionActions(selection: IssueSelection, groups: List<IssueGroup
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ActionStrip {
                 Button(
                     onClick = {
                         if (group != null) {
@@ -112,23 +173,23 @@ internal fun SelectionActions(selection: IssueSelection, groups: List<IssueGroup
                         }
                     },
                     enabled = live && group != null && issues.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.heightIn(min = TsumugiSpacing.touchTarget),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) { Text("Ask a bot", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text("Ask a bot", maxLines = 1, softWrap = false) }
                 OutlinedButton(
                     onClick = { bulk.copy(issues) },
                     enabled = issues.isNotEmpty(),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.heightIn(min = TsumugiSpacing.touchTarget),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                ) { Text("Copy numbers", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Box(Modifier.weight(1f)) {
+                ) { Text("Copy numbers", maxLines = 1, softWrap = false) }
+                Box {
                     OutlinedButton(
                         onClick = {
                             priorities = false
                             more = true
                         },
                         enabled = live && issues.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = TsumugiSpacing.touchTarget),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     ) { Text("More", maxLines = 1) }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {

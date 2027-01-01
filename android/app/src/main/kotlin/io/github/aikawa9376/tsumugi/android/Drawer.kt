@@ -27,6 +27,7 @@ import io.github.aikawa9376.tsumugi.core.MachineEntry
 internal sealed interface DrawerDestination {
     data object Sessions : DrawerDestination
     data object Overview : DrawerDestination
+    data object Projects : DrawerDestination
     data object Issues : DrawerDestination
     data object Bots : DrawerDestination
     data object Settings : DrawerDestination
@@ -72,6 +73,10 @@ internal fun drawerSections(
                     1 -> "1 needs you"
                     else -> "$needsYou need you"
                 },
+            ),
+            DrawerItem(
+                DrawerDestination.Projects, "Projects", kindIcon(Kind.Project),
+                selected = view == WorkView.Projects, kind = Kind.Project,
             ),
             DrawerItem(
                 DrawerDestination.Issues, "Issues", R.drawable.ic_list_check,

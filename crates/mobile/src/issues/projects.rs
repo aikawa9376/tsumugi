@@ -54,6 +54,16 @@ impl Section {
     }
 }
 
+impl ProjectDetail {
+    pub(super) fn waiting_sessions(&self, attention: &std::collections::HashSet<&str>) -> u32 {
+        self.sessions
+            .rows
+            .iter()
+            .filter(|row| attention.contains(row.id.as_str()))
+            .count() as u32
+    }
+}
+
 pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
     let w = &work.tree;
     let mut sessions = Section::default();

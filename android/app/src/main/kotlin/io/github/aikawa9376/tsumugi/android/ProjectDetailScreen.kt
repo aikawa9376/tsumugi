@@ -35,7 +35,7 @@ internal fun ProjectDetailScreen(
     canOpenBot: Boolean,
     secretSource: SecretSource?,
     secretActions: SecretActions,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     val detail = project.detail
@@ -53,7 +53,7 @@ internal fun ProjectDetailScreen(
                         IconButton(onClick = onClose) { WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back") }
                     },
                     title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    actions = { TextButton(onClick = onEdit) { Text("Edit") } },
+                    actions = { TextButton(enabled = onEdit != null, onClick = { onEdit?.invoke() }) { Text("Edit") } },
                 )
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.lg),

@@ -16,6 +16,8 @@ class OverviewTrailTest {
 
     @Test
     fun issues_opened_from_the_overview_return_to_it_and_others_to_sessions() {
+        assertEquals(BackStep(WorkView.Overview), OverviewTrail().left(WorkView.Projects).back(WorkView.Projects, false))
+        assertEquals(BackStep(WorkView.Sessions), OverviewTrail().back(WorkView.Projects, false))
         assertEquals(BackStep(WorkView.Overview), OverviewTrail().left(WorkView.Issues).back(WorkView.Issues, false))
         assertEquals(BackStep(WorkView.Sessions), OverviewTrail().back(WorkView.Issues, false))
     }

@@ -214,6 +214,7 @@ pub struct ProjectStatus {
     pub name: String,
     pub archived: bool,
     pub tasks: IssueCounts,
+    pub waiting_sessions: u32,
     /// The tasks running or waiting.
     pub active: Vec<IssueEntry>,
 }
@@ -907,6 +908,12 @@ fn overview(work: &WorkSnapshot) -> Overview {
             });
         }
     }
+    let attention: std::collections::HashSet<_> = overview
+        .needs_you
+        .iter()
+        .filter(|need| need.tone == MobileStatusTone::Attention)
+        .map(|need| need.session.as_str())
+        .collect();
     for project in &work.tree.projects {
         let mut counts = IssueCounts::default();
         let tasks = work
@@ -924,16 +931,18 @@ fn overview(work: &WorkSnapshot) -> Overview {
                 active.push(task);
             }
         }
+        let detail = projects::detail(work, project);
         let status = ProjectStatus {
+            waiting_sessions: detail.waiting_sessions(&attention),
             id: project.id.clone(),
             name: project.name.clone(),
             archived: project.archived,
             tasks: counts,
             active: ordered(work, active).collect(),
-            detail: projects::detail(work, project),
+            detail,
         };
         if status.archived {
-            if !status.active.is_empty() {
+            if !status.active.is_empty() || status.tasks.queued > 0 || status.waiting_sessions > 0 {
                 overview.projects.push(status.clone());
             }
             overview.archived_projects.push(status);
@@ -1867,6 +1876,41 @@ mod tests {
         assert_eq!((overview.sessions.waiting, overview.sessions.idle), (1, 1));
         let needs: Vec<_> = overview.needs_you.iter().map(|n| n.name.as_str()).collect();
         assert_eq!(needs, ["Asks"]);
+    }
+
+    #[test]
+    fn archived_projects_surface_for_queued_tasks_or_sessions_needing_attention() {
+        use LocalIssueState::*;
+        let mut tasks = vec![issue("q", "/q", Some("old"), Queued)];
+        for id in ["permission", "reply", "failed"] {
+            let mut task = issue(id, "/unrelated", Some("shelved"), Open);
+            task.session = Some(id.into());
+            tasks.push(task);
+        }
+        let mut work = work(tasks, &[]);
+        let listed = work.tree.listed.as_mut().unwrap();
+        listed.sessions = [
+            session("permission").state(State::Waiting(Wait::Permission)),
+            session("reply").state(State::Done),
+            session("failed").state(State::Failed),
+            session("outside").state(State::Waiting(Wait::Permission)),
+        ]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+        listed.tree.workspaces[0].worktrees[0].sessions = listed.sessions.clone();
+        work.tree.waits.insert("reply".into(), 1);
+        work.tree.replies = Some(["reply".to_owned()].into_iter().collect());
+        let overview = board(&work).overview;
+        assert_eq!(
+            overview
+                .projects
+                .iter()
+                .map(|p| (p.id.as_str(), p.waiting_sessions))
+                .collect::<Vec<_>>(),
+            [("api", 0), ("web", 0), ("old", 0), ("shelved", 2)]
+        );
+        assert_eq!(overview.archived_projects, overview.projects[2..]);
     }
 
     #[test]

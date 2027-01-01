@@ -19,6 +19,7 @@ class DrawerTest {
             listOf(
                 DrawerDestination.Sessions,
                 DrawerDestination.Overview,
+                DrawerDestination.Projects,
                 DrawerDestination.Issues,
                 DrawerDestination.Bots,
                 DrawerDestination.Settings,
@@ -41,21 +42,25 @@ class DrawerTest {
             drawerSections(machines, "a", true, "Connected", view, waiting)[0].items
         }
         assertEquals(
-            listOf(true, false, false, false, false),
+            listOf(true, false, false, false, false, false),
             items(WorkView.Sessions, 0).map { it.selected },
         )
         assertEquals(
-            listOf(false, true, false, false, false),
+            listOf(false, true, false, false, false, false),
             items(WorkView.Overview, 0).map { it.selected },
         )
         assertEquals(
-            listOf(false, false, true, false, false),
+            listOf(false, false, false, true, false, false),
             items(WorkView.Issues, 0).map { it.selected },
         )
         assertEquals(
-            listOf(false, false, false, false, true),
+            listOf(false, false, false, false, false, true),
             items(WorkView.Settings, 0).map { it.selected },
         )
+        val projects = drawerSections(machines, "a", false, "Offline", WorkView.Projects)[0].items.single { it.selected }
+        assertEquals(DrawerDestination.Projects, projects.destination)
+        assertTrue(projects.enabled)
+        assertNull(projects.detail)
         assertNull(items(WorkView.Sessions, 0).first { it.destination == DrawerDestination.Overview }.detail)
         assertEquals(
             "2 need you",
