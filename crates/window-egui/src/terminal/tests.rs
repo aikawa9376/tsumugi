@@ -330,3 +330,12 @@ fn motion_requires_a_new_cell_or_reentry_even_with_pixel_coordinates() {
     assert!(pointer.update(moved(9.)));
     assert_eq!(moved(9.).px, 14);
 }
+
+#[test]
+fn osc133_missing_marks_leave_the_clipboard_alone() {
+    let ctx = egui::Context::default();
+    let mut out = Vec::new();
+    super::shell::copy(&ctx, String::new(), &mut out);
+    assert!(matches!(out.as_slice(), [super::Msg::Notice(_)]));
+    assert!(ctx.output(|o| o.commands.is_empty()));
+}
