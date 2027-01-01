@@ -536,6 +536,9 @@ machine has shells of its own, started on it; the panel
 shows those of the machine the window shows. A shell starts in the
 folder `floating_terminal.directory` names in that machine's settings, its
 home folder unless one is chosen ([settings](reference/settings.md)).
+With `floating_terminal.follow_cwd` enabled on that machine, new floating
+shells start in the active pane’s folder when it is on the same machine
+and still exists. Otherwise they use the configured folder.
 
 Drag free space in the header to move the panel and its edges or corners
 to resize it. Each window remembers the size and the distance from its

@@ -1324,8 +1324,8 @@ pub struct TerminalStart {
     pub line: Option<u32>,
     /// The file Neovim starts on.
     pub file: Option<PathBuf>,
-    /// Start a floating terminal: a shell in the folder the work host's
-    /// settings name, whatever `cwd` says.
+    /// For a floating shell, `cwd` is the active pane's suggested directory.
+    /// The work host decides whether to follow it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub floating: bool,
     pub cols: u16,

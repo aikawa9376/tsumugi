@@ -55,6 +55,7 @@ pub fn start_floating(
     }
     let start = TerminalStart {
         name: "floating".into(),
+        cwd: start::floating_directory(&state.view, &environment),
         floating: true,
         cols: 100,
         rows: 30,

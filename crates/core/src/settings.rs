@@ -621,12 +621,17 @@ pub struct FloatingTerminalSettings {
     /// The folder its shells start in, `~` standing for the home folder of the
     /// machine they run on; empty for that home folder.
     pub directory: String,
+    /// Start new floating shells in the active pane's folder on this machine
+    /// when it exists, falling back to the floating terminal folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_cwd: bool,
 }
 
 impl Default for FloatingTerminalSettings {
     fn default() -> Self {
         Self {
             directory: "~".into(),
+            follow_cwd: false,
         }
     }
 }

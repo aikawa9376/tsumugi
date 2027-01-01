@@ -72,6 +72,19 @@ pub(super) fn link_directory(view: &ViewState, tab: &Tab) -> Option<PathBuf> {
     Some(source_directory(view, tab, root))
 }
 
+pub(super) fn floating_directory(view: &ViewState, env: &EnvironmentId) -> HostPath {
+    let Some(tab) = view.content.active().filter(|tab| tab.environment() == env) else {
+        return HostPath::default();
+    };
+    let fallback = view
+        .content
+        .place
+        .as_ref()
+        .filter(|p| &p.environment == env)
+        .map_or(Path::new(""), |p| p.worktree.as_path());
+    HostPath::local(source_directory(view, tab, fallback))
+}
+
 fn source_directory(view: &ViewState, tab: &Tab, fallback: &Path) -> PathBuf {
     let env = tab.environment();
     let work = view.hosts.work(env);
@@ -81,6 +94,24 @@ fn source_directory(view: &ViewState, tab: &Tab, fallback: &Path) -> PathBuf {
     )
     .map(PathBuf::as_path)
     .unwrap_or(fallback);
+    if !view.hosts.is_local(env) {
+        // OSC 7 names the remote host relative to the window's computer.
+        let reported = match view.content.terminal_signals.cwd(tab) {
+            Some(content::Directory::Local(path) | content::Directory::Remote { path, .. }) => {
+                Some(Path::new(path))
+            }
+            None => None,
+        };
+        let launch = match tab {
+            Tab::Terminal(_, id) => tree::terminals(work)
+                .iter()
+                .find(|t| t.id == *id)
+                .map(|t| t.cwd.as_path()),
+            Tab::Viewer(_, file) => file.parent(),
+            _ => None,
+        };
+        return reported.or(launch).unwrap_or(root).to_owned();
+    }
     match tab {
         Tab::Terminal(_, id) => {
             let terminal = tree::terminals(work).iter().find(|t| t.id == *id);
@@ -348,6 +379,31 @@ mod tests {
     use super::*;
     use content::Directory;
     use std::path::Path;
+
+    #[test]
+    fn floating_cwd_stays_on_the_same_machine_and_does_not_probe_remote_paths() {
+        let mut view = ViewState::default();
+        let env = view.hosts.environment.clone();
+        let tab = Tab::Terminal(env.clone(), 1);
+        tsumugi_core::update::step(&mut view, Msg::OnWorkMachine(env.clone()));
+        view.content.windows.open_tab(tab.clone());
+        view.content.place = Some(tree::Place::at(&env, "/remote/worktree"));
+        assert_eq!(
+            floating_directory(&view, &env),
+            HostPath::local("/remote/worktree")
+        );
+        view.content
+            .terminal_signals
+            .set_cwd(&tab, "file://build-box/remote/subdir", None);
+        assert_eq!(
+            floating_directory(&view, &env),
+            HostPath::local("/remote/subdir")
+        );
+        assert_eq!(
+            floating_directory(&view, &EnvironmentId::new("another")),
+            HostPath::default()
+        );
+    }
 
     #[test]
     fn shell_directory_ignores_remote_reports_and_skips_missing_directories() {

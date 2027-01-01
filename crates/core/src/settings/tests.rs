@@ -433,6 +433,7 @@ fn settings_written_read_back_the_same() {
         scratch_dir: "~/notes".into(),
         floating_terminal: FloatingTerminalSettings {
             directory: "~/work".into(),
+            follow_cwd: true,
         },
         picker: PickerSettings {
             ghq: false,
@@ -1714,4 +1715,13 @@ fn osc52_defaults_to_write_only_and_can_be_disabled() {
     let settings = Settings::parse("[console]\nosc52 = 'disabled'").unwrap();
     assert_eq!(written_and_read(&settings).console.osc52, Osc52::Disabled);
     assert!(Settings::parse("[console]\nosc52 = 'read'").is_err());
+}
+
+#[test]
+fn floating_shells_follow_the_pane_only_by_choice_and_omit_the_default() {
+    let settings = Settings::parse("").unwrap();
+    assert!(!settings.floating_terminal.follow_cwd);
+    assert!(!toml::to_string(&settings).unwrap().contains("follow_cwd"));
+    let enabled = Settings::parse("[floating_terminal]\nfollow_cwd = true").unwrap();
+    assert!(written_and_read(&enabled).floating_terminal.follow_cwd);
 }
