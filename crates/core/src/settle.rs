@@ -56,6 +56,7 @@ const RULES: &[Rule] = &[
     picker_kept,
     picker_listed,
     content_conversation_tails,
+    |state, _| content::clear_focused(state),
     watched,
 ];
 

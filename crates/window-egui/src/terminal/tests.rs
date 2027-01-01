@@ -196,3 +196,11 @@ fn floating_shell_fits_the_window_up_to_its_panel_limits() {
     assert_eq!(floating::panel_size(vec2(1920., 1080.)), vec2(900., 520.));
     assert_eq!(floating::panel_size(vec2(800., 500.)), vec2(640., 310.));
 }
+
+#[test]
+fn osc52_disabled_discards_a_live_write() {
+    use tsumugi_core::settings::Osc52;
+    let text = Some("hello".to_owned());
+    assert_eq!(signals::clipboard(Osc52::Disabled, text.clone()), None);
+    assert_eq!(signals::clipboard(Osc52::Write, text.clone()), text);
+}

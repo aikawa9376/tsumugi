@@ -388,6 +388,12 @@ pub enum Msg {
     /// The sessions shown live here, or being attached to, each by its
     /// environment and its id.
     PanesLive(BTreeSet<(EnvironmentId, String)>),
+    TerminalSignal {
+        tab: Tab,
+        cwd: Option<String>,
+        machine: Option<String>,
+        attention: bool,
+    },
 
     // The tree.
     /// Select this row, or none.

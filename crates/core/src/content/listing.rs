@@ -421,10 +421,17 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
     // and the images its console drew are not kept. Looked at only when the
     // host lists anew, so a pane started since the listing stays.
     if anew {
+        let sessions: BTreeSet<_> = sessions.iter().map(|s| s.id.clone()).collect();
+        let terminals: BTreeSet<_> = kept_shells.iter().map(|s| s.id).collect();
+        view.terminal_signals.retain(|tab| match tab {
+            Tab::Session(env, id) if env == environment => sessions.contains(id),
+            Tab::Terminal(env, id) if env == environment => terminals.contains(id),
+            _ => true,
+        });
         effects.push(Effect::KeepPanes {
             environment: environment.clone(),
-            sessions: sessions.iter().map(|s| s.id.clone()).collect(),
-            terminals: kept_shells.iter().map(|s| s.id).collect(),
+            sessions,
+            terminals,
         });
     }
     // Told only of what changed since the window first read the sessions,

@@ -276,6 +276,10 @@ impl eframe::App for App {
         if self.state.view.chrome.focused != focused {
             self.state.dispatch(Msg::WindowFocused(focused));
         }
+        let policy = self.state.view.config.settings.console.osc52;
+        for msg in self.state.terminals.signals(ctx, policy) {
+            self.state.dispatch(msg);
+        }
         self.state.timers(ctx);
         self.state.publish();
         let unread = self.state.view.tree.completions.unread_count();

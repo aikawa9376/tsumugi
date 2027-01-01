@@ -102,6 +102,19 @@ A stage adds what it draws from its own folder. Tabs are a `Pane` listed in
 `Part` (`part.rs`). An overlay nobody draws is closed and the user is told,
 so it never holds the keys unseen.
 
+## Terminal signals
+
+A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
+its tab until that pane receives focus. Agent sessions keep their own status.
+These signals never raise a desktop notification.
+
+Programs can copy text to the system clipboard with OSC 52. Set
+`console.osc52` to `"disabled"` to turn this off. Queries never read the
+system clipboard. Reconnecting neither copies old text nor repeats alerts.
+
+Each pane remembers the directory reported by OSC 7, keeping directories on
+other hosts distinct from local paths.
+
 ## Terminal check
 
 Run `tsumugi-egui --terminal-demo --log frames.log --seconds 30` without

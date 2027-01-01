@@ -4,6 +4,7 @@ use tsumugi_model::TerminalSession;
 use tsumugi_protocol::{Answer, Ask, HostPath, Request, TerminalStart};
 
 pub(super) struct Ready {
+    pub signals: signals::Watch,
     pub pane: Arc<Pane>,
     pub visible: Arc<AtomicBool>,
     pub dirty: Arc<AtomicBool>,
@@ -129,6 +130,7 @@ impl Hub {
                         Ok(Ok(pane)) => Ok((
                             terminal,
                             Ready {
+                                signals: signals::Watch::default(),
                                 pane: Arc::new(pane),
                                 visible,
                                 dirty,

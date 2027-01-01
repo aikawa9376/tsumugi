@@ -143,6 +143,7 @@ impl Bar {
             .show(ui, |ui| {
                 let area = ui.available_rect_before_wrap();
                 super::baseline(ui, area.expand2(vec2(space::BASE, 0.)), draw.theme);
+                let unread = |i: usize| view.content.terminal_signals.marked(&windows.tabs()[i]);
                 let widths: Vec<_> = self
                     .entries
                     .iter()
@@ -166,6 +167,7 @@ impl Bar {
                             } else {
                                 0.
                             }
+                            + if unread(i) { space::XXL } else { 0. }
                             + if windows.tabs()[i].zoomed() {
                                 space::XXL
                             } else {
@@ -252,11 +254,15 @@ impl Bar {
                                 ui.make_persistent_id(("tab", entry.id)),
                                 Sense::click_and_drag(),
                             );
-                            let a11y_name = if entry.freed {
+                            let unread = unread(i);
+                            let mut a11y_name = if entry.freed {
                                 format!("{} (Freed)", entry.name)
                             } else {
                                 entry.name.clone()
                             };
+                            if unread {
+                                a11y_name.push_str(" (Terminal alert)");
+                            }
                             crate::a11y::tab(&r, selected, &a11y_name);
                             if r.secondary_clicked()
                                 && let Some(at) = r.interact_pointer_pos()
@@ -352,6 +358,18 @@ impl Bar {
                                     ),
                                     draw.theme.accent,
                                 );
+                            }
+                            if unread && label.width() >= space::XL {
+                                draw.pictures.icon(
+                                    ui,
+                                    Icon::Bell,
+                                    Rect::from_center_size(
+                                        label.right_center() - vec2(space::BASE, 0.),
+                                        vec2(space::XL, space::XL),
+                                    ),
+                                    draw.theme.tone(Tone::Attention),
+                                );
+                                label.max.x -= space::XXL;
                             }
                             let zoomed = windows.tabs()[i].zoomed();
                             if zoomed && label.width() >= space::XL {
@@ -538,13 +556,16 @@ impl Bar {
                             } else {
                                 emoji::plain(&entry.name)
                             };
-                            let windows_label = if zoomed {
+                            let mut windows_label = if zoomed {
                                 format!("{count} windows · Pane zoomed")
                             } else if count == 1 {
                                 "1 window".to_owned()
                             } else {
                                 format!("{count} windows")
                             };
+                            if unread {
+                                windows_label.push_str(" · Terminal alert");
+                            }
                             let code = entry.code.as_ref().map_or(String::new(), |code| {
                                 format!("\nThe code it keeps: {code}")
                             });

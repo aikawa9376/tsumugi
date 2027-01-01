@@ -238,6 +238,22 @@ impl BrowserSettings {
     }
 }
 
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Osc52 {
+    #[default]
+    Write,
+    Disabled,
+}
+
+impl Osc52 {
+    fn is_write(&self) -> bool {
+        *self == Self::Write
+    }
+}
+
 /// How the console is drawn and takes keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -253,6 +269,9 @@ pub struct ConsoleSettings {
     pub option_as_alt: OptionAsAlt,
     /// Whether the cursor blinks when the program lets it.
     pub cursor_blink: bool,
+    /// Terminal clipboard access in the egui window: `write` (default, text up to 1 MiB) or `disabled`. Never grants reads.
+    #[serde(skip_serializing_if = "Osc52::is_write")]
+    pub osc52: Osc52,
     /// Enable console ligatures and OpenType features in the egui window (default true).
     #[serde(skip_serializing_if = "is_enabled")]
     pub ligatures: bool,
@@ -297,6 +316,7 @@ impl Default for ConsoleSettings {
             renderer: TerminalRenderer::default(),
             option_as_alt: OptionAsAlt::default(),
             cursor_blink: false,
+            osc52: Osc52::default(),
             ligatures: true,
             font_features: Vec::new(),
         }
