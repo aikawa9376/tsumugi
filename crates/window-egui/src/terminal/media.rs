@@ -1,6 +1,6 @@
 use super::*;
-use base64::Engine;
-use tsumugi_term::Picture;
+use felis_grid::image_layout::ImageDraw;
+use tsumugi_term::{Drawn, ImageFrame};
 
 fn web(uri: &str) -> bool {
     (uri.starts_with("https://") || uri.starts_with("http://"))
@@ -29,9 +29,7 @@ pub(super) fn link(screen: &felis_grid::ScreenBuffer, (row, col): (u16, u16)) ->
     web(uri).then(|| uri.to_owned())
 }
 
-fn hit(pic: &Picture, at: egui::Vec2, offset: egui::Vec2) -> bool {
-    let [x, y, w, h] = pic.dst;
-    let at = at - offset;
+fn hit([x, y, w, h]: [f32; 4], at: egui::Vec2) -> bool {
     (x..x + w).contains(&at.x) && (y..y + h).contains(&at.y)
 }
 
@@ -40,93 +38,107 @@ fn crop([width, height]: [u32; 2], [x, y, w, h]: [f32; 4]) -> Rect {
     Rect::from_min_size((vec2(x, y) / unit).to_pos2(), vec2(w, h) / unit)
 }
 
-type Decoded = (Vec<Picture>, HashMap<u64, egui::ColorImage>);
 #[derive(Default)]
 pub(super) struct Images {
     pub dirty: Arc<AtomicBool>,
-    pending: Option<mpsc::Receiver<Decoded>>,
-    pictures: Vec<Picture>,
+    reader: Option<Overlay>,
+}
+
+#[derive(Default)]
+struct Overlay {
+    frame: ImageFrame,
+    placements: Vec<ImageDraw>,
     textures: HashMap<u64, egui::TextureHandle>,
+    offset: egui::Vec2,
 }
-fn decode(url: &str) -> Option<egui::ColorImage> {
-    let png = base64::engine::general_purpose::STANDARD
-        .decode(url.strip_prefix("data:image/png;base64,")?)
-        .ok()?;
-    let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-        .ok()?
-        .into_rgba8();
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
-    ))
-}
+
 impl Images {
-    pub(super) fn at(&self, point: egui::Vec2, offset: egui::Vec2) -> Option<&Picture> {
-        self.pictures
+    pub(super) fn at<'a>(
+        &'a self,
+        live: &'a ImageFrame,
+        point: egui::Vec2,
+        clicked: bool,
+    ) -> Option<(&'a Drawn, f32)> {
+        let (frame, point) = match &self.reader {
+            Some(reader) => (&reader.frame, point - reader.offset),
+            None => (live, point),
+        };
+        let layout = &frame.layout;
+        let draw = layout
+            .under_bg()
             .iter()
+            .chain(layout.under_text())
+            .chain(layout.above_text())
             .rev()
-            .find(|pic| self.textures.contains_key(&pic.shows) && hit(pic, point, offset))
+            .find(|d| hit(d.dst, point))?;
+        let pixels = frame.pixels(draw.image_id)?;
+        let mut top = draw.dst[1];
+        if clicked
+            && let Some(whole) = frame
+                .placements()
+                .iter()
+                .rev()
+                .find(|d| d.image_id == draw.image_id && hit(d.dst, point))
+        {
+            top = whole.dst[1];
+        }
+        Some((pixels, top))
+    }
+
+    pub fn hide(&mut self) {
+        if self.reader.take().is_some() {
+            self.dirty.store(true, Ordering::Relaxed);
+        }
     }
 
     pub fn show(
         &mut self,
-        s: &Services,
         ui: &egui::Ui,
         rect: Rect,
-        size: Size,
-        p: &Arc<Pane>,
+        pane: &Pane,
+        cell: (f32, f32),
         offset: egui::Vec2,
     ) {
-        if let Some(rx) = &self.pending
-            && let Ok((pics, loaded)) = rx.try_recv()
-        {
-            self.pending = None;
-            self.textures
-                .retain(|key, _| pics.iter().any(|pic| pic.shows == *key));
-            for (key, image) in loaded {
-                self.textures.insert(
-                    key,
-                    ui.ctx()
-                        .load_texture("terminal picture", image, Default::default()),
-                );
+        let reader = self.reader.get_or_insert_with(Overlay::default);
+        let scale = ui.ctx().pixels_per_point();
+        reader.offset = offset * vec2(cell.0, cell.1);
+        if self.dirty.swap(false, Ordering::Relaxed) {
+            pane.reader_images(cell, &mut reader.frame);
+            reader.placements = reader.frame.placements();
+            let mut previous = std::mem::take(&mut reader.textures);
+            for draw in &reader.placements {
+                let Some(key) = reader.frame.generation(draw.image_id) else {
+                    continue;
+                };
+                reader.textures.entry(key).or_insert_with(|| {
+                    previous.remove(&key).unwrap_or_else(|| {
+                        let pic = reader.frame.pixels(draw.image_id).unwrap();
+                        let image = egui::ColorImage::from_rgba_unmultiplied(
+                            [pic.width as usize, pic.height as usize],
+                            &pic.rgba,
+                        );
+                        ui.ctx()
+                            .load_texture("reader picture", image, Default::default())
+                    })
+                });
             }
-            self.pictures = pics;
         }
-        if self.pending.is_none() && self.dirty.swap(false, Ordering::Relaxed) {
-            if !p.has_images() {
-                self.textures.clear();
-                self.pictures.clear();
-                return;
-            }
-            let known = self.textures.keys().copied().collect::<BTreeSet<_>>();
-            let (tx, rx) = mpsc::channel();
-            self.pending = Some(rx);
-            let p = p.clone();
-            let ctx = ui.ctx().clone();
-            s.runtime.spawn_blocking(move || {
-                let pics = p.pictures();
-                let mut loaded = HashMap::new();
-                for pic in &pics {
-                    if !known.contains(&pic.shows)
-                        && !loaded.contains_key(&pic.shows)
-                        && let Some(img) = decode(&pic.url)
-                    {
-                        loaded.insert(pic.shows, img);
-                    }
-                }
-                if tx.send((pics, loaded)).is_ok() {
-                    ctx.request_repaint();
-                }
-            });
-        }
-        let cell = vec2(size.cell_width as f32, size.cell_height as f32);
         let paint = ui.painter_at(rect);
-        for pic in &self.pictures {
-            if let Some(tex) = self.textures.get(&pic.shows) {
-                let [x, y, w, h] = pic.dst;
-                let dst =
-                    Rect::from_min_size(rect.min + (vec2(x, y) + offset) * cell, vec2(w, h) * cell);
-                paint.image(tex.id(), dst, crop(pic.size, pic.src), egui::Color32::WHITE);
+        for draw in &reader.placements {
+            if let Some(key) = reader.frame.generation(draw.image_id)
+                && let Some(tex) = reader.textures.get(&key)
+            {
+                let [x, y, w, h] = draw.dst;
+                let dst = Rect::from_min_size(
+                    rect.min + (vec2(x, y) + reader.offset) / scale,
+                    vec2(w, h) / scale,
+                );
+                paint.image(
+                    tex.id(),
+                    dst,
+                    crop(draw.image_size, draw.src),
+                    egui::Color32::WHITE,
+                );
             }
         }
     }
@@ -145,16 +157,10 @@ mod tests {
 
     #[test]
     fn console_picture_hit_follows_reader_scroll() {
-        let pic = Picture {
-            shows: 1,
-            size: [10, 20],
-            src: [0., 0., 10., 20.],
-            dst: [3., 2., 4., 2.],
-            url: "data:".into(),
-        };
         let offset = vec2(-2., 3.);
-        assert!(hit(&pic, vec2(1.5, 5.5), offset));
-        assert!(!hit(&pic, vec2(5., 5.5), offset));
+        let dst = [3., 2., 4., 2.];
+        assert!(hit(dst, vec2(1.5, 5.5) - offset));
+        assert!(!hit(dst, vec2(5., 5.5) - offset));
     }
 
     #[test]

@@ -92,32 +92,36 @@ impl Entry {
                 }
             }
             if (r.clicked() || r.is_pointer_button_down_on()) && matches!(tab, Tab::Session(..)) {
-                let offset = self
-                    .reader
-                    .as_ref()
-                    .map_or(egui::Vec2::ZERO, reader::Reader::offset);
-                let d = pos - rect.min;
-                let point = vec2(d.x / size.cell_width as f32, d.y / size.cell_height as f32);
-                let picture = self.images.at(point, offset);
+                let point = (pos - rect.min) * scale;
+                let picture = self.images.at(&self.display.images, point, r.clicked());
                 reserved = picture.is_some();
                 if r.clicked()
-                    && let Some(pic) = picture
+                    && let Some((pic, top)) = picture
                     && let Some(target) = tsumugi_core::console::picture::target(
                         tab,
-                        pic.shows,
-                        pic.size,
-                        pic.dst[1],
+                        pic.shows(),
+                        [pic.width, pic.height],
+                        top / self.display.cell_px().1,
                         view.hosts.whole(tab.environment()),
                         |rows| {
                             let screen = p.screen();
                             rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
                                 .collect()
                         },
-                        |copies| tsumugi_term::picture::closest(&pic.url, copies),
+                        |copies| {
+                            tsumugi_term::picture::closest_rgba(
+                                pic.width, pic.height, &pic.rgba, copies,
+                            )
+                        },
                     )
                 {
                     if let tsumugi_core::content::Tab::Drawn { id, .. } = &target {
-                        crate::viewers::keep_drawn(ui.ctx(), *id, pic.url.clone());
+                        let Some(url) =
+                            tsumugi_term::picture::rgba_url(pic.width, pic.height, &pic.rgba)
+                        else {
+                            return;
+                        };
+                        crate::viewers::keep_drawn(ui.ctx(), *id, url);
                     }
                     self.mouse.cancel(p);
                     out.push(Msg::LightboxOpen(target));

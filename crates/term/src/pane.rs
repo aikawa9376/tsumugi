@@ -132,6 +132,19 @@ impl ImageFrame {
         self.pixels.get(&id).map(|(_, drawn)| drawn)
     }
 
+    /// Join placeholder tiles for the reader and for finding the text
+    /// above a clicked preview. Keep different layers separate.
+    pub fn placements(&self) -> Vec<ImageDraw> {
+        [
+            self.layout.under_bg(),
+            self.layout.under_text(),
+            self.layout.above_text(),
+        ]
+        .into_iter()
+        .flat_map(|layer| merged(layer.to_vec()))
+        .collect()
+    }
+
     pub fn generation(&self, id: ImageId) -> Option<u64> {
         self.pixels.get(&id).map(|(generation, _)| *generation)
     }
