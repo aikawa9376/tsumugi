@@ -120,6 +120,33 @@ fn ctrl_a_lists_every_directory_s_and_again_the_directory_s() {
     assert_eq!(watched(&run), here("/r/src"));
 }
 
+/// `letter` held with Ctrl and Shift, as the window reports it.
+fn shifted(letter: &str) -> Msg {
+    Msg::PickerKey(Key::new(letter).ctrl().shift())
+}
+
+#[test]
+fn ctrl_shift_l_lists_every_directory_s_and_copies_no_log_path() {
+    let run = showing_a().send(Msg::ResumeOpen).send(shifted("L"));
+    assert_eq!(watched(&run), every());
+    assert!(
+        !run.last_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Copy { .. } | Effect::Notice(_)))
+    );
+    let run = run.send(shifted("L"));
+    assert_eq!(watched(&run), here("/r/src"));
+}
+
+#[test]
+fn ctrl_l_does_not_change_which_directories_are_listed() {
+    let run = listed().send(key("l", true));
+    let Some(super::super::Picking::Resume(resume)) = &run.state().picker.open else {
+        panic!("the list is not open");
+    };
+    assert!(!resume.every);
+}
+
 #[test]
 fn closing_the_list_stops_the_host_listing() {
     for close in [key("Escape", false), key("c", true), Msg::PickerClose] {
@@ -369,6 +396,15 @@ fn the_row_under_the_cursor_can_be_copied_as_its_resume_command_its_id_or_its_lo
             "Copied the log path"
         )
     );
+}
+
+#[test]
+fn ctrl_shift_y_copies_the_resume_command_as_ctrl_y_does() {
+    assert_eq!(acting(0, shifted("Y")), acting(0, key("y", true)));
+    assert!(matches!(
+        acting(0, shifted("Y")).as_slice(),
+        [Effect::Copy { .. }]
+    ));
 }
 
 #[test]

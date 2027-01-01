@@ -27,7 +27,7 @@ fn the_picker_going_to_a_session_hints_at_the_keys_bound_over_the_window_and_its
             ("Ctrl+n/p", "move"),
             ("Enter", "choose"),
             ("Ctrl+s", "shell"),
-            ("Ctrl+e", "Neovim"),
+            ("Ctrl+Shift+E", "Neovim"),
             ("Ctrl+t", "add to tree"),
             ("Ctrl+g", "next scope"),
             ("Ctrl+Shift+F", "file tree"),
@@ -69,10 +69,10 @@ fn the_list_of_past_conversations_hints_at_its_row_actions() {
         [
             ("Ctrl+n/p", "move"),
             ("Enter", "resume"),
-            ("Ctrl+a", "this directory or every one"),
+            ("Ctrl+Shift+L", "this directory or every one"),
             ("Ctrl+g", "group"),
             ("Ctrl+Shift+F", "fork"),
-            ("Ctrl+y", "copy command"),
+            ("Ctrl+Shift+Y", "copy command"),
             ("Ctrl+s", "copy ID"),
             ("Ctrl+l", "copy log path"),
             ("Ctrl+o", "open log"),
@@ -156,8 +156,30 @@ fn the_selected_row_controls_the_picker_shortcuts() {
         assert!(
             !rows
                 .iter()
-                .any(|h| matches!(h.keys.as_str(), "Ctrl+s" | "Ctrl+e" | "Ctrl+t"))
+                .any(|h| matches!(h.keys.as_str(), "Ctrl+s" | "Ctrl+Shift+E" | "Ctrl+t"))
         );
     }
     assert!(shown(&hints(Choice::Scratch)).contains(&("Ctrl+t", "add to tree")));
+}
+
+#[test]
+fn the_saved_commands_the_notices_and_catch_up_name_their_shifted_keys() {
+    let keymap = Keymap::defaults();
+    let mut state = crate::state::ViewState::default();
+    crate::update::step(&mut state, crate::msg::Msg::NoticesOpen);
+    let notices = picker(&keymap, state.picker.open.as_ref().unwrap());
+    assert!(shown(&notices).contains(&("Ctrl+Shift+M", "read or unread")));
+    assert!(shown(&notices).contains(&("Ctrl+Shift+L", "all read")));
+    crate::update::step(&mut state, crate::msg::Msg::CatchUpOpen);
+    let catch_up = picker(&keymap, state.picker.open.as_ref().unwrap());
+    assert!(shown(&catch_up).contains(&("Ctrl+Shift+L", "acknowledge all projects")));
+    crate::update::step(&mut state, crate::msg::Msg::CommandsOpen);
+    let commands = picker(&keymap, state.picker.open.as_ref().unwrap());
+    for hint in [
+        ("Ctrl+Shift+N", "add"),
+        ("Ctrl+Shift+E", "edit"),
+        ("Ctrl+Shift+D", "delete"),
+    ] {
+        assert!(shown(&commands).contains(&hint), "{hint:?}");
+    }
 }

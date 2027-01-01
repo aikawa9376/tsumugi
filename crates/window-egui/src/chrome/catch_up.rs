@@ -5,6 +5,7 @@ use eframe::egui::{self, Color32, FontId, Role, Sense, WidgetInfo, text::LayoutJ
 use tsumugi_core::{
     catch_up::{Destination, Listing, Status, event_destination},
     msg::Msg,
+    picker::either,
     pull_change, standing, tone,
 };
 use tsumugi_model::{
@@ -115,9 +116,9 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
     });
 }
 
-/// What `key` does here: Ctrl+a says that all shown was seen.
+/// What `key` does here: Ctrl+Shift+L or Ctrl+a says that all shown was seen.
 pub fn press(list: &Listing, key: Key) -> Option<Msg> {
-    if key.ctrl && !key.alt && !key.meta && key.key == "a" {
+    if either(&key, "a", "l") {
         return list.confirmation().map(Msg::CatchUpAcknowledge);
     }
     Some(Msg::PickerKey(key))
@@ -340,4 +341,18 @@ fn paint(ui: &mut egui::Ui, row: &Row, at: usize, on: bool, theme: &Theme) -> bo
     }
     ui.painter().galley(rect.min + vec2(PAD, 6.), galley, ink);
     response.clicked()
+}
+
+#[test]
+fn both_acknowledging_keys_are_taken_and_ctrl_l_is_left_to_the_core() {
+    let mut state = tsumugi_core::state::ViewState::default();
+    tsumugi_core::update::step(&mut state, Msg::CatchUpOpen);
+    let Some(tsumugi_core::picker::Picking::CatchUp(list)) = &state.picker.open else {
+        panic!("Catch Up is not open");
+    };
+    let held = |name: &str| Key::new(name).ctrl();
+    // With nothing shown to acknowledge, an acknowledging key asks nothing.
+    assert!(press(list, held("a")).is_none());
+    assert!(press(list, held("L").shift()).is_none());
+    assert!(matches!(press(list, held("l")), Some(Msg::PickerKey(_))));
 }
