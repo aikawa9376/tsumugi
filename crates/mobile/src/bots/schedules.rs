@@ -1,9 +1,12 @@
 //! A bot's schedules in its editor: what each does and when, and the draft of a
 //! new one.
 
-use tsumugi_core::schedules::{Draft, MODES, Owner, TRIGGERS, mode_label, of_bot};
+use tsumugi_core::schedules::{
+    Draft, Kind, MODES, Owner, TRIGGERS, failed, mode_label, of_bot, of_listed,
+};
 use tsumugi_core::tone;
-use tsumugi_model::{NewSchedule, Schedule};
+use tsumugi_model::project::Project;
+use tsumugi_model::{NewSchedule, Schedule, Session};
 
 use super::{EditorChoice, choice};
 use crate::tone::MobileStatusTone;
@@ -97,6 +100,74 @@ impl BotScheduleDraft {
 #[uniffi::export]
 pub fn new_bot_schedule() -> BotScheduleDraft {
     Draft::default().into()
+}
+
+/// The icon a session's schedule is listed with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ScheduleIcon {
+    Clock,
+    Refresh,
+    BellUp,
+}
+
+/// A schedule of a session, as its details list it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionSchedule {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub icon: ScheduleIcon,
+    pub cadence: String,
+    pub timezone: String,
+    pub prompt: String,
+    pub enabled: bool,
+    /// A one-time wake, which can be cancelled from the list.
+    pub once: bool,
+    pub next_ms: Option<u64>,
+    /// Since when a tick waits for input.
+    pub held_ms: Option<u64>,
+    /// When the time it was last due failed, if that is how it ended.
+    pub failed_ms: Option<u64>,
+    pub note: Option<String>,
+}
+
+/// How many characters of a prompt an opened row shows.
+const PROMPT: usize = 500;
+
+pub(crate) fn session_schedules(
+    kept: &[Schedule],
+    projects: &[Project],
+    session: &Session,
+) -> Vec<SessionSchedule> {
+    of_listed(kept, projects, session)
+        .into_iter()
+        .map(|schedule| {
+            let kind = Kind::of(schedule);
+            SessionSchedule {
+                id: schedule.id.clone(),
+                name: schedule.name.clone(),
+                kind: kind.label().into(),
+                icon: match kind {
+                    Kind::Once => ScheduleIcon::Clock,
+                    Kind::Tidy => ScheduleIcon::Refresh,
+                    Kind::Chat | Kind::Task | Kind::Session => ScheduleIcon::BellUp,
+                },
+                cadence: schedule.cadence.describe(),
+                timezone: schedule.timezone.clone(),
+                prompt: schedule.prompt.chars().take(PROMPT).collect(),
+                enabled: schedule.enabled,
+                once: kind == Kind::Once,
+                next_ms: schedule.next_ms,
+                held_ms: schedule.held_ms,
+                failed_ms: schedule
+                    .last
+                    .as_ref()
+                    .filter(|_| failed(schedule))
+                    .map(|run| run.at_ms),
+                note: schedule.last.as_ref().and_then(|run| run.note.clone()),
+            }
+        })
+        .collect()
 }
 
 pub(crate) fn schedules(kept: &[Schedule], bot: &str) -> Vec<BotSchedule> {
@@ -270,6 +341,64 @@ mod tests {
                 held_ms: None,
             }]
         );
+    }
+
+    #[test]
+    fn a_home_chat_lists_its_bot_s_tidy_and_wakes_and_not_a_queue() {
+        let schedule = |id: &str, cadence, target| Schedule {
+            id: id.into(),
+            number: 1,
+            name: id.into(),
+            prompt: String::new(),
+            dir: Default::default(),
+            profile: None,
+            timezone: "UTC".into(),
+            cadence,
+            target,
+            enabled: true,
+            grace_minutes: 0,
+            next_ms: Some(if id == "wake" { 1 } else { 2 }),
+            last: None,
+            held_ms: None,
+        };
+        let daily = Cadence::Daily { hour: 3, minute: 0 };
+        let kept = [
+            schedule(
+                "tidy",
+                daily.clone(),
+                ScheduleTarget::Tidy { bot: "b".into() },
+            ),
+            schedule(
+                "wake",
+                Cadence::once("2027-01-02 09:00").unwrap(),
+                ScheduleTarget::Bot {
+                    bot: "b".into(),
+                    mode: BotScheduleMode::Chat,
+                },
+            ),
+            schedule("queue", daily, ScheduleTarget::Queue),
+        ];
+        let home = Session {
+            home_chat: Some("b".into()),
+            ..Session::default()
+        };
+        let listed: Vec<_> = session_schedules(&kept, &[], &home)
+            .into_iter()
+            .map(|s| (s.name, s.kind, s.icon, s.once))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("wake".into(), "Wake once".into(), ScheduleIcon::Clock, true),
+                (
+                    "tidy".into(),
+                    "Memory tidy".into(),
+                    ScheduleIcon::Refresh,
+                    false
+                ),
+            ]
+        );
+        assert!(session_schedules(&kept, &[], &Session::default()).is_empty());
     }
 
     #[test]

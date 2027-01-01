@@ -154,6 +154,7 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             });
             Vec::new()
         }
+        Msg::SchedulesShow => crate::local_issues::open(state),
         Msg::BotSheetClose => {
             state.overlays.bot_sheet = None;
             Vec::new()

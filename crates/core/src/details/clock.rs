@@ -52,6 +52,7 @@ impl Component {
                 | Self::History
                 | Self::ProjectReports
                 | Self::BotSchedules
+                | Self::Schedules
                 | Self::SessionLimit
                 | Self::WeekLimit
                 | Self::ModelLimits

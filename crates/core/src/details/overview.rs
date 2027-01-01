@@ -429,25 +429,7 @@ pub(super) fn bot_rows(
                 add(name.clone(), "enabled".into(), Icon::World, None);
             }
         }
-        Group::BotSchedules => {
-            let mut tasks:Vec<_>=w.schedules.iter().filter(|s|s.target.bot_mode(&bot.id).is_some()||matches!(&s.target,tsumugi_model::ScheduleTarget::Tidy{bot:id} if id==&bot.id)).collect();
-            tasks.sort_by_key(|s| s.next_ms.unwrap_or(u64::MAX));
-            for schedule in tasks {
-                let tag = if !schedule.enabled {
-                    "disabled".into()
-                } else if let Some(next) = schedule.next_ms {
-                    format!(
-                        "next {}",
-                        tsumugi_model::time::until(
-                            next.saturating_sub(tsumugi_model::time::now_ms())
-                        )
-                    )
-                } else {
-                    "enabled".into()
-                };
-                add(schedule.name.clone(), tag, Icon::BellUp, None);
-            }
-        }
+        Group::BotSchedules => return super::bot_schedule_rows(w, &bot.id),
         _ => {}
     }
     rows
@@ -484,11 +466,6 @@ pub(super) fn bot_summary(group: Group, rows: &[Entry]) -> String {
                 .map(|r| r.label.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
-        ),
-        Group::BotSchedules => format!(
-            "{} · {}",
-            plural(n as u64, "schedule", "schedules"),
-            rows.first().map_or("", |r| &r.tag)
         ),
         _ => String::new(),
     }
@@ -605,11 +582,6 @@ fn a_bot_summary_counts_one_of_a_kind_in_the_singular() {
     assert_eq!(
         bot_summary(Group::BotConnectors, &connector),
         "1 connector · Slack"
-    );
-    let schedule = [row(Group::BotSchedules, "Review", "enabled")];
-    assert_eq!(
-        bot_summary(Group::BotSchedules, &schedule),
-        "1 schedule · enabled"
     );
 }
 

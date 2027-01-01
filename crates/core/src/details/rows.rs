@@ -217,6 +217,12 @@ pub fn link_sections(
                 n.tag(now_ms),
                 n.body.clone(),
             )),
+            Entry::Schedule(s) => {
+                let mut row =
+                    LinkRow::plain(at, s.icon, s.name.clone(), s.tag.clone(), s.tip.clone());
+                row.tone = s.tone();
+                Some(row)
+            }
             Entry::Past(r) => Some(LinkRow {
                 past: Some(r.past.clone()),
                 ..LinkRow::plain(

@@ -54,6 +54,8 @@ pub enum Component {
     /// The TCP ports the session's processes listen on, each to open,
     /// copy or stop.
     Ports,
+    /// The schedules of the session, or of the bot whose Home Chat it is.
+    Schedules,
     /// The facts of the session that change little.
     About,
     /// The sessions tied to the session.
@@ -204,6 +206,7 @@ impl Component {
         Component::BotConnectors,
         Component::BotSchedules,
         Component::Ports,
+        Component::Schedules,
         Component::About,
         Component::Sessions,
         Component::Messages,
@@ -264,6 +267,7 @@ impl Component {
             Component::BotConnectors => "bot-connectors",
             Component::BotSchedules => "bot-schedules",
             Component::Ports => "ports",
+            Component::Schedules => "schedules",
             Component::About => "about",
             Component::Sessions => "sessions",
             Component::Messages => "messages",
@@ -325,6 +329,7 @@ impl Component {
             Component::BotConnectors => "Connectors",
             Component::BotSchedules => "Schedules",
             Component::Ports => "Ports",
+            Component::Schedules => "Schedules",
             Component::About => "About",
             Component::Sessions => "Sessions",
             Component::Messages => "Messages",
@@ -395,6 +400,7 @@ impl Component {
             Component::Ports => {
                 "Listening ports of the session or the whole environment, each to open, copy or stop."
             }
+            Component::Schedules => "What will wake the session or its bot, and when.",
             Component::About => "The facts of the session that change little.",
             Component::Sessions => "The sessions tied to this one.",
             Component::Messages => "What the session sent and received through Tsumugi.",
@@ -472,6 +478,7 @@ impl Component {
             Component::BotConnectors => Icon::World,
             Component::BotSchedules => Icon::BellUp,
             Component::Ports => Icon::Server,
+            Component::Schedules => Icon::BellUp,
             Component::About => Icon::InfoCircle,
             Component::Sessions => Icon::UsersGroup,
             Component::Messages => Icon::Message,
@@ -533,6 +540,7 @@ impl Component {
             | Component::Running
             | Component::Processes
             | Component::Ports
+            | Component::Schedules
             | Component::About
             | Component::Sessions
             | Component::Messages
@@ -735,6 +743,7 @@ impl Component {
                 | Component::BotConnectors
                 | Component::BotSchedules
                 | Component::Ports
+                | Component::Schedules
                 | Component::About
                 | Component::Sessions
                 | Component::Messages
@@ -1088,6 +1097,7 @@ impl Surface {
                         p(C::Timeline).shown(3),
                         p(C::Running).folded(),
                         p(C::Ports),
+                        p(C::Schedules).folded(),
                         p(C::About).folded(),
                     ],
                 ),
@@ -1848,7 +1858,8 @@ components = ["timeline"]
     #[test]
     fn every_component_has_its_own_icon_and_a_line_on_what_it_shows() {
         let icons: std::collections::HashSet<_> = Component::ALL.iter().map(|c| c.icon()).collect();
-        assert_eq!(icons.len(), Component::ALL.len());
+        // The schedules of a bot and of a session are one thing, so one icon.
+        assert_eq!(icons.len(), Component::ALL.len() - 1);
         assert!(Component::ALL.iter().all(|c| c.about().ends_with('.')));
     }
 

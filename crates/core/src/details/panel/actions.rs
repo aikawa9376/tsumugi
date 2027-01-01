@@ -480,6 +480,17 @@ pub(super) fn used(details: &Details, entry: &Entry, how: Use) -> Vec<Effect> {
         },
         Entry::Session(r) => use_related(r, how, &details.shown.environment),
         Entry::Past(p) => use_past(p, how, &details.shown.environment),
+        Entry::Schedule(s) => match how {
+            Use::Open(_) => vec![match &s.bot {
+                Some((project, bot)) => Effect::EditBot(
+                    details.shown.environment.clone(),
+                    project.clone(),
+                    bot.clone(),
+                ),
+                None => Effect::ShowSchedules,
+            }],
+            _ => copied(how, &s.name, format!("Copied {}", s.name)),
+        },
         Entry::Process(p) => copied(how, &p.command, "Copied the process command".into()),
         Entry::Port(p) | Entry::Listener(p, _) => match how {
             Use::Open(_) => vec![Effect::OpenPort {

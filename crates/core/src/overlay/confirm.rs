@@ -52,6 +52,12 @@ pub enum Ask {
         id: String,
         name: String,
     },
+    /// Delete the one-time schedule of `id` by this name before it fires.
+    CancelWake {
+        environment: EnvironmentId,
+        id: String,
+        name: String,
+    },
     /// End the Home Chat of the bot of `id` by this name, which waits for the
     /// user for what `what` says, and open a new one.
     NewBotChat {
@@ -264,6 +270,12 @@ impl Ask {
                 format!("Close {name}?"),
                 format!("Ending its {} takes it out of the tree; the workspace stays listed. Conversations remain in the provider's history.", running(sessions, terminals)),
                 "End and close",
+            ),
+            Self::CancelWake { name, .. } => (
+                Icon::Clock,
+                "Cancel scheduled wake?".into(),
+                format!("{name} will not fire."),
+                "Remove",
             ),
             Self::DeleteBot { name, .. } => (
                 Icon::Trash,
@@ -537,7 +549,8 @@ The main checkout is not touched. {base} is merged into {name} in its worktree i
             | Self::AbortOperation { .. }
             | Self::AmendCommit { .. }
             | Self::ForcePush { .. }
-            | Self::DeleteBot { .. } => true,
+            | Self::DeleteBot { .. }
+            | Self::CancelWake { .. } => true,
             Self::RemoveWorkspace { terminals, .. }
             | Self::CloseWorktree { terminals, .. }
             | Self::StopTask { terminals, .. } => !terminals.is_empty(),

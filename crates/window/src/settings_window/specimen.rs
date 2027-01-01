@@ -122,7 +122,7 @@ pub(super) fn Specimen(placed: Placed) -> Element {
         Component::BotConnectors => {
             links("Connectors", &[Link::new(Icon::World, "Slack", "enabled")])
         }
-        Component::BotSchedules => {
+        Component::BotSchedules | Component::Schedules => {
             links("Schedules", &[Link::new(Icon::BellUp, "Review", "enabled")])
         }
         Component::Ports => ports(),
@@ -392,7 +392,7 @@ fn folded_said(c: Component) -> String {
         Component::BotSetup => "Claude · high".into(),
         Component::BotFiles => "SOUL.md · MEMORY.md".into(),
         Component::BotConnectors => "Slack · enabled".into(),
-        Component::BotSchedules => "Review · enabled".into(),
+        Component::BotSchedules | Component::Schedules => "Schedules · 1 · next in 2 h".into(),
         Component::Ports => "2 ports · 3000, 5173".into(),
         Component::Changes => "3 files changed".into(),
         Component::Log => "24 changes · latest: fix: retry the login on timeout".into(),

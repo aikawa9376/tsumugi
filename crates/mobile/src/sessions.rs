@@ -313,6 +313,10 @@ pub struct SessionEntry {
     pub project_archived: bool,
     #[uniffi(default = None)]
     pub bot_id: Option<String>,
+    /// What will wake the session, its bot's schedules included when it is a
+    /// Home Chat; what is wrong first.
+    #[uniffi(default = [])]
+    pub schedules: Vec<crate::bots::schedules::SessionSchedule>,
 }
 
 /// The model `id` as the model is called: a Claude model by its family and
@@ -534,6 +538,11 @@ pub(crate) fn sessions_with_questions(
                 project_id: project.map(|p| p.id.clone()),
                 project_name: project.map(|p| p.name.clone()),
                 project_archived: project.is_some_and(|p| p.archived),
+                schedules: crate::bots::schedules::session_schedules(
+                    &work.tree.schedules,
+                    &work.tree.projects,
+                    session,
+                ),
             }
         })
         .collect();
@@ -640,6 +649,7 @@ pub fn notification_sessions(states: &[SessionState]) -> Vec<SessionEntry> {
                 project_id: None,
                 project_name: None,
                 project_archived: false,
+                schedules: Vec::new(),
             }
         })
         .collect()
