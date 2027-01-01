@@ -265,3 +265,30 @@ fn extending_into_history_keeps_a_wrapped_space_and_a_final_wide_glyph() {
     block.extend((1, 2), 1);
     assert_eq!(block.text(top.screen(), 1), "c\n界");
 }
+
+#[test]
+fn shift_reserves_selection_and_only_primary_clicks_activate_links() {
+    use felis_protocol::messages::MouseButton::*;
+    for button in [Left, Middle, Right] {
+        assert!(!mouse::forward(false, button, false, false));
+        assert!(!mouse::forward(true, button, true, false));
+        assert!(mouse::forward(true, button, false, false));
+        assert_eq!(mouse::forward(true, button, false, true), button != Left);
+    }
+}
+
+#[test]
+fn a_movement_burst_keeps_button_transitions_in_order() {
+    use egui::Event::*;
+    let a = egui::pos2(1., 2.);
+    let b = egui::pos2(3., 4.);
+    let button = |pressed| PointerButton {
+        pos: a,
+        button: egui::PointerButton::Middle,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let events = [PointerMoved(a), button(true), PointerMoved(a), PointerMoved(b), button(false)];
+    assert_eq!(mouse::events(&events, true), [PointerMoved(a), button(true), PointerMoved(b), button(false)]);
+    assert_eq!(mouse::events(&events, false), [button(true), button(false)]);
+}
