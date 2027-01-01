@@ -1,8 +1,10 @@
 //! The form that makes a schedule and the schedules of a bot, as the window and
 //! the phone both show them.
 
+use tsumugi_model::project::Project;
 use tsumugi_model::{
-    BotScheduleMode, Cadence, NewSchedule, RunOutcome, Schedule, ScheduleTarget, SessionId, time,
+    BotScheduleMode, Cadence, NewSchedule, RunOutcome, Schedule, ScheduleTarget, Session,
+    SessionId, time,
 };
 
 /// What the schedules a form makes are for.
@@ -222,6 +224,23 @@ pub fn of_session<'a>(
             .then_with(|| a.name.cmp(&b.name))
     });
     found
+}
+
+/// The schedules of `session`, in the order they are listed.
+pub fn of_listed<'a>(
+    schedules: &'a [Schedule],
+    projects: &[Project],
+    session: &Session,
+) -> Vec<&'a Schedule> {
+    let code = session.code.as_ref().map(ToString::to_string);
+    let home = session.home_chat.as_deref().or_else(|| {
+        projects
+            .iter()
+            .flat_map(|p| &p.bots)
+            .find(|bot| bot.is_home(session.started_dir()))
+            .map(|bot| bot.id.as_str())
+    });
+    of_session(schedules, code.as_deref(), home)
 }
 
 /// When it is next due, or why it is not, as the end of its row says it.

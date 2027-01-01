@@ -124,19 +124,10 @@ pub(crate) fn bot_schedule_rows(w: &TreeWork, bot: &str) -> Vec<Entry> {
 /// The rows of the session by the id `session`, a bot's Home Chat listing the
 /// bot's with its own.
 pub(crate) fn session_schedule_rows(w: &TreeWork, session: &str) -> Vec<Entry> {
-    let Some(session) = w.sessions().into_iter().find(|s| s.id == session) else {
+    let Some(session) = w.sessions().iter().find(|s| s.id == session) else {
         return Vec::new();
     };
-    let code = session.code.as_ref().map(ToString::to_string);
-    let bot = w
-        .projects
-        .iter()
-        .flat_map(|p| &p.bots)
-        .find(|b| b.is_home(session.started_dir()));
-    rows(
-        schedules::of_session(&w.schedules, code.as_deref(), bot.map(|b| b.id.as_str())),
-        w,
-    )
+    rows(schedules::of_listed(&w.schedules, &w.projects, session), w)
 }
 
 /// What the rows come to, what is wrong said first.

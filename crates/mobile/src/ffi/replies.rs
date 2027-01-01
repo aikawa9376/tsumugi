@@ -146,6 +146,25 @@ impl Phone {
             .map_err(failed)
     }
 
+    pub fn delete_schedule(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        id: String,
+    ) -> Result<(), PhoneError> {
+        let route = watch
+            .live_route(&generation)
+            .ok_or_else(|| failed("The connection changed"))?;
+        self.runtime
+            .block_on(link::delete_schedule(
+                &route.remote,
+                &route.identity,
+                id,
+                || watch.is_route(&generation, &route),
+            ))
+            .map_err(failed)
+    }
+
     pub fn dismiss_reply_wait(
         &self,
         watch: Arc<WorkWatch>,
