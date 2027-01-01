@@ -592,7 +592,7 @@ async fn layout(
                     },
                 )
             },
-            Duration::from_secs(3),
+            LAYOUT_WAIT,
         )
         .await?
 }
@@ -752,34 +752,47 @@ async fn execute(
                 },
             )
             .await?;
-            if let Some(watched) = watched {
+            if watched.is_some() {
                 crate::asks::keep_terminal(&terminal).await;
-                watched.terminal_opened(terminal.clone());
             }
-            let mut placed = None;
-            if let Some(action) = placement {
-                let result = match watched {
-                    Some(watched) => layout(watched, terminal.resource_id, action).await,
-                    None => Err("no desktop window is open".into()),
-                };
-                placed = Some(result.is_ok());
-                if let Err(error) = result {
-                    *warning = format!("terminal started but could not be placed: {error}");
-                }
-            }
-            if json {
-                let mut value = serde_json::to_value(&terminal).map_err(|e| e.to_string())?;
-                if let Some(placed) = placed {
-                    value["placed"] = placed.into();
-                }
-                Ok(value.to_string())
-            } else {
-                Ok(terminal.resource_id.to_string())
-            }
+            announced(watched, &terminal, placement, json, warning).await
         }
     }
 }
 
+async fn announced(
+    watched: Option<&Watched>,
+    terminal: &TerminalSession,
+    placement: Option<LayoutAction>,
+    json: bool,
+    warning: &mut String,
+) -> Result<String, String> {
+    if let Some(watched) = watched {
+        watched.terminal_opened(terminal.clone());
+    }
+    let mut placed = None;
+    if let Some(action) = placement {
+        let result = match watched {
+            Some(watched) => layout(watched, terminal.resource_id, action).await,
+            None => Err("no desktop window is open".into()),
+        };
+        placed = Some(result.is_ok());
+        if let Err(error) = result {
+            *warning = format!("terminal started but could not be placed: {error}");
+        }
+    }
+    if json {
+        let mut value = serde_json::to_value(terminal).map_err(|e| e.to_string())?;
+        if let Some(placed) = placed {
+            value["placed"] = placed.into();
+        }
+        Ok(value.to_string())
+    } else {
+        Ok(terminal.resource_id.to_string())
+    }
+}
+
+const LAYOUT_WAIT: Duration = Duration::from_secs(3);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
 const USAGE: &str = "usage: tsumugi terminal start [--program shell|neovim] [--dir PATH] [--name NAME] [--background | --floating (shell only) | --split right|down [--beside ID]] [--json]
@@ -919,7 +932,7 @@ pub(crate) async fn run(
     let limit = COMMAND_TIMEOUT
         + match &operation {
             Operation::Wait(wait) => wait.timeout,
-            Operation::Start { split: Some(_), .. } => Duration::from_secs(3),
+            Operation::Start { split: Some(_), .. } => LAYOUT_WAIT,
             _ => Duration::ZERO,
         };
     let mut warning = String::new();
@@ -938,20 +951,22 @@ pub(crate) async fn run(
     .unwrap_or_else(|_| {
         Err("the terminal command timed out; a requested change may have completed".into())
     });
-    if !warning.is_empty()
-        && let Ok(stdout) = &done
-    {
-        return Answer::Ran {
-            stdout: stdout.clone(),
+    reply(done, warning, effects_possible)
+}
+
+fn reply(done: Result<String, String>, warning: String, effects_possible: bool) -> Answer {
+    match done {
+        Ok(stdout) => Answer::Ran {
+            stdout,
             stderr: warning,
             code: 0,
-        };
-    }
-    let code = if done.is_ok() { 0 } else { 1 };
-    Output {
-        wrote: done,
-        code,
-        effects_possible,
+        },
+        Err(text) => crate::command::Output {
+            wrote: Err(text),
+            code: 1,
+            effects_possible,
+        }
+        .answer(crate::remote::active()),
     }
 }
 
@@ -979,6 +994,82 @@ mod tests {
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn split_announces_the_terminal_before_asking_for_placement() {
+        use crate::work::{Host, WindowId};
+        use std::sync::{Arc, Mutex};
+        use tsumugi_protocol::{Request, Sight, WINDOW_LAYOUT};
+        let mut host = Host::default();
+        let window = WindowId(1);
+        host.handle(
+            window,
+            Request::Hello {
+                versions: vec![WINDOW_LAYOUT],
+            },
+        );
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                carries: true,
+                ..Default::default()
+            })),
+        );
+        let relay = host.layout.clone();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sent = events.clone();
+        let watched = Watched::new(
+            Arc::new(Mutex::new(host)),
+            Arc::new(move |to, event| {
+                assert_eq!(to, window);
+                if let Event::Layout { call, .. } = &event {
+                    assert!(relay.answered(*call, Ok(())));
+                }
+                sent.lock().unwrap().push(event);
+            }),
+        );
+        let terminal = tsumugi_model::testing::shell(5, "/r");
+        let action = LayoutAction::Split {
+            direction: SplitDirection::Right,
+            beside: None,
+        };
+        let mut warning = String::new();
+        let out = announced(Some(&watched), &terminal, Some(action), true, &mut warning)
+            .await
+            .unwrap();
+        assert!(warning.is_empty());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&out).unwrap()["placed"],
+            true
+        );
+        let sent = events.lock().unwrap();
+        assert!(
+            matches!(sent.as_slice(), [Event::Patch(_), Event::Layout { terminal: id, .. }] if *id == terminal.resource_id)
+        );
+    }
+
+    #[tokio::test]
+    async fn split_without_a_window_reports_the_resource_and_a_warning() {
+        let terminal = tsumugi_model::testing::shell(5, "/r");
+        let action = LayoutAction::Split {
+            direction: SplitDirection::Down,
+            beside: None,
+        };
+        let mut warning = String::new();
+        let out = announced(None, &terminal, Some(action), true, &mut warning).await;
+        let Answer::Ran {
+            stdout,
+            stderr,
+            code: 0,
+        } = reply(out, warning, true)
+        else {
+            panic!()
+        };
+        assert!(stderr.contains("window"));
+        let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(value["resource_id"], terminal.resource_id.to_string());
+        assert_eq!(value["placed"], false);
     }
 
     #[test]
