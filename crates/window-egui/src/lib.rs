@@ -30,6 +30,7 @@ mod logins;
 mod machines;
 mod markdown;
 mod metrics;
+mod focus_trail;
 mod motion;
 mod options;
 mod pane_router;
