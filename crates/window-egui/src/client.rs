@@ -459,6 +459,7 @@ impl State {
             self.editors.key_pressed(&mut self.view);
         }
         if let Msg::Key { probe, .. } | Msg::Perform { probe, .. } = &mut msg {
+            probe.prompt_busy = self.editors.prompt_busy(self.view.content.active());
             probe.inserting = self.view.prompt.mode.0.starts_with("insert");
         }
         // Not drawn yet: `]]` would take the keys where nothing shows them.

@@ -1252,3 +1252,16 @@ async fn a_configuration_is_told_it_runs_in_the_prompt_as_it_is_read() {
     .await;
     assert!(e.settles("g:seen", Value::from("true prompt")).await);
 }
+
+#[tokio::test]
+async fn only_idle_normal_mode_can_give_keys_to_the_window() {
+    let (e, _rx) = normal().await;
+    assert!(e.normal_ready().await);
+    for input in ["g", "d", "v", ":", "i"] {
+        e.input(input).await.unwrap();
+        assert!(!e.normal_ready().await, "{input}");
+        e.input("<Esc>").await.unwrap();
+        assert!(e.normal_ready().await);
+    }
+    e.quit().await.unwrap();
+}

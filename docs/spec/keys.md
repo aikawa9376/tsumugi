@@ -195,6 +195,10 @@ takes the keys away, so they do nothing there.
 
 ### Areas
 
+An older build that does not recognise an area rejects the whole
+`keys.toml` and uses the default bindings. Agent sessions never use
+`terminal`, even during startup or while waiting for a choice.
+
 | Area | Holds the keys for |
 | --- | --- |
 | `global` | every area, after the area's own |
@@ -203,13 +207,15 @@ takes the keys away, so they do nothing there.
 | `details` | the details panel |
 | `console` | the console while it shows a session |
 | `console.claude`, `console.codex`, `console.pi`, `console.opencode`, `console.cursor`, `console.antigravity`, `console.generic` | the console while it shows a session of that agent, live or read, before the console's own |
+| `terminal` | a shell, command or Neovim terminal receiving keys, before `global` |
+| `prompt.normal` | before `prompt` in normal mode, outside an unfinished Neovim command |
 | `prompt` | the prompt, before Neovim |
 | `draft` | before the area's bindings while a new session is shown, including the prompt in insert mode |
 | `viewer` | a viewer in the focused window |
 | `github` | a pull request or an issue in the focused window, before `viewer` |
 | `check` | a check's log in the focused window, before `viewer` |
 | `conversation` | a session's conversation in the focused window, before `viewer` |
-| `floating` | the floating terminal while it has the keys, before `global`; every other key goes to its shell |
+| `floating` | the floating terminal while it has the keys, before `terminal`. Every other key goes to its shell |
 | `overlay` | what is drawn over the window: a picker, a menu, a question, the keys help, the sheet pairing with a work machine |
 | `confirm` | a question to answer, before `overlay` |
 
@@ -221,10 +227,13 @@ prompt, is `Enter` in the console, live or read.
 A key that reaches a program in the console is sent as the program asked,
 as felis sends it: with the Kitty keyboard protocol once it asks for it, as
 xterm sends it otherwise.
-A shell's or Neovim's window takes every key that is not a `global` binding,
+In the picker's folder tree a `filer` key bound to a `window.*` action
+keeps its default meaning. A window move with no neighbour consumes the key.
+
+A terminal takes every key left by `terminal` and `global`
 and shows no prompt below it: a window move does not stop there, and the
 `prompt` actions do nothing. A
-session waiting on a permission prompt or a question does too, as its answer,
+session waiting on a permission prompt or a question takes every key left by `global`,
 from the prompt as well as the console; the prompt is Neovim's again once it
 is answered. So does a session showing a dialog of its agent's own in place
 of its input box, or above it while the agent works, such as the picker `/model`

@@ -451,6 +451,21 @@ impl Embedded {
         self.state.lock().unwrap()
     }
 
+    /// A normal cursor can also mean that Neovim wants another key, as after g.
+    pub async fn normal_ready(&self) -> bool {
+        self.ask(|n| async move { n.get_mode().await })
+            .await
+            .is_ok_and(|mode| {
+                let get = |name: &str| {
+                    mode.iter()
+                        .find(|(k, _)| k.as_str() == Some(name))
+                        .map(|(_, v)| v)
+                };
+                get("mode").and_then(Value::as_str) == Some("n")
+                    && get("blocking").and_then(Value::as_bool) == Some(false)
+            })
+    }
+
     /// Type keys in Neovim's notation.
     pub async fn input(&self, keys: &str) -> Result<(), Error> {
         let Some(ticket) = self.input.ticket() else {

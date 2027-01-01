@@ -103,6 +103,7 @@ pub struct Probe {
     pub reader: Option<ReaderAt>,
     /// The prompt's Neovim is inserting.
     pub inserting: bool,
+    pub prompt_busy: bool,
     /// How many rows the console's terminal has.
     pub rows: u16,
 }
@@ -431,6 +432,10 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             ),
         )
     };
+    let contexts = route::prompt_normal(
+        contexts,
+        !probe.inserting && !probe.prompt_busy && state.prompt.mode == ("normal", "NORMAL"),
+    );
     let seq = std::mem::take(&mut state.console.pending);
     if seq.is_empty()
         && let Some(action) = repeated(state, &contexts, repeat.as_ref(), &key)
@@ -439,7 +444,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         return vec![Effect::PerformKey(action, key)];
     }
     let resolved = state.chrome.keymap.resolve(&contexts, &seq, &key);
-    // A shell normally sees only global bindings. Keep prompt navigation
+    // Keep prompt navigation
     // local to consoles without taking their other keys from the shell.
     if passing
         && area == Area::Console

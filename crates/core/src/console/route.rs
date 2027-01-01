@@ -101,7 +101,7 @@ pub fn passes_enter(tab: Option<&Tab>, text: &str) -> Option<String> {
 }
 
 /// The areas whose bindings a key is looked up in, nearest first: the
-/// window's own alone while the keys are `passing` on or a `windowing`
+/// terminal's own while passing to a terminal, global alone while a window
 /// sequence goes on, and the prompt's alone while Neovim is inserting, so a
 /// global key types. A draft's bindings come before all of them.
 pub fn contexts(
@@ -112,11 +112,21 @@ pub fn contexts(
     inserting: bool,
 ) -> Vec<Context> {
     let here: &[Context] = match area {
+        Area::Console if passing && !windowing && matches!(shown, Some(Tab::Terminal(..))) => {
+            &[Context::Terminal, Context::Global]
+        }
         _ if passing || windowing => &[Context::Global],
         Area::Prompt if inserting => &[Context::Prompt],
         _ => return drafting(shown, &help_contexts(area, shown)),
     };
     drafting(shown, here)
+}
+
+pub fn prompt_normal(mut here: Vec<Context>, ready: bool) -> Vec<Context> {
+    if ready && let Some(at) = here.iter().position(|c| *c == Context::Prompt) {
+        here.insert(at, Context::PromptNormal);
+    }
+    here
 }
 
 /// `here` with the filer's bindings first while the tree's selection is

@@ -2327,3 +2327,14 @@ fn directory_pickers_never_offer_a_running_terminal() {
         );
     }
 }
+
+#[test]
+fn filer_window_keys_keep_the_picker_defaults() {
+    let map = crate::keymap::Keymap::with_user("[filer]\nArrowRight = 'window.right'").unwrap();
+    let key = Key::new("ArrowRight");
+    assert_eq!(
+        map.resolve(&[Context::Filer], &[], &key),
+        Step::Run(Action::WindowRight)
+    );
+    assert_eq!(picker_action(&map, true, &key), Some(Action::FilerInto));
+}

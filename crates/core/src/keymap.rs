@@ -39,7 +39,9 @@ pub enum Context {
     Details,
     /// The console while it shows a session.
     Console,
+    Terminal,
     Prompt,
+    PromptNormal,
     /// Before the area's bindings while a new session is shown.
     Draft,
     /// A viewer in the focused window.
@@ -74,14 +76,16 @@ pub enum Context {
 }
 
 impl Context {
-    pub const ALL: [Context; 25] = [
+    pub const ALL: [Context; 27] = [
         Context::Global,
         Context::Tree,
         Context::Agents,
         Context::Filer,
         Context::Details,
         Context::Console,
+        Context::Terminal,
         Context::Prompt,
+        Context::PromptNormal,
         Context::Draft,
         Context::Viewer,
         Context::GitHub,
@@ -109,6 +113,8 @@ impl Context {
             Context::Agents => "agents",
             Context::Details => "details",
             Context::Console => "console",
+            Context::Terminal => "terminal",
+            Context::PromptNormal => "prompt.normal",
             Context::Prompt => "prompt",
             Context::Draft => "draft",
             Context::Viewer => "viewer",
@@ -139,6 +145,8 @@ impl Context {
             Context::Agents => "Agents",
             Context::Details => "Details",
             Context::Console => "Console",
+            Context::Terminal => "Terminal",
+            Context::PromptNormal => "Prompt in normal mode",
             Context::Prompt => "Prompt",
             Context::Draft => "New session",
             Context::Viewer => "Viewer",
@@ -172,6 +180,8 @@ impl Context {
             }
             Context::Details => "The panel on the right.",
             Context::Console => "The console while it shows a session.",
+            Context::Terminal => "A shell, command or Neovim terminal receiving keys.",
+            Context::PromptNormal => "The prompt in normal mode, outside an unfinished command.",
             Context::Prompt => "The prompt, before Neovim takes the key.",
             Context::Draft => "Before the area's bindings while a new session is shown.",
             Context::Viewer => "A viewer of an image, a movie, an HTML page or a PDF.",
@@ -257,6 +267,10 @@ impl Keymap {
 
     pub fn defaults() -> Self {
         Self::try_defaults().expect("the default bindings read")
+    }
+
+    pub fn has_bindings(&self, context: Context) -> bool {
+        self.bindings.iter().any(|(area, _, _)| *area == context)
     }
 
     /// The defaults with the user's file over them.

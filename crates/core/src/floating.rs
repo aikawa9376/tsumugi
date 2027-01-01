@@ -298,7 +298,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key) -> Vec<Effect> {
     state.console.escaped_from = None;
     state.console.repeat = None;
     let seq = std::mem::take(&mut state.console.pending);
-    let contexts = [Context::Floating, Context::Global];
+    let contexts = [Context::Floating, Context::Terminal, Context::Global];
     match state.chrome.keymap.resolve(&contexts, &seq, &key) {
         Step::Wait => {
             state.console.pending = seq.into_iter().chain(Some(key)).collect();

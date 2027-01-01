@@ -715,14 +715,7 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
     let browsed = browsed(state);
     let work = state.hosts.work(&browsed);
     let tree = matches!(&state.picker.open, Some(Picking::Go(p)) if p.mode == Mode::Tree);
-    let contexts: &[Context] = match tree {
-        true => &[Context::Filer, Context::Overlay],
-        false => &[Context::Overlay],
-    };
-    let action = match state.chrome.keymap.resolve(contexts, &[], key) {
-        Step::Run(action) => Some(action),
-        Step::Wait | Step::Nothing => None,
-    };
+    let action = picker_action(&state.chrome.keymap, tree, key);
     if action == Some(Action::OverlayClose) {
         return close(&mut state.picker);
     }
@@ -1463,5 +1456,26 @@ pub(crate) fn take_listed(view: &mut PickerView, hosts: &Hosts) {
     picker.entering = None;
     if picker.filer.cursor() == Some(&at) {
         picker.filer.open(|_| listed.clone());
+    }
+}
+
+fn picker_action(map: &crate::keymap::Keymap, tree: bool, key: &Key) -> Option<Action> {
+    let contexts: &[Context] = if tree {
+        &[Context::Filer, Context::Overlay]
+    } else {
+        &[Context::Overlay]
+    };
+    let mut step = map.resolve(contexts, &[], key);
+    if tree
+        && matches!(&step, Step::Run(action) if action.spec().name.starts_with("window."))
+        && matches!(map.resolve(&[Context::Filer], &[], key), Step::Run(action) if action.spec().name.starts_with("window."))
+    {
+        static DEFAULTS: std::sync::LazyLock<crate::keymap::Keymap> =
+            std::sync::LazyLock::new(crate::keymap::Keymap::defaults);
+        step = DEFAULTS.resolve(contexts, &[], key);
+    }
+    match step {
+        Step::Run(action) => Some(action),
+        Step::Wait | Step::Nothing => None,
     }
 }
