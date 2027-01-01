@@ -1,7 +1,9 @@
 //! The form that makes a schedule and the schedules of a bot, as the window and
 //! the phone both show them.
 
-use tsumugi_model::{BotScheduleMode, Cadence, NewSchedule, Schedule, ScheduleTarget, SessionId};
+use tsumugi_model::{
+    BotScheduleMode, Cadence, NewSchedule, RunOutcome, Schedule, ScheduleTarget, SessionId, time,
+};
 
 /// What the schedules a form makes are for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +133,115 @@ pub fn of_bot(schedules: &[Schedule], bot: &str) -> Vec<(Schedule, String)> {
             Some((schedule.clone(), mode_label(mode).to_owned()))
         })
         .collect()
+}
+
+/// What a listed schedule is, which picks its words and its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Once,
+    Tidy,
+    Chat,
+    Task,
+    Session,
+}
+
+impl Kind {
+    pub fn of(schedule: &Schedule) -> Self {
+        if matches!(schedule.cadence, Cadence::Once { .. }) {
+            return Self::Once;
+        }
+        match &schedule.target {
+            ScheduleTarget::Tidy { .. } => Self::Tidy,
+            ScheduleTarget::Session { .. } => Self::Session,
+            ScheduleTarget::Bot {
+                mode: BotScheduleMode::Chat,
+                ..
+            } => Self::Chat,
+            ScheduleTarget::Bot { .. } | ScheduleTarget::Queue => Self::Task,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Once => "Wake once",
+            Self::Tidy => "Memory tidy",
+            Self::Chat => "Home Chat",
+            Self::Task => "Task",
+            Self::Session => "Session",
+        }
+    }
+}
+
+/// Whether the time it was last due failed.
+pub fn failed(schedule: &Schedule) -> bool {
+    schedule
+        .last
+        .as_ref()
+        .is_some_and(|run| run.outcome == RunOutcome::Failed)
+}
+
+/// The bot a schedule is of, if it is a bot's.
+pub fn bot_of(schedule: &Schedule) -> Option<&str> {
+    match &schedule.target {
+        ScheduleTarget::Bot { bot, .. } | ScheduleTarget::Tidy { bot } => Some(bot),
+        ScheduleTarget::Queue | ScheduleTarget::Session { .. } => None,
+    }
+}
+
+/// The schedules of the session with `code`, which is the Home Chat of `bot`
+/// when one is given: those aimed at it and all of the bot's, never a
+/// directory's queue. What is wrong comes first, then what runs next, then
+/// what is paused.
+pub fn of_session<'a>(
+    schedules: &'a [Schedule],
+    code: Option<&str>,
+    bot: Option<&str>,
+) -> Vec<&'a Schedule> {
+    let mut found: Vec<&Schedule> = schedules
+        .iter()
+        .filter(|s| match &s.target {
+            ScheduleTarget::Session { code: to } => code == Some(to.as_str()),
+            _ => bot.is_some() && bot_of(s) == bot,
+        })
+        .collect();
+    found.sort_by(|a, b| {
+        let rank = |s: &Schedule| match () {
+            () if failed(s) || s.held_ms.is_some() => 0,
+            () if s.enabled => 1,
+            () => 2,
+        };
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| match rank(a) {
+                2 => a.name.cmp(&b.name),
+                _ => a
+                    .next_ms
+                    .unwrap_or(u64::MAX)
+                    .cmp(&b.next_ms.unwrap_or(u64::MAX)),
+            })
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    found
+}
+
+/// When it is next due, or why it is not, as the end of its row says it.
+pub fn next_label(schedule: &Schedule, now_ms: u64) -> String {
+    if !schedule.enabled {
+        return "Paused".into();
+    }
+    if schedule.held_ms.is_some() {
+        return "Waiting".into();
+    }
+    match schedule.next_ms {
+        Some(next) => {
+            let ahead = time::until(next.saturating_sub(now_ms));
+            match schedule.cadence {
+                Cadence::Once { .. } => ahead,
+                _ => format!("next {ahead}"),
+            }
+        }
+        None => "Enabled".into(),
+    }
 }
 
 pub fn mode_label(mode: BotScheduleMode) -> &'static str {
@@ -316,5 +427,58 @@ mod tests {
         assert_ne!(next.id, first.id);
         assert_eq!((next.name.as_str(), next.prompt.as_str()), ("", ""));
         assert_eq!(next.at, "18:30");
+    }
+
+    #[test]
+    fn a_session_lists_its_own_and_its_bot_s_schedules_in_order() {
+        let session = |code: &str| ScheduleTarget::Session { code: code.into() };
+        let chat = ScheduleTarget::Bot {
+            bot: "b".into(),
+            mode: BotScheduleMode::Chat,
+        };
+        let on = |id: &str, target, next| Schedule {
+            enabled: true,
+            next_ms: next,
+            ..kept(id, target)
+        };
+        let schedules = [
+            kept("zz paused", session("c")),
+            kept("aa paused", chat.clone()),
+            on("later", session("c"), Some(20)),
+            on("tidy", ScheduleTarget::Tidy { bot: "b".into() }, Some(10)),
+            Schedule {
+                held_ms: Some(1),
+                ..on("held", chat, Some(30))
+            },
+            on("other session", session("d"), Some(1)),
+            on("queue", ScheduleTarget::Queue, Some(1)),
+        ];
+        let names = |code: Option<&str>, bot: Option<&str>| {
+            of_session(&schedules, code, bot)
+                .into_iter()
+                .map(|s| s.id.clone())
+                .collect::<Vec<String>>()
+        };
+        assert_eq!(
+            names(Some("c"), Some("b")),
+            ["held", "tidy", "later", "aa paused", "zz paused"]
+        );
+        assert_eq!(names(Some("c"), None), ["later", "zz paused"]);
+        assert!(names(Some("e"), None).is_empty());
+    }
+
+    #[test]
+    fn a_row_ends_with_when_it_runs_or_why_not() {
+        let mut schedule = kept("s", ScheduleTarget::Queue);
+        assert_eq!(next_label(&schedule, 0), "Paused");
+        schedule.enabled = true;
+        assert_eq!(next_label(&schedule, 0), "Enabled");
+        schedule.next_ms = Some(14 * 60_000);
+        assert_eq!(next_label(&schedule, 0), "next in 14 min");
+        schedule.cadence = Cadence::once("2027-01-02 09:00").unwrap();
+        assert_eq!(next_label(&schedule, 0), "in 14 min");
+        assert_eq!(Kind::of(&schedule), Kind::Once);
+        schedule.held_ms = Some(1);
+        assert_eq!(next_label(&schedule, 0), "Waiting");
     }
 }
