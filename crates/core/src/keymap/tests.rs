@@ -1060,3 +1060,21 @@ fn side_chat_has_a_prompt_shortcut() {
         Step::Run(Action::PromptSideChat)
     );
 }
+
+#[test]
+fn z_folds_the_top_level_rows_of_the_tree_and_of_agents() {
+    let map = Keymap::defaults();
+    for context in [Context::Tree, Context::Agents] {
+        for (keys, action) in [
+            ("z O", Action::TreeFoldOthers),
+            ("z M", Action::TreeFoldAll),
+            ("z R", Action::TreeUnfoldAll),
+        ] {
+            assert_eq!(
+                map.keys_for(context, &action),
+                Some(keys.into()),
+                "{action}"
+            );
+        }
+    }
+}
