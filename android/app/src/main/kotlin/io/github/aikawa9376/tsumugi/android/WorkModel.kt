@@ -1390,7 +1390,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         reviewSupported = told.reviewSupported,
                         consoleSupported = told.consoleSupported,
                         terminalSupported = told.terminalConsoleSupported,
-                        terminals = told.terminals ?: screen.terminals,
+                        terminals = told.terminals.orEmpty(),
                         consoleInputSupported = told.consoleInputSupported,
                         queueSends = if (machine == null || screen.queueSends.isEmpty) screen.queueSends else screen.queueSends.prune(
                             sessions.mapTo(mutableSetOf()) { SessionKey(machine, it.session) },

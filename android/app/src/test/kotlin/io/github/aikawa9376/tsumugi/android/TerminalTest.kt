@@ -6,14 +6,14 @@ import io.github.aikawa9376.tsumugi.core.TerminalKind
 import org.junit.Assert.*
 import org.junit.Test
 
-class TerminalTest {
-    private fun shell(id: String, agent: Boolean = false, running: Boolean = true) =
-        TerminalEntry(id, id, TerminalKind.SHELL, "/", null, false, running, null, agent, null, null, emptyList())
+internal fun testTerminal(id: String, agent: Boolean = false, running: Boolean = true) =
+    TerminalEntry(id, id, TerminalKind.SHELL, "/", null, false, running, null, agent, null, null, emptyList())
 
+class TerminalTest {
     @Test fun projectRowsKeepOrderAndOpenByIdOnlyWhenSupported() {
-        val a = shell("a").copy(projectIds = listOf("p", "q"))
-        val b = shell("b").copy(projectIds = listOf("q"))
-        val rows = listOf(b, shell("other"), a)
+        val a = testTerminal("a").copy(projectIds = listOf("p", "q"))
+        val b = testTerminal("b").copy(projectIds = listOf("q"))
+        val rows = listOf(b, testTerminal("other"), a)
         assertEquals(listOf(b, a), projectTerminals(rows, "q", true))
         assertEquals("a", projectTerminals(rows, "p", true).single().target().id)
         assertTrue(projectTerminals(rows, "missing", true).isEmpty())
@@ -21,7 +21,7 @@ class TerminalTest {
     }
 
     @Test fun groupsKeepHostOrderAndEmptyListsHaveNoHeadings() {
-        val rows = listOf(shell("z", true), shell("b"), shell("a"), shell("x", running = false))
+        val rows = listOf(testTerminal("z", true), testTerminal("b"), testTerminal("a"), testTerminal("x", running = false))
         assertEquals(listOf("Opened by agents", "Other running", "Exited"), terminalGroups(rows).keys.toList())
         assertEquals(rows, terminalGroups(rows).values.flatten())
         assertTrue(terminalGroups(emptyList()).isEmpty())
@@ -29,9 +29,9 @@ class TerminalTest {
     }
 
     @Test fun exitedEvenWithoutCodeCannotSend() {
-        assertFalse(shell("x", running = false).target().acceptsInput(null))
-        assertFalse(shell("x").target().acceptsInput(0))
-        assertTrue(shell("x").target().warning(RescueKey.CtrlD).contains("running program"))
+        assertFalse(testTerminal("x", running = false).target().acceptsInput(null))
+        assertFalse(testTerminal("x").target().acceptsInput(0))
+        assertTrue(testTerminal("x").target().warning(RescueKey.CtrlD).contains("running program"))
         assertTrue(ConsoleTarget("a", "Agent").warning(RescueKey.CtrlC).contains("agent"))
     }
 

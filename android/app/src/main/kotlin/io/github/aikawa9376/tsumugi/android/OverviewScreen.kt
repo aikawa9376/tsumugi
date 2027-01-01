@@ -64,6 +64,7 @@ import io.github.aikawa9376.tsumugi.core.ProjectStatus
 
 /** How the machine stands: its sessions, what waits on the user, and its projects' tasks. */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun OverviewScreen(
     screen: Screen,
     usage: UsageActions,
@@ -115,7 +116,6 @@ internal fun OverviewScreen(
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
         ) {
-            @OptIn(ExperimentalLayoutApi::class)
             FlowRow(
                 Modifier.fillMaxWidth(),
                 maxItemsInEachRow = if (maxWidth >= 480.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale) 4 else 2,

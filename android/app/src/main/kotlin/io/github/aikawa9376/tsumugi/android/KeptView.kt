@@ -31,6 +31,7 @@ internal class KeptView {
         if (shown != null) detail = shown
         val kept = if (before == null) view.copy(detail = shown, board = board) else view.copy(
             sessions = keptList(before.sessions, view.sessions) { it.session },
+            terminals = view.terminals ?: before.terminals,
             projects = keptList(before.projects, view.projects) { it.id },
             detail = shown,
             systemResources = kept(before.systemResources, view.systemResources),
