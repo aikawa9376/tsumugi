@@ -91,7 +91,10 @@ impl Entry {
                     }
                 }
             }
-            if (r.clicked() || r.is_pointer_button_down_on()) && matches!(tab, Tab::Session(..)) {
+            if (r.clicked() || r.is_pointer_button_down_on())
+                && matches!(tab, Tab::Session(..))
+                && !self.reader.as_ref().is_some_and(|r| r.snapshot)
+            {
                 let point = (pos - rect.min) * scale;
                 let picture = self.images.at(&self.display.images, point, r.clicked());
                 reserved = picture.is_some();

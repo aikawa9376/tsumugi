@@ -1274,3 +1274,30 @@ fn a_late_escape_starts_a_new_pair() {
         .send(key("Escape"));
     assert_eq!(run.state().content.focus, Area::Sidebar);
 }
+
+#[test]
+fn osc133_shell_keys_never_reach_the_program() {
+    let shell = || window().send(show(Tab::Terminal(here(), 1)));
+    for (name, action) in [
+        ("ArrowUp", Action::ConsolePrevPrompt),
+        ("ArrowDown", Action::ConsoleNextPrompt),
+    ] {
+        let chord = Key {
+            ctrl: true,
+            shift: true,
+            ..Key::new(name)
+        };
+        let run = shell().send(press(chord.clone(), with_pane()));
+        assert_eq!(run.last_effects(), [Effect::PerformKey(action, chord)]);
+    }
+    for (name, action) in [
+        ("o", Action::ConsoleCopyLastOutput),
+        ("O", Action::ConsoleReadLastOutput),
+    ] {
+        let run = shell().send_all([ctrl_q(), key("g"), key(name)]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
+    }
+}

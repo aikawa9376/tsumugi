@@ -230,6 +230,7 @@ struct State {
     shadow: ShadowScreen,
     mouse_protocol: MouseProtocol,
     focused: bool,
+    jumped: bool,
     images: ImageShadow,
     placements_changed: bool,
     layout: ImageLayout,
@@ -867,9 +868,24 @@ impl Pane {
         }
     }
 
+    pub fn jump_prompt(&self, direction: crate::PromptJump) {
+        if self.send(InputMsg::JumpPrompt { direction }) {
+            self.state.lock().unwrap().jumped = true;
+        }
+    }
+
+    pub async fn region(&self, daemon: &Daemon, source: crate::RegionSource) -> Result<String> {
+        daemon.region(self.id, source).await
+    }
+
     /// Show the bottom again, as a terminal does when typed into.
     fn to_bottom(&self) {
-        if self.state.lock().unwrap().shadow.viewport() > 0 {
+        // A key can follow a jump before its viewport reaches the shadow.
+        let return_live = {
+            let mut state = self.state.lock().unwrap();
+            std::mem::take(&mut state.jumped) || state.shadow.viewport() > 0
+        };
+        if return_live {
             self.send(InputMsg::Viewport {
                 lines_from_bottom: 0,
                 anchor: None,
@@ -1134,6 +1150,7 @@ impl State {
             grid_wake: Default::default(),
             mouse_protocol: MouseProtocol::Off,
             focused: false,
+            jumped: false,
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
             placements_changed: false,
@@ -1356,6 +1373,8 @@ fn merged(draws: Vec<ImageDraw>) -> Vec<ImageDraw> {
 mod tests {
     use super::*;
     use crate::held::gated;
+
+    mod osc133_tests;
 
     fn queued_pane() -> (Pane, mpsc::UnboundedReceiver<QueuedWrite>) {
         let dims = GridDims {

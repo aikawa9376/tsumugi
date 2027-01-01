@@ -25,6 +25,7 @@ pub(super) struct Reader {
     screen: Option<Arc<Screen>>,
     normal: bool,
     pub visual: bool,
+    pub(super) snapshot: bool,
     top: usize,
     left: usize,
     lines: usize,
@@ -71,11 +72,19 @@ impl Reader {
         offset(self.lines, self.rows, self.top, self.left)
     }
 
-    pub fn start(s: &Services, daemon: Daemon, p: Arc<Pane>, initial: String) -> Self {
+    pub fn start(
+        s: &Services,
+        daemon: Daemon,
+        p: Arc<Pane>,
+        initial: String,
+        output: Option<String>,
+    ) -> Self {
         let (send, mut commands) = unbounded_channel();
         let (tx, updates) = mpsc::channel();
         let dims = p.dims();
         let ctx = s.ctx.clone();
+        let snapshot = output.is_some();
+        let background = s.palette.background;
 
         s.runtime.spawn(async move{
             let publish=|ev|{let _=tx.send(ev);ctx.request_repaint();};
@@ -84,8 +93,15 @@ impl Reader {
                 let theme=tsumugi_nvim::Theme{site:tsumugi_model::paths::nvim_site(),file:None,follow:false};
                 let n=Embedded::spawn_reader_themed(&tsumugi_nvim::program(),&[],dims.0,dims.1,Some(theme),move|e|{let _=events.send(e);}).await.map_err(|e|e.to_string())?;
                 let wake=Arc::new(Notify::new());
-                p.watch_grid(Some(&wake));
-                publish(Update::Lines(refresh(&n,&p,&daemon,true).await?));
+                if let Some(text) = output {
+                    let lines: Vec<_> = text.lines().map(str::to_owned).collect();
+                    let count = lines.len();
+                    n.show(lines, Vec::new(), usize::from(dims.0), (0,0), true, &background.hex()).await.map_err(|e|e.to_string())?;
+                    publish(Update::Lines((count, 0, background)));
+                } else {
+                    p.watch_grid(Some(&wake));
+                    publish(Update::Lines(refresh(&n,&p,&daemon,true).await?));
+                }
                 n.input(&initial).await.map_err(|e|e.to_string())?;
                 let mut due=None::<tokio::time::Instant>;
                 let mut next=tokio::time::Instant::now();
@@ -105,7 +121,7 @@ impl Reader {
                             Some(Event::Action(name))=>publish(Update::Action(name)),
                             _=>{}
                         },
-                        _=wake.notified(),if due.is_none()=>due=Some(next),
+                        _=wake.notified(),if !snapshot && due.is_none()=>due=Some(next),
                         _=tokio::time::sleep_until(due.unwrap_or_else(tokio::time::Instant::now)),if due.is_some()=>{
                             due=None;
                             let began=tokio::time::Instant::now();
@@ -125,6 +141,7 @@ impl Reader {
             screen: None,
             normal: true,
             visual: false,
+            snapshot,
             top: 0,
             left: 0,
             lines: 0,
@@ -154,12 +171,15 @@ impl Reader {
         let _ = self.send.send(Command::Copy);
     }
     pub fn click(&self, p: &Pane, col: usize, row: usize) {
-        if let Some(y) = (self.top + row).checked_sub(self.lines.saturating_sub(self.rows)) {
+        if !self.snapshot
+            && let Some(y) = (self.top + row).checked_sub(self.lines.saturating_sub(self.rows))
+        {
             p.click(self.left + col, y);
         }
     }
     pub fn scroll(&self, lines: i32, p: &Pane) {
-        if p.takes_mouse()
+        if !self.snapshot
+            && p.takes_mouse()
             && (lines > 0 && self.top == 0
                 || lines < 0 && self.top + self.dims.1 as usize >= self.lines)
         {

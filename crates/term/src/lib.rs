@@ -23,6 +23,7 @@ pub use daemon::{
 };
 pub use felis_client_core::{GridPos, Selection};
 pub use felis_grid::UnderlineStyle;
+pub use felis_protocol::messages::{PromptJump, RegionSource};
 #[cfg(windows)]
 pub use held::{HOLD, hold};
 pub use input::{Input, Key};

@@ -2235,3 +2235,19 @@ fn a_project_scope_outside_named_projects_stays_in_the_workspace() {
         .send(Msg::PickerQuery("&".into()));
     assert_eq!(names(&run), ["a-name", "main", "Own"]);
 }
+
+#[test]
+fn osc133_actions_from_the_picker_reach_the_window() {
+    for action in [
+        Action::ConsolePrevPrompt,
+        Action::ConsoleNextPrompt,
+        Action::ConsoleCopyLastOutput,
+        Action::ConsoleReadLastOutput,
+    ] {
+        let run = scoped("")
+            .send(Msg::PickerQuery(format!(">{action}")))
+            .send(key("Enter"));
+        assert!(run.state().picker.open.is_none());
+        assert!(run.last_effects().contains(&Effect::Perform(action)));
+    }
+}
