@@ -573,10 +573,10 @@ pub static ACTIONS: &[ActionSpec] = &[
         .bar("Open Shell", Icon::Terminal2)
         .row("Open a shell here", Start),
     S::new(A::ShellVsplit, "shell.vsplit", "open a shell to the right of the focused window ([shells](content.md#terminals))")
-        .bar("Split Shell Right", Icon::LayoutColumns)
+        .bar("Split Shell Right", Icon::BoxAlignRight)
         .row("Split shell right", Start),
     S::new(A::ShellSplit, "shell.split", "open a shell below the focused window ([shells](content.md#terminals))")
-        .bar("Split Shell Below", Icon::LayoutRows)
+        .bar("Split Shell Below", Icon::BoxAlignBottom)
         .row("Split shell below", Start),
     S::new(A::TerminalStop, "terminal.stop", "end the terminal selected in the tree, or else the one shown")
         .bar("Stop Terminal", Icon::SquareX)
