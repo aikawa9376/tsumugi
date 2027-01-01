@@ -13,8 +13,73 @@ use crate::delegation::{Code, Error};
 use crate::local_issues::{IssueQueue, TaskLaunch};
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi issue <list [--state <state>] [--dir <path>] [--project <project>] [--hidden] | show <issue> | create --title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... | edit <issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... | start <issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] | cancel <issue> | retry <issue> | close <issue> | done <issue> | reopen <issue> | hide <issue> | unhide <issue> | delete <issue> | add-repo <task> <alias> | sync <task> | unsync <task>> [--json] [--instance <name>]
-task launch options: [--profile <profile>] [--model <model>] [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]";
+crate::cli::help::operations! {
+    USAGE, "issue", "Select an issue by number or unique ID prefix. Missing or ambiguous matches are refused.",
+    ("list",
+     "Filter issues by state, directory or project. Include hidden entries with --hidden.",
+     "[--state <state>] [--dir <path>] [--project <project>] [--hidden] [--json] [--instance <name>]",
+     "the state is unknown."),
+    ("show",
+     "Read an issue and its full request.",
+     "<issue> [--json] [--instance <name>]",
+     "the selector is missing or ambiguous."),
+    ("create",
+     "Open an issue or project task. Read the body from stdin with - and name dependencies with --after.",
+     "--title <title> [--body <text|->] [--dir <path> | --project <project>] [--priority <high|normal|low>] [--after <issue>]... [--json] [--instance <name>]",
+     "the title is missing or both directory and project are specified."),
+    ("edit",
+     "Change fields of an open issue. Use --after none to clear dependencies.",
+     "<issue> [--title <title>] [--body <text|->] [--priority <high|normal|low>] [--after <issue>|none]... [--json] [--instance <name>]",
+     "the issue is not open or no field is given."),
+    ("start",
+     "Queue an open issue, try profiles in separate worktrees, or launch a project task.",
+     "<issue> [--attempt <profile>[:<model>]]... | start <issue> [task launch options] | start --project <project> --title <title> [--body <text|->] [--priority <high|normal|low>] [--after <issue>]... [task launch options] [--json] [--instance <name>]\ntask launch options: [--profile <profile>] [--model <model>] [--worker-profile <profile>] [--worker-model <model>] [--bot <bot>]",
+     "the issue is active, attempts are mixed with launch options or a new task lacks a project or title."),
+    ("cancel",
+     "Cancel an open or queued request.",
+     "<issue> [--json] [--instance <name>]",
+     "work has started or the issue is already finished."),
+    ("retry",
+     "Queue a failed or cancelled request again.",
+     "<issue> [--json] [--instance <name>]",
+     "the issue has neither failed nor been cancelled."),
+    ("close",
+     "Close an issue without marking work completed.",
+     "<issue> [--json] [--instance <name>]",
+     "the issue is active, done or closed."),
+    ("done",
+     "Mark finished work done by hand.",
+     "<issue> [--json] [--instance <name>]",
+     "the issue is active, done or closed."),
+    ("reopen",
+     "Return a done, closed, failed or cancelled issue to open.",
+     "<issue> [--json] [--instance <name>]",
+     "it is already open, queued or active."),
+    ("hide",
+     "Hide an issue from normal listings.",
+     "<issue> [--json] [--instance <name>]",
+     "it is starting, running or waiting."),
+    ("unhide",
+     "Restore an issue to normal listings.",
+     "<issue> [--json] [--instance <name>]",
+     "the selector matches no issue."),
+    ("delete",
+     "Delete the issue record permanently.",
+     "<issue> [--json] [--instance <name>]",
+     "it is starting, running or waiting."),
+    ("add-repo",
+     "Add a project repository to a task by alias.",
+     "<task> <alias> [--json] [--instance <name>]",
+     "the task or repository alias is unknown."),
+    ("sync",
+     "Follow task worktrees in the main checkouts. Dirty checkouts are skipped.",
+     "<task> [--json] [--instance <name>]",
+     "the task is unknown."),
+    ("unsync",
+     "Stop following the task in the main checkouts.",
+     "<task> [--json] [--instance <name>]",
+     "the task is unknown."),
+}
 
 /// What `tsumugi issue` was asked.
 #[derive(Debug, PartialEq, Eq)]
@@ -73,6 +138,9 @@ enum What {
 
 fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
+    if !HELP.accepts(verb) {
+        return None;
+    }
     let (mut json, mut state, mut dir, mut title, mut body) = (false, None, None, None, None);
     let mut selector = None;
     let mut project = None;
@@ -606,6 +674,34 @@ fn detail(number: u64, issue: &LocalIssue, all: &[(u64, LocalIssue)]) -> String 
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn cli_help_matches_the_parser() {
+        HELP.check_examples(
+            &[
+                "list",
+                "show 1",
+                "create --title x",
+                "edit 1 --title x",
+                "start 1",
+                "cancel 1",
+                "retry 1",
+                "close 1",
+                "done 1",
+                "reopen 1",
+                "hide 1",
+                "unhide 1",
+                "delete 1",
+                "add-repo 1 api",
+                "sync 1",
+                "unsync 1",
+            ],
+            |args| parse(args).is_some(),
+        );
+        for action in LocalIssueAction::ALL {
+            assert!(HELP.accepts(action.word()));
+        }
+    }
 
     fn asked(words: &[&str]) -> Option<What> {
         let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();

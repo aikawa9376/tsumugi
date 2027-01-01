@@ -333,6 +333,9 @@ fn key(text: &str) -> Option<Input> {
 
 fn parse(args: &[String]) -> Option<(Operation, bool)> {
     let (command, rest) = args.split_first()?;
+    if !HELP.accepts(command) {
+        return None;
+    }
     let mut json = false;
     let mut resource = None;
     let mut program = TerminalProgram::Shell;
@@ -795,19 +798,57 @@ async fn announced(
 const LAYOUT_WAIT: Duration = Duration::from_secs(3);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
-const USAGE: &str = "usage: tsumugi terminal start [--program shell|neovim] [--dir PATH] [--name NAME] [--background | --floating (shell only) | --split right|down [--beside ID]] [--json]
-       tsumugi terminal start --program command [--dir PATH] [--name NAME] [--background | --split right|down [--beside ID]] [--json] -- PROGRAM [ARGS...]
-       tsumugi terminal show --terminal ID [--focus] [--json]
-       tsumugi terminal zoom --terminal ID on|off [--json]
-       tsumugi terminal layout --terminal ID tall|fat|grid|equal [--json]
-       tsumugi terminal list [--match KEY:VALUE]... [--json]
-       tsumugi terminal rename --terminal ID (--name NAME | --clear) [--json]
-       tsumugi terminal float --terminal ID [--json]
-       tsumugi terminal dock --terminal ID [--json]
-       tsumugi terminal input --terminal ID [--text TEXT | --paste TEXT | --keys KEY...]... [--json]
-       tsumugi terminal screen --terminal ID [--scrollback | --last-output] [--ansi] [--json]
-       tsumugi terminal stop --terminal ID [--json]
-       tsumugi terminal wait --terminal ID (--text TEXT | --regex REGEX) [--timeout SECS] [--new] [--json]";
+crate::cli::help::operations! {
+    USAGE, "terminal", "Use the terminal ID returned by start or list. Unknown IDs are refused.",
+    ("start",
+     "Open a shell, Neovim or a command. Split beside a session or terminal with --beside.",
+     "[--program shell|neovim] [--dir PATH] [--name NAME] [--background | --floating (shell only) | --split right|down [--beside ID]] [--json] | start --program command [--dir PATH] [--name NAME] [--background | --split right|down [--beside ID]] [--json] -- PROGRAM [ARGS...]",
+     "a command lacks argv after --, a non-shell floats, or split conflicts with background or floating."),
+    ("list",
+     "Filter terminals by name, title, dir, program or state (running or exited).",
+     "[--match KEY:VALUE]... [--json]",
+     "a match key is unknown or its value is empty."),
+    ("rename",
+     "Set a display name or clear it.",
+     "--terminal ID (--name NAME | --clear) [--json]",
+     "the name is blank or both options are given."),
+    ("float",
+     "Move a shell into a floating window.",
+     "--terminal ID [--json]",
+     "the target is not a shell."),
+    ("dock",
+     "Return a floating shell to the layout.",
+     "--terminal ID [--json]",
+     "the target is not a shell."),
+    ("input",
+     "Send text, pasted text or key chords in order.",
+     "--terminal ID [--text TEXT | --paste TEXT | --keys KEY...]... [--json]",
+     "no input is given or a key is invalid."),
+    ("screen",
+     "Read the viewport, scrollback or last output. Preserve colours with --ansi.",
+     "--terminal ID [--scrollback | --last-output] [--ansi] [--json]",
+     "both scrollback and last output are requested."),
+    ("wait",
+     "Wait for text or a regex. Use --new to ignore an earlier match.",
+     "--terminal ID (--text TEXT | --regex REGEX) [--timeout SECS] [--new] [--json]",
+     "the regex is invalid, timeout is not positive or both patterns are given."),
+    ("stop",
+     "Stop the terminal when finished with its program.",
+     "--terminal ID [--json]",
+     "the ID is missing or unknown."),
+    ("show",
+     "Reveal a terminal in the layout, optionally taking focus.",
+     "--terminal ID [--focus] [--json]",
+     "an agent asks for focus."),
+    ("zoom",
+     "Turn zoom on or off for the target pane.",
+     "--terminal ID on|off [--json]",
+     "the switch is missing or unknown."),
+    ("layout",
+     "Arrange the target layout using a preset.",
+     "--terminal ID tall|fat|grid|equal [--json]",
+     "the preset is missing or unknown."),
+}
 
 /// What a refused `tsumugi terminal <args>` prints: the usage, after the
 /// reason when the reason is a `--regex` that does not compile, which the
@@ -974,6 +1015,50 @@ fn reply(done: Result<String, String>, warning: String, effects_possible: bool) 
 mod tests {
     use super::*;
     use tsumugi_term::Key;
+
+    #[test]
+    fn cli_help_matches_the_parser() {
+        let id = TerminalResourceId::new().to_string();
+        HELP.check_examples(
+            &[
+                "start",
+                "show --terminal ID",
+                "zoom --terminal ID on",
+                "layout --terminal ID grid",
+                "list",
+                "rename --terminal ID --clear",
+                "float --terminal ID",
+                "dock --terminal ID",
+                "input --terminal ID --text hi",
+                "screen --terminal ID",
+                "stop --terminal ID",
+                "wait --terminal ID --text ready",
+            ],
+            |args| {
+                let words: Vec<_> = args.iter().map(|word| word.replace("ID", &id)).collect();
+                parse(&words).is_some()
+            },
+        );
+    }
+
+    #[test]
+    fn cli_help_leaves_the_program_and_editor_arguments_alone() {
+        let words = args(&[
+            "terminal",
+            "start",
+            "--program",
+            "command",
+            "--",
+            "tool",
+            "--help",
+        ]);
+        assert!(crate::cli::help(&words).is_none());
+        let Some((Operation::Start { command, .. }, _)) = parse(&words[1..]) else {
+            panic!()
+        };
+        assert_eq!(command, ["tool", "--help"]);
+        assert!(crate::cli::help(&args(&["editor", "--help"])).is_none());
+    }
 
     #[test]
     fn screen_and_stop_address_a_resource_and_never_guess_from_a_name_or_cwd() {

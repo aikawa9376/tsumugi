@@ -15,6 +15,10 @@ fn main() {
     if args.first().is_some_and(|arg| arg == tsumugi_host::HOLD) {
         std::process::exit(tsumugi_host::hold(&args[1..]));
     }
+    if let Some(help) = tsumugi_host::cli::help(&args) {
+        println!("{help}");
+        return;
+    }
     use tsumugi_host::cli::{
         Command, ROUTING, RemoteCommand, USAGE, named_instance, routing_and_credential, set_aside,
         settle_instance,

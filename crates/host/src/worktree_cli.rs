@@ -9,7 +9,13 @@ use tsumugi_model::{MainChanges, Merged};
 
 use crate::command::Output;
 
-const USAGE: &str = "usage: tsumugi worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve]";
+crate::cli::help::operations! {
+    USAGE, "worktree", "The current directory selects the worktree by default.",
+    ("merge",
+     "Merge into the main checkout. Check first, stash or commit main changes, or resolve conflicts on the branch.",
+     "[--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve]",
+     "directory and branch are both supplied, or --check or --resolve is combined with merge changes."),
+}
 
 /// What `tsumugi worktree merge` was asked.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -32,7 +38,7 @@ pub(crate) struct Asked {
 
 pub(crate) fn parse(args: &[String]) -> Option<Asked> {
     let (verb, mut rest) = args.split_first()?;
-    if verb != "merge" {
+    if !HELP.accepts(verb) {
         return None;
     }
     let mut asked = Asked::default();

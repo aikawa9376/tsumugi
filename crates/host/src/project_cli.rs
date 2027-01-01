@@ -10,7 +10,7 @@ use crate::command::Output;
 use crate::delegation::Error;
 use crate::watch::Watched;
 
-const USAGE: &str = "usage: tsumugi project <list | show <project> | create --name <name> [--description <text>] | edit <project> [--name <name>] [--description <text>] | add-repo <project> [--dir <path>] [--alias <alias>] | remove-repo <project> <alias> | archive <project> | unarchive <project>> [--json] [--instance <name>]";
+pub(crate) const USAGE: &str = "usage: tsumugi project <list | show <project> | create --name <name> [--description <text>] | edit <project> [--name <name>] [--description <text>] | add-repo <project> [--dir <path>] [--alias <alias>] | remove-repo <project> <alias> | archive <project> | unarchive <project>> [--json] [--instance <name>]";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Asked {

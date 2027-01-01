@@ -193,8 +193,13 @@ PC のツリーでプロジェクトやそのボットを選ぶと、セッシ�
 
 「conf のリンク見て」のようにあいまいに指したとき、エージェントは推測する前にリソースを検索するよう教えられています。
 
-## スキル
+## CLI の使い方を調べる
 
+`tsumugi --help` でコマンドを探し、`tsumugi browser -h` で操作の一覧、`tsumugi browser wait --help` で引数と失敗する条件を読めます。作業ホストは起動しません。
+
+ブラウザを操作する前に `tsumugi skills get browser` で手引きを読みます。Tsumugi の窓を開き、自分の worktree でページを開いたら、`snapshot` で操作対象を確認します。ページが変わったら参照を取り直します。
+
+## スキル
 PC・Android での追加と更新は [Settings](config.md#settings-ウィンドウ) から行えます。
 
 Tsumugi は、エージェントが読むスキル（隣にセッションを開く方法、リーダーの手順の `issue-supervisor`、ボットが Home Chat を区切る `bot-reset` など）を同梱しています。

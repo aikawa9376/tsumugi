@@ -98,3 +98,54 @@ fn a_desktop_install_carries_the_notices_of_every_bundled_component() {
             .contains("Copyright (c) 2026 Alisue <lambdalisue@gmail.com>")
     );
 }
+
+#[test]
+fn cli_help_succeeds_before_instance_selection_or_host_routing() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in [
+        "",
+        "browser",
+        "terminal",
+        "issue",
+        "session",
+        "worktree",
+        "gate",
+        "ports",
+        "browser wait",
+        "terminal start",
+        "issue edit",
+        "session explain",
+        "worktree merge",
+        "skills get",
+    ] {
+        for flag in ["-h", "--help"] {
+            let output = isolated(dir.path())
+                .env("TSUMUGI_INSTANCE", "invalid/instance")
+                .env("TSUMUGI_HOST", "unreachable")
+                .args(command.split_whitespace())
+                .arg(flag)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{command} {flag}: {output:?}");
+            assert!(output.stderr.is_empty());
+            assert!(
+                String::from_utf8(output.stdout)
+                    .unwrap()
+                    .contains("usage: tsumugi")
+            );
+        }
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn cli_help_does_not_turn_invalid_arguments_into_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = isolated(dir.path())
+        .args(["browser", "snapshot", "--unknown"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(!output.stderr.is_empty());
+}

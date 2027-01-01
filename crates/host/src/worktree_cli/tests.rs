@@ -2,6 +2,11 @@ use std::process::Command;
 
 use super::*;
 
+#[test]
+fn cli_help_matches_the_parser() {
+    HELP.check_examples(&["merge --check"], |args| parse(args).is_some());
+}
+
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(ToString::to_string).collect()
 }

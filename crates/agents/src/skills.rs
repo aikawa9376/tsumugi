@@ -53,6 +53,7 @@ pub struct Outcome {
 
 const START_SESSION: &str = include_str!("../plugin/skills/start-session/SKILL.md");
 const ISSUE_SUPERVISOR: &str = include_str!("../plugin/skills/issue-supervisor/SKILL.md");
+const BROWSER: &str = include_str!("../plugin/skills/browser/SKILL.md");
 const BOT_RESET: &str = include_str!("../plugin/skills/bot-reset/SKILL.md");
 
 /// sha256 of every stub an earlier or this build wrote, by skill. A copy on
@@ -70,6 +71,10 @@ const RELEASED: &[(&str, &str)] = &[
     (
         "issue-supervisor",
         "8904bfed0b31b23b3a036f544d3dc5d76436b1ebb42f6713aa524f795936fbb1",
+    ),
+    (
+        "browser",
+        "089ac3c9397c31e2e86ddca26e875e5ac2976f05e66909266a01936ab5302886",
     ),
     (
         "bot-reset",
@@ -114,6 +119,7 @@ pub fn shipped() -> Vec<Shipped> {
         ("start-session", START_SESSION),
         ("issue-supervisor", ISSUE_SUPERVISOR),
         ("bot-reset", BOT_RESET),
+        ("browser", BROWSER),
     ]
     .into_iter()
     .map(|(name, text)| {

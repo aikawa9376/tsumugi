@@ -8,7 +8,61 @@ use tsumugi_protocol::{BrowserCommand, ElementState, ImageFormat, LoadState};
 use crate::delegation::launch::{ROOT_ENV, TOKEN_ENV};
 use crate::delegation::protocol::{Command, ask};
 
-pub const USAGE: &str = "usage: tsumugi browser <goto --url <url> | snapshot [--interactive] [--delta] [--selector <css>] [--depth <n>] | click --element <@ref> | fill --element <@ref> --value <text> | wait [--selector <css>] [--state <hidden|visible>] [--text <text>] [--url <pattern>] [--load <load|domcontentloaded|networkidle>] [--timeout <ms>] | screenshot | full-screenshot [--format <png|jpeg>] | pdf | console [--limit <n>] | network [--limit <n>] | capture <start|stop> | set device --name <device> | tab list | tab create [--url <url>] | tab switch --index <n>> [--json]";
+crate::cli::help::operations! {
+    USAGE, "browser", "Requires a Tsumugi session and an open window. Only your worktree is accessible.\nRead tsumugi skills get browser before acting.",
+    ("goto",
+     "Open a URL in the current page, creating a page if needed.",
+     "--url <url> [--json]",
+     "the URL is missing."),
+    ("snapshot",
+     "Read the page tree and element references. Filter controls, changes, CSS subtree or depth.",
+     "[--interactive] [--delta] [--selector <css>] [--depth <n>] [--json]",
+     "depth is not a number."),
+    ("click",
+     "Click a reference such as @e3 from the latest snapshot.",
+     "--element <@ref> [--json]",
+     "the reference is missing or stale."),
+    ("fill",
+     "Replace the referenced field contents with the supplied text.",
+     "--element <@ref> --value <text> [--json]",
+     "the reference is stale or the value is missing."),
+    ("wait",
+     "Wait for all conditions, or pause if none. Timeout defaults to 25000 ms.",
+     "[--selector <css>] [--state <hidden|visible>] [--text <text>] [--url <pattern>] [--load <load|domcontentloaded|networkidle>] [--timeout <ms>] [--json]",
+     "the timeout exceeds 300000 ms, a script is supplied or conditions time out."),
+    ("screenshot",
+     "Save the visible area to a file and return its path.",
+     "[--json]",
+     "there is no page to capture."),
+    ("full-screenshot",
+     "Save the whole page as PNG or JPEG and return its path.",
+     "[--format <png|jpeg>] [--json]",
+     "the format is unknown or the page is unavailable."),
+    ("pdf",
+     "Export the current page to a PDF file and return its path.",
+     "[--json]",
+     "there is no page to export."),
+    ("console",
+     "Read the latest console messages, optionally limiting the count.",
+     "[--limit <n>] [--json]",
+     "the limit is not positive."),
+    ("network",
+     "List recent requests without bodies or headers.",
+     "[--limit <n>] [--json]",
+     "the limit is not positive."),
+    ("capture",
+     "Start a fresh recording or stop and retain console and network history.",
+     "<start|stop> [--json]",
+     "the action is neither start nor stop."),
+    ("set",
+     "Choose a device viewport by name for responsive testing.",
+     "device --name <device> [--json]",
+     "the device name is missing or unknown."),
+    ("tab",
+     "List pages, create a background target or switch to a listed index.",
+     "list | create [--url <url>] | switch --index <n> [--json]",
+     "the action is missing or the index is unknown."),
+}
 
 /// A positive whole number a flag holds.
 fn positive(flag: &str, text: &str) -> Result<usize, String> {
@@ -67,6 +121,9 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             .ok_or_else(|| format!("{name} is needed"))
     };
     let (verb, rest) = positional.split_first().ok_or("say what to do")?;
+    if !HELP.accepts(verb) {
+        return Err(format!("no browser command {verb}"));
+    }
     let command = match (*verb, rest) {
         ("goto", rest) => BrowserCommand::Goto {
             url: required("--url", rest.first())?,
@@ -216,6 +273,28 @@ pub fn cli(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_help_matches_the_parser() {
+        HELP.check_examples(
+            &[
+                "goto --url https://example.org",
+                "snapshot",
+                "click --element @e3",
+                "fill --element @e3 --value x",
+                "wait",
+                "screenshot",
+                "full-screenshot",
+                "pdf",
+                "console",
+                "network",
+                "capture start",
+                "set device --name Desktop",
+                "tab list",
+            ],
+            |args| parse(args).is_ok(),
+        );
+    }
 
     fn parsed(words: &[&str]) -> Result<Asked, String> {
         parse(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>())
