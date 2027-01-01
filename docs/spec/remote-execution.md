@@ -309,5 +309,5 @@ Restoring an unsent draft keeps a durable local copy, including drafts whose
 tabs do not outlive the window. Saved copies remain available across window
 restarts until explicitly deleted or until the matching prompt's confirmed
 send has been handled. Restoring a copy preserves a different draft already
-in its tab, and leaves the copy among the saved ones. A restored draft that
-was to send a pull request's comments sends them again once it is sent.
+in its tab, and leaves the copy among the saved ones. A restored draft
+keeps the pull request comments its session was to take.
