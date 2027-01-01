@@ -138,10 +138,8 @@ pub(crate) fn input(
             if let Some(e) = store.entries.get(tab) {
                 if let Some(r) = &e.reader {
                     r.copy();
-                } else if let (Some(p), Some(range), Some(s)) =
-                    (&e.pane, e.selection, &store.context)
-                {
-                    s.ctx.copy_text(selected(&p.screen(), range));
+                } else if let (Some(text), Some(s)) = (e.copied(), &store.context) {
+                    s.ctx.copy_text(text);
                 }
             }
         }

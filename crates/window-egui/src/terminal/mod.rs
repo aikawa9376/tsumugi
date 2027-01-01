@@ -7,9 +7,11 @@ pub(crate) mod gpu;
 mod grid;
 mod keys;
 mod media;
+mod mouse;
 #[cfg(unix)]
 mod nvim;
 mod reader;
+mod selection;
 mod start;
 #[cfg(test)]
 mod tests;
@@ -19,7 +21,6 @@ use eframe::{
     egui::{self, Rect, vec2},
     egui_wgpu::RenderState,
 };
-use felis_render_core::SelectionRange;
 pub use keys::{key, shortcuts};
 use std::{
     cell::RefCell,
@@ -94,8 +95,8 @@ struct Entry {
     editor: Option<nvim::Editor>,
     #[cfg(unix)]
     reconnect: Option<Instant>,
-    drag: Option<(u16, u16)>,
-    selection: Option<SelectionRange>,
+    mouse: mouse::Pointer,
+    selection: Option<selection::Mark>,
     scroll: f32,
     preedit: String,
     preedit_cursor: Option<(usize, usize)>,
@@ -242,9 +243,34 @@ impl Hub {
             e.seen = false;
         }
     }
-    pub fn end(&self) {
-        for e in self.0.borrow_mut().entries.values_mut() {
-            if !e.seen && e.visible.swap(false, Ordering::Relaxed) {
+    pub fn end(&self, view: &ViewState, window_focused: bool) {
+        let floating = view
+            .floating
+            .focused
+            .then(|| tsumugi_core::floating::shown(view))
+            .flatten();
+        let target = if !window_focused || tsumugi_core::overlay::holder(view).is_some() {
+            None
+        } else if view.floating.focused {
+            floating.as_ref()
+        } else if view.content.focus == Area::Console && !view.console.reading {
+            view.content
+                .active()
+                .filter(|tab| !view.content.conversation(tab))
+        } else {
+            None
+        };
+        for (tab, e) in &mut self.0.borrow_mut().entries {
+            if !e.seen && !e.visible.swap(false, Ordering::Relaxed) {
+                continue;
+            }
+            if let Some(p) = &e.pane {
+                if !window_focused || !e.seen {
+                    e.mouse.cancel(p);
+                }
+                p.focus(e.seen && target == Some(tab));
+            }
+            if !e.seen {
                 e.reader = None;
                 #[cfg(unix)]
                 {
@@ -491,8 +517,9 @@ impl Store {
         }
         let size = e.display.resize(rect, scale, font);
         if e.display.changed {
+            e.mouse.cancel(&p);
             e.images.dirty.store(true, Ordering::Relaxed);
-            p.resize(size);
+            p.resize(physical_size(size, scale));
             e.selection = None;
         }
         if !view.console.reading || view.content.active() != Some(tab) {
@@ -527,7 +554,13 @@ impl Store {
             .map_or_else(|| p.summary().caret, |screen| screen.caret);
         let source = match screen {
             Some(screen) => gpu::Source::Editor(screen, &e.palette, &e.preedit),
-            None => gpu::Source::Live(&p, e.selection),
+            None => gpu::Source::Live(
+                &p,
+                e.selection.as_ref().and_then(|mark| {
+                    let frame = e.display.previous.as_ref()?;
+                    mark.visible(&frame.screen, p.scrolled())
+                }),
+            ),
         };
         if let Err(err) = e.display.paint(
             ui,
@@ -579,7 +612,8 @@ impl Entry {
         ready: Option<start::Ready>,
     ) -> Result<Self, String> {
         let mut display = gpu::Display::new(&s.gpu, font, settings)?;
-        let size = display.resize(rect, ctx.pixels_per_point(), font);
+        let scale = ctx.pixels_per_point();
+        let size = physical_size(display.resize(rect, scale, font), scale);
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();
         let output = Arc::new(AtomicBool::new(true));
@@ -630,7 +664,7 @@ impl Entry {
             editor: None,
             #[cfg(unix)]
             reconnect: None,
-            drag: None,
+            mouse: Default::default(),
             selection: None,
             scroll: 0.,
             preedit: String::new(),
@@ -648,169 +682,19 @@ impl Entry {
         }
         self.preedit = text;
     }
-    #[allow(clippy::too_many_arguments)]
-    fn pointer(
-        &mut self,
-        ui: &mut egui::Ui,
-        rect: Rect,
-        id: Option<WindowId>,
-        tab: &Tab,
-        view: &ViewState,
-        out: &mut Vec<Msg>,
-        p: &Pane,
-        size: Size,
-    ) {
-        let r = ui.interact(
-            rect,
-            ui.make_persistent_id("console"),
-            egui::Sense::click_and_drag(),
-        );
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Terminal"));
-        let cell = |pos| cell_at(rect, &size, pos);
-        if r.clicked() || r.drag_started() {
-            if let Some(id) = id {
-                // The core knows whether the prompt or the program has the keys.
-                out.push(Msg::WindowFocus(id));
-            } else {
-                out.push(Msg::FloatingFocus);
-            }
-            self.selection = None;
-        }
-        if r.drag_started() {
-            self.drag = ui.input(|i| i.pointer.press_origin()).map(cell);
-        }
-        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-            let at = cell(pos);
-            let (col, row) = (at.1 as usize, at.0 as usize);
-            #[cfg(unix)]
-            if let Some(gui) = self.editor.as_ref().filter(|g| g.ready()) {
-                if r.clicked() {
-                    gui.click(col, row);
-                }
-                if r.hovered() {
-                    self.scroll +=
-                        ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
-                    let lines = self.scroll.trunc() as i32;
-                    self.scroll -= lines as f32;
-                    if lines != 0 {
-                        gui.wheel(lines, col, row);
-                    }
-                }
-                return;
-            }
-            if r.hovered() {
-                self.scroll += ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
-                let lines = self.scroll.trunc() as i32;
-                self.scroll -= lines as f32;
-                if lines != 0 {
-                    self.selection = None;
-                    if let Some(reader) = &self.reader {
-                        reader.scroll(lines, p)
-                    } else {
-                        p.wheel(lines, col, row)
-                    }
-                }
-            }
-            if r.clicked() && matches!(tab, Tab::Session(..)) {
-                let offset = self
-                    .reader
-                    .as_ref()
-                    .map_or(egui::Vec2::ZERO, reader::Reader::offset);
-                let d = pos - rect.min;
-                let point = vec2(d.x / size.cell_width as f32, d.y / size.cell_height as f32);
-                if let Some(pic) = self.images.at(point, offset)
-                    && let Some(target) = tsumugi_core::console::picture::target(
-                        tab,
-                        pic.shows,
-                        pic.size,
-                        pic.dst[1],
-                        view.hosts.whole(tab.environment()),
-                        |rows| {
-                            let screen = p.screen();
-                            rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
-                                .collect()
-                        },
-                        |copies| tsumugi_term::picture::closest(&pic.url, copies),
-                    )
-                {
-                    if let tsumugi_core::content::Tab::Drawn { id, .. } = &target {
-                        crate::viewers::keep_drawn(ui.ctx(), *id, pic.url.clone());
-                    }
-                    out.push(Msg::LightboxOpen(target));
-                    return;
-                }
-            }
-            if r.hovered()
-                && self.reader.is_none()
-                && ui.input(|i| i.modifiers.command)
-                && let Some(uri) = self
-                    .display
-                    .previous
-                    .as_ref()
-                    .and_then(|f| media::link(&f.screen, at))
-            {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                if r.clicked() {
-                    out.push(Msg::OpenLink {
-                        environment: tab.environment().clone(),
-                        url: uri,
-                        modifier: ui.input(|i| i.modifiers.shift),
-                    });
-                    return;
-                }
-            }
-            if r.clicked() && p.takes_mouse() {
-                if let Some(r) = &self.reader {
-                    r.click(p, col, row)
-                } else {
-                    p.click(col, row);
-                }
-            }
-            if let Some(from) = self.drag
-                && (r.dragged() || r.drag_stopped())
-                && self.reader.is_none()
-            {
-                self.selection = Some(range(from, at));
-            }
-        }
-        if r.drag_stopped() {
-            self.drag = None;
-            if let Some(range) = self.selection {
-                ui.ctx().copy_text(selected(&p.screen(), range));
-            }
-        }
+    fn copied(&self) -> Option<String> {
+        let frame = self.display.previous.as_ref()?;
+        Some(self.selection.as_ref()?.text(&frame.screen, frame.viewport))
     }
 }
-fn range(a: (u16, u16), b: (u16, u16)) -> SelectionRange {
-    SelectionRange {
-        start: a.min(b),
-        end: a.max(b),
-        rectangle: false,
+fn physical_size(size: Size, scale: f32) -> Size {
+    Size {
+        cell_width: (size.cell_width * f64::from(scale)).round(),
+        cell_height: (size.cell_height * f64::from(scale)).round(),
+        ..size
     }
 }
-fn selected(screen: &Screen, s: SelectionRange) -> String {
-    (s.start.0..=s.end.0)
-        .filter_map(|row| {
-            let line = screen.lines.get(row as usize)?;
-            let text = line.text();
-            let mut start = if row == s.start.0 {
-                s.start.1 as usize
-            } else {
-                0
-            };
-            if start > 0 && line.wide_at(start - 1) {
-                start -= 1;
-            }
-            let end = if row == s.end.0 {
-                line.byte_at(s.end.1 as usize + 1)
-            } else {
-                text.len()
-            };
-            Some(text[line.byte_at(start)..end].trim_end().to_owned())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+
 fn dimensions([w, h]: [u32; 2], [x, y]: [u32; 2], scale: f32) -> Size {
     Size {
         cols: (w / x.max(1)).clamp(1, 1000) as u16,

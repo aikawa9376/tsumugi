@@ -240,8 +240,15 @@ fn physical_grid_matches_mouse_pixels_even_in_a_partial_margin() {
     let physical = physical_size(size, 1.5);
     assert_eq!((physical.cell_width, physical.cell_height), (12., 24.));
     let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(123., 82.));
-    let mouse = mouse::event(rect, size, 1.5, rect.max, egui::Modifiers::NONE,
-        None, felis_protocol::messages::MouseAction::Motion);
+    let mouse = mouse::event(
+        rect,
+        size,
+        1.5,
+        rect.max,
+        egui::Modifiers::NONE,
+        None,
+        felis_protocol::messages::MouseAction::Motion,
+    );
     assert_eq!((mouse.px, mouse.py), (180, 120));
 }
 

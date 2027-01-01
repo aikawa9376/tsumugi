@@ -1,0 +1,439 @@
+use super::*;
+use felis_protocol::messages::{InputMods, MouseAction, MouseButton, MouseEvent, MouseProtocol};
+
+impl Entry {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pointer(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        id: Option<WindowId>,
+        tab: &Tab,
+        view: &ViewState,
+        out: &mut Vec<Msg>,
+        p: &Pane,
+        size: Size,
+    ) {
+        let r = ui.interact(
+            rect,
+            ui.make_persistent_id("console"),
+            egui::Sense::click_and_drag(),
+        );
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Terminal"));
+        let cell = |pos| cell_at(rect, &size, pos);
+        if r.clicked()
+            || r.drag_started()
+            || (r.contains_pointer() && ui.input(|i| i.pointer.any_pressed()))
+        {
+            if let Some(id) = id {
+                // The core knows whether the prompt or the program has the keys.
+                out.push(Msg::WindowFocus(id));
+            } else {
+                out.push(Msg::FloatingFocus);
+            }
+        }
+        let mods = ui.input(|i| i.modifiers);
+        let scale = ui.ctx().pixels_per_point();
+        let protocol = p.mouse_protocol();
+        let tracking = protocol != MouseProtocol::Off;
+        let mut reserved = false;
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            let at = cell(pos);
+            let (col, row) = (at.1 as usize, at.0 as usize);
+            #[cfg(unix)]
+            if let Some(gui) = self.editor.as_ref().filter(|g| g.ready()) {
+                self.mouse.cancel(p);
+                if r.clicked() {
+                    gui.click(col, row);
+                }
+                if r.hovered() {
+                    self.scroll +=
+                        ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
+                    let lines = self.scroll.trunc() as i32;
+                    self.scroll -= lines as f32;
+                    if lines != 0 {
+                        gui.wheel(lines, col, row);
+                    }
+                }
+                return;
+            }
+            if r.hovered() {
+                self.scroll += ui.input(|i| i.smooth_scroll_delta().y) / size.cell_height as f32;
+                let lines = self.scroll.trunc() as i32;
+                self.scroll -= lines as f32;
+                if lines != 0 {
+                    self.selection = None;
+                    if let Some(reader) = &self.reader {
+                        reader.scroll(lines, p)
+                    } else if tracking && !mods.shift {
+                        let button = if lines > 0 {
+                            MouseButton::WheelUp
+                        } else {
+                            MouseButton::WheelDown
+                        };
+                        let wheel = event(
+                            rect,
+                            size,
+                            scale,
+                            pos,
+                            mods,
+                            Some(button),
+                            MouseAction::Press,
+                        );
+                        for _ in 0..lines.unsigned_abs().min(200) {
+                            p.mouse(wheel);
+                        }
+                    } else if mods.shift {
+                        p.scroll(lines);
+                    } else {
+                        p.wheel(lines, col, row)
+                    }
+                }
+            }
+            if (r.clicked() || r.is_pointer_button_down_on()) && matches!(tab, Tab::Session(..)) {
+                let offset = self
+                    .reader
+                    .as_ref()
+                    .map_or(egui::Vec2::ZERO, reader::Reader::offset);
+                let d = pos - rect.min;
+                let point = vec2(d.x / size.cell_width as f32, d.y / size.cell_height as f32);
+                let picture = self.images.at(point, offset);
+                reserved = picture.is_some();
+                if r.clicked()
+                    && let Some(pic) = picture
+                    && let Some(target) = tsumugi_core::console::picture::target(
+                        tab,
+                        pic.shows,
+                        pic.size,
+                        pic.dst[1],
+                        view.hosts.whole(tab.environment()),
+                        |rows| {
+                            let screen = p.screen();
+                            rows.filter_map(|i| screen.lines.get(i).map(tsumugi_term::Line::text))
+                                .collect()
+                        },
+                        |copies| tsumugi_term::picture::closest(&pic.url, copies),
+                    )
+                {
+                    if let tsumugi_core::content::Tab::Drawn { id, .. } = &target {
+                        crate::viewers::keep_drawn(ui.ctx(), *id, pic.url.clone());
+                    }
+                    self.mouse.cancel(p);
+                    out.push(Msg::LightboxOpen(target));
+                    return;
+                }
+            }
+            if let Some(reader) = &self.reader {
+                self.mouse.cancel(p);
+                if r.clicked() && tracking {
+                    reader.click(p, col, row);
+                }
+                return;
+            }
+            if r.hovered()
+                && let Some(shape) = p.pointer_shape()
+            {
+                ui.ctx().set_cursor_icon(icon(&shape));
+            }
+            if (r.hovered() || r.is_pointer_button_down_on())
+                && (mods.command || mods.ctrl || mods.shift)
+                && let Some(uri) = self
+                    .display
+                    .previous
+                    .as_ref()
+                    .and_then(|f| media::link(&f.screen, at))
+            {
+                reserved = true;
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                if r.clicked() {
+                    self.mouse.cancel(p);
+                    out.push(Msg::OpenLink {
+                        environment: tab.environment().clone(),
+                        url: uri,
+                        modifier: ui.input(|i| i.modifiers.shift),
+                    });
+                    return;
+                }
+            }
+        }
+        if self.reader.is_some() || ui.ctx().current_pass_index() != 0 || !ui.input(|i| i.focused) {
+            return;
+        }
+        let inside = r.contains_pointer() || r.is_pointer_button_down_on() || r.clicked();
+        if !inside && self.mouse.local.is_none() && self.mouse.held.is_empty() {
+            self.mouse.last = None;
+            return;
+        }
+        let motion = tracks(protocol, true);
+        let events = ui.input(|i| {
+            i.events
+                .iter()
+                .filter(|e| {
+                    matches!(e, egui::Event::PointerButton { .. })
+                        || motion && matches!(e, egui::Event::PointerMoved(_))
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        let frame = self.display.previous.as_ref();
+        let viewport = frame.map_or(0, |f| f.viewport);
+        for input in events {
+            match input {
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers,
+                } => {
+                    let button = match button {
+                        egui::PointerButton::Primary => MouseButton::Left,
+                        egui::PointerButton::Secondary => MouseButton::Right,
+                        egui::PointerButton::Middle => MouseButton::Middle,
+                        _ => continue,
+                    };
+                    if pressed {
+                        if !inside || !rect.contains(pos) {
+                            continue;
+                        }
+                        let left = button == MouseButton::Left;
+                        if tracking && !modifiers.shift && !(left && reserved) {
+                            self.selection = None;
+                            let press = event(
+                                rect,
+                                size,
+                                scale,
+                                pos,
+                                modifiers,
+                                Some(button),
+                                MouseAction::Press,
+                            );
+                            self.mouse.held.push(button);
+                            self.mouse.send(p, press);
+                        } else if left {
+                            if !modifiers.shift || modifiers.alt {
+                                self.selection = None;
+                            }
+                            self.mouse.local = Some((cell(pos), viewport, modifiers));
+                        }
+                    } else if self.mouse.held.contains(&button) {
+                        self.mouse.held.retain(|b| *b != button);
+                        self.mouse.send(
+                            p,
+                            event(
+                                rect,
+                                size,
+                                scale,
+                                pos,
+                                modifiers,
+                                Some(button),
+                                MouseAction::Release,
+                            ),
+                        );
+                    } else if button == MouseButton::Left
+                        && let Some((origin, start, keys)) = self.mouse.local.take()
+                    {
+                        self.mouse.next_scroll = None;
+                        if keys.shift
+                            && r.clicked()
+                            && let Some(mark) = self.selection.as_mut()
+                        {
+                            mark.extend(cell(pos), viewport);
+                        } else if (r.double_clicked() || r.triple_clicked())
+                            && let Some(f) = frame
+                        {
+                            self.selection = selection::Mark::click(
+                                &f.screen,
+                                viewport,
+                                cell(pos),
+                                r.triple_clicked(),
+                            );
+                        } else if !r.clicked() {
+                            self.selection
+                                .get_or_insert_with(|| {
+                                    selection::Mark::new(origin, start, keys.alt)
+                                })
+                                .extend(cell(pos), viewport);
+                        }
+                        if let Some(text) = self.copied() {
+                            ui.ctx().copy_text(text);
+                        }
+                    }
+                }
+                egui::Event::PointerMoved(pos) => {
+                    let button = self.mouse.held.last().copied();
+                    if self.mouse.local.is_some()
+                        || mods.shift
+                        || !tracks(protocol, button.is_some())
+                        || (button.is_none() && !(inside && rect.contains(pos)))
+                    {
+                        continue;
+                    }
+                    let action = if button.is_some() {
+                        MouseAction::Drag
+                    } else {
+                        MouseAction::Motion
+                    };
+                    let moved = event(rect, size, scale, pos, mods, button, action);
+                    // ModeFlags carries the tracking level but not the pixel encoding.
+                    if self
+                        .mouse
+                        .last
+                        .is_none_or(|e| (e.px, e.py) != (moved.px, moved.py))
+                    {
+                        self.mouse.send(p, moved);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some((origin, start, keys)) = self.mouse.local
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+            && let Some(frame) = frame
+            && (r.dragged() || !rect.contains(pos))
+        {
+            if r.drag_started() {
+                self.selection = None;
+            }
+            let mark = self
+                .selection
+                .get_or_insert_with(|| selection::Mark::new(origin, start, keys.alt));
+            mark.extend(cell(pos), viewport);
+            let history = frame
+                .viewport_max
+                .saturating_sub(u32::from(frame.screen.rows()));
+            let direction = if pos.y < rect.top() && viewport < history {
+                1
+            } else if pos.y > rect.bottom() && viewport > 0 {
+                -1
+            } else {
+                self.mouse.next_scroll = None;
+                return;
+            };
+            let now = Instant::now();
+            let next = self.mouse.next_scroll.get_or_insert(now);
+            if now >= *next && p.scrolled() == viewport {
+                let row = if direction > 0 {
+                    frame.screen.rows() - 1
+                } else {
+                    0
+                };
+                mark.remember(&frame.screen, viewport, row);
+                p.scroll(direction);
+                *next = now + Duration::from_millis(50);
+            }
+            ui.ctx()
+                .request_repaint_after(next.saturating_duration_since(now));
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Pointer {
+    local: Option<((u16, u16), u32, egui::Modifiers)>,
+    next_scroll: Option<Instant>,
+    held: Vec<MouseButton>,
+    last: Option<MouseEvent>,
+}
+
+impl Pointer {
+    fn send(&mut self, pane: &Pane, event: MouseEvent) {
+        self.last = Some(event);
+        pane.mouse(event);
+    }
+
+    pub(super) fn cancel(&mut self, pane: &Pane) {
+        if let Some(last) = self.last {
+            for button in self.held.drain(..) {
+                pane.mouse(MouseEvent {
+                    button: Some(button),
+                    action: MouseAction::Release,
+                    ..last
+                });
+            }
+        }
+        *self = Self::default();
+    }
+}
+
+pub(super) fn tracks(protocol: MouseProtocol, pressed: bool) -> bool {
+    felis_grid::mouse_event_reported(
+        protocol,
+        if pressed {
+            MouseAction::Drag
+        } else {
+            MouseAction::Motion
+        },
+    )
+}
+
+pub(super) fn event(
+    rect: Rect,
+    size: Size,
+    scale: f32,
+    pos: egui::Pos2,
+    keys: egui::Modifiers,
+    button: Option<MouseButton>,
+    action: MouseAction,
+) -> MouseEvent {
+    let (row, col) = cell_at(rect, &size, pos);
+    let mut mods = InputMods::empty();
+    mods.set(InputMods::SHIFT, keys.shift);
+    mods.set(InputMods::ALT, keys.alt);
+    mods.set(InputMods::CTRL, keys.ctrl);
+    let pixels = (pos - rect.min) * scale;
+    let physical = physical_size(size, scale);
+    let pixel = |value: f32, cells: u16, extent: f64| {
+        (value as u16)
+            .saturating_add(1)
+            .min(cells.saturating_mul((extent as u16).max(1)))
+    };
+    MouseEvent {
+        button,
+        action,
+        mods,
+        x: col + 1,
+        y: row + 1,
+        px: pixel(pixels.x, size.cols, physical.cell_width),
+        py: pixel(pixels.y, size.rows, physical.cell_height),
+    }
+}
+
+fn icon(shape: &str) -> egui::CursorIcon {
+    use egui::CursorIcon::*;
+    match shape {
+        "context-menu" => ContextMenu,
+        "help" => Help,
+        "pointer" => PointingHand,
+        "progress" => Progress,
+        "wait" => Wait,
+        "cell" => Cell,
+        "crosshair" => Crosshair,
+        "text" => Text,
+        "vertical-text" => VerticalText,
+        "alias" => Alias,
+        "copy" => Copy,
+        "move" => Move,
+        "no-drop" => NoDrop,
+        "not-allowed" => NotAllowed,
+        "grab" => Grab,
+        "grabbing" => Grabbing,
+        "all-scroll" => AllScroll,
+        "col-resize" => ResizeColumn,
+        "row-resize" => ResizeRow,
+        "ew-resize" => ResizeHorizontal,
+        "ns-resize" => ResizeVertical,
+        "nesw-resize" => ResizeNeSw,
+        "nwse-resize" => ResizeNwSe,
+        "e-resize" => ResizeEast,
+        "w-resize" => ResizeWest,
+        "n-resize" => ResizeNorth,
+        "s-resize" => ResizeSouth,
+        "ne-resize" => ResizeNorthEast,
+        "nw-resize" => ResizeNorthWest,
+        "se-resize" => ResizeSouthEast,
+        "sw-resize" => ResizeSouthWest,
+        "zoom-in" => ZoomIn,
+        "zoom-out" => ZoomOut,
+        _ => Default,
+    }
+}
