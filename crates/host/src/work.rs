@@ -258,6 +258,7 @@ pub struct Seen {
 /// session.
 #[derive(Debug, Clone, Default)]
 struct Shown {
+    declares_commands: bool,
     work: Work,
     seen: Seen,
     inputs: BTreeMap<u128, u64>,
@@ -356,6 +357,7 @@ impl Shown {
         }
         Self {
             work,
+            declares_commands: version >= tsumugi_protocol::WINDOW_COMMANDS,
             reads_tidy,
             reads_bot_schedules,
             reads_layout_templates,
@@ -498,6 +500,15 @@ impl Host {
     /// The windows the host serves, by their numbers.
     pub(crate) fn windows(&self) -> Vec<WindowId> {
         self.windows.keys().copied().collect()
+    }
+
+    pub(crate) fn command_window(&self) -> Option<WindowId> {
+        crate::window_choice::choose(self.windows.iter().map(|(&id, shown)| {
+            (
+                id,
+                shown.declares_commands.then_some(shown.seen.sight.carries),
+            )
+        }))
     }
 
     pub(crate) fn browser(&self) -> std::sync::Arc<crate::browser::Relay> {

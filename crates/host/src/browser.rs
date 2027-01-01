@@ -34,17 +34,17 @@ pub(crate) struct Relay {
 }
 
 impl Relay {
-    /// Hand `command`, for the session working in `dir`, to the oldest of
-    /// `windows` through `tell`, and wait up to `wait` for its answer.
+    /// Hand `command`, for the session working in `dir`, to `window`
+    /// through `tell`, and wait up to `wait` for its answer.
     pub(crate) async fn call(
         &self,
-        windows: &[WindowId],
+        window: Option<WindowId>,
         tell: impl FnOnce(WindowId, Event),
         dir: PathBuf,
         command: BrowserCommand,
         wait: Duration,
     ) -> Answer {
-        let Some(&window) = windows.iter().min() else {
+        let Some(window) = window else {
             return Err(format!(
                 "No Tsumugi window is open for this environment, and its browser pages render in the window. Open Tsumugi, then run `{}` again.",
                 command.name()
@@ -127,7 +127,7 @@ mod tests {
         let told = Mutex::new(Vec::new());
         let failed = relay
             .call(
-                &[],
+                None,
                 |window, event| told.lock().unwrap().push((window, event)),
                 "/work".into(),
                 goto(),
@@ -141,7 +141,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_command_goes_to_the_oldest_window_and_waits_for_its_answer() {
+    async fn a_command_goes_to_the_chosen_window_and_waits_for_its_answer() {
         let relay = Arc::new(Relay::default());
         let told = Arc::new(Mutex::new(Vec::new()));
         let calling = {
@@ -149,7 +149,7 @@ mod tests {
             tokio::spawn(async move {
                 relay
                     .call(
-                        &[WindowId(7), WindowId(3), WindowId(5)],
+                        Some(WindowId(3)),
                         |window, event| told.lock().unwrap().push((window, event)),
                         "/work".into(),
                         goto(),
@@ -194,7 +194,13 @@ mod tests {
             let relay = relay.clone();
             tokio::spawn(async move {
                 relay
-                    .call(&[WindowId(window)], |_, _| {}, "/work".into(), goto(), WAIT)
+                    .call(
+                        Some(WindowId(window)),
+                        |_, _| {},
+                        "/work".into(),
+                        goto(),
+                        WAIT,
+                    )
                     .await
             })
         };
@@ -215,7 +221,7 @@ mod tests {
         let relay = Relay::default();
         let failed = relay
             .call(
-                &[WindowId(1)],
+                Some(WindowId(1)),
                 |_, _| {},
                 "/work".into(),
                 goto(),

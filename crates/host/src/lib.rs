@@ -115,6 +115,7 @@ pub mod viewed_files;
 mod voice_input;
 mod waits;
 pub mod watch;
+mod window_choice;
 pub mod work;
 pub mod work_host;
 pub mod workspaces;

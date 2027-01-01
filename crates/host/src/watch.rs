@@ -188,14 +188,14 @@ impl Watched {
         dir: std::path::PathBuf,
         command: tsumugi_protocol::BrowserCommand,
     ) -> Result<tsumugi_protocol::BrowserResult, String> {
-        let (relay, windows) = {
+        let (relay, window) = {
             let host = self.host();
-            (host.browser(), host.windows())
+            (host.browser(), host.command_window())
         };
         let wait = command.allowance(crate::browser::WAIT);
         relay
             .call(
-                &windows,
+                window,
                 |window, event| self.tell(window, event),
                 dir,
                 command,
