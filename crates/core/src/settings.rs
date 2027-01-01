@@ -414,6 +414,9 @@ pub struct Settings {
     /// Glide the selection highlight smoothly when moving through lists and tabs.
     #[serde(skip_serializing_if = "is_enabled")]
     pub smooth_selection: bool,
+    /// Default to independent line heights in two-column file diffs.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub diff_aligned: bool,
     /// Close a command's tabs and splits when it finishes successfully; its
     /// output stays available from the tree. Off, its windows stay open too.
     pub close_successful_commands: bool,
@@ -597,6 +600,7 @@ impl Default for Settings {
             hibernate_after: 0,
             tab_switch_order: TabSwitchOrder::Mru,
             smooth_selection: true,
+            diff_aligned: true,
             close_successful_commands: true,
             shell: ShellLaunch::default(),
             neovim: Launch::default(),
