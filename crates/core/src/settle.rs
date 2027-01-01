@@ -69,6 +69,10 @@ fn sidebar_rows(state: &mut ViewState, _: &mut Vec<Effect>) {
 /// The configuration the host read is the one the window works by.
 fn config_taken(state: &mut ViewState, effects: &mut Vec<Effect>) {
     effects.extend(config::take_in(state));
+    state
+        .content
+        .diff_views
+        .set_aligned_default(state.config.settings.diff_aligned);
 }
 
 /// The window is drawn at the zoom the settings name.

@@ -252,9 +252,17 @@ pub struct DiffView {
     pub columns: Columns,
     /// The file opened is shown as difftastic reads it, not as lines.
     pub structural: bool,
+    pub aligned: bool,
 }
 
 impl DiffView {
+    pub fn uses_aligned(self, width: f64) -> bool {
+        self.aligned
+            && self.columns.two_at(width)
+            && self.mode == DiffMode::Files
+            && !self.uses_structural()
+    }
+
     pub fn uses_structural(self) -> bool {
         self.structural && self.mode == DiffMode::Files
     }
@@ -269,6 +277,7 @@ impl Default for DiffView {
             pictures: Pictures::default(),
             columns: Columns::default(),
             structural: false,
+            aligned: true,
         }
     }
 }
@@ -739,6 +748,7 @@ pub enum Choice {
     Pictures,
     Columns,
     Structural,
+    Aligned,
     Mode,
 }
 
@@ -746,9 +756,16 @@ pub enum Choice {
 /// files of it shown whole rather than as their hunks.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DiffViews(
-    HashMap<Worktree, DiffView>,
+    HashMap<Worktree, Choices>,
     HashMap<Worktree, BTreeSet<String>>,
+    DiffView,
 );
+
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Choices {
+    view: DiffView,
+    aligned_chosen: bool,
+}
 
 /// A worktree, by its environment and its path.
 type Worktree = (EnvironmentId, PathBuf);
@@ -773,19 +790,33 @@ impl DiffViews {
         }
     }
 
+    pub(crate) fn set_aligned_default(&mut self, enabled: bool) {
+        self.2.aligned = enabled;
+    }
+
     pub fn of(&self, environment: &EnvironmentId, worktree: &Path) -> DiffView {
-        self.0
-            .get(&(environment.clone(), worktree.to_path_buf()))
-            .copied()
-            .unwrap_or_default()
+        let Some(choices) = self.0.get(&(environment.clone(), worktree.to_path_buf())) else {
+            return self.2;
+        };
+        let mut view = choices.view;
+        if !choices.aligned_chosen {
+            view.aligned = self.2.aligned;
+        }
+        view
     }
 
     pub fn choose(&mut self, environment: &EnvironmentId, worktree: &Path, choice: Choice) {
-        let view = self
+        let current = self.of(environment, worktree);
+        let choices = self
             .0
             .entry((environment.clone(), worktree.to_path_buf()))
             .or_default();
+        let view = &mut choices.view;
         match choice {
+            Choice::Aligned => {
+                choices.aligned_chosen = true;
+                view.aligned = !current.aligned;
+            }
             Choice::Wrap => view.wrap = !view.wrap,
             Choice::Files => view.files = !view.files,
             Choice::Mode => view.mode = view.mode.toggled(),
@@ -1017,6 +1048,29 @@ mod tests {
         .map(|(k, t)| line(k, t))
         .collect();
         assert_eq!(folds(&lines), [(2, 6), (4, 4)]);
+    }
+
+    #[test]
+    fn aligned_is_local_to_a_worktree_and_only_used_for_split_files() {
+        let mut views = DiffViews::default();
+        let env = EnvironmentId::default();
+        let path = Path::new("/w");
+        views.set_aligned_default(false);
+        views.choose(&env, path, Choice::Wrap);
+        assert!(!views.of(&env, path).uses_aligned(1200.0));
+        views.choose(&env, path, Choice::Aligned);
+        let mut view = views.of(&env, path);
+        assert!(view.uses_aligned(1200.0));
+        assert!(!view.uses_aligned(400.0));
+        view.structural = true;
+        assert!(!view.uses_aligned(1200.0));
+        view.mode = DiffMode::Guide;
+        assert!(!view.uses_aligned(1200.0));
+        assert!(!views.of(&env, Path::new("/other")).aligned);
+        views.choose(&env, path, Choice::Aligned);
+        views.set_aligned_default(true);
+        assert!(!views.of(&env, path).aligned);
+        assert!(views.of(&env, Path::new("/other")).aligned);
     }
 
     #[test]

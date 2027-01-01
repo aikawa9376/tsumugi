@@ -420,6 +420,7 @@ fn settings_written_read_back_the_same() {
         hibernate_after: 45,
         tab_switch_order: TabSwitchOrder::Sequential,
         smooth_selection: false,
+        diff_aligned: false,
         close_successful_commands: false,
         shell: ShellLaunch {
             command: vec!["/bin/bash".into(), "-l".into()],
@@ -1265,7 +1266,7 @@ fn a_setting_the_file_should_not_hold_is_named_with_those_it_may() {
     let error = |text: &str| Settings::parse(text).unwrap_err().to_string();
     assert_eq!(
         error("nonsense = 1\n"),
-        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `smooth_selection`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `finish`, `language`, `presets`, `suggestions`, `voice_input`, `lessons`\n"
+        "unknown field `nonsense`, expected one of `profile`, `profiles`, `delegation`, `zoom`, `auto_scale`, `prompt_min_rows`, `prompt_max_rows`, `font_family`, `font_size`, `font_weight`, `appearance`, `light_theme`, `dark_theme`, `theme`, `keep_awake`, `notify_waiting`, `notify_failed`, `notify_done`, `notify_usage`, `usage_left`, `agent_in_tree`, `rename_sessions`, `restore_sessions`, `hibernate_after`, `tab_switch_order`, `smooth_selection`, `diff_aligned`, `close_successful_commands`, `shell`, `neovim`, `scratch_dir`, `picker`, `floating_terminal`, `console`, `browser`, `details`, `usage`, `panel`, `worktree_setup`, `ai_actions`, `governor`, `gate`, `finish`, `language`, `presets`, `suggestions`, `voice_input`, `lessons`\n"
     );
     assert_eq!(
         error("[delegation]\nnonsense = 1\n"),
@@ -1767,4 +1768,12 @@ fn smooth_selection_defaults_on_and_only_saves_the_opt_out() {
     );
     let off = Settings::parse("smooth_selection = false").unwrap();
     assert!(!written_and_read(&off).smooth_selection);
+}
+
+#[test]
+fn diff_aligned_defaults_on_and_only_saves_the_opt_out() {
+    let settings = Settings::parse("").unwrap();
+    assert!(settings.diff_aligned);
+    assert!(!toml::to_string(&settings).unwrap().contains("diff_aligned"));
+    assert!(!written_and_read(&Settings::parse("diff_aligned = false").unwrap()).diff_aligned);
 }
