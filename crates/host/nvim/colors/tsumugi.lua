@@ -253,15 +253,15 @@ end
 -- announced while it draws is passed over, so it cannot call itself.
 vim.api.nvim_create_autocmd({ 'ColorScheme', 'FocusGained' }, {
   group = group,
-  callback = function(event)
+  callback = function()
     if state.pending then
       return
     end
     state.pending = true
     vim.schedule(function()
-      -- A focus that repainted nothing draws nothing: drawing clears the
+      -- Drawn only where something painted over it: drawing clears the
       -- highlights plugins have defined since.
-      if event.event == 'ColorScheme' or vim.g.colors_name ~= 'tsumugi' or ground() ~= state.ground then
+      if vim.g.colors_name ~= 'tsumugi' or ground() ~= state.ground then
         pcall(dofile, this)
       end
       state.pending = false
