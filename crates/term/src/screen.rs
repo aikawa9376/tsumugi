@@ -128,8 +128,15 @@ pub struct Style {
     pub bg: Option<Rgb>,
     pub bold: bool,
     pub italic: bool,
-    pub underline: bool,
+    pub underline_style: Option<felis_grid::UnderlineStyle>,
+    pub underline_color: Option<Rgb>,
     pub strike: bool,
+}
+
+impl Style {
+    pub fn underline(&self) -> bool {
+        self.underline_style.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,7 +284,10 @@ impl Colours {
             bg,
             bold: f.contains(AttrFlags::BOLD),
             italic: f.contains(AttrFlags::ITALIC),
-            underline: f.contains(AttrFlags::UNDERLINE),
+            underline_style: f
+                .contains(AttrFlags::UNDERLINE)
+                .then_some(attrs.underline_style),
+            underline_color: self.resolve(attrs.underline_color),
             strike: f.contains(AttrFlags::STRIKETHROUGH),
         }
     }
@@ -668,10 +678,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn underline_colour_survives_reverse_and_resets_to_the_foreground() {
+        let s = screen(4, 1, b"\x1b[7;4:3;58;2;1;2;3mx\x1b[59my\x1b[24mz");
+        let runs = &s.lines[0].runs;
+        assert_eq!(
+            runs[0].style.underline_style,
+            Some(felis_grid::UnderlineStyle::Curly)
+        );
+        assert_eq!(runs[0].style.underline_color, Some(Rgb::new(1, 2, 3)));
+        assert_eq!(runs[1].style.underline_color, None);
+        assert_eq!(runs[1].style.fg, Palette::default().background);
+        assert!(runs[1].style.underline());
+        assert!(!runs[2].style.underline());
+    }
+
+    #[test]
     fn bold_italic_underline_and_strike_are_reported() {
         let s = screen(4, 1, b"\x1b[1;3;4;9mx");
         let st = s.lines[0].runs[0].style;
-        assert!(st.bold && st.italic && st.underline && st.strike);
+        assert!(st.bold && st.italic && st.underline() && st.strike);
     }
 
     #[test]

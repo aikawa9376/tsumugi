@@ -77,9 +77,12 @@ for _, m in ipairs(marks) do
         bg = m[6] ~= "" and m[6] or nil,
         bold = m[7],
         italic = m[8],
-        underline = m[9],
+        sp = m[10] ~= "" and m[10] or nil,
       },
     }
+    if m[9] ~= "" then
+      looks[group].look[m[9]] = true
+    end
   end
   looks[group].count = looks[group].count + 1
 end

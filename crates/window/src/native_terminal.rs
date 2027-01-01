@@ -233,7 +233,7 @@ fn frame(screen: &tsumugi_term::Screen, focused: bool) -> String {
             for (on, code) in [
                 (style.bold, 1),
                 (style.italic, 3),
-                (style.underline, 4),
+                (style.underline(), 4),
                 (style.strike, 9),
             ] {
                 if on {
@@ -424,7 +424,8 @@ mod tests {
                             bg: None,
                             bold: true,
                             italic: true,
-                            underline: true,
+                            underline_style: Some(tsumugi_term::UnderlineStyle::Single),
+                            underline_color: None,
                             strike: true,
                         },
                     }],

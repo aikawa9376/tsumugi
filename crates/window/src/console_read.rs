@@ -135,7 +135,8 @@ mod tests {
                 bg: None,
                 bold: false,
                 italic: false,
-                underline: false,
+                underline_style: None,
+                underline_color: None,
                 strike: false,
             },
         }

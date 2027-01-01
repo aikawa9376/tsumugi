@@ -10,6 +10,8 @@ them as a preview with its own window identity and state, and never launches a
 host. The focused console accepts keys, selection and scrollback through its
 host. Confirming Japanese composition consumes the confirming Enter. A quiet
 window schedules no continuous redraw.
+Embedded Neovim and the console reader preserve underline shapes and colours,
+including diagnostic undercurls and coloured underlines in scrollback.
 Working marks in the sidebar and tabs breathe with a faint ripple. They stay
 still when the window loses focus. Hidden marks never keep the window redrawing.
 
