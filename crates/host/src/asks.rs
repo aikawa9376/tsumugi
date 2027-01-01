@@ -152,6 +152,34 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::ReopenLocalIssue { id } => crate::local_issues::reopen(watched, id).await,
         Ask::DeleteLocalIssue { id } => crate::local_issues::delete(watched, id).await,
         Ask::HideLocalIssue { id, hidden } => crate::local_issues::hide(watched, id, hidden).await,
+        Ask::SaveLayoutTemplate { dir, layout } => {
+            crate::layout_templates::save(watched, dir, layout).await
+        }
+        Ask::DeleteLayoutTemplate { id } => crate::layout_templates::delete(watched, id).await,
+        Ask::StartLayoutPane {
+            dir,
+            pane,
+            cols,
+            rows,
+        } => {
+            let (cwd, file) = crate::layout_templates::paths(&dir, &pane)?;
+            start_terminal(
+                watched,
+                TerminalStart {
+                    name: pane
+                        .name
+                        .unwrap_or_else(|| tsumugi_model::base_name(pane.program, &[])),
+                    cwd: HostPath::local(cwd),
+                    program: pane.program,
+                    script: pane.script,
+                    file,
+                    cols,
+                    rows,
+                    ..Default::default()
+                },
+            )
+            .await
+        }
         Ask::SaveCommand(new) => crate::saved_commands::save(watched, new).await,
         Ask::DeleteSavedCommand { id } => crate::saved_commands::delete(watched, id).await,
         Ask::SetCheckpoint {

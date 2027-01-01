@@ -105,6 +105,7 @@ impl Work {
                 syncs: tree.syncs.clone(),
                 resources: tree.resources.clone(),
                 saved_commands: tree.saved_commands.clone(),
+                layout_templates: tree.layout_templates.clone(),
                 checkpoints: tree.checkpoints.clone(),
                 schedules: tree.schedules.clone(),
                 reports: tree.reports.clone(),
@@ -263,6 +264,7 @@ struct Shown {
     /// Whether the window can read a memory tidy among the schedules.
     reads_tidy: bool,
     reads_bot_schedules: bool,
+    reads_layout_templates: bool,
     reads_once_schedules: bool,
     /// Whether the window can tell the issues taken off the lists, which are
     /// left out of what it is sent when it cannot.
@@ -315,6 +317,10 @@ impl Shown {
         }
         let reads_tidy = version >= TIDY_SCHEDULE;
         let reads_bot_schedules = version >= tsumugi_protocol::BOT_SCHEDULE;
+        let reads_layout_templates = version >= tsumugi_protocol::LAYOUT_TEMPLATES;
+        if !reads_layout_templates {
+            work.0.tree.layout_templates.clear();
+        }
         let reads_once_schedules = version >= tsumugi_protocol::ONCE_SCHEDULE;
         readable_schedules(
             &mut work.0.tree.schedules,
@@ -352,6 +358,7 @@ impl Shown {
             work,
             reads_tidy,
             reads_bot_schedules,
+            reads_layout_templates,
             reads_once_schedules,
             reads_hidden,
             reads_appends: version >= TRANSCRIPT_APPEND,
@@ -1030,6 +1037,7 @@ impl Host {
                         TreeChange::Projects { .. }
                             | TreeChange::Resources { .. }
                             | TreeChange::SavedCommands { .. }
+                            | TreeChange::LayoutTemplates { .. }
                             | TreeChange::Checkpoints { .. }
                             | TreeChange::Schedules { .. }
                     )
@@ -1177,6 +1185,7 @@ impl Host {
         let shown = self.windows.get_mut(&window)?;
         let reads_tidy = shown.reads_tidy;
         let reads_bot_schedules = shown.reads_bot_schedules;
+        let reads_layout_templates = shown.reads_layout_templates;
         let reads_once_schedules = shown.reads_once_schedules;
         let reads_hidden = shown.reads_hidden;
         let reads_appends = shown.reads_appends;
@@ -1196,6 +1205,10 @@ impl Host {
         let work = &mut shown.work;
         let changes: Vec<Change> = changes
             .into_iter()
+            .filter(|change| {
+                reads_layout_templates
+                    || !matches!(change, Change::Tree(TreeChange::LayoutTemplates { .. }))
+            })
             .filter(|change| {
                 reads_pull_request_comments || !matches!(change, Change::PullRequestInbox(_))
             })
@@ -1565,6 +1578,7 @@ fn common(change: &Change) -> bool {
                 | TreeChange::Syncs { .. }
                 | TreeChange::Resources { .. }
                 | TreeChange::SavedCommands { .. }
+                | TreeChange::LayoutTemplates { .. }
                 | TreeChange::Checkpoints { .. }
                 | TreeChange::Schedules { .. }
                 | TreeChange::Notices { .. }
@@ -1598,6 +1612,7 @@ fn in_sight(change: &Change, sight: &Sight) -> bool {
             | TreeChange::Syncs { .. }
             | TreeChange::Resources { .. }
             | TreeChange::SavedCommands { .. }
+            | TreeChange::LayoutTemplates { .. }
             | TreeChange::Checkpoints { .. }
             | TreeChange::Schedules { .. }
             | TreeChange::Notices { .. }

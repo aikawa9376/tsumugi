@@ -244,6 +244,19 @@ pub enum Ask {
     /// Keep a command in the project holding `dir`, or keep the command of
     /// `id` anew.
     SaveCommand(tsumugi_model::NewSavedCommand),
+    SaveLayoutTemplate {
+        dir: PathBuf,
+        layout: tsumugi_model::LayoutTemplate,
+    },
+    DeleteLayoutTemplate {
+        id: String,
+    },
+    StartLayoutPane {
+        dir: PathBuf,
+        pane: tsumugi_model::TemplatePane,
+        cols: u16,
+        rows: u16,
+    },
     /// Keep the saved command of `id` no more.
     DeleteSavedCommand {
         id: String,

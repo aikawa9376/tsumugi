@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const SCHEMA_VERSION: i64 = 60;
+pub(super) const SCHEMA_VERSION: i64 = 62;
 
 /// The tables as the first schema made them; a new database is made by it
 /// and then by every step in `MIGRATIONS`, so it ends as one carried forward.
@@ -423,6 +423,10 @@ pub(super) fn migrate(connection: &mut Connection) -> Result<()> {
             transaction.execute_batch(triggers::SCHEMA)?;
         } else if version == 47 {
             transaction.execute_batch(lessons::SCHEMA)?;
+        } else if version == 61 {
+            transaction.execute_batch(layout_templates::SCHEMA)?;
+        } else if version == 60 {
+            // Reserved for terminal names in #628.
         } else if version == 59 {
             let needs_floating = transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pragma_table_info('terminals'))

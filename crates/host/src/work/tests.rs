@@ -2975,3 +2975,33 @@ fn a_second_window_gets_task_usage_without_waiting_for_a_change() {
 
 #[cfg(target_os = "linux")]
 mod memory;
+
+#[test]
+fn layout_templates_are_hidden_in_old_snapshots_and_patches() {
+    use tsumugi_protocol::{LAYOUT_TEMPLATES, TERMINAL_FLOATING};
+    let mut host = Host::default();
+    let templates = vec![tsumugi_model::LayoutTemplate {
+        id: "a".into(),
+        project: "/p".into(),
+        label: "a".into(),
+        body: tsumugi_model::LayoutBody {
+            version: 1,
+            tabs: vec![],
+        },
+    }];
+    host.record([TreeChange::LayoutTemplates {
+        templates: templates.clone(),
+    }]);
+    for (window, version, count) in [(A, TERMINAL_FLOATING, 0), (B, LAYOUT_TEMPLATES, 1)] {
+        let sent = host.handle(window, hello(&[version.0]));
+        let Event::Snapshot(snapshot) = &sent[1].1 else {
+            panic!()
+        };
+        assert_eq!(snapshot.tree.layout_templates.len(), count);
+    }
+    let sent = host.record([TreeChange::LayoutTemplates { templates: vec![] }]);
+    assert!(to(A, sent.clone()).is_empty());
+    assert!(
+        matches!(&to(B,sent)[0],Event::Patch(patch) if matches!(patch.changes.first(),Some(Change::Tree(TreeChange::LayoutTemplates{..}))))
+    );
+}

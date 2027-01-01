@@ -51,6 +51,8 @@ pub struct TreeWork {
     /// What each project keeps as its saved commands.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_commands: Vec<tsumugi_model::SavedCommand>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layout_templates: Vec<tsumugi_model::LayoutTemplate>,
     /// What each worktree says of how its work stands, by its path.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checkpoints: Vec<tsumugi_model::Checkpoint>,
@@ -167,6 +169,9 @@ pub enum TreeChange {
     Resources {
         resources: Vec<tsumugi_model::Resource>,
     },
+    LayoutTemplates {
+        templates: Vec<tsumugi_model::LayoutTemplate>,
+    },
     SavedCommands {
         commands: Vec<tsumugi_model::SavedCommand>,
     },
@@ -242,6 +247,7 @@ impl TreeWork {
             TreeChange::Projects { projects } => set(&mut self.projects, projects),
             TreeChange::Syncs { syncs } => set(&mut self.syncs, syncs),
             TreeChange::Resources { resources } => set(&mut self.resources, resources),
+            TreeChange::LayoutTemplates { templates } => set(&mut self.layout_templates, templates),
             TreeChange::SavedCommands { commands } => set(&mut self.saved_commands, commands),
             TreeChange::Checkpoints { checkpoints } => set(&mut self.checkpoints, checkpoints),
             TreeChange::Schedules { schedules, reports } => {

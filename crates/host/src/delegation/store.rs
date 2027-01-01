@@ -70,6 +70,7 @@ pub use requesters::{Asker, KeptRequester};
 pub use stamps::Stamp;
 pub(crate) use triggers::{Active, Bound, Happened, subject};
 pub use workers::Hints;
+mod layout_templates;
 mod resources;
 mod saved_commands;
 mod schedules;
