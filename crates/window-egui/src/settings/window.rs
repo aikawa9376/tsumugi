@@ -85,6 +85,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         orders.map(|(order, name)| (order, name.to_string())),
         |s, order| s.tab_switch_order = order,
     );
+    cx.toggle(
+        ui,
+        "Smooth selection highlights",
+        "Glide the selection highlight smoothly when moving through lists and tabs.",
+        now.smooth_selection,
+        |s, on| s.smooth_selection = on,
+    );
     #[cfg(target_os = "linux")]
     if let Some(reason) = crate::browser::failure() {
         crate::forms::parts::note(
