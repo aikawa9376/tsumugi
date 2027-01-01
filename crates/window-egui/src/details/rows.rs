@@ -46,8 +46,30 @@ pub struct Line {
     pub gutter: f32,
 }
 
+pub(crate) const MAX_VISUAL_DEPTH: usize = 4;
+
+fn agent_portrait(mark: Rect) -> Rect {
+    let side = tsumugi_window_shared::bot_picture::TAB as f32;
+    Rect::from_center_size(
+        mark.right_center() + vec2(space::MD + side / 2., 0.),
+        vec2(side, side),
+    )
+}
+
+fn fits_code(room: f32, width: f32) -> bool {
+    room - width - 2. * space::MD - space::BASE >= 72.
+}
+
 impl Line {
     pub fn show(self, ui: &mut Ui, draw: &mut Draw<'_>, selected: bool) -> Response {
+        self.paint(ui, draw, selected, false)
+    }
+
+    pub(crate) fn agent(self, ui: &mut Ui, draw: &mut Draw<'_>, selected: bool) -> Response {
+        self.paint(ui, draw, selected, true)
+    }
+
+    fn paint(self, ui: &mut Ui, draw: &mut Draw<'_>, selected: bool, agent: bool) -> Response {
         let theme = draw.theme;
         let bar = if self.share.is_some() { 9. } else { 0. };
         let size = vec2(ui.available_width(), LINE + bar);
@@ -73,14 +95,39 @@ impl Line {
         let y = rect.top() + LINE / 2.;
         let quiet = theme.var("--text-3");
         let small = FontId::proportional(if self.summary { 12. } else { 11. });
-        let mut x = rect.left() + 8. + 16. * self.depth as f32;
+        let depth = if agent {
+            self.depth.min(MAX_VISUAL_DEPTH)
+        } else {
+            self.depth
+        };
+        if agent {
+            for d in 0..depth {
+                let x = (rect.left() + 14.5 + space::XL * d as f32).round();
+                painter.vline(x, rect.y_range(), (1., theme.var("--divider")));
+            }
+        }
+        let mut x = rect.left() + space::BASE + space::XL * depth as f32;
         let heading = matches!(self.icon, Some((Icon::ChevronRight | Icon::ChevronDown, _)))
             && self.quiet
             && self.share.is_none()
             || self.summary;
         let side = if heading { 12. } else { 13. };
         let mark = Rect::from_center_size(pos2(x + 6.5, y).round(), vec2(side, side));
-        if let Some((state, percent)) = self.step {
+        if agent {
+            match self.icon {
+                Some((Icon::Loader, ink)) => crate::sidebar::working_dot(ui, mark.center(), ink),
+                Some((icon, ink)) => draw.pictures.icon(ui, icon, mark, ink),
+                None => {
+                    painter.circle_filled(mark.center(), 3., quiet);
+                }
+            }
+            x += 21.;
+            if let Some(portrait) = &self.portrait {
+                let at = agent_portrait(mark);
+                draw.pictures.portrait(ui, draw.state, portrait, theme, at);
+                x = at.right() + space::MD;
+            }
+        } else if let Some((state, percent)) = self.step {
             glyph(&painter, mark.center(), state, percent, theme);
             x += 21.;
         } else if let Some(portrait) = &self.portrait {
@@ -115,28 +162,34 @@ impl Line {
             right -= 8.;
         }
         if let Some(badge) = &self.badge {
-            let room = rect.width() * 0.28;
-            let chip = theme::line(&painter, badge, small, theme.var("--text-2"), room);
-            let before = matches!(self.icon, Some((Icon::GitCommit, _)));
-            let left = if before {
-                x
+            let room = if agent {
+                f32::INFINITY
             } else {
-                right - chip.size().x - 12.
+                rect.width() * 0.28
             };
-            let at = Rect::from_min_size(pos2(left, y - 10.), vec2(chip.size().x + 12., 20.));
-            let edge = theme.var("--line");
-            painter.rect_stroke(at, 4., (1., edge), egui::StrokeKind::Inside);
-            painter.galley(pos2(left + 6., y - tail(&chip)), chip, quiet);
-            if before {
-                x = at.right() + 8.;
-            } else {
-                right = left - 8.;
+            let chip = theme::line(&painter, badge, small, theme.var("--text-2"), room);
+            if !agent || fits_code(right - x, chip.size().x) {
+                let before = matches!(self.icon, Some((Icon::GitCommit, _)));
+                let left = if before {
+                    x
+                } else {
+                    right - chip.size().x - 12.
+                };
+                let at = Rect::from_min_size(pos2(left, y - 10.), vec2(chip.size().x + 12., 20.));
+                let edge = theme.var("--line");
+                painter.rect_stroke(at, 4., (1., edge), egui::StrokeKind::Inside);
+                painter.galley(pos2(left + 6., y - tail(&chip)), chip, quiet);
+                if before {
+                    x = at.right() + 8.;
+                } else {
+                    right = left - 8.;
+                }
             }
         }
         let ink = match self.icon {
             _ if heading => theme.var("--text-2"),
             Some((Icon::Loader | Icon::AlertTriangle, ink))
-                if self.strong && self.accent.is_none() =>
+                if !agent && self.strong && self.accent.is_none() =>
             {
                 ink
             }
@@ -203,7 +256,7 @@ pub fn fact_flush(
     (key, value, note): (&str, &str, Option<&str>),
     tone: Option<&str>,
 ) {
-    row_from(ui, draw, 0., key, |ui| match tone {
+    row_from(ui, draw.theme, 0., key, |ui| match tone {
         Some(tone) => _ = badge(ui, draw, value, tone, note, false),
         None => read(ui, draw, value, note),
     });
@@ -222,17 +275,23 @@ fn read(ui: &mut Ui, draw: &Draw<'_>, value: &str, note: Option<&str>) {
 
 /// A row of the facts: its name, and what `value` draws in the values' column.
 pub(super) fn fact_row(ui: &mut Ui, draw: &Draw<'_>, key: &str, value: impl FnOnce(&mut Ui)) {
-    row_from(ui, draw, space::BASE, key, value);
+    row_from(ui, draw.theme, space::BASE, key, value);
 }
 
-fn row_from(ui: &mut Ui, draw: &Draw<'_>, indent: f32, key: &str, value: impl FnOnce(&mut Ui)) {
+pub(crate) fn row_from(
+    ui: &mut Ui,
+    theme: &theme::Theme,
+    indent: f32,
+    key: &str,
+    value: impl FnOnce(&mut Ui),
+) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.;
         ui.add_space(indent);
         let label = egui::RichText::new(key)
             .size(12.)
             .line_height(Some(crate::tokens::height::FACT))
-            .color(draw.theme.var("--text-3"));
+            .color(theme.var("--text-3"));
         ui.allocate_ui(vec2(KEY, crate::tokens::height::FACT), |ui| {
             ui.set_width(KEY);
             ui.set_min_height(crate::tokens::height::FACT);
@@ -939,4 +998,24 @@ pub fn click(
             Msg::DetailsClick(at),
         ]);
     }
+}
+
+#[test]
+fn issue_agent_portrait_follows_the_mark_and_the_chip_leaves_room_for_the_name() {
+    let ctx = egui::Context::default();
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        let mark = Rect::from_min_size(pos2(8., 7.5), vec2(13., 13.));
+        let portrait = agent_portrait(mark);
+        assert_eq!(portrait.size(), vec2(18., 18.));
+        assert_eq!(portrait.left() - mark.right(), 6.);
+        let width = |code: &str| {
+            ui.painter()
+                .layout_no_wrap(code.into(), FontId::proportional(11.), Color32::WHITE)
+                .size()
+                .x
+        };
+        let room = 248. - 8. - width("idle") - 8. - (portrait.right() + 6.);
+        assert!(fits_code(room, width("2222")));
+        assert!(!fits_code(room - 64., width("wwww")));
+    });
 }

@@ -520,3 +520,11 @@ calls out requests for your reply without pulsing.
 - The X button of an issue's row and of a project task's row takes it off and
   deletes nothing; deleting is offered by the details and the command line.
 - A window or phone that cannot read the flag is not sent the issues taken off.
+
+## Following agents
+
+Details and the sheet for one issue show its agents and their descendants.
+Select an agent or the live session that queued the work to open its console.
+A shortened tree keeps agents that need attention or failed visible with
+their ancestors. Expand it to see everyone. Sharing a repository alone
+does not make a session part of an issue.
