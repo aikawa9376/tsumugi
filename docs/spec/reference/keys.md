@@ -155,6 +155,9 @@ changes them ([keys](../keys.md)).
 | `tree.hide_idle` |  | leave the worktrees where no session works, waits or starts and no terminal runs out of the tree, or show them again; their sessions stay listed under their workspace ([details](../tree.md#arranging-the-tree)) | `tree`: `g h i` |
 | `tree.hide_main` |  | leave the main checkout out of a workspace that lists other worktrees, or show it again ([details](../tree.md#arranging-the-tree)) | `tree`: `g h m` |
 | `tree.reveal_current` |  | select in the tree the row of the session or terminal the focused window shows, unfolding the way to it and showing its worktree again where a hide filter left it out ([details](../tree.md#arranging-the-tree)) | `tree`: `g c` |
+| `tree.fold_others` |  | in the tree or in Agents, fold every top-level row but the one the cursor is under, which is unfolded ([details](../tree.md#workspaces-and-worktrees)) | `tree`: `z O`<br>`agents`: `z O` |
+| `tree.fold_all` |  | in the tree or in Agents, fold every top-level row, leaving the cursor on the one it was under ([details](../tree.md#workspaces-and-worktrees)) | `tree`: `z M`<br>`agents`: `z M` |
+| `tree.unfold_all` |  | in the tree or in Agents, unfold every top-level row; what is under them keeps its own folds ([details](../tree.md#workspaces-and-worktrees)) | `tree`: `z R`<br>`agents`: `z R` |
 | `window.close` | Close Window | close the window; the instance's other windows stay open, and its sessions run on | `global`: `Cmd+W` |
 | `window.open` | New Window | open another window of the instance ([windows](../sessions.md#windows)) | `global`: `Mod+n` |
 | `refresh` | Refresh | read the sessions, and what git says of where they run, again now | `global`: `Mod+r`<br>`tree`: `r`<br>`agents`: `r` |
@@ -460,6 +463,9 @@ changes them ([keys](../keys.md)).
 "Shift+Enter" = "cursor.go"
 "Ctrl+Enter" = "cursor.go"
 "h" = "cursor.fold"
+"z O" = "tree.fold_others"
+"z M" = "tree.fold_all"
+"z R" = "tree.unfold_all"
 "n" = "session.new"
 "$" = "shell.open"
 "e" = "neovim.open"
@@ -528,6 +534,9 @@ changes them ([keys](../keys.md)).
 "ArrowRight" = "agents.expand"
 "h" = "agents.collapse"
 "ArrowLeft" = "agents.collapse"
+"z O" = "tree.fold_others"
+"z M" = "tree.fold_all"
+"z R" = "tree.unfold_all"
 "s" = "cursor.split"
 "v" = "cursor.vsplit"
 "t" = "cursor.tab"

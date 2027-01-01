@@ -253,6 +253,7 @@ How a Neovim tab's Neovim starts, as an agent does; an empty command runs `nvim`
 | --- | --- | --- | --- |
 | `neovim.command` | array of strings | `[]` | The program and the arguments it always gets, ahead of Tsumugi's own; empty for the program it starts: the profile's agent's, or Neovim. |
 | `neovim.env` | table of strings | `{}` | Variables set for it. |
+| `neovim.follow_theme` | boolean |  | Neovim's alone, whether it draws in Tsumugi's theme without its configuration choosing it; an agent's launch ignores it. |
 | `neovim.via_shell` | boolean | `false` | Whether your shell starts it, as an interactive login shell, so that what its startup files set reaches it. |
 
 ## `[panel]`
@@ -469,6 +470,7 @@ How its agent is started; an empty command runs the agent's own program.
 | --- | --- | --- | --- |
 | `profiles.launch.command` | array of strings | `[]` | The program and the arguments it always gets, ahead of Tsumugi's own; empty for the program it starts: the profile's agent's, or Neovim. |
 | `profiles.launch.env` | table of strings | `{}` | Variables set for it. |
+| `profiles.launch.follow_theme` | boolean |  | Neovim's alone, whether it draws in Tsumugi's theme without its configuration choosing it; an agent's launch ignores it. |
 | `profiles.launch.via_shell` | boolean | `false` | Whether your shell starts it, as an interactive login shell, so that what its startup files set reaches it. |
 
 ### `[profiles.opencode]`
