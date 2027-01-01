@@ -174,6 +174,7 @@ pub fn organized(
                         out.push(Item::Session(keeper.clone(), id), 3);
                     }
                     if !bot.home.as_os_str().is_empty() {
+                        bot_terminal_rows(&mut out, own, &bot.home, folds);
                         pages_of(&mut out, own, &bot.home, folds, 3);
                     }
                 }
@@ -367,6 +368,40 @@ fn bot_homes(project: &tsumugi_model::project::Project) -> impl Iterator<Item = 
         .iter()
         .filter(|bot| !bot.home.as_os_str().is_empty())
         .map(|bot| bot.home.clone())
+}
+
+/// The bot's terminal groups, including file editors without a Files row.
+pub fn bot_terminals<'a>(tree: &'a Tree, home: &Path) -> [(Heading, Vec<&'a TerminalSession>); 2] {
+    let mut shells = Vec::new();
+    let mut editors = Vec::new();
+    for terminal in tree
+        .worktrees()
+        .filter(|w| !home.as_os_str().is_empty() && w.worktree.path.starts_with(home))
+        .flat_map(|w| &w.terminals)
+    {
+        if terminal.program == TerminalProgram::Neovim {
+            editors.push(terminal);
+        } else {
+            shells.push(terminal);
+        }
+    }
+    [(Heading::Terminals, shells), (Heading::Neovim, editors)]
+}
+
+fn bot_terminal_rows(out: &mut Organized, source: &Source, home: &Path, folds: &Folds) {
+    for (kind, terminals) in bot_terminals(source.tree, home) {
+        if terminals.is_empty() {
+            continue;
+        }
+        let heading = Item::Heading(source.environment.clone(), home.to_owned(), kind);
+        let open = folds.is_open(&heading);
+        out.push(heading, 3);
+        if open {
+            for terminal in terminals {
+                out.push(Item::Terminal(source.environment.clone(), terminal.id), 4);
+            }
+        }
+    }
 }
 
 /// The sessions of `tree` that run in `bot`'s home: its Home Chat.

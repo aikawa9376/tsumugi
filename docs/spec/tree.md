@@ -40,7 +40,8 @@ under the folder it runs in where no project names it. A session or a bot
 that only started such work stays above it. The filter searches what is left,
 and folding there does not change how the whole tree is folded. A row under
 the cursor or in the focused window stays after its work ends, until the
-cursor leaves it. The choice is kept for the next run of the window, and at
+cursor leaves it. The terminal in the focused window stays visible too.
+The choice is kept for the next run of the window, and at
 first the whole tree is listed.
 
 ## Projects
@@ -145,8 +146,10 @@ Sessions, Terminals and Neovim: agent sessions, shells and commands, and
 Neovim are listed and counted separately. Every heading but Files is listed
 only while it holds a row: a worktree where no Neovim runs has no Neovim
 heading until one is started from its `+`. A Neovim started on a file is
-represented by that file's row. A terminal whose program reports how it
-stands, as a session's does
+represented by that file's row. Under a bot, the tree lists terminals and
+Neovims started in its home or any subfolder, including editors opened on
+a file. Closing a tab leaves its running terminal accessible there.
+A terminal whose program reports how it stands, as a session's does
 ([how a session stands](sessions.md#how-a-session-stands)), is marked with
 that state as a session is, done until it is viewed; one whose program
 reports nothing carries no such mark. A heading folds, and the row of one for
