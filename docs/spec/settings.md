@@ -210,8 +210,9 @@ starts, as Neovim does, picks the theme's.
 ### Neovim in the theme's colours
 
 Every session and terminal is started with `$TSUMUGI_THEME_FILE` naming a
-file of its environment that holds the colours of the theme in force, and
-with `$XDG_DATA_DIRS` starting with a folder of Tsumugi's, followed by the
+file of its environment that holds the colours of the theme in force, with
+`$TSUMUGI_NVIM_SITE` naming the folder of Tsumugi's that holds the colorscheme
+below, and with `$XDG_DATA_DIRS` starting with a folder of Tsumugi's, followed by the
 folders the work host was given, or `/usr/local/share:/usr/share` when it was
 given none. The file is in Ghostty's theme format, one `key = value` a line:
 `palette = N=#rrggbb` for each of the sixteen colours, then `background`,
@@ -238,6 +239,36 @@ them. While it stays chosen, the colorscheme follows
 the file, so a new theme reaches the Neovims already running; choosing
 another colorscheme stops it following. Where the file is missing or cannot
 be read, the colorscheme draws Neovim's default highlights until it can.
+
+A plugin manager that resets `'runtimepath'`, as lazy.nvim does unless
+`performance.rtp.reset` is false, drops the folder `$XDG_DATA_DIRS` gave. In a
+Neovim Tsumugi starts itself, [below](#tsumugis-own-neovims), the colorscheme
+is found all the same. In one you start in a terminal, keep the folder, as
+lazy.nvim's setting does:
+
+```lua
+performance = { rtp = { paths = { vim.env.TSUMUGI_NVIM_SITE } } }
+```
+
+#### Tsumugi's own Neovims
+
+A Neovim tab's Neovim, which also draws a file and a diff opened in Neovim, the
+prompt's and the console reader's have `g:tsumugi` set to true and
+`g:tsumugi_role` to `editor`, `prompt` or `reader`, before the configuration is
+read, so that one shared with the everyday Neovim can tell where it runs. A
+Neovim you start in a terminal has neither. Choosing `tsumugi` in one of them
+adds `$TSUMUGI_NVIM_SITE` back to its `'runtimepath'` where that was dropped.
+The prompt's Neovim is given `$TSUMUGI_THEME_FILE` naming the colours the
+prompt is drawn in.
+
+`follow_theme = true` under `[neovim]`, "Follow Tsumugi theme" on the Programs
+page, off unless set, draws a Neovim tab's and the prompt's Neovim in the
+colorscheme with no change to their configurations: it is applied once startup
+has finished, again as the theme changes, and again after another colorscheme
+is chosen or a `FocusGained` repaints `Normal`. Applying it announces no
+`ColorScheme`, so highlights a plugin defines only on that event are gone
+until the event is next announced. It acts on a Neovim started after it is
+turned on or off. Off, Tsumugi chooses no colorscheme.
 
 An unknown setting makes the file unreadable, so a misspelt one is not
 silently ignored. `naming_model` and `projects_dir`, which earlier versions
@@ -578,9 +609,9 @@ are set again whenever a configuration, a filetype plugin or a plugin changes
 them. The keys the window itself gives these Neovims, to start writing or to
 scroll the reader, work whatever the configuration maps them to. The rest, such as line numbers,
 completion options or messages, is set before the configuration is read, so
-setting it in `init.lua` or a filetype plugin is enough. `g:tsumugi` is set
-before the configuration too, for a configuration shared with the everyday
-Neovim to tell where it runs.
+setting it in `init.lua` or a filetype plugin is enough. `g:tsumugi` and
+`g:tsumugi_role` are set before the configuration too
+([Tsumugi's own Neovims](#tsumugis-own-neovims)).
 
 The window draws the command line, messages and the completion menu Neovim
 gives its interface. A plugin that takes them for itself, such as Neovim's
