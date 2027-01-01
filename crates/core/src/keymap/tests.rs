@@ -904,6 +904,13 @@ fn ctrl_q_splits_closes_moves_and_resizes_the_content_s_windows_in_every_area() 
     for ctx in WINDOW_AREAS {
         let areas = [ctx, Context::Global];
         for (key, action) in [
+            ("v", Action::WindowLayoutTall),
+            ("s", Action::WindowLayoutFat),
+            ("g", Action::WindowLayoutGrid),
+        ] {
+            assert_eq!(step(&map, &areas, &["Ctrl+q", "g"], key), Step::Run(action));
+        }
+        for (key, action) in [
             ("v", Action::WindowVsplit),
             ("s", Action::WindowSplit),
             ("V", Action::ShellVsplit),

@@ -59,6 +59,10 @@ send prompts or answer questions there.
 A marked conversation summary starts folded into one line with its time
 and any recorded token counts. Open it to read the full summary.
 
+Arrange a split tab from its context menu or the command palette. Tall puts
+the focused pane on the left, Fat puts it on top and Grid starts with it
+at the top left. The other panes keep their order. Borders remain draggable.
+
 A key goes to the pane that has the focus and to nothing else: `Ctrl+q h`
 leads to the tree from any of them.
 

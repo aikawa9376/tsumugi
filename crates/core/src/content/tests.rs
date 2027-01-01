@@ -3037,3 +3037,29 @@ fn file_locations_reach_the_editor_or_the_document_viewer() {
         }
     )));
 }
+
+#[test]
+fn presets_discard_drags_from_the_old_split_tree() {
+    let run = Scenario::new()
+        .send(opened(None))
+        .send(show(session_tab("a")))
+        .send(Msg::Window(Action::WindowVsplit));
+    let tab = run.state().content.windows.current().unwrap();
+    let border = tab.borders()[0].clone();
+    let window = tab.focused().id;
+    let run = run
+        .send(Msg::WindowDragStart {
+            border,
+            from: 0.,
+            px: 500.,
+        })
+        .send(Msg::WindowMoveStart {
+            window,
+            tab: None,
+            x: 0.,
+            y: 0.,
+        })
+        .send(Msg::Window(Action::WindowLayoutFat));
+    assert!(run.state().content.drag.is_none());
+    assert!(run.state().content.moving.is_none());
+}

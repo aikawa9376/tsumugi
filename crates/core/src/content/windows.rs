@@ -161,6 +161,25 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
         Action::WindowMoveRight => edit(view, &|c| c.move_to_edge(Dir::Right)),
         Action::WindowExchange => edit(view, &Content::exchange),
         Action::WindowRotate => edit(view, &Content::rotate),
+        Action::WindowLayoutTall | Action::WindowLayoutFat | Action::WindowLayoutGrid => {
+            use super::Preset;
+            let preset = match action {
+                Action::WindowLayoutTall => Preset::Tall,
+                Action::WindowLayoutFat => Preset::Fat,
+                _ => Preset::Grid,
+            };
+            let content = &mut state.content;
+            if content
+                .windows
+                .current()
+                .is_some_and(|tab| matches!(tab.root(), super::Node::Split(..)))
+            {
+                content.drag = None;
+                content.moving = None;
+                content.windows.arrange(preset);
+            }
+            Vec::new()
+        }
         Action::WindowEqualize => edit(view, &Content::equalize),
         Action::WindowWider => edit(view, &|c| c.resize(Axis::Row, RESIZE_STEP)),
         Action::WindowNarrower => edit(view, &|c| c.resize(Axis::Row, -RESIZE_STEP)),

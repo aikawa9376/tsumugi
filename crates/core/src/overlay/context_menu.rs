@@ -328,6 +328,14 @@ pub fn entries(
         Target::Start(_) => here.into_iter().collect(),
         Target::Tab(tab) => {
             let mut items = vec![offer(Action::ShellVsplit), offer(Action::ShellSplit)];
+            items.extend(
+                [
+                    Action::WindowLayoutTall,
+                    Action::WindowLayoutFat,
+                    Action::WindowLayoutGrid,
+                ]
+                .map(offer),
+            );
             match tab {
                 Tab::Session(..) => {
                     items.extend([close_tab].into_iter().chain(rename).chain(ending))
