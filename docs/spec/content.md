@@ -690,8 +690,9 @@ later by id or number, whole or a part of them; put by placeholder
 characters; moved with the lines they are on and taken away as kitty takes
 them away. A program asking whether images work is answered.
 
-Images are drawn over the text, the later ones above the earlier, and an
-animation shows the frame the program last showed.
+In the live console, pictures follow the layers the program requests. Text
+can appear over a picture, and an animation follows the frames the program
+selects. In the reader, pictures appear over the text.
 
 Images drawn in a session's console appear in the details panel and stay listed after the console lets them go
 ([details](details.md)). A click on an image in a session's console looks at
