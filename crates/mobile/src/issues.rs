@@ -1888,7 +1888,8 @@ mod tests {
             tasks.push(task);
         }
         let mut work = work(tasks, &[]);
-        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions = [
+        let listed = work.tree.listed.as_mut().unwrap();
+        listed.sessions = [
             session("permission").state(State::Waiting(Wait::Permission)),
             session("reply").state(State::Done),
             session("failed").state(State::Failed),
@@ -1897,6 +1898,7 @@ mod tests {
         .into_iter()
         .map(Into::into)
         .collect();
+        listed.tree.workspaces[0].worktrees[0].sessions = listed.sessions.clone();
         work.tree.waits.insert("reply".into(), 1);
         work.tree.replies = Some(["reply".to_owned()].into_iter().collect());
         let overview = board(&work).overview;
