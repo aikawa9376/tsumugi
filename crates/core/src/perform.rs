@@ -20,7 +20,7 @@ use crate::overlay::naming::Kind as NamingKind;
 use crate::overlay::rename::Place as RenamePlace;
 use crate::state::ViewState;
 use crate::tree::nav::{self, Item};
-use crate::tree::{self, Key as TreeKey};
+use crate::tree::{self, Key as TreeKey, Sweep};
 use crate::update::step;
 use crate::viewers::ViewerAction;
 use crate::zoom;
@@ -1047,6 +1047,9 @@ pub(crate) fn perform(
         Action::TreeHideIdle => crate::tree::hide_worktrees(state, crate::tree::Filter::Idle),
         Action::TreeHideMain => crate::tree::hide_worktrees(state, crate::tree::Filter::Main),
         Action::TreeRevealCurrent => crate::tree::reveal_current(state),
+        Action::TreeFoldOthers => crate::tree::fold_top(&mut state.tree, Sweep::Others),
+        Action::TreeFoldAll => crate::tree::fold_top(&mut state.tree, Sweep::All),
+        Action::TreeUnfoldAll => crate::tree::fold_top(&mut state.tree, Sweep::Unfold),
         Action::WorktreeSleep => match cur.filter(|_| on_list) {
             Some(row) => crate::worktree::sleep(state, &row),
             None => Vec::new(),
