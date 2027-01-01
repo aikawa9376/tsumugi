@@ -188,8 +188,8 @@ impl RendererConfig {
 }
 
 /// Image-atlas side ceiling; the actual side is clamped to the adapter's
-/// 2D limit. The 256 MiB `Rgba8` sheet is allocated on first image
-/// upload, so an image-free session never pays for it.
+/// 2D limit. A sheet starts smaller, grows up to this side (256 MiB of
+/// `Rgba8`) and goes with the last image drawn.
 pub const MAX_ATLAS_SIDE: u32 = 8192;
 
 /// Floor for a downlevel adapter: below this no useful shelf fits, and
@@ -1162,6 +1162,9 @@ impl Renderer {
                 self.glyph_repaint_pending = true;
             }
         }
+        if layout.live_images().is_empty() {
+            self.images.release();
+        }
         self.upload_dirty_images(dirty_images, images, layout.live_images());
 
         let metrics = self.glyphs.cell_metrics();
@@ -1301,20 +1304,25 @@ impl Renderer {
         }
     }
 
-    /// At most once per frame: a second full sheet means the live set
-    /// does not fit even an empty atlas.
+    /// A second full sheet means the live set does not fit even an empty
+    /// one: try the next size up, and give up at the largest.
     fn reupload_live_images(
         &mut self,
         dirty_images: &[ImageId],
         images: &impl ImageSource,
         live: &[ImageId],
     ) {
-        let mut skipped = 0usize;
-        for id in live_image_ids(dirty_images, live) {
-            if self.try_upload_image(id, images) == UploadOutcome::SheetFull {
-                skipped += 1;
+        let skipped = loop {
+            let mut skipped = 0usize;
+            for id in live_image_ids(dirty_images, live) {
+                if self.try_upload_image(id, images) == UploadOutcome::SheetFull {
+                    skipped += 1;
+                }
             }
-        }
+            if skipped == 0 || !self.images.grow() {
+                break skipped;
+            }
+        };
         if skipped > 0 && !self.image_atlas_overflow_logged {
             // Once per renderer; a per-frame warning at vsync would bury
             // the log.
@@ -2241,6 +2249,36 @@ mod tests {
         ));
         assert!(!renderer.has_post_shader());
         assert!(renderer.set_post_shader(None).is_ok());
+    }
+
+    /// The sheet starts small, takes a picture past its side by growing,
+    /// and is given back with the last one.
+    #[cfg(not(windows))]
+    #[test]
+    fn the_image_sheet_grows_for_a_large_picture_and_goes_with_the_last() {
+        struct Large(Vec<u8>);
+        impl ImageSource for Large {
+            fn image_data(&self, _: ImageId) -> Option<ImageData<'_>> {
+                Some(ImageData {
+                    width: 2100,
+                    height: 2,
+                    format: felis_protocol::messages::ImageFormat::Rgba32,
+                    pixels: &self.0,
+                })
+            }
+        }
+        let mut renderer = offscreen_on(&noop_instance(), 8, 8, RendererConfig::default());
+        let first = renderer.images.atlas_side();
+        let source = Large(vec![0; 2100 * 2 * 4]);
+        renderer.upload_dirty_images(&[ImageId(1)], &source, &[ImageId(1)]);
+        assert!(renderer.images.slot(ImageId(1)).is_some());
+        assert!(renderer.images.bind_group().is_some());
+        assert!(first < 2100 && renderer.images.atlas_side() >= 2100);
+
+        render_blank(&mut renderer, 1, 2);
+        assert!(renderer.images.bind_group().is_none());
+        assert!(renderer.images.is_empty());
+        assert_eq!(renderer.images.atlas_side(), first);
     }
 
     /// 37 px rows are 148 bytes, padded to 256 for the copy: the
