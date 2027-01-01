@@ -152,10 +152,13 @@ impl Gui {
         self.io.is_finished()
     }
     pub async fn cursor(&self, line: u32, col: u32) -> Result<(), Error> {
-        self.ask(move |n| async move {
-            n.call_function("cursor", vec![line.into(), col.into()])
-                .await
-        })
+        // While Neovim still starts there is no file to put a cursor in, and
+        // the line it was started at comes last.
+        let go = format!("call cursor({line}, {col})");
+        let script = format!(
+            "if v:vim_did_enter | {go} | else | exe 'autocmd VimEnter * ++once {go}' | endif"
+        );
+        self.ask(move |n| async move { n.command(&script).await })
         .await?;
         Ok(())
     }
