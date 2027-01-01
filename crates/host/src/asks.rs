@@ -535,8 +535,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             session,
             text,
             submit,
-        } => console::send_text(&session, text, submit).await,
-        Ask::SendSessionKeys { session, keys } => console::send_keys(&session, &keys).await,
+        } => console::send_text(console::Target::Session(&session), text, submit).await,
+        Ask::SendSessionKeys { session, keys } => {
+            console::send_keys(console::Target::Session(&session), &keys).await
+        }
+        Ask::ReadTerminalScreen { id } => console::read_terminal(id).await,
+        Ask::SendTerminalKeys { id, keys } => {
+            console::send_keys(console::Target::Terminal(id), &keys).await
+        }
+        Ask::SendTerminalText { id, text, submit } => {
+            console::send_text(console::Target::Terminal(id), text, submit).await
+        }
         Ask::StartSession(start) => start_session(watched, *start).await,
         Ask::ReadPullRequestComments { pull } => {
             crate::pull_request_comments::read(watched, pull).await

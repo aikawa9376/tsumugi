@@ -5,7 +5,7 @@ use felis_protocol::messages::{
 pub use tsumugi_model::Key;
 
 /// What is sent to a session's program without a window.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Input {
     /// Text as if it were typed, byte for byte.
     Text(String),
@@ -14,6 +14,18 @@ pub enum Input {
     Key(Key),
     /// Wait after the preceding input has reached the terminal host.
     Pause(std::time::Duration),
+}
+
+// Even a single character of a password may travel as a key.
+impl std::fmt::Debug for Input {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Text(_) => f.write_str("Text(<secret>)"),
+            Self::Paste(_) => f.write_str("Paste(<secret>)"),
+            Self::Key(_) => f.write_str("Key(<secret>)"),
+            Self::Pause(wait) => f.debug_tuple("Pause").field(wait).finish(),
+        }
+    }
 }
 
 pub(crate) fn lease(socket: &std::path::Path, id: u128) -> std::sync::Arc<tokio::sync::Mutex<()>> {

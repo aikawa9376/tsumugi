@@ -274,6 +274,7 @@ pub const TERMINAL_NAMES: Version = Version(107);
 pub const LAYOUT_TEMPLATES: Version = Version(108);
 /// Windows advertise whether they carry commands in each Watch.
 pub const WINDOW_COMMANDS: Version = Version(109);
+pub const TERMINAL_CONSOLE: Version = Version(110);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -359,6 +360,7 @@ pub const SPOKEN: &[Version] = &[
     TERMINAL_NAMES,
     LAYOUT_TEMPLATES,
     WINDOW_COMMANDS,
+    TERMINAL_CONSOLE,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -454,6 +456,10 @@ impl Hello {
         self.supports_session_console(negotiated)
             && negotiated >= SESSION_CONSOLE_INPUT
             && self.speaks.contains(&SESSION_CONSOLE_INPUT)
+    }
+
+    pub fn supports_terminal_console(&self, negotiated: Version) -> bool {
+        negotiated >= TERMINAL_CONSOLE && self.speaks.contains(&TERMINAL_CONSOLE)
     }
 
     pub fn supports_session_console(&self, negotiated: Version) -> bool {
@@ -1292,4 +1298,13 @@ fn layout_templates_require_108_and_an_advertisement() {
     assert!(peer(SPOKEN).supports_layout_templates(LAYOUT_TEMPLATES));
     assert!(!peer(SPOKEN).supports_layout_templates(TERMINAL_FLOATING));
     assert!(!peer(&[TERMINAL_FLOATING]).supports_layout_templates(LAYOUT_TEMPLATES));
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_console_needs_both_advertisement_and_agreement() {
+    assert_eq!(TERMINAL_CONSOLE, Version(110));
+    assert!(peer(SPOKEN).supports_terminal_console(TERMINAL_CONSOLE));
+    assert!(!peer(SPOKEN).supports_terminal_console(WINDOW_COMMANDS));
+    assert!(!peer(&[WINDOW_COMMANDS]).supports_terminal_console(TERMINAL_CONSOLE));
 }

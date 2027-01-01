@@ -104,11 +104,66 @@ pub(super) async fn read_screen(session: &str) -> Result<Answer, String> {
     })
 }
 
-/// Send `keys` to `session`'s console.
-pub(super) async fn send_keys(session: &str, keys: &[SessionKey]) -> Result<Answer, String> {
-    let input = presses(keys)?;
-    let (id, _) = reach(session).await?;
-    Ok(sent(daemon::daemon().input(id, &input).await))
+fn terminal(
+    listed: &[tsumugi_term::Session],
+    id: u128,
+    input: bool,
+) -> Result<(Option<i32>, Option<String>), String> {
+    let item = listed
+        .iter()
+        .find(|item| item.id == id)
+        .ok_or("the terminal no longer exists")?;
+    let Some(sessions::Kept::Terminal(actual)) = sessions::read(item) else {
+        return Err("the terminal no longer exists or is not an independent terminal".into());
+    };
+    if actual.program == tsumugi_model::TerminalProgram::Neovim {
+        return Err("Neovim is unavailable on the phone".into());
+    }
+    if input && !actual.running() {
+        return Err("the terminal program has exited".into());
+    }
+    Ok((actual.exit, item.title.clone()))
+}
+
+pub(super) async fn read_terminal(id: u128) -> Result<Answer, String> {
+    let daemon = daemon::daemon();
+    let listed = daemon.sessions().await.map_err(|e| e.to_string())?;
+    let (exit, title) = terminal(&listed, id, false)?;
+    let rows = daemon.visible_styled(id).await.map_err(|e| e.to_string())?;
+    Ok(Answer::TerminalScreen {
+        screen: tsumugi_protocol::TerminalScreen {
+            rows,
+            captured_at_ms: now_ms(),
+            exit,
+            title,
+        },
+    })
+}
+
+pub(super) enum Target<'a> {
+    Session(&'a str),
+    Terminal(u128),
+}
+
+impl Target<'_> {
+    async fn send(self, input: Vec<Input>) -> Result<Answer, String> {
+        let id = match self {
+            Self::Session(session) => reach(session).await?.0,
+            Self::Terminal(id) => {
+                let listed = daemon::daemon()
+                    .sessions()
+                    .await
+                    .map_err(|e| e.to_string())?;
+                terminal(&listed, id, true)?;
+                id
+            }
+        };
+        Ok(sent(daemon::daemon().input(id, &input).await))
+    }
+}
+
+pub(super) async fn send_keys(target: Target<'_>, keys: &[SessionKey]) -> Result<Answer, String> {
+    target.send(presses(keys)?).await
 }
 
 fn text_input(text: String, submit: bool) -> Result<Vec<Input>, String> {
@@ -126,17 +181,21 @@ fn text_input(text: String, submit: bool) -> Result<Vec<Input>, String> {
     Ok(input)
 }
 
-pub(super) async fn send_text(session: &str, text: String, submit: bool) -> Result<Answer, String> {
-    let input = text_input(text, submit)?;
-    let (id, _) = reach(session).await?;
-    Ok(sent(daemon::daemon().input(id, &input).await))
+pub(super) async fn send_text(
+    target: Target<'_>,
+    text: tsumugi_protocol::Secret,
+    submit: bool,
+) -> Result<Answer, String> {
+    target
+        .send(text_input(text.expose().to_owned(), submit)?)
+        .await
 }
 
-fn sent<E: std::fmt::Display>(sent: Result<(), E>) -> Answer {
+fn sent<E>(sent: Result<(), E>) -> Answer {
     match sent {
         Ok(()) => Answer::Done,
-        Err(error) => Answer::Unconfirmed {
-            text: error.to_string(),
+        Err(_) => Answer::Unconfirmed {
+            text: "The terminal did not confirm the input".into(),
         },
     }
 }
@@ -295,4 +354,65 @@ fn console_input_preserves_paste_and_optional_enter() {
         );
     }
     assert!(text_input("\x03".into(), true).is_err());
+}
+
+#[test]
+fn terminal_console_checks_ownership_kind_and_exit_before_input() {
+    use tsumugi_model::{TerminalProgram, TerminalSession};
+    let mut item = tsumugi_term::Session {
+        id: 42,
+        tags: sessions::agent_tags(
+            tsumugi_model::Agent::Claude,
+            "a",
+            std::path::Path::new("/repo"),
+            "",
+            &tsumugi_model::AgentPermissions::Default,
+            0,
+        ),
+        title: Some("build".into()),
+        exited: false,
+        status: None,
+        sequence: 1,
+    };
+    assert_eq!(sessions::agents(std::slice::from_ref(&item)).count(), 1);
+    assert!(terminal(std::slice::from_ref(&item), 42, false).is_err());
+    assert!(terminal(&[], 42, true).unwrap_err().contains("no longer"));
+    for program in [
+        TerminalProgram::Neovim,
+        TerminalProgram::Shell,
+        TerminalProgram::Command,
+    ] {
+        item.tags = sessions::terminal_tags(&TerminalSession {
+            program,
+            cwd: "/repo".into(),
+            ..Default::default()
+        });
+        let listed = std::slice::from_ref(&item);
+        assert_eq!(sessions::agents(listed).count(), 0);
+        assert_eq!(
+            terminal(listed, 42, true).is_ok(),
+            program != TerminalProgram::Neovim
+        );
+    }
+    item.tags
+        .extend(tsumugi_term::tags::tagged(sessions::EXIT, "3"));
+    let listed = &[item];
+    assert_eq!(
+        terminal(listed, 42, false).unwrap(),
+        (Some(3), Some("build".into()))
+    );
+    assert!(terminal(listed, 42, true).unwrap_err().contains("exited"));
+}
+
+#[test]
+fn console_errors_and_debug_hide_the_input() {
+    for text in ["hidden-input", "z"] {
+        assert!(!format!("{:?}", text_input(text.into(), false).unwrap()).contains(text));
+    }
+    assert!(
+        !text_input("hidden-input\x03".into(), true)
+            .unwrap_err()
+            .contains("hidden-input")
+    );
+    assert!(!format!("{:?}", sent(Err("hidden-input"))).contains("hidden-input"));
 }

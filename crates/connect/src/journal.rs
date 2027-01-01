@@ -266,6 +266,12 @@ impl Journal {
     }
 
     pub fn prepare(&self, intent: &Intent) -> Result<(), String> {
+        use tsumugi_protocol::Ask;
+        if matches!(&intent.request, Request::Ask { ask, .. }
+            if matches!(ask.as_ref(), Ask::SendSessionText { .. } | Ask::SendTerminalText { .. }))
+        {
+            return Err("Console input cannot be saved for replay".into());
+        }
         let path = self.record(&intent.stamp)?;
         if !intent.request.mutates() {
             return Err("only work mutations belong in the journal".into());
@@ -465,6 +471,38 @@ mod tests {
     }
     use super::*;
     use tsumugi_protocol::{Answer, Request};
+    #[test]
+    fn console_text_never_enters_the_disk_journal() {
+        use tsumugi_protocol::{Ask, Secret};
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::open(&dir.path().join("journal"), &"a".repeat(32)).unwrap();
+        for ask in [
+            Ask::SendSessionText {
+                session: "a".into(),
+                text: Secret::new("hidden-input"),
+                submit: false,
+            },
+            Ask::SendTerminalText {
+                id: 1,
+                text: Secret::new("hidden-input"),
+                submit: true,
+            },
+        ] {
+            let mut change = intent(1);
+            change.request = Request::Ask {
+                asked: 1,
+                ask: Box::new(ask),
+            };
+            assert!(
+                !journal
+                    .prepare(&change)
+                    .unwrap_err()
+                    .contains("hidden-input")
+            );
+        }
+        assert!(journal.records().unwrap().is_empty());
+    }
+
     fn intent(n: u64) -> Intent {
         Intent {
             stamp: MutationStamp {

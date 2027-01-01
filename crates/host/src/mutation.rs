@@ -387,7 +387,7 @@ mod tests {
             asked: 1,
             ask: Box::new(tsumugi_protocol::Ask::SendSessionText {
                 session: "a".into(),
-                text: "y".into(),
+                text: tsumugi_protocol::Secret::new("y"),
                 submit: true,
             }),
         };

@@ -135,7 +135,7 @@ impl Phone {
         }
         let ask = Ask::SendSessionText {
             session,
-            text,
+            text: tsumugi_protocol::Secret::new(text),
             submit,
         };
         let (sent, _) = self.console_ask(&watch, &generation, &route, ask);

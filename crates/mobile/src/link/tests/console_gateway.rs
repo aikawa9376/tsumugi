@@ -96,7 +96,7 @@ async fn console_text_is_stamped_and_extended_input_never_reaches_old_hosts() {
     };
     let text = Ask::SendSessionText {
         session: "a".into(),
-        text: "日本語".into(),
+        text: tsumugi_protocol::Secret::new("日本語"),
         submit: false,
     };
     for ask in [keys.clone(), text.clone()] {
