@@ -254,11 +254,15 @@ pub struct ConsoleSettings {
     /// Whether the cursor blinks when the program lets it.
     pub cursor_blink: bool,
     /// Enable console ligatures and OpenType features in the egui window (default true).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "is_enabled")]
     pub ligatures: bool,
     /// Four-character OpenType tags, prefixed with `-` to disable. Empty uses `calt` and `liga`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub font_features: Vec<String>,
+}
+
+fn is_enabled(value: &bool) -> bool {
+    *value
 }
 
 impl Default for ConsoleSettings {
