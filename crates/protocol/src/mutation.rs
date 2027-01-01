@@ -112,6 +112,7 @@ impl Request {
             | Self::Release { .. }
             | Self::EndIdleShell { .. }
             | Self::EndTerminal { .. }
+            | Self::SetTerminalFloating { .. }
             | Self::KeepWorkspace { .. }
             | Self::DropWorkspace { .. } => true,
             _ => false,

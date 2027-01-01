@@ -537,6 +537,11 @@ shows those of the machine the window shows. A shell starts in the
 folder `floating_terminal.directory` names in that machine's settings, its
 home folder unless one is chosen ([settings](reference/settings.md)).
 
+`floating.move` moves the focused shell into the panel, or the shell with
+the keys in the panel into the current group of tabs. The shell keeps
+running and takes the keys with it. Other windows on the same machine
+see the change in their panels without opening a new tab.
+
 The panel moves the keys only when asked to: by its key, or by a click on it.
 A shell starting, a shell's output, closing the panel and a click elsewhere
 leave the keys where the user put them, and give them up to the prompt or

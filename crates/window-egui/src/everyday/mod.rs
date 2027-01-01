@@ -95,6 +95,27 @@ impl Part for Stage {
                     );
                 }
             }
+            Effect::SetTerminalFloating {
+                environment,
+                id,
+                floating,
+            } => {
+                state.ask_in(
+                    &environment.clone(),
+                    Ask::SetTerminalFloating { id, floating },
+                    move |answer| match answer {
+                        Answer::Done => vec![Msg::TerminalMoved {
+                            environment,
+                            id,
+                            floating,
+                        }],
+                        other => vec![Msg::Notice(
+                            tsumugi_window_shared::link::failure(other)
+                                .unwrap_or_else(|| "Cannot move the shell".into()),
+                        )],
+                    },
+                );
+            }
             Effect::StartFloating { environment } => {
                 crate::terminal::start_floating(state, environment, out)
             }

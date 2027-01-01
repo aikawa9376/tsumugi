@@ -843,6 +843,12 @@ pub enum Msg {
         environment: EnvironmentId,
         id: u128,
     },
+    FloatingDock,
+    TerminalMoved {
+        environment: EnvironmentId,
+        id: u128,
+        floating: bool,
+    },
     /// The work host started the floating shell by this id for `environment`.
     FloatingStarted {
         environment: EnvironmentId,

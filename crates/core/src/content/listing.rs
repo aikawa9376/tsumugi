@@ -301,6 +301,22 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
         }
     }
     view.looked.insert(environment.clone(), key);
+    if anew {
+        state.floating.listed(environment, &now.terminals);
+        let floated: BTreeSet<_> = now
+            .terminals
+            .iter()
+            .filter(|t| state.floating.is_floating(environment, t))
+            .map(|t| t.id)
+            .collect();
+        if !floated.is_empty() {
+            close_showing(
+                view,
+                |tab| matches!(tab, Tab::Terminal(e, id) if e == environment && floated.contains(id)),
+                None,
+            );
+        }
+    }
     let (sessions, kept_shells, next) = (&now.sessions, &now.terminals, &now.tree);
     let was = view
         .looked_at
@@ -479,11 +495,17 @@ fn restore_listed(state: &mut ViewState, environment: &EnvironmentId) {
         let listing = hosts
             .work(tab.environment())
             .and_then(|w| w.tree.listed.as_deref());
-        match listing.and_then(|l| successor(l, &tab)) {
+        let tab = match listing.and_then(|l| successor(l, &tab)) {
             Some(next) => Some(next),
             None => (listed_at(hosts, &tab).is_some() || listing.is_some_and(|l| waits(l, &tab)))
                 .then_some(tab),
+        }?;
+        if let Tab::Terminal(_, id) = &tab
+            && listing.is_some_and(|l| l.terminals.iter().any(|t| t.id == *id && t.floating))
+        {
+            return None;
         }
+        Some(tab)
     });
     view.regroup(|tab| listed_at(hosts, tab));
     restore.made = Some(view.windows.clone());

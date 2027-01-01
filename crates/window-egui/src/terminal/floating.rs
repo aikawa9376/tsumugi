@@ -170,6 +170,15 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                                     ) {
                                         draw.out.push(Msg::Window(Action::FloatingCloseTab));
                                     }
+                                    if action(
+                                        ui,
+                                        draw,
+                                        Icon::SquareArrowDown,
+                                        "Dock shell",
+                                        "Dock in the current tab group",
+                                    ) {
+                                        draw.out.push(Msg::FloatingDock);
+                                    }
                                 },
                             );
                         },

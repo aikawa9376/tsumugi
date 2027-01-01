@@ -805,6 +805,14 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             crate::floating::select(state, environment, id);
             Vec::new()
         }
+        Msg::FloatingDock => {
+            crate::floating::request_move(state, crate::floating::shown(state).as_ref(), false)
+        }
+        Msg::TerminalMoved {
+            environment,
+            id,
+            floating,
+        } => crate::floating::moved(state, environment, id, floating),
         Msg::FloatingStarted { environment, id } => {
             crate::floating::started(state, environment, id);
             Vec::new()

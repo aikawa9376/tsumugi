@@ -268,6 +268,8 @@ pub const AUTO_NUDGE: Version = Version(103);
 /// Named presets in place of worker tiers and the leader's settings.
 pub const PRESETS: Version = Version(104);
 pub const VIEWER_FILES: Version = Version(105);
+/// Moving running shells between tabs and the floating panel.
+pub const TERMINAL_FLOATING: Version = Version(106);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -349,6 +351,7 @@ pub const SPOKEN: &[Version] = &[
     AUTO_NUDGE,
     PRESETS,
     VIEWER_FILES,
+    TERMINAL_FLOATING,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -372,6 +375,10 @@ pub struct Hello {
 }
 
 impl Hello {
+    pub fn supports_terminal_floating(&self, negotiated: Version) -> bool {
+        negotiated >= TERMINAL_FLOATING && self.speaks.contains(&TERMINAL_FLOATING)
+    }
+
     pub fn supports_bot_mcp_servers(&self, negotiated: Version) -> bool {
         negotiated >= BOT_MCP_SERVERS && self.speaks.contains(&BOT_MCP_SERVERS)
     }
@@ -1226,4 +1233,21 @@ fn console_input_needs_version_100_and_an_advertisement() {
     host.speaks.retain(|v| *v != SESSION_CONSOLE_INPUT);
     assert!(!host.supports_session_console_input(SESSION_CONSOLE_INPUT));
     assert!(host.supports_session_console(SESSION_CONSOLE_INPUT));
+}
+
+#[cfg(test)]
+#[test]
+fn moving_a_terminal_requires_version_106_and_an_advertisement() {
+    assert!(peer(SPOKEN).supports_terminal_floating(TERMINAL_FLOATING));
+    assert!(!peer(SPOKEN).supports_terminal_floating(VIEWER_FILES));
+    assert!(!peer(&[VIEWER_FILES]).supports_terminal_floating(TERMINAL_FLOATING));
+    let request = crate::Request::SetTerminalFloating {
+        id: u128::MAX,
+        floating: true,
+    };
+    assert!(request.mutates());
+    assert_eq!(
+        crate::decode::<crate::Request>(&crate::encode(&request)).unwrap(),
+        request
+    );
 }

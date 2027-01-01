@@ -26,6 +26,9 @@ pub(crate) async fn run(watched: Watched, mut jobs: UnboundedReceiver<(WindowId,
 }
 
 pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request) -> Answer {
+    if let Request::SetTerminalFloating { id, floating } = job {
+        return move_shell(watched, id, floating).await;
+    }
     let target = match authorize(&mut job).await {
         Ok(target) => target,
         Err(text) => {
@@ -84,6 +87,41 @@ pub(crate) async fn apply(watched: &Watched, window: WindowId, mut job: Request)
     }
 }
 
+pub(crate) async fn move_shell(watched: &Watched, id: u128, floating: bool) -> Answer {
+    // Two windows can move the same shell. Keep the writes in the same order.
+    static MOVES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = MOVES.lock().await;
+    let mut job = Request::SetTerminalFloating { id, floating };
+    if let Err(text) = authorize(&mut job).await {
+        return Answer::Failed { text };
+    }
+    let tag = tsumugi_term::tags::tagged(sessions::FLOATING, "1");
+    let (add, remove) = if floating {
+        (tag, vec![])
+    } else {
+        (vec![], tag)
+    };
+    if let Err(error) = crate::daemon::daemon().tag(id, add, remove).await {
+        let text = error.to_string();
+        return if crate::remote::active() {
+            Answer::Unconfirmed { text }
+        } else {
+            Answer::Failed { text }
+        };
+    }
+    let saved = crate::delegation::app::with_store(&crate::delegation::app::root(), move |store| {
+        store.set_terminal_floating(id, floating)
+    })
+    .await;
+    watched.relist();
+    match saved {
+        Ok(()) => Answer::Done,
+        Err(error) => Answer::Unconfirmed {
+            text: format!("Shell moved but its placement could not be saved: {error}"),
+        },
+    }
+}
+
 /// Whether `job` may be carried out on what the daemon holds now, with what
 /// the process of a kill has to work for.
 async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
@@ -98,7 +136,10 @@ async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
         Request::Rename { id, .. } | Request::HandBackName { id } => {
             id_of(id).ok_or("invalid session ID")?
         }
-        Request::Release { id } | Request::EndIdleShell { id } | Request::EndTerminal { id } => *id,
+        Request::Release { id }
+        | Request::EndIdleShell { id }
+        | Request::EndTerminal { id }
+        | Request::SetTerminalFloating { id, .. } => *id,
         _ => return Ok(None),
     };
     let listed = crate::daemon::daemon()
@@ -116,12 +157,15 @@ async fn authorize(job: &mut Request) -> Result<Option<Target>, String> {
         return Err("the session belongs to another working environment".into());
     }
     match job {
-        Request::EndIdleShell { .. } => {
+        Request::EndIdleShell { .. } | Request::SetTerminalFloating { .. } => {
             let Some(sessions::Kept::Terminal(terminal)) = sessions::read(actual) else {
                 return Err("the target is not a terminal".into());
             };
             if terminal.program != tsumugi_model::TerminalProgram::Shell {
                 return Err("the target is not a shell".into());
+            }
+            if matches!(job, Request::SetTerminalFloating { .. }) {
+                return Ok(None);
             }
             // The user may have started a command since the last periodic sample.
             let target = Target::from(&terminal);

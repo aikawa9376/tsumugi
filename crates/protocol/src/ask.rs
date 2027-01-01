@@ -792,6 +792,12 @@ pub enum Ask {
     /// Start a shell, a Neovim or a command with its program held back until
     /// the terminal is released.
     StartTerminal(Box<TerminalStart>),
+    /// Move a running shell between ordinary tabs and the floating panel.
+    SetTerminalFloating {
+        #[serde(with = "crate::wire::wide")]
+        id: u128,
+        floating: bool,
+    },
     /// How the terminal host stands against this build.
     TerminalHost,
     /// Replace the terminal host with one of this build, ending every

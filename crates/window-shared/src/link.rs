@@ -75,6 +75,11 @@ impl ConnectionEpoch {
 /// How long the link waits before trying the host again.
 const AGAIN: Duration = Duration::from_millis(500);
 
+fn moves_terminal(request: &Request) -> bool {
+    matches!(request, Request::SetTerminalFloating { .. })
+        || matches!(request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::SetTerminalFloating { .. }))
+}
+
 /// How long a work host just started is given to say hello.
 const STARTING: Duration = Duration::from_secs(5);
 
@@ -533,6 +538,7 @@ impl Keep {
             ..
         } = connection;
         let mut catch_up = false;
+        let mut terminal_floating = false;
         let mut auto_nudge = false;
         let mut dismiss_reply = false;
         let mut tidy_and_end = false;
@@ -551,6 +557,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            terminal_floating = hello.supports_terminal_floating(version);
                             auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
                             dismiss_reply = hello.supports_reply_wait_dismiss(version);
                             tidy_and_end = hello.supports_tidy_and_end(version);
@@ -576,6 +583,14 @@ impl Keep {
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
                             {
                                 let _ = waiting.reply.send(Answer::Failed { text: NOT_SENT.into() });
+                            }
+                            continue;
+                        }
+                        if !terminal_floating && moves_terminal(&request) {
+                            if let Request::Ask { asked, .. } = request
+                                && let Some(waiting) = lock(&self.waiting).remove(&asked)
+                            {
+                                let _ = waiting.reply.send(Answer::Failed { text: "Update the work machine to move a shell".into() });
                             }
                             continue;
                         }
@@ -767,6 +782,18 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(answer, Answer::Failed { text } if text.contains("Tidy & end")));
+        let answer = tokio::time::timeout(
+            Duration::from_secs(2),
+            link.ask(Ask::SetTerminalFloating {
+                id: 1,
+                floating: true,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(answer, Answer::Failed { text } if text.contains("Update the work machine"))
+        );
         let answer = tokio::time::timeout(
             Duration::from_secs(2),
             link.ask(Ask::DismissReplyWait {

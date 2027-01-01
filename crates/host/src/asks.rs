@@ -530,6 +530,9 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         Ask::RefreshPullRequestComments { project, bot, pull } => {
             crate::pull_request_comments::refresh_hint(watched, project, bot, pull).await
         }
+        Ask::SetTerminalFloating { id, floating } => {
+            return crate::jobs::move_shell(watched, id, floating).await;
+        }
         Ask::StartTerminal(start) => start_terminal(watched, *start).await,
         Ask::TerminalHost => terminal_host::judged(judged.subscribe())
             .await

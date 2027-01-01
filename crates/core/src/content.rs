@@ -363,6 +363,13 @@ pub(crate) fn focus(view: &mut ContentView, area: Area) -> Vec<Effect> {
     Vec::new()
 }
 
+pub(crate) fn dock(view: &mut ContentView, tab: Tab) -> Vec<Effect> {
+    // The current group owns this tab even when its shell started in home.
+    view.placed_for = Some(tab.clone());
+    view.windows.open(tab);
+    focus(view, Area::Console)
+}
+
 /// Show `thing` where the user is, or as `how` says, in the worktree
 /// `place` when one is given.
 pub(crate) fn show(

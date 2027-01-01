@@ -218,6 +218,7 @@ pub(crate) fn perform(
         | Action::OverlayUp
         | Action::OverlayChoose => Vec::new(),
         Action::FloatingToggle
+        | Action::FloatingMove
         | Action::FloatingNew
         | Action::FloatingCloseTab
         | Action::FloatingNext
