@@ -96,7 +96,7 @@ fn only_a_split_tab_s_menu_offers_what_is_about_its_panes() {
         place: None,
         how: Some(Opening::Split(Axis::Row)),
     });
-    assert_eq!(about_panes(two), 3);
+    assert_eq!(about_panes(two), 4);
 }
 
 #[test]

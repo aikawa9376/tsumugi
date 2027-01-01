@@ -186,6 +186,7 @@ The shell that floats over the window.
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `floating_terminal.directory` | string | `"~"` | The folder its shells start in, `~` standing for the home folder of the machine they run on; empty for that home folder. |
+| `floating_terminal.follow_cwd` | boolean |  | Start new floating shells in the active pane's folder on this machine when it exists, falling back to the floating terminal folder. |
 
 ## `[gate]`
 
@@ -371,10 +372,10 @@ What the picker searches, each `[[picker.scopes]]` table one mix of sources: the
 
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
-| `picker.scopes.current_project` | boolean | `false` | Limit sessions, bots, worktrees, resources and files to the current project or workspace. |
+| `picker.scopes.current_project` | boolean | `false` | Limit sessions, terminals, bots, worktrees, resources and files to the current project or workspace. |
 | `picker.scopes.name` | string | `""` | What the scope is called where the picker shows it. |
 | `picker.scopes.prefix` | string | `""` | What is typed first to enter the scope instead of stepping to it; none when empty. What follows it is what is searched for. |
-| `picker.scopes.sources` | array of `sessions`, `projects`, `directories`, `worktrees`, `resources`, `files`, `actions`, `branches`, `conversations`, `bots` | `[]` | The sources it mixes, their rows listed in this order. |
+| `picker.scopes.sources` | array of `sessions`, `terminals`, `projects`, `directories`, `worktrees`, `resources`, `files`, `actions`, `branches`, `conversations`, `bots` | `[]` | The sources it mixes, their rows listed in this order. |
 
 ## `[[presets]]`
 

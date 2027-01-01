@@ -405,7 +405,7 @@ mod tests {
         // An array of names a setting may take reads as them.
         assert!(
             s.contains(
-                "| `picker.scopes.sources` | array of `sessions`, `projects`, `directories`,"
+                "| `picker.scopes.sources` | array of `sessions`, `terminals`, `projects`, `directories`,"
             ),
             "{s}"
         );

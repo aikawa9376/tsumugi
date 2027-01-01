@@ -31,6 +31,10 @@ changes them ([keys](../keys.md)).
 | `window.move_right` | Move Window to the Right | move the focused window to the right of its tab, as tall as the tab | `global`: `Ctrl+q L` |
 | `window.exchange` | Exchange Windows | exchange the focused window with the next one in its split, or the one before the last | `global`: `Ctrl+q x` |
 | `window.rotate` | Rotate Windows | rotate the windows of the focused window's split forward, the last becoming the first | `global`: `Ctrl+q r` |
+| `window.jump` |  | type a label to focus a pane in the current tab | `global`: `Ctrl+q w` |
+| `window.layout_tall` |  | put the focused pane on the left with the others stacked on the right | `global`: `Ctrl+q g v` |
+| `window.layout_fat` |  | put the focused pane above the others laid out side by side | `global`: `Ctrl+q g s` |
+| `window.layout_grid` |  | put the focused pane first in a grid | `global`: `Ctrl+q g g` |
 | `window.equalize` | Equal Sizes | give the windows of every split the same size | `global`: `Ctrl+q =` |
 | `window.narrower` | Narrower | make the focused window a step narrower; repeats ([keys](../keys.md#repeating)) | `global`: `Ctrl+q <` |
 | `window.wider` | Wider | make the focused window a step wider; repeats ([keys](../keys.md#repeating)) | `global`: `Ctrl+q >` |
@@ -97,6 +101,8 @@ changes them ([keys](../keys.md)).
 | `shell.open` | Open Shell | open a shell in a new tab, following the active local terminal’s directory when available | `global`: `Mod+s`<br>`tree`: `$` |
 | `shell.vsplit` | Split Shell Right | open a shell to the right of the focused window ([shells](../content.md#terminals)) | `global`: `Ctrl+q V` |
 | `shell.split` | Split Shell Below | open a shell below the focused window ([shells](../content.md#terminals)) | `global`: `Ctrl+q S` |
+| `tab.rename` |  | rename the split tab or its only pane | `global`: `Ctrl+q ,` |
+| `terminal.rename` |  | rename the focused terminal or session in place | `global`: `Ctrl+q R` |
 | `terminal.stop` | Stop Terminal | end the terminal selected in the tree, or else the one shown |  |
 | `neovim.open` | Open Neovim | open Neovim, with your own configuration, in the worktree as `shell.open` opens a shell ([shells](../content.md#terminals)) | `global`: `Mod+e`<br>`tree`: `e` |
 | `browser.open` | Open Browser | open a new page of the machine's browser, listed under the worktree it is opened in |  |
@@ -109,6 +115,7 @@ changes them ([keys](../keys.md)).
 | `machine.editor` |  | open the editor on the work machine of the row selected in the tree, or else of the tab shown, when it was paired by `tsumugi connect ssh`: VS Code, VS Code Insiders or Cursor through Remote-SSH, or Zed by its ssh address, whichever `$TSUMUGI_REMOTE_EDITOR` names, VS Code when it names none ([details](../remote-execution.md#through-ssh)) |  |
 | `workspace.add` | Add Repository… | open the picker on the directories of every machine reached, to add the one chosen to the project of the row selected as a repository, or else to the tree as a project of its own; its last row pairs with a work machine first ([details](../tree.md#adding-a-repository)) | `tree`: `A` |
 | `local_issues.open` | Local Issues… | open local issues for this machine and working directory, to queue work for its default agent ([details](../local-issues.md)) |  |
+| `layouts.open` |  | open saved terminal layouts to save the current tab, rename or delete a layout, or start one in the selected worktree ([details](../egui-window.md#saved-terminal-layouts)) | `global`: `Ctrl+q g l` |
 | `saved_commands.open` | Saved Commands… | open the commands the project keeps, to search them, run one in the selected worktree after confirming it, and add, edit or delete one ([details](../saved-commands.md)) | `tree`: `c` |
 | `resource.add` | Add Resource… | open the sheet that keeps a path or an address, with a label and a note, in the project of what the details panel shows, to open from its Resources tab ([details](../resources.md#keeping-and-opening-them)) | `details`: `a` |
 | `memo.add` | New Memo… | open the sheet that takes a title and makes a new Markdown memo of it, kept in the project of what the details panel shows among its resources and opened in Neovim to write in ([details](../resources.md#memos)) | `details`: `n` |
@@ -178,6 +185,7 @@ changes them ([keys](../keys.md)).
 | `console.hints` |  | open a visible link or file location, or copy a commit hash | `global`: `Ctrl+q f` |
 | `console.hints_copy` |  | copy a visible link, path or commit hash | `global`: `Ctrl+q y` |
 | `console.hints_insert` |  | paste a visible link, path or commit hash into this terminal | `global`: `Ctrl+q F` |
+| `console.broadcast_toggle` |  | toggle typing into all visible live shells in this tab | `global`: `Ctrl+q B` |
 | `console.search` |  | search the live console and what scrolled off it, in a bar over the pane; in the floating terminal too | `global`: `Ctrl+q /` |
 | `console.prev_prompt` |  | jump to the previous shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowUp` |
 | `console.next_prompt` |  | jump to the next shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowDown` |
@@ -327,6 +335,7 @@ changes them ([keys](../keys.md)).
 | `annotation.save` |  | replace the attached image with the edited PNG | `annotation`: `Enter`, `Ctrl+Enter` |
 | `annotation.cancel` |  | close the editor and discard the current edit | `annotation`: `Escape` |
 | `floating.toggle` |  | open the floating terminal, a shell over the window that every worktree shares; with it open, give it the keys; with it having them, close it, leaving its shells running ([details](../content.md#the-floating-terminal)) | `global`: `Ctrl+Alt+a` |
+| `floating.move` |  | move the focused shell to the floating terminal or dock the floating shell in the current tab group | `global`: `Ctrl+q g f` |
 | `floating.new` |  | in the floating terminal, open another shell in a tab of its own | `floating`: `Ctrl+Alt+t` |
 | `floating.close_tab` |  | in the floating terminal, end the shell of the tab shown; the panel closes with the last | `floating`: `Ctrl+Alt+w` |
 | `floating.next` |  | in the floating terminal, show the next tab, going round at the end | `floating`: `Ctrl+Alt+]` |
@@ -373,6 +382,11 @@ changes them ([keys](../keys.md)).
 "Ctrl+q L" = "window.move_right"
 "Ctrl+q x" = "window.exchange"
 "Ctrl+q r" = "window.rotate"
+"Ctrl+q w" = "window.jump"
+"Ctrl+q g v" = "window.layout_tall"
+"Ctrl+q g s" = "window.layout_fat"
+"Ctrl+q g g" = "window.layout_grid"
+"Ctrl+q g l" = "layouts.open"
 "Ctrl+q =" = "window.equalize"
 "Ctrl+q <" = "window.narrower"
 "Ctrl+q >" = "window.wider"
@@ -397,6 +411,7 @@ changes them ([keys](../keys.md)).
 "Ctrl+q f" = "console.hints"
 "Ctrl+q y" = "console.hints_copy"
 "Ctrl+q F" = "console.hints_insert"
+"Ctrl+q B" = "console.broadcast_toggle"
 "Ctrl+q /" = "console.search"
 "Ctrl+q g o" = "console.copy_last_output"
 "Ctrl+q g O" = "console.read_last_output"
@@ -460,6 +475,9 @@ changes them ([keys](../keys.md)).
 "Mod+b" = "tree.toggle"
 "Mod+d" = "details.toggle"
 "Ctrl+Alt+a" = "floating.toggle"
+"Ctrl+q g f" = "floating.move"
+"Ctrl+q ," = "tab.rename"
+"Ctrl+q R" = "terminal.rename"
 "F1" = "keys.help"
 
 [draft]
