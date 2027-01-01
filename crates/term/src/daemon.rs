@@ -329,7 +329,7 @@ impl Daemon {
         palette: &Palette,
         overrides: &Overrides,
     ) -> Result<Screen> {
-        let rows = self.rows(id, RegionSource::Scrollback, true).await?;
+        let rows = self.kept_styled(id).await?;
         // Thousands of lines take tens of milliseconds, which the caller's
         // thread, the window's, has not to spare.
         let (palette, overrides) = (palette.clone(), overrides.clone());
@@ -355,6 +355,11 @@ impl Daemon {
     /// bottom of its screen, a line a row.
     pub async fn kept(&self, id: u128) -> Result<Vec<String>> {
         self.rows(id, RegionSource::Scrollback, false).await
+    }
+
+    /// The same rows as [`Daemon::kept`], with styles as escape sequences.
+    pub async fn kept_styled(&self, id: u128) -> Result<Vec<String>> {
+        self.rows(id, RegionSource::Scrollback, true).await
     }
 
     /// Send `bytes` to a session's program as typed keys, with no pane
@@ -433,10 +438,17 @@ impl Daemon {
 
     /// Plain text with continuations stitched by the daemon.
     pub async fn region(&self, id: u128, source: RegionSource) -> Result<String> {
-        let request = RegionToDaemonMsg::Request {
-            source,
-            ansi: false,
-        };
+        self.region_with_styles(id, source, false).await
+    }
+
+    /// A joined region, optionally retaining its colour and decoration.
+    pub async fn region_with_styles(
+        &self,
+        id: u128,
+        source: RegionSource,
+        ansi: bool,
+    ) -> Result<String> {
+        let request = RegionToDaemonMsg::Request { source, ansi };
         self.capture(id, request)
             .await?
             .pop()
