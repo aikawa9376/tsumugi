@@ -145,3 +145,11 @@ native menu bar and the GPU terminal. Nobody has used it by hand yet: Japanese
 input, the PDF viewer and pasted pictures are untried. The system's title bar
 has the window's buttons, so the header shows none. File dialogs, diagrams and
 the built-in browser report that they are unavailable.
+
+## Shell prompts
+
+In a console whose shell emits OSC 133 marks, move between prompts even
+when input is read-only. Copy the last completed command's output as
+plain text or open a snapshot in the console's Neovim reader. Soft wraps
+stay within a line. Missing marks or empty output leave the clipboard
+alone. Tsumugi leaves shell startup files to the user.
