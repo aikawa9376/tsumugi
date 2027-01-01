@@ -2006,6 +2006,21 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun cancelWake(id: String, onFailure: (String) -> Unit) {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) {
+            onFailure("The work machine is disconnected")
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { phone.deleteSchedule(watch, generation, id) }
+            }
+            result.onFailure { onFailure(it.message ?: "Could not remove the schedule") }
+        }
+    }
+
     fun dismissReplyWait(session: String, onFailure: (String) -> Unit) {
         val watch = watching
         val generation = state.value.generation

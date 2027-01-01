@@ -476,6 +476,17 @@ pause did not go through, the line above the input field says whether it never
 reached the work machine, was refused or is unconfirmed, and the app never
 sends it again by itself.
 
+**Schedules.** The details sheet lists, under Auto-nudge, what will wake the
+session: the schedules aimed at it, its one-time wake-ups among them, and for a
+bot's Home Chat every schedule of that bot, memory tidy included. A working
+directory's queue is not listed, and a session with none shows no section.
+Failed and waiting ones come first, then the enabled ones by their next run,
+then the paused ones by name. The first three show, and **Show all** shows the
+rest. A row says its kind and when it runs, and when it runs next or why not;
+tapping it opens its prompt, time zone and last note. Only a one-time wake has
+a button that cancels it, after asking, while the work machine is connected. A
+Home Chat has **Manage**, which edits the bot.
+
 **Console.** The session's details sheet has a **Console** row that opens the
 terminal's screen full size, in a small monospace type that scrolls sideways
 and up and down instead of wrapping, with the colours and styles the console
@@ -1707,6 +1718,11 @@ calls out requests for your reply without pulsing.
 - Claude Code, Codex, OpenCode, Pi, Cursor CLI and Antigravity each have an icon
 - the details sheet lists the directory, code, id, agent, profile, model and bot of the session, leaving out what is not known
 - the phone names the bot that leads a task's leader session and the bot whose Home Chat a session is, and none for a worker
+- a home chat lists its bot's tidy and wakes and not a queue
+- the first three schedules show until all are asked for
+- only a one-time wake is cancelled
+- a row ends with when it runs or why not
+- a failure is said before a wait
 - a session's second line says the bot it runs as after the model, and leaves it out where the session is named as the bot
 - the overview leaves out a worker whose turn ended but not one that asks
 - the overview counts a turn that ended with a report as idle and names only one that waits for a reply
