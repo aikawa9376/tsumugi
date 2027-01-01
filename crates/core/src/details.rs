@@ -399,8 +399,7 @@ impl Entry {
             Entry::Commit(_) => Group::Log,
             Entry::Prompt(_) => Group::Prompts,
             Entry::Past(_) => Group::History,
-            // A bot's component lists the same rows, under a heading of its own.
-            Entry::Schedule(_) => Group::Schedules,
+            Entry::Schedule(row) => row.group,
             Entry::More { group, .. } => *group,
         }
     }

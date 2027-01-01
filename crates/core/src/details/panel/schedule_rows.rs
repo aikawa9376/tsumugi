@@ -4,7 +4,7 @@ use tsumugi_model::time::{ago, now_ms};
 use tsumugi_model::{Cadence, EnvironmentId, Schedule};
 use tsumugi_protocol::TreeWork;
 
-use crate::details::Entry;
+use crate::details::{Entry, Group};
 use crate::icons::Icon;
 use crate::schedules::{self, Kind};
 
@@ -13,6 +13,8 @@ const PROMPT: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduleRow {
+    /// The heading it is under: a session's or a bot's schedules.
+    pub group: Group,
     pub id: String,
     pub name: String,
     pub tag: String,
@@ -31,7 +33,7 @@ pub struct ScheduleRow {
 }
 
 impl ScheduleRow {
-    fn new(schedule: &Schedule, w: &TreeWork, now_ms: u64) -> Self {
+    fn new(group: Group, schedule: &Schedule, w: &TreeWork, now_ms: u64) -> Self {
         let kind = Kind::of(schedule);
         let failed = schedules::failed(schedule);
         let waiting = schedule.held_ms.is_some();
@@ -71,6 +73,7 @@ impl ScheduleRow {
                 .map(|p| (p.id.clone(), id.to_owned()))
         });
         Self {
+            group,
             id: schedule.id.clone(),
             name: schedule.name.clone(),
             tag,
@@ -109,16 +112,20 @@ impl ScheduleRow {
     }
 }
 
-fn rows(found: Vec<&Schedule>, w: &TreeWork) -> Vec<Entry> {
+fn rows(group: Group, found: Vec<&Schedule>, w: &TreeWork) -> Vec<Entry> {
     let now = now_ms();
     found
         .into_iter()
-        .map(|s| Entry::Schedule(Box::new(ScheduleRow::new(s, w, now))))
+        .map(|s| Entry::Schedule(Box::new(ScheduleRow::new(group, s, w, now))))
         .collect()
 }
 
 pub(crate) fn bot_schedule_rows(w: &TreeWork, bot: &str) -> Vec<Entry> {
-    rows(schedules::of_session(&w.schedules, None, Some(bot)), w)
+    rows(
+        Group::BotSchedules,
+        schedules::of_session(&w.schedules, None, Some(bot)),
+        w,
+    )
 }
 
 /// The rows of the session by the id `session`, a bot's Home Chat listing the
@@ -127,7 +134,11 @@ pub(crate) fn session_schedule_rows(w: &TreeWork, session: &str) -> Vec<Entry> {
     let Some(session) = w.sessions().iter().find(|s| s.id == session) else {
         return Vec::new();
     };
-    rows(schedules::of_listed(&w.schedules, &w.projects, session), w)
+    rows(
+        Group::Schedules,
+        schedules::of_listed(&w.schedules, &w.projects, session),
+        w,
+    )
 }
 
 /// What the rows come to, what is wrong said first.
