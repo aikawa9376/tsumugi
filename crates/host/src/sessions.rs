@@ -1229,8 +1229,10 @@ mod gui_launch_tests {
         assert_eq!(launch.spawn.program, "nvim");
         let socket =
             tsumugi_model::paths::neovim_socket(tsumugi_sys::euid(), launch.terminal.resource_id);
+        let (told, rest) = launch.spawn.args.split_at(2);
+        assert_eq!(told[0], "--cmd");
         assert_eq!(
-            launch.spawn.args,
+            rest,
             [
                 "--listen",
                 &socket.to_string_lossy(),

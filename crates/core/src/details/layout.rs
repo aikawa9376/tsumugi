@@ -1732,6 +1732,7 @@ components = ["timeline"]
                 "github",
                 "timeline",
                 "ports",
+                "schedules",
                 "about"
             ]
         );
@@ -1745,6 +1746,7 @@ components = ["timeline"]
                 "github",
                 "timeline",
                 "ports",
+                "schedules",
                 "about",
                 "readiness"
             ]

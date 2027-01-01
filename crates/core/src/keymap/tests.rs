@@ -144,7 +144,7 @@ fn the_start_of_a_sequence_waits_for_the_rest() {
 #[test]
 fn a_key_bound_nowhere_in_the_areas_does_nothing() {
     let map = Keymap::defaults();
-    assert_eq!(step(&map, &[Context::Tree], &[], "z"), Step::Nothing);
+    assert_eq!(step(&map, &[Context::Tree], &[], "~"), Step::Nothing);
 }
 
 #[test]
