@@ -159,7 +159,7 @@ impl Gui {
             "if v:vim_did_enter | {go} | else | exe 'autocmd VimEnter * ++once {go}' | endif"
         );
         self.ask(move |n| async move { n.command(&script).await })
-        .await?;
+            .await?;
         Ok(())
     }
     pub async fn input(&self, keys: &str) -> Result<(), Error> {
