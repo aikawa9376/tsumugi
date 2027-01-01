@@ -110,6 +110,17 @@ Settings open in a window of their own, with the pages at its left. Each
 change is kept as it is made. On Linux it has no system frame: a thin bar
 moves it and closes it.
 
+## Broadcast input
+
+Toggle broadcast from the command palette or the tab or pane menu to type
+into two or more visible live shells together. Each participating pane has
+a warning frame, and the status bar shows the count. Programs launched
+inside these shells also receive the input. Only typing and pasting text
+into a participating shell are shared. Agent sessions never participate.
+
+Zooming a pane, switching tabs or groups, or losing all but one eligible
+shell turns broadcast off with a notice.
+
 ## Terminal signals
 
 A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
