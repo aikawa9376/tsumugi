@@ -50,6 +50,7 @@ pub struct Repeat {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConsoleView {
+    pub foreground: Option<(Tab, String)>,
     pub(crate) broadcast: Option<crate::content::broadcast::Scope>,
     /// Where a second Escape can complete the pair.
     pub(crate) escaped_from: Option<(crate::content::Spot, Option<Tab>)>,
@@ -103,6 +104,7 @@ pub struct Probe {
     pub reader: Option<ReaderAt>,
     /// The prompt's Neovim is inserting.
     pub inserting: bool,
+    pub prompt_busy: bool,
     /// How many rows the console's terminal has.
     pub rows: u16,
 }
@@ -158,6 +160,11 @@ fn receiver(state: &ViewState, probe: &Probe) -> Receiver {
         return Receiver::Prompt;
     }
     Receiver::Gui
+}
+
+pub fn foreground<'a>(console: &'a ConsoleView, tab: Option<&Tab>) -> Option<&'a str> {
+    let (owner, name) = console.foreground.as_ref()?;
+    (Some(owner) == tab).then_some(name)
 }
 
 /// Where ordinary keys go now. A reader merely alive behind live output,
@@ -431,6 +438,14 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
             ),
         )
     };
+    let contexts = route::prompt_normal(
+        contexts,
+        !probe.inserting && !probe.prompt_busy && state.prompt.mode == ("normal", "NORMAL"),
+    );
+    let contexts = state
+        .chrome
+        .keymap
+        .for_program(contexts, foreground(&state.console, state.content.active()));
     let seq = std::mem::take(&mut state.console.pending);
     if seq.is_empty()
         && let Some(action) = repeated(state, &contexts, repeat.as_ref(), &key)
@@ -439,7 +454,7 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         return vec![Effect::PerformKey(action, key)];
     }
     let resolved = state.chrome.keymap.resolve(&contexts, &seq, &key);
-    // A shell normally sees only global bindings. Keep prompt navigation
+    // Keep prompt navigation
     // local to consoles without taking their other keys from the shell.
     if passing
         && area == Area::Console

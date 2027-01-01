@@ -26,6 +26,7 @@ const ANSWER: Duration = Duration::from_millis(200);
 
 enum Command {
     Key(String),
+    CheckMode(usize),
     Press(String),
     Text(String, bool),
     Insert(String),
@@ -49,6 +50,7 @@ enum Command {
 
 enum Update {
     Frame(Box<Frame>),
+    NormalReady(usize, bool),
     Written(String),
     Height(usize),
     Tell(Box<Msg>),
@@ -68,6 +70,10 @@ pub struct Field {
     send: UnboundedSender<Command>,
     updates: mpsc::Receiver<Update>,
     frame: Option<Frame>,
+    pub check_mode: bool,
+    checking: std::cell::Cell<usize>,
+    checked: usize,
+    ready: bool,
     display: Option<gpu::Display>,
     pub preedit: String,
     /// The clause of it being converted, in bytes.
@@ -126,6 +132,14 @@ impl Field {
         Some(Self {
             send,
             updates,
+            check_mode: state
+                .view
+                .chrome
+                .keymap
+                .has_bindings(tsumugi_core::keymap::Context::PromptNormal),
+            checking: Default::default(),
+            checked: 0,
+            ready: true,
             frame: None,
             display: None,
             preedit: String::new(),
@@ -148,6 +162,10 @@ impl Field {
     ) -> Option<String> {
         while let Ok(update) = self.updates.try_recv() {
             match update {
+                Update::NormalReady(ticket, ready) => {
+                    self.checked = ticket;
+                    self.ready = ready;
+                }
                 Update::Frame(frame) => self.frame = Some(*frame),
                 Update::Written(now) => *text = now,
                 Update::Height(rows) => self.height = rows,
@@ -166,8 +184,21 @@ impl Field {
     }
 
     fn tell(&self, command: Command) {
+        let check = self.check_mode
+            && matches!(
+                command,
+                Command::Key(_) | Command::StopWriting | Command::Write | Command::Press(_)
+            );
         let _ = self.send.send(command);
+        if check {
+            self.checking.set(self.checking.get() + 1);
+            let _ = self.send.send(Command::CheckMode(self.checking.get()));
+        }
     }
+    pub fn busy(&self) -> bool {
+        self.checking.get() != self.checked || !self.ready || !self.preedit.is_empty()
+    }
+
     pub fn stop_writing(&self) {
         self.tell(Command::StopWriting);
     }
@@ -373,6 +404,7 @@ async fn run(
     // an answer before it passes on the key that ends the wait.
     let mut asked: Option<JoinHandle<()>> = None;
     let mut reading: Option<JoinHandle<Option<String>>> = None;
+    let mut checking: Option<JoinHandle<(usize, bool)>> = None;
     let mut stale = false;
     loop {
         if stale && reading.is_none() {
@@ -387,12 +419,33 @@ async fn run(
                     tell(Update::Written(text));
                 }
             }
+            result = async { checking.as_mut().expect("mode check").await }, if checking.is_some() => {
+                checking = None;
+                if let Ok((ticket, ready)) = result {
+                    tell(Update::NormalReady(ticket, ready));
+                }
+            }
             command = commands.recv() => {
                 let Some(command) = command else {
                     let _ = tokio::time::timeout(ANSWER, nvim.quit()).await;
                     return Ok(());
                 };
                 let typed = match command {
+                    Command::CheckMode(ticket) => {
+                        if let Some(old) = checking.take() {
+                            old.abort();
+                        }
+                        let nvim = nvim.clone();
+                        if let Some(before) = &mut asked
+                            && tokio::time::timeout(ANSWER, before).await.is_ok()
+                        {
+                            asked = None;
+                        }
+                        checking = Some(tokio::spawn(async move {
+                            (ticket, nvim.normal_ready().await)
+                        }));
+                        continue;
+                    }
                     Command::Key(keys) => Ok(keys),
                     Command::Text(text, false) => Ok(text.replace('<', "<lt>")),
                     command => Err(command),
@@ -485,6 +538,7 @@ async fn run(
 /// Asks Neovim for what is no key; refused while it quits.
 async fn ask(nvim: &Embedded, command: Command) {
     let _ = match command {
+        Command::CheckMode(_) => unreachable!(),
         Command::Press(keys) => nvim.press(&keys).await,
         Command::Key(keys) => nvim.input(&keys).await,
         Command::Insert(word) => match nvim.before_paste().await {
@@ -549,6 +603,10 @@ mod tests {
         let mut field = Field {
             send,
             updates,
+            check_mode: false,
+            checking: Default::default(),
+            checked: 0,
+            ready: true,
             frame: Some(Frame {
                 screen: screen(dark.background),
                 mode: ("", ""),

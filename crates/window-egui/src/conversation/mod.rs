@@ -323,6 +323,14 @@ impl Editors {
         }
     }
 
+    pub fn prompt_busy(&self, tab: Option<&Tab>) -> bool {
+        self.existing(tab).is_some_and(|editor| {
+            editor.start_writing
+                || !editor.pending_keys.is_empty()
+                || editor.field.as_ref().is_some_and(nvim::Field::busy)
+        })
+    }
+
     fn existing(&self, tab: Option<&Tab>) -> Option<std::cell::RefMut<'_, prompt::Editor>> {
         match tab {
             None => Some(self.next.borrow_mut()),

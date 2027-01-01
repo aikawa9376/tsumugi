@@ -466,3 +466,23 @@ fn the_global_move_chord_reaches_the_panel() {
         [Effect::PerformKey(Action::FloatingMove, key)]
     );
 }
+
+#[test]
+fn a_program_exception_sends_to_the_floating_shell_and_keeps_focus() {
+    let mut state = window(&[1]).send(toggle()).state().clone();
+    state.chrome.keymap = crate::keymap::Keymap::with_user("[terminal]\nArrowLeft = 'window.left'\n[terminal.br]\nArrowLeft = 'console.send ArrowLeft'").unwrap();
+    state.console.foreground = Some((shown(&state).unwrap(), "br".into()));
+    let key = Key::new("ArrowLeft");
+    let effects = super::press(&mut state, key.clone());
+    let [Effect::PerformKey(action, pressed)] = effects.as_slice() else {
+        panic!("{effects:?}")
+    };
+    let sent = crate::perform::perform(
+        &mut state,
+        action.clone(),
+        Some(pressed.clone()),
+        &Probe::default(),
+    );
+    assert_eq!(sent, [Effect::FloatingKey(key)]);
+    assert!(state.floating.focused);
+}

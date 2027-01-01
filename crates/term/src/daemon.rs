@@ -271,6 +271,18 @@ impl Daemon {
         self.connect(Offer::window(true)).await
     }
 
+    /// Felis samples the process group when it builds its roster.
+    pub async fn foreground(&self, id: u128) -> Result<Option<String>> {
+        Ok(self
+            .ops()
+            .await?
+            .list_sessions()
+            .await?
+            .into_iter()
+            .find(|row| row.id == id && !row.exited)
+            .and_then(|row| row.foreground))
+    }
+
     /// Every session the daemon holds, oldest first.
     pub async fn sessions(&self) -> Result<Vec<Session>> {
         let mut listed = self.ops().await?.list_sessions().await?;

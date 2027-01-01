@@ -368,6 +368,9 @@ impl State {
     pub fn timers(&mut self, ctx: &egui::Context) {
         self.remote_timers(ctx);
         let now = Instant::now();
+        if let Some(text) = self.terminals.clone().foreground(self, ctx, now) {
+            self.dispatch(Msg::Notice(text));
+        }
         if let Some((at, id)) = self.preview {
             if at <= now {
                 self.preview = None;
@@ -459,6 +462,7 @@ impl State {
             self.editors.key_pressed(&mut self.view);
         }
         if let Msg::Key { probe, .. } | Msg::Perform { probe, .. } = &mut msg {
+            probe.prompt_busy = self.editors.prompt_busy(self.view.content.active());
             probe.inserting = self.view.prompt.mode.0.starts_with("insert");
         }
         // Not drawn yet: `]]` would take the keys where nothing shows them.

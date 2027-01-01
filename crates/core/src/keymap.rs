@@ -39,7 +39,10 @@ pub enum Context {
     Details,
     /// The console while it shows a session.
     Console,
+    Terminal,
+    Program(usize),
     Prompt,
+    PromptNormal,
     /// Before the area's bindings while a new session is shown.
     Draft,
     /// A viewer in the focused window.
@@ -74,14 +77,16 @@ pub enum Context {
 }
 
 impl Context {
-    pub const ALL: [Context; 25] = [
+    pub const ALL: [Context; 27] = [
         Context::Global,
         Context::Tree,
         Context::Agents,
         Context::Filer,
         Context::Details,
         Context::Console,
+        Context::Terminal,
         Context::Prompt,
+        Context::PromptNormal,
         Context::Draft,
         Context::Viewer,
         Context::GitHub,
@@ -109,6 +114,8 @@ impl Context {
             Context::Agents => "agents",
             Context::Details => "details",
             Context::Console => "console",
+            Context::Terminal | Context::Program(_) => "terminal",
+            Context::PromptNormal => "prompt.normal",
             Context::Prompt => "prompt",
             Context::Draft => "draft",
             Context::Viewer => "viewer",
@@ -139,6 +146,8 @@ impl Context {
             Context::Agents => "Agents",
             Context::Details => "Details",
             Context::Console => "Console",
+            Context::Terminal | Context::Program(_) => "Terminal",
+            Context::PromptNormal => "Prompt in normal mode",
             Context::Prompt => "Prompt",
             Context::Draft => "New session",
             Context::Viewer => "Viewer",
@@ -172,6 +181,9 @@ impl Context {
             }
             Context::Details => "The panel on the right.",
             Context::Console => "The console while it shows a session.",
+            Context::Program(_) => "While this program is in front in a terminal.",
+            Context::Terminal => "A shell, command or Neovim terminal receiving keys.",
+            Context::PromptNormal => "The prompt in normal mode, outside an unfinished command.",
             Context::Prompt => "The prompt, before Neovim takes the key.",
             Context::Draft => "Before the area's bindings while a new session is shown.",
             Context::Viewer => "A viewer of an image, a movie, an HTML page or a PDF.",
@@ -208,11 +220,14 @@ impl Context {
 
 /// The tables of keys in `table`, each by its area's name: one nested in
 /// another, as `[console.claude]` is in `[console]`, named by both.
-fn areas(table: toml::Table) -> Result<Vec<(String, toml::Table)>, Error> {
+pub(crate) fn areas(table: toml::Table) -> Result<Vec<(String, toml::Table)>, Error> {
     fn walk(name: String, table: toml::Table, out: &mut Vec<(String, toml::Table)>) {
         let mut keys = toml::Table::new();
         for (k, v) in table {
             match v {
+                toml::Value::Table(inner) if name == "terminal" => {
+                    out.push((format!("{name}.{k}"), inner))
+                }
                 toml::Value::Table(inner) => walk(format!("{name}.{k}"), inner, out),
                 other => {
                     keys.insert(k, other);
@@ -243,12 +258,14 @@ pub enum Step {
 /// Every binding in force, area by area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keymap {
+    programs: Vec<String>,
     bindings: Vec<(Context, Vec<Chord>, Action)>,
 }
 
 impl Keymap {
     pub fn try_defaults() -> Result<Self, Error> {
         let mut map = Keymap {
+            programs: Vec::new(),
             bindings: Vec::new(),
         };
         map.overlay(DEFAULTS)?;
@@ -257,6 +274,47 @@ impl Keymap {
 
     pub fn defaults() -> Self {
         Self::try_defaults().expect("the default bindings read")
+    }
+
+    pub fn contexts(&self) -> impl Iterator<Item = Context> + use<> {
+        Context::ALL
+            .into_iter()
+            .chain((0..self.programs.len()).map(Context::Program))
+    }
+
+    pub fn name(&self, context: Context) -> &str {
+        match context {
+            Context::Program(i) => self.programs.get(i).map_or("", String::as_str),
+            other => other.name(),
+        }
+    }
+
+    pub fn title(&self, context: Context) -> &str {
+        match context {
+            Context::Program(_) => self.name(context),
+            other => other.title(),
+        }
+    }
+
+    pub fn has_programs(&self) -> bool {
+        !self.programs.is_empty()
+    }
+
+    pub fn for_program(&self, mut here: Vec<Context>, name: Option<&str>) -> Vec<Context> {
+        if let Some(name) = name
+            && let Some(at) = here.iter().position(|c| *c == Context::Terminal)
+            && let Some(index) = self.programs.iter().position(|area| {
+                let program = &area["terminal.".len()..];
+                program.bytes().take(15).eq(name.bytes().take(15))
+            })
+        {
+            here.insert(at, Context::Program(index));
+        }
+        here
+    }
+
+    pub fn has_bindings(&self, context: Context) -> bool {
+        self.bindings.iter().any(|(area, _, _)| *area == context)
     }
 
     /// The defaults with the user's file over them.
@@ -269,10 +327,19 @@ impl Keymap {
     fn overlay(&mut self, text: &str) -> Result<(), Error> {
         let table: toml::Table = text.parse().map_err(|e| Error(format!("{e}")))?;
         for (area, entries) in areas(table)? {
-            let ctx = Context::ALL
-                .into_iter()
-                .find(|c| c.name() == area)
-                .ok_or_else(|| Error(format!("{area:?} is not an area of the window")))?;
+            let ctx = if area
+                .strip_prefix("terminal.")
+                .is_some_and(|name| !name.is_empty())
+            {
+                let at = self.programs.len();
+                self.programs.push(area.clone());
+                Context::Program(at)
+            } else {
+                Context::ALL
+                    .into_iter()
+                    .find(|c| c.name() == area)
+                    .ok_or_else(|| Error(format!("{area:?} is not an area of the window")))?
+            };
             for (keys, action) in &entries {
                 let seq = parse_sequence(keys)?;
                 let name = action
@@ -319,17 +386,17 @@ impl Keymap {
         self.resolve_exactly(contexts, &pressed)
     }
 
-    /// Whether `key` is held with Ctrl and begins a `global` binding: the
+    /// Whether `key` is held with Ctrl or Alt and begins a `global` binding: the
     /// window commands' prefix, or a key that is no character bound alone,
     /// as `Ctrl+Tab` is. Ctrl with a character bound alone stays out of
     /// Neovim's insert mode, which uses those keys itself.
-    fn prefix(&self, key: &Key) -> bool {
+    pub fn prefix(&self, key: &Key) -> bool {
         let character = key.key.chars().count() == 1;
-        key.ctrl
+        (key.ctrl || key.alt)
             && self.bindings.iter().any(|(c, seq, a)| {
                 *c == Context::Global
                     && *a != Action::None
-                    && (seq.len() > 1 || !character)
+                    && (seq.len() > 1 || key.ctrl && !character)
                     && seq[0].matches(key)
             })
     }
@@ -348,6 +415,12 @@ impl Keymap {
         for ctx in contexts.iter().chain(global.as_ref()) {
             for (c, seq, action) in &self.bindings {
                 if c != ctx || seq.len() < pressed.len() {
+                    continue;
+                }
+                // Extending lookup for an Alt prefix must not import a
+                // single-key global binding of the same chord.
+                if global == Some(*ctx) && first.alt && !first.ctrl && !first.meta && seq.len() == 1
+                {
                     continue;
                 }
                 if !seq.iter().zip(pressed).all(|(chord, k)| chord.matches(k)) {
@@ -494,7 +567,7 @@ impl Keymap {
             } else if *c == Context::Global && ctx != Context::Global && s.len() == seq.len() {
                 out.push(format!(
                     "{shown} is {a} everywhere; this one wins in {}",
-                    ctx.name()
+                    self.name(ctx)
                 ));
             }
         }
@@ -503,16 +576,19 @@ impl Keymap {
 
     /// Every binding that does something, area by area in the order the
     /// file names them: the area, the keys and the action, as written there.
-    pub fn listed(&self) -> Vec<(&'static str, String, String)> {
-        Context::ALL
-            .into_iter()
-            .flat_map(|ctx| {
-                self.bindings
-                    .iter()
-                    .filter(move |(c, _, a)| *c == ctx && *a != Action::None)
-                    .map(move |(_, seq, a)| (ctx.name(), show_sequence(seq), a.to_string()))
-            })
+    pub fn listed(&self) -> Vec<(&str, String, String)> {
+        self.rows()
+            .map(|(ctx, keys, action)| (self.name(ctx), keys, action))
             .collect()
+    }
+
+    fn rows(&self) -> impl Iterator<Item = (Context, String, String)> {
+        self.contexts().flat_map(move |ctx| {
+            self.bindings
+                .iter()
+                .filter(move |(c, _, a)| *c == ctx && *a != Action::None)
+                .map(move |(_, seq, a)| (ctx, show_sequence(seq), a.to_string()))
+        })
     }
 }
 

@@ -145,7 +145,10 @@ fn section(ui: &mut Ui, group: &Group, width: f32, draw: &mut Draw<'_>) {
     ui.add_space(4.);
     ui.horizontal(|ui| {
         ui.set_height(28.);
-        ui.label(RichText::new(group.context.title()).font(theme::bold(13.)));
+        ui.label(
+            RichText::new(draw.state.view.chrome.keymap.title(group.context))
+                .font(theme::bold(13.)),
+        );
         if group.here {
             egui::Frame::NONE
                 .fill(draw.theme.var("--accent-tint"))

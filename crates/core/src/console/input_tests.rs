@@ -254,3 +254,89 @@ fn a_number_pressed_on_a_conversation_answers_the_choice_its_session_waits_on() 
             .any(|e| matches!(e, Effect::PaneKey(_)))
     );
 }
+
+#[test]
+fn terminal_arrows_move_from_every_terminal_but_answer_agents() {
+    let map = crate::keymap::Keymap::with_user("[terminal]\nArrowLeft = 'window.left'").unwrap();
+    let key = Key::new("ArrowLeft");
+    for program in [
+        TerminalProgram::Shell,
+        TerminalProgram::Command,
+        TerminalProgram::Neovim,
+    ] {
+        let mut terminal = shell(1, "/r/a");
+        terminal.program = program;
+        let mut state = Scenario::new()
+            .event(snapshot().listed(listed().terminal(terminal)))
+            .send(show(Tab::Terminal(here(), 1)))
+            .send(Msg::Focus(Area::Console))
+            .state()
+            .clone();
+        state.chrome.keymap = map.clone();
+        assert_eq!(
+            press(&mut state, key.clone(), probe()),
+            [Effect::PerformKey(Action::WindowLeft, key.clone())]
+        );
+    }
+    for wait in [Wait::Permission, Wait::Input] {
+        let mut state = Scenario::new()
+            .event(snapshot().listed(listed().session(session("a").waiting(wait))))
+            .send(Msg::ShowSession(here(), "a".into()))
+            .state()
+            .clone();
+        state.chrome.keymap = map.clone();
+        for area in [Area::Console, Area::Prompt] {
+            state.content.focus = area;
+            assert_eq!(
+                press(&mut state, key.clone(), probe()),
+                [Effect::PaneKey(key.clone())]
+            );
+        }
+    }
+    let mut starting = Scenario::new()
+        .event(snapshot().listed(listed().session(session("a").state(State::Starting))))
+        .send(Msg::ShowSession(here(), "a".into()))
+        .send(Msg::Focus(Area::Console))
+        .state()
+        .clone();
+    starting.chrome.keymap = map.clone();
+    assert_eq!(
+        press(&mut starting, key.clone(), probe()),
+        [Effect::PaneKey(key.clone())]
+    );
+    let mut agent = state();
+    agent.chrome.keymap = map;
+    agent.content.focus = Area::Console;
+    agent.console.dialog = true;
+    assert_eq!(
+        press(&mut agent, key.clone(), probe()),
+        [Effect::PaneKey(key)]
+    );
+}
+
+#[test]
+fn prompt_normal_leaves_other_modes_and_unfinished_commands_to_neovim() {
+    let mut state = state();
+    state.chrome.keymap =
+        crate::keymap::Keymap::with_user("[prompt.normal]\nArrowUp = 'window.up'").unwrap();
+    let key = Key::new("ArrowUp");
+    for mode in [
+        ("insert", "INSERT"),
+        ("normal", "VISUAL"),
+        ("cmd", "COMMAND"),
+        ("normal", "NORMAL"),
+    ] {
+        state.prompt.mode = mode;
+        let mut p = probe();
+        p.inserting = mode.0 == "insert";
+        p.prompt_busy = mode.1 == "NORMAL";
+        assert_eq!(
+            press(&mut state, key.clone(), p),
+            [Effect::PromptKey(key.clone())]
+        );
+    }
+    assert_eq!(
+        press(&mut state, key.clone(), probe()),
+        [Effect::PerformKey(Action::WindowUp, key)]
+    );
+}

@@ -292,3 +292,21 @@ fn ctrl_q_in_a_text_field_leaves_the_window_open() {
             .all(|v| !v.commands.contains(&egui::ViewportCommand::Close))
     );
 }
+
+#[test]
+fn composition_keeps_alt_prefixes() {
+    let map =
+        tsumugi_core::keymap::Keymap::with_user("[global]\n'Alt+Space n' = 'shell.open'").unwrap();
+    let mut events = vec![
+        Event::Ime(ImeEvent::Preedit {
+            text: "a".into(),
+            active_range_chars: None,
+        }),
+        press(Key::Space),
+    ];
+    if let Event::Key { modifiers, .. } = &mut events[1] {
+        modifiers.alt = true;
+    }
+    input::Input::default().guard_keys(&mut events, Instant::now(), Some(&map));
+    assert_eq!(events.len(), 1);
+}

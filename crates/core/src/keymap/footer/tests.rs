@@ -159,6 +159,9 @@ impl Footer<'_> {
     fn new() -> Self {
         Self {
             area: Area::Sidebar,
+            program: None,
+            normal: false,
+            floating: false,
             shown: None,
             panel: Panel::Tree,
             item: None,
@@ -439,5 +442,24 @@ fn side_chat_hint_follows_the_offer_in_both_prompt_modes() {
             });
             assert_eq!(labels.contains(&"side chat".into()), side_chat);
         }
+    }
+}
+
+#[test]
+fn terminal_hints_show_moves_only_where_they_work() {
+    let map = Keymap::with_user("[terminal]\nArrowLeft = 'window.left'\n[terminal.br]\nArrowLeft = 'console.send ArrowLeft'").unwrap();
+    let tab = Tab::Terminal(EnvironmentId::default(), 1);
+    for program in [None, Some("br")] {
+        let list = Footer {
+            area: Area::Console,
+            shown: Some(&tab),
+            program,
+            ..Footer::new()
+        }
+        .hints(&map);
+        assert_eq!(
+            list.iter().any(|hint| hint.label == "move"),
+            program.is_none()
+        );
     }
 }

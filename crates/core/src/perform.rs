@@ -290,6 +290,12 @@ pub(crate) fn perform(
         | Action::TabPrevSame
         | Action::TabCloseFiles
         | Action::TabClose => step(state, Msg::Window(action)),
+        Action::ConsoleSend(chord) if state.floating.focused => chord
+            .map(|c| c.key())
+            .or(key)
+            .map(Effect::FloatingKey)
+            .into_iter()
+            .collect(),
         // The key pressed is Neovim's while the prompt has no agent to send
         // it to.
         Action::ConsoleSend(None)

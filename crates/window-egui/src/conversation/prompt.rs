@@ -469,6 +469,13 @@ impl Editor {
                 }
             }
         }
+        if let Some(field) = &mut self.field {
+            field.check_mode = state
+                .view
+                .chrome
+                .keymap
+                .has_bindings(tsumugi_core::keymap::Context::PromptNormal);
+        }
         if self.plain {
             self.pending_keys.clear();
         }

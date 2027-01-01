@@ -195,6 +195,10 @@ takes the keys away, so they do nothing there.
 
 ### Areas
 
+An older build that does not recognise an area rejects the whole
+`keys.toml` and uses the default bindings. Agent sessions never use
+`terminal`, even during startup or while waiting for a choice.
+
 | Area | Holds the keys for |
 | --- | --- |
 | `global` | every area, after the area's own |
@@ -203,15 +207,34 @@ takes the keys away, so they do nothing there.
 | `details` | the details panel |
 | `console` | the console while it shows a session |
 | `console.claude`, `console.codex`, `console.pi`, `console.opencode`, `console.cursor`, `console.antigravity`, `console.generic` | the console while it shows a session of that agent, live or read, before the console's own |
+| `terminal` | a shell, command or Neovim terminal receiving keys, before `global` |
+| `terminal.<program>` | before `terminal` while that program is in front, after `floating` |
+| `prompt.normal` | before `prompt` in normal mode, outside an unfinished Neovim command |
 | `prompt` | the prompt, before Neovim |
 | `draft` | before the area's bindings while a new session is shown, including the prompt in insert mode |
 | `viewer` | a viewer in the focused window |
 | `github` | a pull request or an issue in the focused window, before `viewer` |
 | `check` | a check's log in the focused window, before `viewer` |
 | `conversation` | a session's conversation in the focused window, before `viewer` |
-| `floating` | the floating terminal while it has the keys, before `global`; every other key goes to its shell |
+| `floating` | the floating terminal while it has the keys, before `terminal`. Every other key goes to its shell |
 | `overlay` | what is drawn over the window: a picker, a menu, a question, the keys help, the sheet pairing with a work machine |
 | `confirm` | a question to answer, before `overlay` |
+
+For example, to leave the left arrow with broot while moving between
+panes in other terminal programs:
+
+```toml
+[terminal]
+ArrowLeft = "window.left"
+
+[terminal.broot]
+ArrowLeft = "console.send ArrowLeft"
+```
+
+Use the foreground process group leader's command name, quoting a name
+that contains a dot. Names compare by their first 15 bytes. The name may
+take a moment to catch up after focus or output changes. Until the work
+machine reports a name, including on older hosts, `terminal` applies.
 
 Tsumugi binds keys in an agent's area where that agent takes a key otherwise
 than the prompt beside it would: Tab in Claude Code's console writes in the
@@ -221,10 +244,13 @@ prompt, is `Enter` in the console, live or read.
 A key that reaches a program in the console is sent as the program asked,
 as felis sends it: with the Kitty keyboard protocol once it asks for it, as
 xterm sends it otherwise.
-A shell's or Neovim's window takes every key that is not a `global` binding,
+In the picker's folder tree a `filer` key bound to a `window.*` action
+keeps its default meaning. A window move with no neighbour consumes the key.
+
+A terminal takes every key left by `terminal` and `global`
 and shows no prompt below it: a window move does not stop there, and the
 `prompt` actions do nothing. A
-session waiting on a permission prompt or a question does too, as its answer,
+session waiting on a permission prompt or a question takes every key left by `global`,
 from the prompt as well as the console; the prompt is Neovim's again once it
 is answered. So does a session showing a dialog of its agent's own in place
 of its input box, or above it while the agent works, such as the picker `/model`
@@ -307,9 +333,12 @@ A sequence is keys separated by spaces, pressed one after another: `g g`,
 `Ctrl+q h`. When the keys pressed so far complete one binding and start
 another, the complete one runs.
 
-A key held with Ctrl that begins a `global` sequence, as `Ctrl+q` does, is a
+A key held with Ctrl or Alt that begins a multi-key `global` sequence,
+such as `Ctrl+q` or `Alt+Space`, is a
 prefix: it reaches the `global` bindings wherever the keys are, as a Command
-key does. So does Ctrl with a key that is no character, such as `Ctrl+Tab`,
+key does. Alt alone with a single key stays with Neovim during insertion.
+An input method keeps its composition keys. On macOS, Option counts as
+Alt according to `option_as_alt`. The window also takes Ctrl with a key that is no character, such as `Ctrl+Tab`,
 bound alone in `global`; Ctrl with a character bound alone is Neovim's in
 the prompt's insert mode. In a sequence begun with Ctrl held, a later key held with Ctrl too
 means what it means without, as after Vim's `Ctrl-w`, unless the sequence is

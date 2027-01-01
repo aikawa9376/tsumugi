@@ -79,7 +79,17 @@ impl Input {
         Some(false)
     }
 
+    #[cfg(test)]
     pub fn guard(&mut self, events: &mut Vec<Event>, now: Instant) {
+        self.guard_keys(events, now, None);
+    }
+
+    pub fn guard_keys(
+        &mut self,
+        events: &mut Vec<Event>,
+        now: Instant,
+        map: Option<&tsumugi_core::keymap::Keymap>,
+    ) {
         // Backends can deliver the confirming key before or just after the commit.
         let mut guarded = self.composing
             || events.iter().any(|e| {
@@ -98,6 +108,17 @@ impl Input {
                 Event::Ime(ImeEvent::Commit(_)) => {
                     self.composing = false;
                     self.ended = Some(now);
+                }
+                Event::Key {
+                    key: code,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } if guarded
+                    && modifiers.alt
+                    && map.is_some_and(|m| m.prefix(&key(*code, *modifiers))) =>
+                {
+                    return false;
                 }
                 Event::Key {
                     key: Key::Enter | Key::Escape,

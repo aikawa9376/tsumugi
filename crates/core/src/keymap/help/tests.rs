@@ -292,3 +292,14 @@ fn any_other_key_does_nothing_while_it_is_shown() {
     assert_eq!(press(&map, &here, &key("x")), Press::Nothing);
     assert_eq!(press(&map, &here, &key("Ctrl+q")), Press::Nothing);
 }
+
+#[test]
+fn help_lists_program_areas_and_marks_the_foreground_one_here() {
+    let map = Keymap::with_user("[terminal.br]\nArrowLeft = 'console.send ArrowLeft'\n[terminal]\nArrowLeft = 'window.left'\n[prompt.normal]\nArrowUp = 'window.up'").unwrap();
+    let here = map.for_program(vec![Context::Terminal, Context::Global], Some("br"));
+    let groups = groups(&map, &here);
+    assert_eq!(map.name(groups[0].context), "terminal.br");
+    assert!(groups[0].here);
+    assert_eq!(groups[1].context, Context::Terminal);
+    assert!(contexts(&groups).contains(&Context::PromptNormal));
+}

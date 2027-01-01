@@ -10,7 +10,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::actions::{ACTIONS, Action, ActionSpec};
-use crate::keymap::{Context, DEFAULTS};
+use crate::keymap::{DEFAULTS, Keymap};
 use crate::settings::Settings;
 
 /// Each reference: where it is kept, from the root of the repository, and
@@ -28,7 +28,8 @@ const GENERATED: &str =
 /// The key reference: every action, what it does and the keys tsumugi binds
 /// it to, then the default bindings as a file of bindings writes them.
 pub fn keys() -> String {
-    let listed = default_bindings();
+    let map = Keymap::defaults();
+    let listed = default_bindings(&map);
     let mut out = String::new();
     writeln!(out, "# Key reference\n\n{GENERATED}\n").unwrap();
     out.push_str(
@@ -36,23 +37,24 @@ pub fn keys() -> String {
          and the keys Tsumugi binds it to in each area before a file of bindings\n\
          changes them ([keys](../keys.md)).\n\n",
     );
+    out.push_str("The areas `terminal`, `terminal.<program>` and `prompt.normal` have no default bindings.\n\n");
     out.push_str("## Actions\n\n");
     out.push_str("| Action | Menu bar | Does | Default keys |\n| --- | --- | --- | --- |\n");
     for spec in ACTIONS {
-        let bound = Context::ALL
-            .into_iter()
+        let bound = map
+            .contexts()
             .filter_map(|ctx| {
                 let keys: Vec<String> = listed
                     .iter()
                     .filter(|(area, _, action)| {
-                        *area == ctx.name() && action.split(' ').next() == Some(spec.name)
+                        *area == map.name(ctx) && action.split(' ').next() == Some(spec.name)
                     })
                     .map(|(_, keys, action)| match action.split_once(' ') {
                         Some(_) => format!("`{keys}` (`{action}`)"),
                         None => format!("`{keys}`"),
                     })
                     .collect();
-                (!keys.is_empty()).then(|| format!("`{}`: {}", ctx.name(), keys.join(", ")))
+                (!keys.is_empty()).then(|| format!("`{}`: {}", map.name(ctx), keys.join(", ")))
             })
             .collect::<Vec<_>>()
             .join("<br>");
@@ -81,15 +83,25 @@ pub fn keys() -> String {
 /// the defaults write them. Read from the text rather than from a
 /// [`Keymap`](crate::keymap::Keymap), which has already made `Mod` the keys it
 /// is on this platform.
-fn default_bindings() -> Vec<(&'static str, String, String)> {
-    let table: toml::Table = DEFAULTS.parse().expect("the default bindings read");
-    Context::ALL
-        .into_iter()
-        .filter_map(|ctx| Some((ctx.name(), table.get(ctx.name())?.as_table()?)))
+fn default_bindings(map: &Keymap) -> Vec<(&str, String, String)> {
+    let table = DEFAULTS.parse().expect("the default bindings read");
+    let areas = crate::keymap::areas(table).expect("the default areas read");
+    map.contexts()
+        .filter_map(|ctx| {
+            let area = map.name(ctx);
+            let (_, keys) = areas.iter().find(|(name, _)| name == area)?;
+            Some((area, keys))
+        })
         .flat_map(|(area, entries)| {
             entries.iter().map(move |(keys, action)| {
-                let action = action.as_str().unwrap_or_default().to_string();
-                (area, keys.clone(), action)
+                (
+                    area,
+                    keys.clone(),
+                    action
+                        .as_str()
+                        .expect("a binding names an action")
+                        .to_string(),
+                )
             })
         })
         .collect()
@@ -330,6 +342,13 @@ fn rebase_links(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_reference_identifies_areas_without_default_keys() {
+        for area in ["terminal", "terminal.<program>", "prompt.normal"] {
+            assert!(keys().contains(&format!("`{area}`")));
+        }
+    }
 
     #[test]
     fn the_key_reference_names_every_action_with_what_it_does() {
