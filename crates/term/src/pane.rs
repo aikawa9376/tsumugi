@@ -1377,6 +1377,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn image_frames_upload_only_when_shown_and_never_while_replaced() {
+        let (pane, _queue) = queued_pane();
+        let id = ImageId(3);
+        let send = |msg| assert!(pane.state.lock().unwrap().image(&msg));
+        let header = || ImageMsg::Header {
+            id,
+            target: ImageTarget::New {
+                width: 1,
+                height: 1,
+                format: felis_protocol::messages::ImageFormat::Rgb24,
+                serial: None,
+            },
+        };
+        let pixels = |value: u8| {
+            send(ImageMsg::Chunk {
+                id,
+                bytes: vec![value; 3].into(),
+            });
+            send(ImageMsg::Complete { id });
+        };
+        send(header());
+        pixels(1);
+        let mut images = ImageFrame::default();
+        let cell = (8., 16.);
+        let grid = pane.take_grid_with_images(None, cell, &mut images).unwrap();
+        assert!(images.dirty.is_empty());
+        send(ImageMsg::Placement {
+            image_id: id,
+            placement_id: None,
+            anchor_row: 1,
+            anchor_col: 1,
+            cols: 1,
+            rows: 1,
+            source: None,
+            z_index: 0,
+            requested: None,
+            serial: None,
+        });
+        let refresh = |images: &mut ImageFrame| {
+            assert!(
+                pane.take_grid_with_images(Some(&grid), cell, images)
+                    .is_none()
+            );
+        };
+        refresh(&mut images);
+        assert_eq!(images.dirty, [id]);
+        let number = std::num::NonZeroU32::new(2).unwrap();
+        send(ImageMsg::Header {
+            id,
+            target: ImageTarget::Frame { number },
+        });
+        pixels(2);
+        refresh(&mut images);
+        assert!(!images.changed);
+        assert!(images.dirty.is_empty());
+        send(ImageMsg::ShowFrame { id, number });
+        refresh(&mut images);
+        assert_eq!(images.dirty, [id]);
+        assert_eq!(images.pixels(id).unwrap().rgba, [2, 2, 2, 255]);
+        send(header());
+        refresh(&mut images);
+        assert!(images.changed);
+        assert!(images.pixels(id).is_none());
+        assert!(images.dirty.is_empty());
+    }
+
+    #[tokio::test]
     async fn image_placements_redraw_without_uploading_until_the_display_is_rebuilt() {
         let (pane, _queue) = queued_pane();
         let id = ImageId(7);
@@ -1423,14 +1490,20 @@ mod tests {
         assert!(!images.changed);
 
         assert!(pane.state.lock().unwrap().image(&place(2)));
-        pane.take_grid_with_images(Some(&first), cell, &mut images);
+        assert!(
+            pane.take_grid_with_images(Some(&first), cell, &mut images)
+                .is_none()
+        );
         assert!(images.changed);
         assert!(images.dirty.is_empty());
         assert_eq!(images.layout.under_text()[0].dst[1], 19.);
         assert_eq!(images.pixels(id).unwrap().rgba, [1, 2, 3, 4]);
 
         let mut rebuilt = ImageFrame::default();
-        pane.take_grid_with_images(None, cell, &mut rebuilt);
+        assert!(
+            pane.take_grid_with_images(None, cell, &mut rebuilt)
+                .is_some()
+        );
         assert_eq!(rebuilt.dirty, rebuilt.layout.live_images());
         assert_eq!(rebuilt.dirty, [id]);
         assert!(
@@ -1442,7 +1515,10 @@ mod tests {
                     placement_id: None,
                 })
         );
-        pane.take_grid_with_images(Some(&first), cell, &mut rebuilt);
+        assert!(
+            pane.take_grid_with_images(Some(&first), cell, &mut rebuilt)
+                .is_none()
+        );
         assert!(rebuilt.changed);
         assert!(rebuilt.layout.under_text().is_empty());
         assert!(rebuilt.pixels(id).is_none());
