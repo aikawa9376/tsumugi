@@ -223,6 +223,7 @@ async fn a_byte_only_forward_carries_screens_input_and_reattachment_without_endi
     })
     .await
     .unwrap();
+    assert!(scrolling.take_grid(None).unwrap().alternate);
     scrolling.wheel(200, 1, 1);
     scrolling.fenced().await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {

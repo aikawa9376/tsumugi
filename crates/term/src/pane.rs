@@ -220,6 +220,8 @@ pub struct GridFrame {
     pub reverse: bool,
     pub viewport: u32,
     pub viewport_max: u32,
+    /// Whether the program has the alternate screen, which scrolls nothing off.
+    pub alternate: bool,
     /// What an input method composes at the cursor, not sent yet.
     pub composed: String,
 }
@@ -720,6 +722,7 @@ impl Pane {
             && grid.cursor_style() == old.screen.cursor_style()
             && s.shadow.viewport() == old.viewport
             && s.shadow.viewport_max() == old.viewport_max
+            && s.shadow.alt_screen() == old.alternate
             && palette == old.palette
             && s.overrides.indexed == old.indexed
             && s.overrides.reverse == old.reverse
@@ -736,6 +739,7 @@ impl Pane {
             reverse: s.overrides.reverse,
             viewport: s.shadow.viewport(),
             viewport_max: s.shadow.viewport_max(),
+            alternate: s.shadow.alt_screen(),
             composed: s.composed.clone(),
         };
         s.shadow.clear_damage();

@@ -84,10 +84,16 @@ impl Entry {
         theme: &Theme,
         size: Size,
     ) {
-        let Some((track, back)) = self.display.previous.as_ref().and_then(|frame| {
-            let track = Track::new(rect.height(), frame.screen.rows(), frame.viewport_max)?;
-            Some((track, frame.viewport))
-        }) else {
+        let Some((track, back)) = self
+            .display
+            .previous
+            .as_ref()
+            .filter(|frame| !frame.alternate)
+            .and_then(|frame| {
+                let track = Track::new(rect.height(), frame.screen.rows(), frame.viewport_max)?;
+                Some((track, frame.viewport))
+            })
+        else {
             self.bar = Bar::default();
             return;
         };

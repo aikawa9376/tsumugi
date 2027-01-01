@@ -152,7 +152,7 @@ A live console with lines scrolled off its screen has a thin scrollbar beside
 its text while the pointer is over the console or the view is scrolled back.
 Drag the thumb, or press anywhere beside it, to go to that place. The bar takes
 no column from the program, and a press on it never reaches the program nor
-starts a selection.
+starts a selection. A program on the alternate screen has none.
 
 Programs can copy text to the system clipboard with OSC 52. Set
 `console.osc52` to `"disabled"` to turn this off. Queries never read the

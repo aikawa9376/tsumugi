@@ -117,6 +117,7 @@ pub(super) fn frame(screen: &Screen, palette: &Palette, preedit: &str) -> GridFr
         reverse: false,
         viewport: 0,
         viewport_max: 0,
+        alternate: false,
         composed: preedit.to_owned(),
     }
 }
