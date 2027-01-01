@@ -1870,6 +1870,30 @@ mod tests {
     }
 
     #[test]
+    fn archived_projects_surface_for_queued_tasks_or_sessions_needing_attention() {
+        use LocalIssueState::*;
+        let mut tasks = vec![issue("q", "/q", Some("old"), Queued)];
+        for id in ["permission", "reply", "failed"] {
+            let mut task = issue(id, "/unrelated", Some("shelved"), Open);
+            task.session = Some(id.into());
+            tasks.push(task);
+        }
+        let mut work = work(tasks, &[]);
+        work.tree.listed.as_mut().unwrap().tree.workspaces[0].worktrees[0].sessions = [
+            session("permission").state(State::Waiting(Wait::Permission)),
+            session("reply").state(State::Done),
+            session("failed").state(State::Failed),
+            session("outside").state(State::Waiting(Wait::Permission)),
+        ].into_iter().map(Into::into).collect();
+        work.tree.waits.insert("reply".into(), 1);
+        work.tree.replies = Some(["reply".to_owned()].into_iter().collect());
+        let overview = board(&work).overview;
+        assert_eq!(overview.projects.iter().map(|p| (p.id.as_str(), p.waiting_sessions)).collect::<Vec<_>>(),
+            [("api", 0), ("web", 0), ("old", 0), ("shelved", 2)]);
+        assert_eq!(overview.archived_projects, overview.projects[2..]);
+    }
+
+    #[test]
     fn the_overview_counts_each_projects_tasks_by_state_and_lists_the_running_and_waiting_ones() {
         use LocalIssueState::*;
         let task = |id: &str, state| issue(id, "/d", Some("api"), state);
