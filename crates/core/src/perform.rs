@@ -501,6 +501,23 @@ pub(crate) fn perform(
                 None => Vec::new(),
             }
         }
+        Action::TabRename => {
+            let Some(tab) = state.content.windows.current() else {
+                return Vec::new();
+            };
+            let Some(id) = RenameTarget::strip(tab) else {
+                return Vec::new();
+            };
+            let environment = tab.focused().shows.environment().clone();
+            step(
+                state,
+                Msg::RenameStart {
+                    environment,
+                    id,
+                    place: RenamePlace::Tab,
+                },
+            )
+        }
         Action::TerminalRename | Action::SessionRename => {
             let row = match cur.as_ref().map(Item::own) {
                 Some(Item::Session(e, id) | Item::Waiting(e, id)) => {

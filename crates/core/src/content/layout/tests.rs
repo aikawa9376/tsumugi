@@ -504,6 +504,7 @@ fn a_tab_merged_into_the_last_tab_goes_into_the_tab_shown_before() {
 fn with_no_tab_shown_before_a_tab_merges_into_the_tab_before_it_or_after_the_first() {
     let came_back = |current| {
         let tab = |name| KeptTab {
+            title: None,
             root: KeptNode::Window(name),
             focus: 0,
         };
@@ -933,6 +934,7 @@ fn a_kept_content_out_of_shape_comes_back_in_shape() {
     let kept = Kept {
         tabs: vec![
             KeptTab {
+                title: None,
                 root: KeptNode::Split {
                     axis: Axis::Row,
                     parts: vec![
@@ -956,6 +958,7 @@ fn a_kept_content_out_of_shape_comes_back_in_shape() {
                 focus: 9,
             },
             KeptTab {
+                title: None,
                 root: KeptNode::Window("c"),
                 focus: 0,
             },
@@ -1290,4 +1293,22 @@ fn presets_keep_windows_and_focus_and_make_equal_normalized_splits() {
             assert_eq!(c, before);
         }
     }
+}
+
+#[test]
+fn a_name_belongs_to_the_split_tab_across_moves_and_restart() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    let key = c.current().unwrap().key();
+    c.rename_tab(key, Some("work".into()));
+    let mut c = back(c.kept(all), &[]);
+    assert_eq!(c.current().unwrap().shown_title(), Some("work"));
+    c.to_new_tab();
+    assert!(c.current().unwrap().title.is_none());
+    c.go_to_tab(0);
+    assert!(c.current().unwrap().shown_title().is_none());
+    c.split(Axis::Column, "c");
+    assert_eq!(c.current().unwrap().shown_title(), Some("work"));
+    c.rename_tab(c.current().unwrap().key(), None);
+    assert!(c.current().unwrap().shown_title().is_none());
 }

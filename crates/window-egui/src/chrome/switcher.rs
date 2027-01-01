@@ -59,7 +59,15 @@ pub(super) fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                             continue;
                         };
                         let shows = &tab.focused().shows;
-                        let name = pane_router::title(view, shows);
+                        let name = tab.shown_title().map(str::to_owned).unwrap_or_else(|| {
+                            let name = pane_router::title(view, shows);
+                            let count = tab.windows().len();
+                            if count > 1 {
+                                format!("{name} · {count}")
+                            } else {
+                                name
+                            }
+                        });
                         let kind = match shows.kind() {
                             TabKind::Session => "Session",
                             TabKind::Terminal => "Terminal",

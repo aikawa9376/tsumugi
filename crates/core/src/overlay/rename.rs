@@ -21,9 +21,18 @@ pub enum Place {
 pub enum Target {
     Session(String),
     Terminal(u128),
+    Tab(u64),
 }
 
 impl Target {
+    pub fn strip(tab: &crate::content::ContentTab<Tab>) -> Option<Self> {
+        if tab.windows().len() > 1 {
+            Some(Self::Tab(tab.key()))
+        } else {
+            Self::pane(&tab.focused().shows)
+        }
+    }
+
     pub fn pane(tab: &Tab) -> Option<Self> {
         match tab {
             Tab::Session(_, id) => Some(Self::Session(id.clone())),
@@ -97,6 +106,25 @@ pub(crate) fn start_rename(
     place: Place,
 ) -> Vec<Effect> {
     let id = match id {
+        Target::Tab(key) => {
+            if let Some(tab) = state
+                .content
+                .windows
+                .tabs()
+                .iter()
+                .find(|t| t.key() == *key && t.windows().len() > 1)
+            {
+                let was = tab.title.clone().unwrap_or_default();
+                state.overlays.rename = Some(Rename {
+                    environment: environment.clone(),
+                    id: id.clone(),
+                    text: was.clone(),
+                    was,
+                    place,
+                });
+            }
+            return Vec::new();
+        }
         Target::Session(id) => id,
         Target::Terminal(number) => {
             if let Some(t) = crate::tree::terminals(state.hosts.work(environment))
@@ -165,6 +193,13 @@ pub(crate) fn end_rename(
     let name = r.name();
     let empty = r.emptied();
     let request = match r.id {
+        Target::Tab(key) => {
+            state
+                .content
+                .windows
+                .rename_tab(key, (!empty).then(|| r.text.trim().to_owned()));
+            return Vec::new();
+        }
         Target::Terminal(id) => Request::RenameTerminal {
             id,
             name: (!empty).then(|| r.text.trim().to_owned()),
@@ -220,7 +255,10 @@ pub(crate) fn keep_rename(state: &mut ViewState) {
                         _ => false,
                     })
         }
-        Place::Tab => windows.tabs().iter().any(|t| matches(&t.focused().shows)),
+        Place::Tab => windows.tabs().iter().any(|t| {
+            t.focused().shows.environment() == &r.environment
+                && Target::strip(t).as_ref() == Some(&r.id)
+        }),
         Place::Pane => windows.current().is_some_and(|t| {
             t.windows().len() > 1 && t.visible_windows().iter().any(|w| matches(&w.shows))
         }),

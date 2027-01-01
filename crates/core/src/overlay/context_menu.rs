@@ -88,6 +88,7 @@ pub(super) fn needs_split(action: &Action) -> bool {
         action,
         Action::WindowLayoutTall
             | Action::WindowLayoutFat
+            | Action::TabRename
             | Action::WindowLayoutGrid
             | Action::ConsoleBroadcastToggle
     )
@@ -344,6 +345,7 @@ pub fn entries(
                     Action::WindowLayoutTall,
                     Action::WindowLayoutFat,
                     Action::WindowLayoutGrid,
+                    Action::TabRename,
                 ]
                 .map(offer),
             );

@@ -125,12 +125,13 @@ impl Bar {
             self.revision = Some(draw.state.revision);
             self.freed = freed;
             self.entries.clear();
-            self.entries.extend(
-                windows
-                    .tabs()
-                    .iter()
-                    .map(|t| entry(view, t.focused().id, &t.focused().shows, &self.freed)),
-            );
+            self.entries.extend(windows.tabs().iter().map(|t| {
+                let mut item = entry(view, t.focused().id, &t.focused().shows, &self.freed);
+                if let Some(title) = t.shown_title() {
+                    item.name = title.to_owned();
+                }
+                item
+            }));
         }
         let shown = windows.focused_window();
         let reveal = added || self.shown != shown;
@@ -274,7 +275,7 @@ impl Bar {
                                 crate::chrome::menu::open(at, target, draw.out);
                             }
                             if r.double_clicked()
-                                && let Some(id) = RenameTarget::pane(tab)
+                                && let Some(id) = RenameTarget::strip(&windows.tabs()[i])
                             {
                                 draw.out.push(Msg::RenameStart {
                                     environment: tab.environment().clone(),
@@ -435,7 +436,7 @@ impl Bar {
                             }
                             label.max.x = label.max.x.max(label.min.x);
                             if let Some(edit) = &view.overlays.rename
-                                && let Some(id) = RenameTarget::pane(tab)
+                                && let Some(id) = RenameTarget::strip(&windows.tabs()[i])
                                 && edit.is_for(tab.environment(), &id, Place::Tab)
                             {
                                 filter::rename(ui, label, edit, draw.out);

@@ -59,6 +59,11 @@ send prompts or answer questions there.
 A marked conversation summary starts folded into one line with its time
 and any recorded token counts. Open it to read the full summary.
 
+Double-click a split tab or use its menu to give the whole tab a name.
+Clear it to follow the focused pane again. A tab keeps its name across
+restarts and while it has just one pane, showing the pane name until it
+splits again. A pane moved into a new tab starts without a tab name.
+
 Arrange a split tab from its context menu or the command palette. Tall puts
 the focused pane on the left, Fat puts it on top and Grid starts with it
 at the top left. The other panes keep their order. Borders remain draggable.

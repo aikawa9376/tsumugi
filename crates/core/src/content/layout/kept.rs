@@ -34,6 +34,8 @@ impl<T> Default for Kept<T> {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KeptTab<T> {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub root: KeptNode<T>,
     pub focus: usize,
 }
@@ -82,6 +84,7 @@ impl<T> Content<T> {
             .tabs
             .into_iter()
             .map(|t| ContentTab {
+                title: t.title,
                 id: t.id,
                 root: t.root.map(&f),
                 focus: t.focus,
@@ -143,6 +146,7 @@ impl<T: Clone + PartialEq> Content<T> {
                 .tabs
                 .iter()
                 .map(|t| KeptTab {
+                    title: t.title.clone(),
                     root: t.root.kept(),
                     focus: t
                         .windows()
@@ -185,6 +189,7 @@ impl<T: Clone + PartialEq> Content<T> {
             let id = c.next;
             c.next += 1;
             c.tabs.push(ContentTab {
+                title: tab.title,
                 id,
                 root,
                 focus,

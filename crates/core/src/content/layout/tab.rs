@@ -7,6 +7,7 @@ use crate::content::Dir;
 /// A tab of the content: its windows, and which of them has the focus.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContentTab<T> {
+    pub title: Option<String>,
     pub(super) id: u64,
     pub(super) root: Node<T>,
     pub(super) focus: WindowId,
@@ -18,12 +19,19 @@ impl<T: Clone + PartialEq> ContentTab<T> {
     /// A tab, told apart by `id`, of the window `w` alone, focused.
     pub(super) fn single(id: u64, w: Window<T>) -> Self {
         ContentTab {
+            title: None,
             id,
             focus: w.id,
             root: Node::Window(w),
             zoomed: false,
             previous: None,
         }
+    }
+
+    pub fn shown_title(&self) -> Option<&str> {
+        self.title
+            .as_deref()
+            .filter(|_| matches!(self.root, Node::Split(..)))
     }
 
     pub fn root(&self) -> &Node<T> {
