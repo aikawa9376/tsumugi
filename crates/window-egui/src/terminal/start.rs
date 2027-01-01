@@ -249,3 +249,33 @@ impl Hub {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use content::Directory;
+    use std::path::Path;
+
+    #[test]
+    fn shell_directory_ignores_remote_reports_and_skips_missing_directories() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let launch = root.join("src");
+        let file = launch.join("terminal/start.rs");
+        let report = Directory::Local(root.to_string_lossy().into_owned());
+        let remote = Directory::Remote {
+            host: "elsewhere".into(),
+            path: root.to_string_lossy().into_owned(),
+        };
+        let gone = Directory::Local(file.to_string_lossy().into_owned());
+        let resolve = |cwd| shell_directory(cwd, Some(&launch), Some(&file), root);
+        assert_eq!(resolve(Some(&report)), root);
+        assert_eq!(resolve(Some(&remote)), launch);
+        assert_eq!(resolve(Some(&gone)), launch);
+        assert_eq!(resolve(None), launch);
+        assert_eq!(
+            shell_directory(None, Some(&file), Some(&file), root),
+            file.parent().unwrap()
+        );
+        assert_eq!(shell_directory(None, None, None, root), root);
+    }
+}

@@ -2948,3 +2948,28 @@ fn the_empty_page_offers_scratch_files_and_commands_when_no_worktree_is_shown() 
     let sight = crate::settle::sight(&state, &state.hosts.environment);
     assert_eq!(sight.commands.unwrap().dir, Path::new("/selected"));
 }
+
+#[test]
+fn shell_splits_capture_the_window_and_its_place_even_with_the_tree_focused() {
+    for (action, axis) in [
+        (Action::ShellVsplit, Axis::Row),
+        (Action::ShellSplit, Axis::Column),
+    ] {
+        let run = listed_with([session("a"), session("b")])
+            .send(show(session_tab("a")))
+            .send(Msg::TreeSelect(Some(Item::Session(here(), "b".into()))))
+            .send(Msg::Focus(Area::Sidebar));
+        let id = run.state().content.windows.focused_window().unwrap();
+        let run = run.send(Msg::Window(action));
+        assert_eq!(
+            run.last_effects(),
+            [Effect::StartTerminal(TerminalAsk {
+                place: Place::at(&here(), "/r/a"),
+                runs: TerminalProgram::Shell,
+                file: None,
+                opening: Opening::Beside(id, axis),
+                focus: true,
+            })]
+        );
+    }
+}
