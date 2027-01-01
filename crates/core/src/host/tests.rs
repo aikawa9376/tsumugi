@@ -203,7 +203,13 @@ fn patches_before_the_first_snapshot_wait_for_it() {
     for environment in [here(), there()] {
         let run = Scenario::new().events_from(environment.clone(), [patch(1), patch(5)]);
         assert_eq!(run.state().hosts.work(&environment), None, "{environment}");
-        assert!(run.effects().is_empty(), "{environment}");
+        // What the window shows is told; nothing is asked for.
+        assert!(
+            run.effects().iter().all(|e| matches!(e,
+                Effect::Host { environment: to, request: Request::Watch(_) } if *to == environment)),
+            "{environment} {:?}",
+            run.effects()
+        );
     }
 }
 

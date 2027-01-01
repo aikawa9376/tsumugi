@@ -137,7 +137,7 @@ mod tests {
     fn narrow_selection_bars_keep_the_action_at_the_right_without_moving_rows() {
         let ctx = egui::Context::default();
         let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        let mut drawn = ctx.run_ui(Default::default(), |ui| {
             for width in [120, 208, 276, 600] {
                 ui.push_id(width, |ui| {
                     ui.set_width(width as f32);
@@ -152,5 +152,6 @@ mod tests {
                 });
             }
         });
+        drawn.textures_delta.clear();
     }
 }

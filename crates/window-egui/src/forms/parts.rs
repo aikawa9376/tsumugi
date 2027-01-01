@@ -1201,13 +1201,14 @@ mod tests {
     fn destructive_row_actions_keep_their_tint_at_compact_height() {
         let ctx = egui::Context::default();
         let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
-        let drawn = ctx.run_ui(Default::default(), |ui| {
+        let mut drawn = ctx.run_ui(Default::default(), |ui| {
             let action = compact_with_weight(ui, &theme, Weight::Danger, "Discard", true);
             assert_eq!(action.rect.height(), 28.);
             let band = band_button(ui, &theme, "Clear", true, true, "Clear (Esc)");
             assert_eq!(band.rect.height(), 30.);
             assert_eq!(band.rect.width(), band_width(ui, "Clear"));
         });
+        drawn.textures_delta.clear();
         assert!(drawn.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.rect.height() == 28. && rect.fill == theme.var("--fail-tint")
         )));
