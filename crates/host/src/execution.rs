@@ -187,6 +187,7 @@ pub fn resolve_terminal(
                 command: request.command.clone(),
                 via_shell: true,
                 env: settings.shell.env.clone(),
+                follow_theme: false,
             };
             let (program, args) = launch.command_line("", &[], &shell);
             let (program, args) = crate::kept::kept(program, args);
@@ -197,7 +198,10 @@ pub fn resolve_terminal(
             (program, args, env)
         }
         TerminalProgram::Neovim => {
-            let mut file = Vec::new();
+            let mut file = Vec::from(tsumugi_nvim::startup(
+                tsumugi_nvim::Role::Editor,
+                settings.neovim.follow_theme,
+            ));
             #[cfg(unix)]
             {
                 let socket = tsumugi_model::paths::neovim_socket(tsumugi_sys::euid(), resource_id);

@@ -5,6 +5,7 @@
 use rmpv::Value;
 
 use crate::embed::{Embedded, Error, Event, Launch};
+use crate::{Role, Theme};
 
 /// The name the console's reader runs under, so its configuration, plugins
 /// and state are found in folders of their own, apart from the everyday
@@ -161,10 +162,25 @@ impl Embedded {
         rows: u16,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, Error> {
+        Self::spawn_reader_themed(program, args, cols, rows, None, events).await
+    }
+
+    /// Start `program` as [`Embedded::spawn_reader`] does, given the
+    /// colorscheme as `theme` has it.
+    pub async fn spawn_reader_themed(
+        program: &str,
+        args: &[&str],
+        cols: u16,
+        rows: u16,
+        theme: Option<Theme>,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Result<Self, Error> {
         let launch = Launch {
             appname: CONSOLE_APPNAME,
             defaults: "tsumugi.reader_defaults",
             setup: "tsumugi.reader",
+            role: Role::Reader,
+            theme,
         };
         Self::spawn_with(program, args, cols, rows, launch, events).await
     }
@@ -216,6 +232,19 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_configuration_is_told_it_runs_in_the_reader_as_it_is_read() {
+        let config = crate::embed::UserConfig::new(
+            "vim.g.seen = tostring(vim.g.tsumugi) .. ' ' .. tostring(vim.g.tsumugi_role)",
+        );
+        let args = config.args();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let e = Embedded::spawn_reader(&crate::program(), &args, 30, 4, |_| {})
+            .await
+            .expect("nvim on PATH");
+        assert!(e.settles("g:seen", rmpv::Value::from("true reader")).await);
+    }
 
     async fn start() -> (Embedded, mpsc::UnboundedReceiver<Event>) {
         let (tx, rx) = mpsc::unbounded_channel();

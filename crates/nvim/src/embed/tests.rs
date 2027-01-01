@@ -1243,3 +1243,12 @@ async fn clicking_a_visible_cell_uses_the_scrolled_view() {
     assert!(e.settles("col('.')", Value::from(4)).await);
     assert_eq!(e.cursor().await.unwrap(), (6, 3));
 }
+
+#[tokio::test]
+async fn a_configuration_is_told_it_runs_in_the_prompt_as_it_is_read() {
+    let (e, _rx, _config) = start_configured(
+        "vim.g.seen = tostring(vim.g.tsumugi) .. ' ' .. tostring(vim.g.tsumugi_role)",
+    )
+    .await;
+    assert!(e.settles("g:seen", Value::from("true prompt")).await);
+}

@@ -47,6 +47,11 @@ pub struct Launch {
     pub via_shell: bool,
     /// Variables set for it.
     pub env: BTreeMap<String, String>,
+    /// Neovim's alone, whether it draws in Tsumugi's theme without its
+    /// configuration choosing it; an agent's launch ignores it.
+    // Left out while off, so a window that does not know it still reads the file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub follow_theme: bool,
 }
 
 impl Launch {

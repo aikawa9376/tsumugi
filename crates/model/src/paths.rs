@@ -96,6 +96,16 @@ pub fn instance_dir(state: &std::path::Path, instance: &str) -> PathBuf {
     }
 }
 
+/// The data folder a session's Neovim finds Tsumugi's colorscheme through.
+pub fn nvim_data_folder() -> PathBuf {
+    state_dir().join("tsumugi").join("share")
+}
+
+/// The folder in it that Neovim's `'runtimepath'` takes.
+pub fn nvim_site() -> PathBuf {
+    nvim_data_folder().join("nvim").join("site")
+}
+
 /// The folder this process's instance keeps its daemon and state in.
 pub fn instance_state() -> PathBuf {
     instance_dir(&state_dir(), &instance())

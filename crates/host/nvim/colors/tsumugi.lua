@@ -8,6 +8,11 @@ local state = _G.tsumugi_colorscheme
 
 local file = vim.env.TSUMUGI_THEME_FILE
 
+-- Set in a Tsumugi Neovim told to follow the theme: drawn again by this file's
+-- path, which announces no ColorScheme, over whatever else was chosen.
+local follow = _G.tsumugi_follow == true
+local this = debug.getinfo(1, 'S').source:sub(2)
+
 ---@return { ansi: integer[], background: integer, foreground: integer, cursor: integer }?
 local function read(text)
   local theme = { ansi = {} }
@@ -156,13 +161,17 @@ local function current()
 end
 
 local function changed()
-  if vim.g.colors_name ~= 'tsumugi' then
+  if not follow and vim.g.colors_name ~= 'tsumugi' then
     stop()
     return
   end
   local text = current()
   if text and text ~= state.text then
-    vim.cmd.colorscheme('tsumugi')
+    if follow then
+      dofile(this)
+    else
+      vim.cmd.colorscheme('tsumugi')
+    end
   end
 end
 
@@ -203,7 +212,7 @@ local function watch()
         state.retry = nil
         watch()
         changed()
-      elseif vim.g.colors_name ~= 'tsumugi' then
+      elseif not follow and vim.g.colors_name ~= 'tsumugi' then
         stop()
       end
     end)
@@ -213,19 +222,49 @@ end
 local text = current()
 local theme = text and read(text)
 state.text = theme and text or nil
+local function ground()
+  return vim.inspect(vim.api.nvim_get_hl(0, { name = 'Normal', link = false }))
+end
+
 if theme then
   apply(theme)
-else
+  vim.g.colors_name = 'tsumugi'
+  state.ground = ground()
+elseif not follow then
   clear()
+  vim.g.colors_name = 'tsumugi'
 end
-vim.g.colors_name = 'tsumugi'
 watch()
 
-vim.api.nvim_create_autocmd('ColorScheme', {
-  group = vim.api.nvim_create_augroup('tsumugi_colorscheme', { clear = true }),
+local group = vim.api.nvim_create_augroup('tsumugi_colorscheme', { clear = true })
+if not follow then
+  vim.api.nvim_create_autocmd('ColorScheme', {
+    group = group,
+    callback = function(event)
+      if event.match ~= 'tsumugi' then
+        stop()
+      end
+    end,
+  })
+  return
+end
+
+-- Once after the event, when every other handler of it has painted. What is
+-- announced while it draws is passed over, so it cannot call itself.
+vim.api.nvim_create_autocmd({ 'ColorScheme', 'FocusGained' }, {
+  group = group,
   callback = function(event)
-    if event.match ~= 'tsumugi' then
-      stop()
+    if state.pending then
+      return
     end
+    state.pending = true
+    vim.schedule(function()
+      -- A focus that repainted nothing draws nothing: drawing clears the
+      -- highlights plugins have defined since.
+      if event.event == 'ColorScheme' or vim.g.colors_name ~= 'tsumugi' or ground() ~= state.ground then
+        pcall(dofile, this)
+      end
+      state.pending = false
+    end)
   end,
 })

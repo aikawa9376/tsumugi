@@ -16,6 +16,7 @@ tracing.workspace = true
 tsumugi-sys.workspace = true
 tsumugi-agents.workspace = true
 tsumugi-net.workspace = true
+tsumugi-nvim.workspace = true
 tsumugi-core.workspace = true
 tsumugi-model.workspace = true
 tsumugi-protocol = { workspace = true, features = ["client"] }
@@ -50,6 +51,5 @@ core-foundation.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tsumugi-model = { workspace = true, features = ["testing"] }
-tsumugi-nvim.workspace = true
 tsumugi-protocol = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

@@ -6,18 +6,17 @@ use std::path::{Path, PathBuf};
 
 use tsumugi_term::Palette;
 
-use crate::paths::state_dir;
-
 /// The colorscheme, the same for every theme: what it draws is read from the
 /// theme's file as Neovim loads it.
 const COLORSCHEME: &str = include_str!("../nvim/colors/tsumugi.lua");
 
-/// Names the file of the theme's colours in a session's environment.
-pub const THEME_FILE: &str = "TSUMUGI_THEME_FILE";
+/// Names the file of the theme's colours in a session's environment, and the
+/// folder of the colorscheme.
+pub use tsumugi_nvim::{SITE, THEME_FILE};
 
 /// The data folder a session's Neovim finds the colorscheme through.
 pub fn data_folder() -> PathBuf {
-    state_dir().join("tsumugi").join("share")
+    crate::paths::nvim_data_folder()
 }
 
 /// Put the colorscheme into the data folder `dir`, where Neovim looks.
@@ -73,6 +72,10 @@ pub fn environment() -> Vec<(String, String)> {
         (
             THEME_FILE.into(),
             theme_file().to_string_lossy().into_owned(),
+        ),
+        (
+            SITE.into(),
+            crate::paths::nvim_site().to_string_lossy().into_owned(),
         ),
     ]
 }
@@ -148,6 +151,175 @@ mod tests {
         assert_eq!(get(THEME_FILE), theme_file().to_string_lossy());
         let first = data_folder();
         assert!(get("XDG_DATA_DIRS").starts_with(&*first.to_string_lossy()));
+        assert_eq!(Path::new(&get(SITE)), first.join("nvim").join("site"));
+    }
+
+    fn editor(settings: &crate::settings::Settings) -> Vec<String> {
+        let request = crate::execution::TerminalStartRequest {
+            program: tsumugi_model::TerminalProgram::Neovim,
+            cwd: "/repo".into(),
+            ..Default::default()
+        };
+        crate::execution::resolve_terminal(settings, request, "/bin/sh")
+            .spawn
+            .args
+    }
+
+    #[test]
+    fn a_neovim_tab_is_told_it_is_tsumugi_s_editor_and_follows_only_when_set() {
+        let mut settings = crate::settings::Settings::default();
+        let told = |args: &[String], follow: bool| {
+            let head = format!("lua local role, follow = 'editor', {follow}");
+            args.iter().any(|arg| arg.contains(&head))
+        };
+        assert!(told(&editor(&settings), false));
+        settings.neovim.follow_theme = true;
+        assert!(told(&editor(&settings), true));
+        settings.neovim.via_shell = true;
+        // Through the shell they are handed over as its arguments, whole.
+        assert!(told(&editor(&settings), true));
+    }
+
+    const USER: &str = r#"
+vim.g.told = tostring(vim.g.tsumugi) .. ' ' .. tostring(vim.g.tsumugi_role)
+-- As lazy.nvim resets it.
+vim.go.runtimepath = vim.env.VIMRUNTIME
+vim.api.nvim_create_autocmd('ColorScheme', {
+  callback = function()
+    vim.api.nvim_set_hl(0, 'Normal', { bg = '#010203' })
+  end,
+})
+vim.cmd.colorscheme('default')
+"#;
+
+    /// Runs `body` once startup is over, writing the lines it puts in `seen`.
+    fn checked(body: &str) -> String {
+        format!(
+            r#"
+local function drawn()
+  local n = vim.api.nvim_get_hl(0, {{ name = 'Normal', link = false }})
+  return string.format('%s %06x', vim.g.colors_name, n.bg or 0)
+end
+local function follows()
+  vim.wait(5000, function() return vim.g.colors_name == 'tsumugi' end)
+end
+vim.api.nvim_create_autocmd('VimEnter', {{ callback = function()
+  vim.schedule(function()
+    local seen = {{ vim.g.told }}
+    local ok, err = pcall(function()
+{body}
+    end)
+    if not ok then seen[#seen + 1] = err end
+    io.stdout:write(table.concat(seen, '\n'), '\n')
+    vim.cmd('qall!')
+  end)
+end }})
+"#
+        )
+    }
+
+    /// What a Neovim set up as Tsumugi's editor, on `init`, writes for `body`,
+    /// the theme being Nightfox and then, for `NEXT`, Dawnfox.
+    fn run_editor(follow: bool, init: &str, body: &str) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let share = dir.path().join("share");
+        install_colorscheme(&share).unwrap();
+        let next = dir.path().join("next");
+        std::fs::write(&next, dawnfox().to_ghostty()).unwrap();
+        let file = dir.path().join("theme").join("colours");
+        write_theme(&file, &nightfox()).unwrap();
+        std::fs::write(dir.path().join("init.lua"), init).unwrap();
+        std::fs::write(dir.path().join("check.lua"), checked(body)).unwrap();
+        let out = std::process::Command::new(tsumugi_nvim::program())
+            .args(["--headless", "--clean", "-i", "NONE", "-u"])
+            .arg(dir.path().join("init.lua"))
+            .args(tsumugi_nvim::startup(tsumugi_nvim::Role::Editor, follow))
+            .arg("-c")
+            .arg(format!(
+                "luafile {}",
+                dir.path().join("check.lua").display()
+            ))
+            .env(SITE, share.join("nvim").join("site"))
+            .env(THEME_FILE, &file)
+            .env("NEXT", &next)
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
+            .env("XDG_DATA_HOME", dir.path().join("data"))
+            .env("XDG_STATE_HOME", dir.path().join("state"))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn nightfox() -> Palette {
+        Palette::from_ghostty(include_str!("../themes/Nightfox")).unwrap()
+    }
+
+    fn dawnfox() -> Palette {
+        Palette::from_ghostty(include_str!("../themes/Dawnfox")).unwrap()
+    }
+
+    fn ground(name: &str, palette: &Palette) -> String {
+        let c = palette.background;
+        format!("{name} {:02x}{:02x}{:02x}", c.r, c.g, c.b)
+    }
+
+    #[test]
+    fn followed_the_theme_outlasts_the_configuration_s_colours_and_new_themes() {
+        let body = r#"
+follows()
+seen[#seen + 1] = drawn()
+vim.cmd.colorscheme('default')
+follows()
+seen[#seen + 1] = drawn()
+vim.api.nvim_create_autocmd('FocusGained', {
+  callback = function() vim.api.nvim_set_hl(0, 'Normal', { bg = '#040506' }) end,
+})
+vim.api.nvim_exec_autocmds('FocusGained', {})
+vim.wait(5000, function() return not drawn():find('040506') end)
+seen[#seen + 1] = drawn()
+local before = drawn()
+local file = vim.env.TSUMUGI_THEME_FILE
+vim.fn.writefile(vim.fn.readfile(vim.env.NEXT), file .. '.next')
+assert(vim.uv.fs_rename(file .. '.next', file))
+vim.wait(5000, function() return drawn() ~= before end)
+seen[#seen + 1] = drawn()
+"#;
+        let first = ground("tsumugi", &nightfox());
+        assert_eq!(
+            run_editor(true, USER, body),
+            [
+                "true editor",
+                &first,
+                &first,
+                &first,
+                &ground("tsumugi", &dawnfox()),
+            ]
+        );
+    }
+
+    #[test]
+    fn not_followed_the_configuration_s_colours_are_left_alone() {
+        let body = "vim.wait(300)\nseen[#seen + 1] = drawn()";
+        assert_eq!(
+            run_editor(false, USER, body),
+            ["true editor", "default 010203"]
+        );
+    }
+
+    #[test]
+    fn a_configuration_that_reset_the_runtimepath_still_chooses_tsumugi() {
+        let init = r#"
+vim.g.told = tostring(vim.g.tsumugi) .. ' ' .. tostring(vim.g.tsumugi_role)
+vim.go.runtimepath = vim.env.VIMRUNTIME
+vim.cmd.colorscheme('tsumugi')
+"#;
+        assert_eq!(
+            run_editor(false, init, "seen[#seen + 1] = drawn()"),
+            ["true editor", &ground("tsumugi", &nightfox())]
+        );
     }
 
     /// Has the Neovim it runs in choose the colorscheme, then has the work

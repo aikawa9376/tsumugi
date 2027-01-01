@@ -6,7 +6,7 @@ use nvim_rs::{Handler, Neovim, UiAttachOptions};
 use rmpv::Value;
 use tokio::process::{Child, ChildStdin, Command};
 
-use crate::UiState;
+use crate::{Role, SITE, THEME_FILE, Theme, UiState};
 
 type Writer = Compat<ChildStdin>;
 pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -218,6 +218,9 @@ pub(crate) struct Launch {
     /// The module of tsumugi's set up once startup has finished, given the
     /// window's channel, which holds what the window relies on.
     pub(crate) setup: &'static str,
+    /// What `g:tsumugi_role` names it.
+    pub(crate) role: Role,
+    pub(crate) theme: Option<Theme>,
 }
 
 /// A configuration of the user's: `init.lua` in a folder of its own, kept
@@ -307,10 +310,25 @@ impl Embedded {
         rows: u16,
         events: impl Fn(Event) + Send + Sync + 'static,
     ) -> Result<Self, Error> {
+        Self::spawn_themed(program, args, cols, rows, None, events).await
+    }
+
+    /// Start `program` as [`Embedded::spawn`] does, given the colorscheme as
+    /// `theme` has it.
+    pub async fn spawn_themed(
+        program: &str,
+        args: &[&str],
+        cols: u16,
+        rows: u16,
+        theme: Option<Theme>,
+        events: impl Fn(Event) + Send + Sync + 'static,
+    ) -> Result<Self, Error> {
         let launch = Launch {
             appname: PROMPT_APPNAME,
             defaults: "tsumugi.prompt_defaults",
             setup: "tsumugi.prompt",
+            role: Role::Prompt,
+            theme,
         };
         Self::spawn_with(program, args, cols, rows, launch, events).await
     }
@@ -335,7 +353,10 @@ impl Embedded {
             .env_remove("VIM")
             .env_remove("VIMRUNTIME")
             .env("NVIM_APPNAME", launch.appname)
-            .args(["--cmd", "let g:tsumugi = v:true"])
+            .args(crate::startup(
+                launch.role,
+                launch.theme.as_ref().is_some_and(|theme| theme.follow),
+            ))
             .args([
                 "--cmd",
                 &format!(
@@ -345,6 +366,12 @@ impl Embedded {
             ])
             .args(args)
             .kill_on_drop(true);
+        if let Some(theme) = &launch.theme {
+            cmd.env(SITE, &theme.site);
+            if let Some(file) = &theme.file {
+                cmd.env(THEME_FILE, file);
+            }
+        }
         let (nvim, _io, child) = nvim_rs::create::tokio::new_child_cmd(&mut cmd, listener).await?;
         let mut opts = UiAttachOptions::new();
         opts.set_rgb(true)
