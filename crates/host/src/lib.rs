@@ -49,6 +49,7 @@ mod integrate;
 mod issue_cli;
 mod jobs;
 pub mod kept;
+mod layout_templates;
 mod lessons;
 mod local_issues;
 mod making;

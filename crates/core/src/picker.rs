@@ -26,6 +26,7 @@ pub mod filer;
 pub mod fuzzy;
 mod go;
 pub mod interrupted;
+pub mod layouts;
 mod list;
 pub mod resume;
 pub mod scopes;
@@ -73,6 +74,7 @@ pub enum Picking {
     Interrupted(Waiting),
     /// Run, write, edit or delete a command the project keeps.
     Commands(Commands),
+    Layouts(layouts::Layouts),
     /// Go through what needed the user.
     Notices(crate::notices::Listing),
     CatchUp(crate::catch_up::Listing),
@@ -86,6 +88,7 @@ impl Picking {
             Picking::Resume(r) => &r.list,
             Picking::Interrupted(w) => &w.list,
             Picking::Commands(c) => &c.list,
+            Picking::Layouts(l) => &l.list,
             Picking::Notices(n) => &n.list,
             Picking::CatchUp(c) => &c.list,
         }
@@ -97,6 +100,7 @@ impl Picking {
             Picking::Resume(r) => &mut r.list,
             Picking::Interrupted(w) => &mut w.list,
             Picking::Commands(c) => &mut c.list,
+            Picking::Layouts(l) => &mut l.list,
             Picking::Notices(n) => &mut n.list,
             Picking::CatchUp(c) => &mut c.list,
         }
@@ -684,6 +688,7 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
         && !(key.ctrl || key.alt || key.shift || key.meta)
         && let Some(open) = &state.picker.open
         && !matches!(open, Picking::Go(p) if p.mode == Mode::Tree)
+        && !matches!(open,Picking::Layouts(l) if l.stage!=layouts::Stage::List)
         && !matches!(open, Picking::Commands(c) if c.stage != commands::Stage::List)
     {
         let len = rows_len(state);
@@ -693,6 +698,9 @@ pub(crate) fn press(state: &mut ViewState, key: &Key) -> Vec<Effect> {
             open.list_mut().cursor = cursor;
         }
         return Vec::new();
+    }
+    if matches!(state.picker.open, Some(Picking::Layouts(_))) {
+        return layouts::press(state, key);
     }
     if matches!(state.picker.open, Some(Picking::Commands(_))) {
         return commands::press(state, key);
@@ -814,6 +822,7 @@ fn rows_len(state: &ViewState) -> usize {
             resume::rows(r, &view.home, hosts.work(&r.environment)).map_or(0, |r| r.len())
         }
         Some(Picking::Interrupted(w)) => interrupted::rows(w, &view.home, hosts).len(),
+        Some(Picking::Layouts(l)) => layouts::rows(l, hosts).len(),
         Some(Picking::Commands(c)) => commands::rows(c, hosts).len(),
         Some(Picking::CatchUp(view)) => {
             crate::catch_up::rows_len(view, hosts.work(&view.environment))
@@ -872,6 +881,7 @@ pub(crate) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
         Some(Picking::Go(p)) => go_rows(p, state).into_iter().nth(at),
         Some(Picking::Resume(_)) => return resume::choose(state, at),
         Some(Picking::Interrupted(_)) => return interrupted::choose(state, at),
+        Some(Picking::Layouts(_)) => return layouts::choose(state, at),
         Some(Picking::Commands(_)) => return commands::choose(state, at),
         Some(Picking::CatchUp(_)) => return crate::catch_up::choose(state, at),
         Some(Picking::Notices(_)) => return crate::notices::choose(state, at),

@@ -83,6 +83,29 @@ mod tests {
         TreeSight, Typing, Version, WorkSnapshot,
     };
 
+    #[test]
+    fn layout_batches_keep_wide_terminal_ids_and_individual_errors() {
+        use crate::{Answer, Ask, LayoutTerminal};
+        round_trips(Ask::StartLayout {
+            dir: "/p".into(),
+            panes: vec![Default::default(); 2],
+            cols: 80,
+            rows: 24,
+        });
+        round_trips(Answer::LayoutStarted {
+            results: vec![
+                Ok(LayoutTerminal(tsumugi_model::TerminalSession {
+                    id: u128::MAX,
+                    ..Default::default()
+                })),
+                Err("gone".into()),
+            ],
+        });
+        round_trips(Ask::ReleaseLayout {
+            ids: [u128::MAX].into(),
+        });
+    }
+
     fn round_trips<T>(message: T)
     where
         T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug,

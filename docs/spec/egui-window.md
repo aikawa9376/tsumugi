@@ -201,3 +201,17 @@ when input is read-only. Copy the last completed command's output as
 plain text or open a snapshot in the console's Neovim reader. Soft wraps
 stay within a line. Missing marks or empty output leave the clipboard
 alone. Tsumugi leaves shell startup files to the user.
+
+## Saved terminal layouts
+
+Open Saved Layouts (`layouts.open`) to keep the current tab under a name,
+rename a layout or delete it after confirmation. Like [saved commands](saved-commands.md),
+layouts belong to the project on its work machine and survive a restart.
+Saving keeps shells, Neovim files and reproducible shell commands. Other panes
+drop out. The picker shows the scripts before you choose a layout.
+
+Choosing a layout runs its programs in the selected worktree and opens one
+new tab with the saved splits, proportions and focus. Directories and files
+are relative to that worktree and must stay inside it. A missing directory
+falls back to its root. When some starts fail, the tab opens with the rest
+and the window names the failures. If none start, no tab opens.

@@ -33,6 +33,7 @@
 "Ctrl+q g v" = "window.layout_tall"
 "Ctrl+q g s" = "window.layout_fat"
 "Ctrl+q g g" = "window.layout_grid"
+"Ctrl+q g l" = "layouts.open"
 "Ctrl+q =" = "window.equalize"
 "Ctrl+q <" = "window.narrower"
 "Ctrl+q >" = "window.wider"

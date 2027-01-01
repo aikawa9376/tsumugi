@@ -271,6 +271,7 @@ pub const VIEWER_FILES: Version = Version(105);
 /// Moving running shells between tabs and the floating panel.
 pub const TERMINAL_FLOATING: Version = Version(106);
 pub const TERMINAL_NAMES: Version = Version(107);
+pub const LAYOUT_TEMPLATES: Version = Version(108);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -354,6 +355,7 @@ pub const SPOKEN: &[Version] = &[
     VIEWER_FILES,
     TERMINAL_FLOATING,
     TERMINAL_NAMES,
+    LAYOUT_TEMPLATES,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -379,6 +381,10 @@ pub struct Hello {
 impl Hello {
     pub fn supports_terminal_names(&self, negotiated: Version) -> bool {
         negotiated >= TERMINAL_NAMES && self.speaks.contains(&TERMINAL_NAMES)
+    }
+
+    pub fn supports_layout_templates(&self, negotiated: Version) -> bool {
+        negotiated >= LAYOUT_TEMPLATES && self.speaks.contains(&LAYOUT_TEMPLATES)
     }
 
     pub fn supports_terminal_floating(&self, negotiated: Version) -> bool {
@@ -1275,4 +1281,12 @@ fn terminal_names_require_version_107_and_an_advertisement() {
             request
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn layout_templates_require_108_and_an_advertisement() {
+    assert!(peer(SPOKEN).supports_layout_templates(LAYOUT_TEMPLATES));
+    assert!(!peer(SPOKEN).supports_layout_templates(TERMINAL_FLOATING));
+    assert!(!peer(&[TERMINAL_FLOATING]).supports_layout_templates(LAYOUT_TEMPLATES));
 }

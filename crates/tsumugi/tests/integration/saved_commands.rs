@@ -254,3 +254,129 @@ fn a_command_that_holds_together_no_better_is_refused_and_nothing_runs() {
     ));
     assert!(kept(&mut link).is_empty());
 }
+
+#[test]
+fn a_saved_layout_rechecks_links_and_starts_the_other_commands_after_restart() {
+    use tsumugi_model::{
+        LayoutBody, LayoutTemplate, TemplateAxis, TemplateNode, TemplatePane, TemplateTab,
+    };
+    let hosts = Hosts::new();
+    let root = hosts.0.path();
+    let (main, other) = repository(root);
+    std::fs::create_dir(other.join("src")).unwrap();
+    std::os::unix::fs::symlink(&main, other.join("outside")).unwrap();
+    hosts.run(&["terminal", "list", "--json"]);
+    let mut first = link(root);
+    let parts = ["src", "outside", "missing"]
+        .into_iter()
+        .map(|cwd| {
+            (
+                1. / 3.,
+                TemplateNode::Pane(TemplatePane {
+                    name: Some(cwd.into()),
+                    cwd: cwd.into(),
+                    program: TerminalProgram::Command,
+                    script: Some("pwd\nexit 3".into()),
+                    ..Default::default()
+                }),
+            )
+        })
+        .collect();
+    let layout = LayoutTemplate {
+        id: SessionId::new().to_string(),
+        project: main.clone(),
+        label: "Checks".into(),
+        body: LayoutBody {
+            version: 1,
+            tabs: vec![TemplateTab {
+                title: None,
+                focus: 2,
+                root: TemplateNode::Split(TemplateAxis::Row, parts),
+            }],
+        },
+    };
+    assert!(matches!(
+        ask(
+            &mut first,
+            Ask::SaveLayoutTemplate {
+                dir: other.clone(),
+                layout: layout.clone()
+            }
+        ),
+        Answer::Failed { .. }
+    ));
+    assert_eq!(
+        ask(
+            &mut first,
+            Ask::SaveLayoutTemplate {
+                dir: main,
+                layout: layout.clone()
+            }
+        ),
+        Answer::Done
+    );
+    drop(first);
+    assert!(
+        isolated(root)
+            .args(["host", "stop"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    hosts.run(&["terminal", "list", "--json"]);
+    let mut again = link(root);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let saved = 'read: loop {
+        again
+            .get_mut()
+            .write_all(encode(&Request::Snapshot).as_bytes())
+            .unwrap();
+        loop {
+            if let Event::Snapshot(mut work) = event(&mut again) {
+                if let Some(saved) = work.tree.layout_templates.pop() {
+                    break 'read saved;
+                }
+                break;
+            }
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert_eq!(saved, layout);
+    let panes = saved.body.tabs[0]
+        .root
+        .panes()
+        .into_iter()
+        .cloned()
+        .collect();
+    let Answer::LayoutStarted { results } = ask(
+        &mut again,
+        Ask::StartLayout {
+            dir: other.clone(),
+            panes,
+            cols: 100,
+            rows: 30,
+        },
+    ) else {
+        panic!("layout start failed")
+    };
+    let [Ok(src), Err(_), Ok(root)] = results.as_slice() else {
+        panic!("{results:?}")
+    };
+    assert_eq!(src.0.cwd, other.join("src"));
+    assert_eq!(root.0.cwd, other);
+    assert_eq!(
+        ask(
+            &mut again,
+            Ask::ReleaseLayout {
+                ids: [src.0.id, root.0.id].into()
+            }
+        ),
+        Answer::Done
+    );
+    for terminal in [src, root] {
+        let screen = ended(&hosts, &terminal.0.resource_id.to_string());
+        assert_eq!(screen["exit"], 3);
+    }
+}

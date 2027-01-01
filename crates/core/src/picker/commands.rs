@@ -178,16 +178,20 @@ pub(super) fn choose(state: &mut ViewState, at: usize) -> Vec<Effect> {
     Vec::new()
 }
 
-/// A key the query field or the fields being written in do not type with.
-pub(super) fn press(state: &mut ViewState, key: &tsumugi_model::Key) -> Vec<Effect> {
-    let action = match state
+pub(super) fn overlay_action(state: &ViewState, key: &tsumugi_model::Key) -> Option<Action> {
+    match state
         .chrome
         .keymap
         .resolve(&[crate::keymap::Context::Overlay], &[], key)
     {
         Step::Run(action) => Some(action),
         Step::Wait | Step::Nothing => None,
-    };
+    }
+}
+
+/// A key the query field or the fields being written in do not type with.
+pub(super) fn press(state: &mut ViewState, key: &tsumugi_model::Key) -> Vec<Effect> {
+    let action = overlay_action(state, key);
     let ctrl = key.ctrl && !key.alt && !key.meta && !key.shift;
     let Some(super::Picking::Commands(commands)) = &state.picker.open else {
         return Vec::new();

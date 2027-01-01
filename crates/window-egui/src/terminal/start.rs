@@ -130,7 +130,204 @@ fn source_directory(view: &ViewState, tab: &Tab, fallback: &Path) -> PathBuf {
     }
 }
 
+async fn attach(
+    link: &tsumugi_window_shared::link::Link,
+    terminal: TerminalSession,
+    cols: u16,
+    rows: u16,
+    ctx: egui::Context,
+    palette: Palette,
+) -> Result<(TerminalSession, Ready), String> {
+    let id = terminal.id;
+    let visible = Arc::new(AtomicBool::new(false));
+    let dirty = Arc::new(AtomicBool::new(true));
+    let (on, changed, wake) = (visible.clone(), dirty.clone(), ctx.clone());
+    let attached = async {
+        let pane = Pane::attach(
+            &link.daemon(),
+            id,
+            Size::new(cols, rows),
+            &palette,
+            move || {
+                changed.store(true, Ordering::Relaxed);
+                if on.load(Ordering::Relaxed) {
+                    wake.request_repaint();
+                }
+            },
+        )
+        .await?;
+        pane.fenced().await?;
+        Ok::<_, tsumugi_term::Error>(pane)
+    };
+    let ready = tokio::time::timeout(Duration::from_secs(5), attached).await;
+    match ready {
+        Ok(Ok(pane)) => Ok((
+            terminal,
+            Ready {
+                signals: signals::Watch::default(),
+                pane: Arc::new(pane),
+                visible,
+                dirty,
+                palette,
+            },
+        )),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("Terminal attachment timed out".into()),
+    }
+}
+
+struct Replies<T> {
+    result: mpsc::Receiver<(usize, Result<T, String>)>,
+    slots: Vec<Option<Result<T, String>>>,
+}
+
+impl<T> Replies<T> {
+    fn new(count: usize, result: mpsc::Receiver<(usize, Result<T, String>)>) -> Self {
+        Self {
+            result,
+            slots: (0..count).map(|_| None).collect(),
+        }
+    }
+
+    fn take(&mut self) -> Option<Vec<Result<T, String>>> {
+        loop {
+            match self.result.try_recv() {
+                Ok((at, result)) => self.slots[at] = Some(result),
+                Err(mpsc::TryRecvError::Empty) if self.slots.iter().any(Option::is_none) => {
+                    return None;
+                }
+                Err(_) => break,
+            }
+        }
+        Some(
+            self.slots
+                .drain(..)
+                .map(|slot| slot.unwrap_or_else(|| Err("Terminal startup interrupted".into())))
+                .collect(),
+        )
+    }
+}
+
+pub(super) struct Batch {
+    layout: Box<content::LayoutBatch>,
+    names: Vec<String>,
+    replies: Replies<(TerminalSession, Ready)>,
+}
+
+impl Batch {
+    fn receive(&mut self, ready: &mut HashMap<Tab, Ready>, out: &mut Vec<Msg>) -> bool {
+        let Some(replies) = self.replies.take() else {
+            return true;
+        };
+        let env = &self.layout.place.environment;
+        let mut ids = Vec::new();
+        let mut errors = Vec::new();
+        for (name, reply) in self.names.iter().zip(replies) {
+            match reply {
+                Ok((terminal, pane)) => {
+                    ids.push(Some(terminal.id));
+                    ready.insert(Tab::Terminal(env.clone(), terminal.id), pane);
+                    out.push(Msg::TerminalOpened {
+                        environment: env.clone(),
+                        terminal,
+                    });
+                }
+                Err(e) => {
+                    ids.push(None);
+                    errors.push(format!("{name}: {e}"));
+                }
+            }
+        }
+        if ids.iter().any(Option::is_some) {
+            out.push(Msg::LayoutOpened {
+                batch: self.layout.clone(),
+                ids,
+            });
+        }
+        if !errors.is_empty() {
+            out.push(Msg::Notice(format!("Could not open {}", errors.join(", "))));
+        }
+        false
+    }
+}
+
 impl Hub {
+    pub fn layout(&self, view: &ViewState, layout: Box<content::LayoutBatch>) -> bool {
+        let mut store = self.0.borrow_mut();
+        let Some(s) = &store.context else {
+            return false;
+        };
+        let Some(link) = s.link(&layout.place.environment) else {
+            return false;
+        };
+        let Some(epoch) = link.writable_epoch() else {
+            return false;
+        };
+        let (cols, rows) = view
+            .content
+            .active()
+            .and_then(|tab| store.entries.get(tab)?.pane.as_ref())
+            .map_or((80, 24), |p| p.dims());
+        let (tx, rx) = mpsc::channel();
+        let panes = layout.starts(view);
+        let names = panes
+            .iter()
+            .map(|pane| pane.name.clone().unwrap_or_default())
+            .collect::<Vec<_>>();
+        let count = names.len();
+        let ask = Ask::StartLayout {
+            dir: layout.place.worktree.clone(),
+            panes,
+            cols,
+            rows,
+        };
+        let (link, ctx, palette) = (link.clone(), s.ctx.clone(), s.palette.clone());
+        s.runtime.spawn(async move {
+            let results =
+                match tokio::time::timeout(Duration::from_secs(5), link.ask_on(epoch, ask)).await {
+                    Ok(Some(Answer::LayoutStarted { results })) => results,
+                    Ok(Some(Answer::Failed { text } | Answer::Unconfirmed { text })) => {
+                        vec![Err(text); count]
+                    }
+                    Ok(None) => vec![Err("The work host disconnected".into()); count],
+                    _ => vec![Err("Terminal startup not confirmed in time".into()); count],
+                };
+            let mut ids = BTreeSet::new();
+            let mut tasks = tokio::task::JoinSet::new();
+            for (at, result) in results.into_iter().enumerate().take(count) {
+                match result {
+                    Ok(tsumugi_protocol::LayoutTerminal(terminal)) => {
+                        ids.insert(terminal.id);
+                        let (link, ctx, palette) = (link.clone(), ctx.clone(), palette.clone());
+                        tasks.spawn(async move {
+                            (at, attach(&link, terminal, cols, rows, ctx, palette).await)
+                        });
+                    }
+                    Err(e) => {
+                        let _ = tx.send((at, Err(e)));
+                    }
+                }
+            }
+            while let Some(reply) = tasks.join_next().await {
+                if let Ok(reply) = reply {
+                    let _ = tx.send(reply);
+                }
+            }
+            drop(tx);
+            ctx.request_repaint();
+            if !ids.is_empty() {
+                // A remote host allows only one change in flight, including releases.
+                let _ = link.ask_on(epoch, Ask::ReleaseLayout { ids }).await;
+            }
+        });
+        store.batches.push(Batch {
+            layout,
+            replies: Replies::new(names.len(), rx),
+            names,
+        });
+        true
+    }
+
     pub(super) fn start(&self, view: &ViewState, ask: &TerminalAsk) -> bool {
         self.start_as(view, ask, None, None, false)
     }
@@ -219,43 +416,10 @@ impl Hub {
             let result = match answer.await {
                 Answer::Terminal { terminal } => {
                     let id = terminal.id;
-                    let visible = Arc::new(AtomicBool::new(false));
-                    let dirty = Arc::new(AtomicBool::new(true));
-                    let (on, changed, wake) = (visible.clone(), dirty.clone(), ctx.clone());
-                    let attached = async {
-                        let pane = Pane::attach(
-                            &link.daemon(),
-                            id,
-                            Size::new(cols, rows),
-                            &palette,
-                            move || {
-                                changed.store(true, Ordering::Relaxed);
-                                if on.load(Ordering::Relaxed) {
-                                    wake.request_repaint();
-                                }
-                            },
-                        )
-                        .await?;
-                        pane.fenced().await?;
-                        Ok::<_, tsumugi_term::Error>(pane)
-                    };
-                    let ready = tokio::time::timeout(Duration::from_secs(5), attached).await;
-                    // The program is held even if attaching or the colour fence failed.
+                    let attached = attach(&link, terminal, cols, rows, ctx.clone(), palette).await;
+                    // Release even when the attachment or colour fence failed.
                     link.send(Request::Release { id });
-                    match ready {
-                        Ok(Ok(pane)) => Ok((
-                            terminal,
-                            Ready {
-                                signals: signals::Watch::default(),
-                                pane: Arc::new(pane),
-                                visible,
-                                dirty,
-                                palette,
-                            },
-                        )),
-                        Ok(Err(e)) => Err(e.to_string()),
-                        Err(_) => Err("Terminal attachment timed out".into()),
-                    }
+                    attached
                 }
                 Answer::Failed { text } => Err(text),
                 _ => Err("The work host did not confirm terminal startup".into()),
@@ -322,10 +486,12 @@ impl Hub {
         }
         let Store {
             pending,
+            batches,
             ready,
             positions,
             ..
         } = &mut *store;
+        batches.retain_mut(|b| b.receive(ready, &mut out));
         pending.retain(|p| {
             let result = match p.result.try_recv() {
                 Ok(r) => r,
@@ -462,5 +628,27 @@ mod tests {
             None,
         );
         assert_eq!(start_directory(&view, &ask), root);
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    #[test]
+    fn layout_replies_wait_for_the_last_and_keep_the_original_order() {
+        let (tx, result) = mpsc::channel();
+        let mut batch = Replies::new(3, result);
+        tx.send((2, Ok(3))).unwrap();
+        tx.send((0, Ok(7))).unwrap();
+        assert!(batch.take().is_none());
+        tx.send((1, Err("failed".into()))).unwrap();
+        assert_eq!(batch.take().unwrap(), [Ok(7), Err("failed".into()), Ok(3)]);
+    }
+    #[test]
+    fn a_lost_sender_ends_the_batch() {
+        let (tx, result) = mpsc::channel();
+        let mut batch = Replies::<u8>::new(1, result);
+        drop(tx);
+        assert!(batch.take().unwrap()[0].is_err());
     }
 }

@@ -626,6 +626,35 @@ impl State {
                         vec![Msg::EndedSummarized { asked, answer }]
                     },
                 ),
+                Effect::Layout(action) => {
+                    use tsumugi_core::picker::layouts::Do as Layout;
+                    let (place, ask) = match action {
+                        Layout::Open(batch) => {
+                            if !self.terminals.layout(&self.view, batch) {
+                                self.dispatch(Msg::Notice(
+                                    "The work machine is unavailable".into(),
+                                ));
+                            }
+                            continue;
+                        }
+                        Layout::Save { place, layout } => {
+                            let dir = place.worktree.clone();
+                            (place, HostAsk::SaveLayoutTemplate { dir, layout })
+                        }
+                        Layout::Delete { place, id } => {
+                            (place, HostAsk::DeleteLayoutTemplate { id })
+                        }
+                    };
+                    self.ask_in(&place.environment, ask, |answer| match answer {
+                        Answer::Done => vec![],
+                        Answer::Failed { text } | Answer::Unconfirmed { text } => {
+                            vec![Msg::Notice(text)]
+                        }
+                        _ => vec![Msg::Notice(
+                            "The work host did not confirm the layout change".into(),
+                        )],
+                    });
+                }
                 Effect::SavedCommand(done) if self.saved_command(&done) => {}
                 Effect::Copy { text, done } => {
                     if let Some((ctx, ..)) = &self.home {

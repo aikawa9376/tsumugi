@@ -912,6 +912,25 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
         }
     }
 
+    pub(super) fn insert_layout(
+        &mut self,
+        root: Node<T>,
+        focus: Option<WindowId>,
+        title: Option<String>,
+    ) {
+        let mut windows = vec![];
+        root.windows(&mut windows);
+        let first = windows[0];
+        let at = self.place_for(&first.shows);
+        let mut tab = ContentTab::single(first.id, first.clone());
+        tab.title = title;
+        tab.focus = focus.unwrap_or(first.id);
+        tab.root = root;
+        self.preview = None;
+        self.tabs.insert(at, tab);
+        self.show_added(at);
+    }
+
     /// Show `thing` in a new tab after the one shown, or at the end of its
     /// group when the one shown is of the other.
     pub fn open_tab(&mut self, thing: T) {

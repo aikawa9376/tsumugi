@@ -244,6 +244,10 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             environment,
             request: Request::Typed { inputs },
         }],
+        Msg::LayoutOpened { batch, ids } => {
+            batch.finish(state, &ids);
+            Vec::new()
+        }
         Msg::TerminalOpened {
             environment,
             terminal,
@@ -690,6 +694,8 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::PickerDir(dir) => picker::start_in(state, dir),
         Msg::PickerFolder { row, toggle } => picker::folder(state, row, toggle),
         Msg::PickerEvery => picker::every(&mut state.picker),
+        Msg::LayoutsOpen => picker::layouts::open(state),
+        Msg::LayoutName(text) => picker::layouts::name(state, text),
         Msg::CommandsOpen => picker::commands::open(state),
         Msg::OpenBehind(tab) => {
             if !state.content.shows_in_any_layout(&tab) {

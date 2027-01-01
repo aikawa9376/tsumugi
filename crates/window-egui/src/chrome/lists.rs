@@ -1,6 +1,6 @@
 //! The other lists of the picker: conversations to resume, what waits to be
 //! brought back, and what needed the user. What a key does is the core's.
-use super::picker::{PAD, field, line};
+use super::picker::{PAD, field, line_response};
 use crate::{sidebar::Draw, theme::Theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, pos2, text::LayoutJob, vec2};
 use std::{
@@ -13,7 +13,7 @@ use tsumugi_core::{
     notices,
     picker::{
         commands::{self, Editing, Field, Stage, Typed},
-        interrupted, resume, short,
+        interrupted, layouts, resume, short,
     },
 };
 use tsumugi_model::{
@@ -285,29 +285,119 @@ pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) 
     );
 }
 
+fn confirm(ui: &mut egui::Ui, does: &str, draw: &mut Draw<'_>) {
+    ui.add_space(10.);
+    ui.horizontal(|ui| {
+        if crate::forms::parts::compact(ui, draw.theme, does, true)
+            .on_hover_text("Enter")
+            .clicked()
+        {
+            draw.out.push(Msg::PickerKey(Key::new("Enter")));
+        }
+        if crate::forms::parts::compact(ui, draw.theme, "Back", true)
+            .on_hover_text("Esc")
+            .clicked()
+        {
+            draw.out.push(Msg::PickerKey(Key::new("Escape")));
+        }
+    });
+}
+
+pub fn layouts(ui: &mut egui::Ui, list: &layouts::Layouts, draw: &mut Draw<'_>) {
+    let view = &draw.state.view;
+    let quiet = draw.theme.quiet;
+    let machine = draw.state.name(&list.place.environment);
+    super::picker::title(ui, &format!("Saved layouts · {machine}"));
+    match &list.stage {
+        layouts::Stage::List => {
+            field(ui, &list.list, draw);
+            let place = short(&list.place.worktree, &view.picker.home);
+            ui.colored_label(
+                quiet,
+                format!("Open in {place} · Choosing a layout runs its commands"),
+            );
+            let layouts = layouts::rows(list, &view.hosts);
+            let rows = layouts
+                .iter()
+                .map(|l| {
+                    let panes = l.body.tabs[0].root.panes();
+                    let about = panes
+                        .iter()
+                        .filter_map(|p| p.script.as_ref())
+                        .flat_map(|s| s.lines())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    Row {
+                        icon: Icon::Terminal2,
+                        ink: draw.theme.var("--hue-port"),
+                        name: l.label.clone(),
+                        about: vec![(about, quiet)],
+                        badge: if panes.len() == 1 {
+                            "1 pane".into()
+                        } else {
+                            format!("{} panes", panes.len())
+                        },
+                        heading: None,
+                        faded: false,
+                    }
+                })
+                .collect::<Vec<_>>();
+            let cursor = list.list.cursor.min(rows.len().saturating_sub(1));
+            table(
+                ui,
+                &rows,
+                cursor,
+                &list.list.query,
+                "Press Ctrl+Shift+N to save this tab",
+                0.5,
+                draw,
+            );
+            if let Some(layout) = layouts.get(cursor) {
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("layout-preview")
+                    .max_height(super::picker::list_room(ui.ctx().content_rect().height()) * 0.4)
+                    .show(ui, |ui| {
+                        ui.strong(&layout.label);
+                        ui.monospace(layouts::preview(layout));
+                    });
+            }
+        }
+        layouts::Stage::Name { layout, error, .. } => {
+            ui.colored_label(quiet, "Layout name");
+            let mut name = layout.label.clone();
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut name)
+                    .id(egui::Id::unique("layout-name"))
+                    .margin(8.)
+                    .desired_width(f32::INFINITY),
+            );
+            crate::a11y::field(&response, "Layout name");
+            if !response.has_focus() {
+                response.request_focus();
+            }
+            if name != layout.label {
+                draw.out.push(Msg::LayoutName(name));
+            }
+            if let Some(error) = error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            code(ui, &layouts::preview(layout));
+        }
+        layouts::Stage::Delete(layout) => {
+            ui.strong(format!("Delete “{}”?", layout.label));
+            code(ui, &layouts::preview(layout));
+            confirm(ui, "Delete", draw);
+        }
+    }
+}
+
 /// The commands the project keeps, and one of them to run, write or delete.
 pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_>) {
     let view = &draw.state.view;
     let quiet = draw.theme.quiet;
     let machine = draw.state.name(&list.place.environment);
     super::picker::title(ui, &format!("Saved commands · {machine}"));
-    let act = |ui: &mut egui::Ui, does: &str, out: &mut Vec<Msg>| {
-        ui.add_space(10.);
-        ui.horizontal(|ui| {
-            if crate::forms::parts::compact(ui, draw.theme, does, true)
-                .on_hover_text("Enter")
-                .clicked()
-            {
-                out.push(Msg::PickerKey(Key::new("Enter")));
-            }
-            if crate::forms::parts::compact(ui, draw.theme, "Back", true)
-                .on_hover_text("Esc")
-                .clicked()
-            {
-                out.push(Msg::PickerKey(Key::new("Escape")));
-            }
-        });
-    };
     match &list.stage {
         Stage::List => {
             field(ui, &list.list, draw);
@@ -350,12 +440,12 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
             code(ui, &shown.command);
             ui.colored_label(quiet, format!("Directory  {}", shown.directory.display()));
             ui.colored_label(quiet, format!("Runs on  {machine}"));
-            act(ui, "Run", draw.out);
+            confirm(ui, "Run", draw);
         }
         Stage::Delete(command) => {
             ui.strong(format!("Delete “{}”?", command.label));
             code(ui, &command.command);
-            act(ui, "Delete", draw.out);
+            confirm(ui, "Delete", draw);
         }
         Stage::Edit(editing) => write(ui, editing, draw),
     }
@@ -448,9 +538,17 @@ fn table(
                     ui.add_space(8.);
                     ui.colored_label(draw.theme.quiet, heading);
                 }
-                let (rect, clicked) = line(ui, i, i == cursor, &row.name, draw.theme);
-                if clicked {
+                let (rect, response) = line_response(ui, i, i == cursor, &row.name, draw.theme);
+                if response.clicked() {
                     draw.out.push(Msg::PickerChoose(i));
+                }
+                if i != cursor
+                    && response.hovered()
+                    && let Some(tsumugi_core::picker::Picking::Layouts(list)) =
+                        &draw.state.view.picker.open
+                    && let Some(layout) = layouts::rows(list, &draw.state.view.hosts).get(i)
+                {
+                    response.on_hover_text(layouts::preview(layout));
                 }
                 if ui.is_rect_visible(rect) {
                     paint(ui, rect, row, draw);

@@ -203,6 +203,10 @@ pub enum Msg {
         environment: EnvironmentId,
         inputs: BTreeMap<u128, u64>,
     },
+    LayoutOpened {
+        batch: Box<crate::content::LayoutBatch>,
+        ids: Vec<Option<u128>>,
+    },
     /// The window started this terminal in `environment`.
     TerminalOpened {
         environment: EnvironmentId,
@@ -524,6 +528,8 @@ pub enum Msg {
     PickerEvery,
     /// Open the list of the commands the project keeps.
     CommandsOpen,
+    LayoutsOpen,
+    LayoutName(String),
     /// Open `0` in a tab behind the one shown, the keys staying where they
     /// are.
     OpenBehind(Tab),

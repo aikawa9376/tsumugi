@@ -75,6 +75,27 @@ impl ConnectionEpoch {
 /// How long the link waits before trying the host again.
 const AGAIN: Duration = Duration::from_millis(500);
 
+fn refuse_layout(supported: bool, request: &Request, waiting: &Waiting) -> bool {
+    if !supported
+        && let Request::Ask { asked, ask } = request
+        && matches!(
+            ask.as_ref(),
+            Ask::SaveLayoutTemplate { .. }
+                | Ask::DeleteLayoutTemplate { .. }
+                | Ask::StartLayout { .. }
+                | Ask::ReleaseLayout { .. }
+        )
+    {
+        if let Some(waiter) = lock(waiting).remove(asked) {
+            let _ = waiter.reply.send(Answer::Failed {
+                text: "Update the work machine to use saved layouts".into(),
+            });
+        }
+        return true;
+    }
+    false
+}
+
 fn moves_terminal(request: &Request) -> bool {
     matches!(request, Request::SetTerminalFloating { .. })
         || matches!(request, Request::Ask { ask, .. } if matches!(ask.as_ref(), Ask::SetTerminalFloating { .. }))
@@ -539,6 +560,7 @@ impl Keep {
         } = connection;
         let mut catch_up = false;
         let mut terminal_names = false;
+        let mut layout_templates = false;
         let mut terminal_floating = false;
         let mut auto_nudge = false;
         let mut dismiss_reply = false;
@@ -559,6 +581,7 @@ impl Keep {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
                             terminal_names = hello.supports_terminal_names(version);
+                            layout_templates = hello.supports_layout_templates(version);
                             terminal_floating = hello.supports_terminal_floating(version);
                             auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
                             dismiss_reply = hello.supports_reply_wait_dismiss(version);
@@ -593,6 +616,7 @@ impl Keep {
                             self.tell(Told::Notice { text });
                             continue;
                         }
+                        if refuse_layout(layout_templates, &request, &self.waiting) { continue; }
                         if !terminal_floating && moves_terminal(&request) {
                             if let Request::Ask { asked, .. } = request
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
@@ -740,6 +764,18 @@ mod tests {
     use tsumugi_protocol::{Hello, Sight, decode, encode};
 
     use super::*;
+
+    #[test]
+    fn layout_requests_stop_before_an_old_connection() {
+        let request = Request::Ask {
+            asked: 1,
+            ask: Box::new(Ask::DeleteLayoutTemplate { id: "x".into() }),
+        };
+        let waiting = Waiting::default();
+        assert!(refuse_layout(false, &request, &waiting));
+        assert!(!refuse_layout(true, &request, &waiting));
+        assert!(!refuse_layout(false, &Request::Snapshot, &waiting));
+    }
 
     const BUILD: &str = "0.0.0 (test)";
 

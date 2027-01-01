@@ -296,6 +296,10 @@ async fn publish(
             tracing::warn!(%error, "cannot read the resources projects keep");
             success = false;
         }
+        if let Err(error) = crate::layout_templates::publish(watched).await {
+            tracing::warn!(%error, "cannot read saved layouts");
+            success = false;
+        }
         if let Err(error) = crate::saved_commands::publish(watched).await {
             tracing::warn!(%error, "cannot read the commands projects keep");
             success = false;
