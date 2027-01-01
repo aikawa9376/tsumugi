@@ -521,6 +521,7 @@ impl Keep {
         let mut catch_up = false;
         let mut terminal_names = false;
         let mut layout_templates = false;
+        let mut window_layout = false;
         let mut terminal_floating = false;
         let mut auto_nudge = false;
         let mut dismiss_reply = false;
@@ -539,6 +540,7 @@ impl Keep {
                             catch_up = hello.supports_catch_up(version);
                             terminal_names = hello.supports_terminal_names(version);
                             layout_templates = hello.supports_layout_templates(version);
+                            window_layout = hello.supports_window_layout(version);
                             terminal_floating = hello.supports_terminal_floating(version);
                             auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
                             dismiss_reply = hello.supports_reply_wait_dismiss(version);
@@ -585,7 +587,7 @@ impl Keep {
                             let _ = self.shared.told.try_send(Event::Told(Told::Notice { text }));
                             continue;
                         }
-                        if super::refuse_layout(layout_templates, &request, &self.waiting) { continue; }
+                        if super::refuse_layout(layout_templates, window_layout, &request, &self.waiting) { continue; }
                         if !terminal_floating && moves_terminal(&request) {
                             if let Request::Ask { asked, .. } = request
                                 && let Some(waiting) = lock(&self.waiting).remove(&asked)
