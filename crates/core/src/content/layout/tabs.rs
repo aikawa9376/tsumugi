@@ -13,6 +13,8 @@ pub enum Opening {
     Existing,
     /// In a new window split off the focused one along the axis.
     Split(Axis),
+    /// Split the original window on completion, or open a tab if it closed.
+    Beside(WindowId, Axis),
     /// In a new tab after the one shown.
     Tab,
     /// In place of what the window by this id shows, or else as
@@ -946,6 +948,13 @@ impl<T: Clone + PartialEq + Grouped> Content<T> {
                 }
             }
             Opening::Split(axis) => self.split(axis, thing),
+            Opening::Beside(id, axis) => {
+                if self.focus(id) {
+                    self.split(axis, thing);
+                } else {
+                    self.open_tab(thing);
+                }
+            }
             Opening::Tab => self.open_tab(thing),
             Opening::InWindow(id) => {
                 if !self.replace_window(id, thing.clone()) {

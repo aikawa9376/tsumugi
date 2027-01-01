@@ -98,6 +98,8 @@ pub enum Action {
     SessionProfileNext,
     SessionProfilePrev,
     ShellOpen,
+    ShellVsplit,
+    ShellSplit,
     TerminalStop,
     NeovimOpen,
     BrowserOpen,
@@ -567,9 +569,15 @@ pub static ACTIONS: &[ActionSpec] = &[
         .bar("Next Profile of New Session", Icon::ChevronDown),
     S::new(A::SessionProfilePrev, "session.profile_prev", "while a session not started yet is shown, switch the profile it is to start from to the previous one ([details](sessions.md#agents))")
         .bar("Previous Profile of New Session", Icon::AdjustmentsHorizontal),
-    S::new(A::ShellOpen, "shell.open", "open a shell in the worktree")
+    S::new(A::ShellOpen, "shell.open", "open a shell in a new tab, following the active local terminal’s directory when available")
         .bar("Open Shell", Icon::Terminal2)
         .row("Open a shell here", Start),
+    S::new(A::ShellVsplit, "shell.vsplit", "open a shell to the right of the focused window ([shells](content.md#terminals))")
+        .bar("Split Shell Right", Icon::LayoutColumns)
+        .row("Split shell right", Start),
+    S::new(A::ShellSplit, "shell.split", "open a shell below the focused window ([shells](content.md#terminals))")
+        .bar("Split Shell Below", Icon::LayoutRows)
+        .row("Split shell below", Start),
     S::new(A::TerminalStop, "terminal.stop", "end the terminal selected in the tree, or else the one shown")
         .bar("Stop Terminal", Icon::SquareX)
         .row("Stop terminal", End),
@@ -1172,6 +1180,8 @@ mod tests {
             SessionProfileNext,
             SessionProfilePrev,
             ShellOpen,
+            ShellVsplit,
+            ShellSplit,
             TerminalStop,
             NeovimOpen,
             BrowserOpen,

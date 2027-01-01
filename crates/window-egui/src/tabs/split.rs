@@ -129,21 +129,27 @@ pub(super) fn show(
                     theme.var("--text-2"),
                 );
             }
-            let mut requested = zoom_button.clicked();
+            let mut requested = zoom_button.clicked().then_some(toggle.clone());
             zoom_button.on_hover_text(label);
             handle.context_menu(|ui| {
-                let mut item = egui::Button::new(label);
-                if let Some(keys) = view.chrome.keymap.keys_for(Context::Global, &toggle) {
-                    item = item.shortcut_text(keys);
-                }
-                if ui.add(item).clicked() {
-                    requested = true;
-                    ui.close();
+                for (action, text) in [
+                    (toggle, label),
+                    (Action::ShellVsplit, "Split shell right"),
+                    (Action::ShellSplit, "Split shell below"),
+                ] {
+                    let mut item = egui::Button::new(text);
+                    if let Some(keys) = view.chrome.keymap.keys_for(Context::Global, &action) {
+                        item = item.shortcut_text(keys);
+                    }
+                    if ui.add(item).clicked() {
+                        requested = Some(action);
+                        ui.close();
+                    }
                 }
             });
-            if requested {
+            if let Some(action) = requested {
                 draw.out.push(Msg::WindowFocus(id));
-                draw.out.push(Msg::Window(toggle));
+                draw.out.push(Msg::Window(action));
             }
             let button = ui.interact(
                 close,
