@@ -165,7 +165,7 @@ impl Entry {
             self.mouse.leave();
             return;
         }
-        let events = ui.input(|i| events(&i.events, tracks(protocol, true)));
+        let events = ui.input(|i| events(&i.events, drags(protocol)));
         let frame = self.display.previous.as_ref();
         let viewport = frame.map_or(0, |f| f.viewport);
         for input in events {
@@ -255,25 +255,26 @@ impl Entry {
                 }
                 egui::Event::PointerGone => self.mouse.leave(),
                 egui::Event::PointerMoved(pos) => {
-                    let button = self.mouse.held.last().copied();
-                    // A drag that leaves the grid goes on along its edge.
-                    if button.is_none() && !rect.contains(pos) {
+                    // The pinned felis reports motion without a button as a
+                    // drag with the left one (32 rather than xterm's 35), so
+                    // pointing at a program would select in it.
+                    let Some(button) = self.mouse.held.last().copied() else {
                         self.mouse.leave();
                         continue;
-                    }
-                    if self.mouse.local.is_some()
-                        || mods.shift
-                        || !tracks(protocol, button.is_some())
-                        || (button.is_none() && !inside)
-                    {
+                    };
+                    if self.mouse.local.is_some() || mods.shift || !drags(protocol) {
                         continue;
                     }
-                    let action = if button.is_some() {
-                        MouseAction::Drag
-                    } else {
-                        MouseAction::Motion
-                    };
-                    let moved = event(rect, size, scale, pos, mods, button, action);
+                    // A drag that leaves the grid goes on along its edge.
+                    let moved = event(
+                        rect,
+                        size,
+                        scale,
+                        pos,
+                        mods,
+                        Some(button),
+                        MouseAction::Drag,
+                    );
                     if self.mouse.update(moved) {
                         p.mouse(moved);
                     }
@@ -379,15 +380,8 @@ pub(super) fn events(input: &[egui::Event], motion: bool) -> Vec<egui::Event> {
         .collect()
 }
 
-pub(super) fn tracks(protocol: MouseProtocol, pressed: bool) -> bool {
-    felis_grid::mouse_event_reported(
-        protocol,
-        if pressed {
-            MouseAction::Drag
-        } else {
-            MouseAction::Motion
-        },
-    )
+pub(super) fn drags(protocol: MouseProtocol) -> bool {
+    felis_grid::mouse_event_reported(protocol, MouseAction::Drag)
 }
 
 pub(super) fn event(

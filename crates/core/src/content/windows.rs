@@ -252,6 +252,32 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             state.content.focus = Area::Console;
             Vec::new()
         }
+        Action::ShellVsplit | Action::ShellSplit => {
+            let Some(id) = state.content.windows.focused_window() else {
+                return Vec::new();
+            };
+            state.content.windows.promote_preview();
+            let axis = if action == Action::ShellVsplit {
+                Axis::Row
+            } else {
+                Axis::Column
+            };
+            let Some(place) = place_here(state, false).or_else(|| {
+                let Tab::Viewer(env, file) = state.content.active()? else {
+                    return None;
+                };
+                Some(Place::at(env, file.parent()?))
+            }) else {
+                return Vec::new();
+            };
+            vec![Effect::StartTerminal(TerminalAsk {
+                place,
+                runs: TerminalProgram::Shell,
+                file: None,
+                opening: Opening::Beside(id, axis),
+                focus: true,
+            })]
+        }
         Action::ShellOpen | Action::NeovimOpen => {
             let runs = if action == Action::NeovimOpen {
                 TerminalProgram::Neovim
@@ -263,7 +289,14 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                     place,
                     runs,
                     file: None,
-                    opening: Opening::Existing,
+                    opening: if !on_list
+                        && action == Action::ShellOpen
+                        && matches!(state.content.active(), Some(Tab::Terminal(..)))
+                    {
+                        Opening::Tab
+                    } else {
+                        Opening::Existing
+                    },
                     focus: true,
                 })],
                 None => Vec::new(),

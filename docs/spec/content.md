@@ -485,6 +485,16 @@ terminal is stopped; a shell or Neovim terminal ends with its program. The
 Neovims of the prompt and the console's reader are part of the window, not
 terminals.
 
+Open a shell to the right of a window or below it from the keyboard or
+the context menu of its tab or window bar. The split leaves zoom and
+takes keyboard focus. If the window closes during startup, the shell
+opens in its own tab.
+
+On this computer, a split shell and a shell opened in a new tab from a
+terminal follow its reported current directory while it exists. A split
+from a file can start in the file's directory. Opening a shell from the
+tree still uses the selected worktree.
+
 When a command finishes successfully, its tabs and splits close automatically.
 Settings lets each machine keep those windows open instead. Its output
 remains available by opening the terminal from the tree. A failed command

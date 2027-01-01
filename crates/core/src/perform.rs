@@ -786,6 +786,8 @@ pub(crate) fn perform(
         | Action::WorkspacePrev
         | Action::SessionNew
         | Action::ShellOpen
+        | Action::ShellVsplit
+        | Action::ShellSplit
         | Action::BrowserOpen
         | Action::NeovimOpen => step(state, Msg::Window(action)),
         Action::Refresh => step(state, Msg::Relist),

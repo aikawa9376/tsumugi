@@ -67,13 +67,12 @@ fn mouse_uses_one_based_cells_and_physical_pixels_inside_the_inset() {
 }
 
 #[test]
-fn motion_follows_the_programs_requested_tracking_level() {
+fn a_drag_follows_the_programs_requested_tracking_level() {
     use felis_protocol::messages::MouseProtocol::*;
-    assert!(!mouse::tracks(ButtonEvents, true));
-    assert!(!mouse::tracks(ButtonAndDrag, false));
-    assert!(mouse::tracks(ButtonAndDrag, true));
-    assert!(mouse::tracks(AnyMotion, false));
-    assert!(mouse::tracks(AnyMotion, true));
+    assert!(!mouse::drags(Off));
+    assert!(!mouse::drags(ButtonEvents));
+    assert!(mouse::drags(ButtonAndDrag));
+    assert!(mouse::drags(AnyMotion));
 }
 
 #[test]

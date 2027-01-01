@@ -1221,3 +1221,27 @@ fn zoom_ends_on_moving_focus_splitting_or_closing_a_pane() {
     c.close_showing(|s| *s == "b");
     assert!(!c.current().unwrap().zoomed());
 }
+
+#[test]
+fn a_late_shell_splits_the_original_window_even_after_switching_tabs_and_leaves_zoom() {
+    let mut c = one("a");
+    c.split(Axis::Row, "b");
+    let id = c.focused_window().unwrap();
+    c.toggle_zoom();
+    c.open_tab("other");
+    c.open_in("shell", Opening::Beside(id, Axis::Column));
+    assert_eq!(drawn(&c), "(a | (b / shell))");
+    assert_eq!(c.focused(), Some(&"shell"));
+    assert!(!c.current().unwrap().zoomed());
+}
+
+#[test]
+fn a_late_shell_gets_its_own_tab_if_the_source_window_closed() {
+    let mut c = one("a");
+    c.split(Axis::Column, "b");
+    let id = c.focused_window().unwrap();
+    c.close_window();
+    c.open_in("shell", Opening::Beside(id, Axis::Row));
+    assert_eq!(drawn(&c), "shell");
+    assert_eq!(c.tabs().len(), 2);
+}
