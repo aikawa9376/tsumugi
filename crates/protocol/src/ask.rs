@@ -251,9 +251,13 @@ pub enum Ask {
     DeleteLayoutTemplate {
         id: String,
     },
-    StartLayoutPane {
+    ReleaseLayout {
+        #[serde(with = "crate::wire::wide_set")]
+        ids: std::collections::BTreeSet<u128>,
+    },
+    StartLayout {
         dir: PathBuf,
-        pane: tsumugi_model::TemplatePane,
+        panes: Vec<tsumugi_model::TemplatePane>,
         cols: u16,
         rows: u16,
     },
@@ -1446,6 +1450,9 @@ pub struct BotLatestReply {
     pub reply: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayoutTerminal(#[serde(with = "crate::wire::terminal")] pub TerminalSession);
+
 /// What came of an ask.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -1611,6 +1618,9 @@ pub enum Answer {
     Terminal {
         #[serde(with = "crate::wire::terminal")]
         terminal: TerminalSession,
+    },
+    LayoutStarted {
+        results: Vec<Result<LayoutTerminal, String>>,
     },
     TerminalHost {
         standing: TerminalHostStanding,

@@ -51,6 +51,7 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
         &ask,
         Ask::StartSession(_)
             | Ask::StartTerminal(_)
+            | Ask::StartLayout { .. }
             | Ask::OpenLogin { .. }
             | Ask::Clone { .. }
             | Ask::BringBack { .. }
@@ -156,29 +157,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             crate::layout_templates::save(watched, dir, layout).await
         }
         Ask::DeleteLayoutTemplate { id } => crate::layout_templates::delete(watched, id).await,
-        Ask::StartLayoutPane {
+        Ask::StartLayout {
             dir,
-            pane,
+            panes,
             cols,
             rows,
-        } => {
-            let (cwd, file) = crate::layout_templates::paths(&dir, &pane)?;
-            start_terminal(
-                watched,
-                TerminalStart {
-                    name: pane
-                        .name
-                        .unwrap_or_else(|| tsumugi_model::base_name(pane.program, &[])),
-                    cwd: HostPath::local(cwd),
-                    program: pane.program,
-                    script: pane.script,
-                    file,
-                    cols,
-                    rows,
-                    ..Default::default()
-                },
-            )
-            .await
+        } => start_layout(watched, dir, panes, cols, rows).await,
+        Ask::ReleaseLayout { ids } => {
+            for id in ids {
+                held::release(id).await;
+            }
+            Ok(Answer::Done)
         }
         Ask::SaveCommand(new) => crate::saved_commands::save(watched, new).await,
         Ask::DeleteSavedCommand { id } => crate::saved_commands::delete(watched, id).await,
@@ -1440,6 +1429,49 @@ fn terminal_dir(
         return Ok(settings.floating_dir(home));
     }
     here(start.cwd.clone())
+}
+
+// The remote journal admits one mutation at a time. Keep every start in
+// that mutation, and join in layout order regardless of completion order.
+async fn start_layout(
+    watched: &Watched,
+    dir: PathBuf,
+    panes: Vec<tsumugi_model::TemplatePane>,
+    cols: u16,
+    rows: u16,
+) -> Result<Answer, String> {
+    if !(1..=16).contains(&panes.len()) {
+        return Err("A layout needs one to sixteen panes".into());
+    }
+    let mut tasks = Vec::new();
+    for pane in panes {
+        let (watched, dir) = (watched.clone(), dir.clone());
+        tasks.push(crate::environment::spawn(async move {
+            let (cwd, file) = crate::layout_templates::paths(&dir, &pane)?;
+            let start = TerminalStart {
+                name: pane
+                    .name
+                    .unwrap_or_else(|| tsumugi_model::base_name(pane.program, &[])),
+                cwd: HostPath::local(cwd),
+                program: pane.program,
+                script: pane.script,
+                file,
+                cols,
+                rows,
+                ..Default::default()
+            };
+            match start_terminal(&watched, start).await? {
+                Answer::Terminal { terminal } => Ok(tsumugi_protocol::LayoutTerminal(terminal)),
+                Answer::Unconfirmed { text } | Answer::Failed { text } => Err(text),
+                _ => Err("Terminal startup unconfirmed".into()),
+            }
+        }));
+    }
+    let mut results = Vec::new();
+    for task in tasks {
+        results.push(task.await.unwrap_or_else(|e| Err(e.to_string())));
+    }
+    Ok(Answer::LayoutStarted { results })
 }
 
 /// Start the shell, Neovim or command `start` asks for, held, and list it at

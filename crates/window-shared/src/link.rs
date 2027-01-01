@@ -82,7 +82,8 @@ fn refuse_layout(supported: bool, request: &Request, waiting: &Waiting) -> bool 
             ask.as_ref(),
             Ask::SaveLayoutTemplate { .. }
                 | Ask::DeleteLayoutTemplate { .. }
-                | Ask::StartLayoutPane { .. }
+                | Ask::StartLayout { .. }
+                | Ask::ReleaseLayout { .. }
         )
     {
         if let Some(waiter) = lock(waiting).remove(asked) {

@@ -131,56 +131,48 @@ fn source_directory(view: &ViewState, tab: &Tab, fallback: &Path) -> PathBuf {
 }
 
 async fn attach(
-    link: tsumugi_window_shared::link::Link,
-    answer: Answer,
+    link: &tsumugi_window_shared::link::Link,
+    terminal: TerminalSession,
     cols: u16,
     rows: u16,
     ctx: egui::Context,
     palette: Palette,
 ) -> Result<(TerminalSession, Ready), String> {
-    match answer {
-        Answer::Terminal { terminal } => {
-            let id = terminal.id;
-            let visible = Arc::new(AtomicBool::new(false));
-            let dirty = Arc::new(AtomicBool::new(true));
-            let (on, changed, wake) = (visible.clone(), dirty.clone(), ctx.clone());
-            let attached = async {
-                let pane = Pane::attach(
-                    &link.daemon(),
-                    id,
-                    Size::new(cols, rows),
-                    &palette,
-                    move || {
-                        changed.store(true, Ordering::Relaxed);
-                        if on.load(Ordering::Relaxed) {
-                            wake.request_repaint();
-                        }
-                    },
-                )
-                .await?;
-                pane.fenced().await?;
-                Ok::<_, tsumugi_term::Error>(pane)
-            };
-            let ready = tokio::time::timeout(Duration::from_secs(5), attached).await;
-            // The program is held even if attaching or the colour fence failed.
-            link.send(Request::Release { id });
-            match ready {
-                Ok(Ok(pane)) => Ok((
-                    terminal,
-                    Ready {
-                        signals: signals::Watch::default(),
-                        pane: Arc::new(pane),
-                        visible,
-                        dirty,
-                        palette,
-                    },
-                )),
-                Ok(Err(e)) => Err(e.to_string()),
-                Err(_) => Err("Terminal attachment timed out".into()),
-            }
-        }
-        Answer::Failed { text } => Err(text),
-        _ => Err("The work host did not confirm terminal startup".into()),
+    let id = terminal.id;
+    let visible = Arc::new(AtomicBool::new(false));
+    let dirty = Arc::new(AtomicBool::new(true));
+    let (on, changed, wake) = (visible.clone(), dirty.clone(), ctx.clone());
+    let attached = async {
+        let pane = Pane::attach(
+            &link.daemon(),
+            id,
+            Size::new(cols, rows),
+            &palette,
+            move || {
+                changed.store(true, Ordering::Relaxed);
+                if on.load(Ordering::Relaxed) {
+                    wake.request_repaint();
+                }
+            },
+        )
+        .await?;
+        pane.fenced().await?;
+        Ok::<_, tsumugi_term::Error>(pane)
+    };
+    let ready = tokio::time::timeout(Duration::from_secs(5), attached).await;
+    match ready {
+        Ok(Ok(pane)) => Ok((
+            terminal,
+            Ready {
+                signals: signals::Watch::default(),
+                pane: Arc::new(pane),
+                visible,
+                dirty,
+                palette,
+            },
+        )),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("Terminal attachment timed out".into()),
     }
 }
 
@@ -277,33 +269,57 @@ impl Hub {
             .and_then(|tab| store.entries.get(tab)?.pane.as_ref())
             .map_or((80, 24), |p| p.dims());
         let (tx, rx) = mpsc::channel();
-        let mut names = Vec::new();
-        for (at, pane) in layout.starts(view).into_iter().enumerate() {
-            names.push(pane.name.clone().unwrap_or_default());
-            let ask = Ask::StartLayoutPane {
-                dir: layout.place.worktree.clone(),
-                pane,
-                cols,
-                rows,
-            };
-            let (link, tx, ctx, palette) =
-                (link.clone(), tx.clone(), s.ctx.clone(), s.palette.clone());
-            s.runtime.spawn(async move {
-                let reply =
-                    match tokio::time::timeout(Duration::from_secs(5), link.ask_on(epoch, ask))
-                        .await
-                    {
-                        Ok(Some(answer)) => {
-                            attach(link, answer, cols, rows, ctx.clone(), palette).await
-                        }
-                        Ok(None) => Err("The work host disconnected".into()),
-                        Err(_) => Err("Terminal startup not confirmed in time".into()),
-                    };
-                if tx.send((at, reply)).is_ok() {
-                    ctx.request_repaint();
+        let panes = layout.starts(view);
+        let names = panes
+            .iter()
+            .map(|pane| pane.name.clone().unwrap_or_default())
+            .collect::<Vec<_>>();
+        let count = names.len();
+        let ask = Ask::StartLayout {
+            dir: layout.place.worktree.clone(),
+            panes,
+            cols,
+            rows,
+        };
+        let (link, ctx, palette) = (link.clone(), s.ctx.clone(), s.palette.clone());
+        s.runtime.spawn(async move {
+            let results =
+                match tokio::time::timeout(Duration::from_secs(5), link.ask_on(epoch, ask)).await {
+                    Ok(Some(Answer::LayoutStarted { results })) => results,
+                    Ok(Some(Answer::Failed { text } | Answer::Unconfirmed { text })) => {
+                        vec![Err(text); count]
+                    }
+                    Ok(None) => vec![Err("The work host disconnected".into()); count],
+                    _ => vec![Err("Terminal startup not confirmed in time".into()); count],
+                };
+            let mut ids = BTreeSet::new();
+            let mut tasks = tokio::task::JoinSet::new();
+            for (at, result) in results.into_iter().enumerate().take(count) {
+                match result {
+                    Ok(tsumugi_protocol::LayoutTerminal(terminal)) => {
+                        ids.insert(terminal.id);
+                        let (link, ctx, palette) = (link.clone(), ctx.clone(), palette.clone());
+                        tasks.spawn(async move {
+                            (at, attach(&link, terminal, cols, rows, ctx, palette).await)
+                        });
+                    }
+                    Err(e) => {
+                        let _ = tx.send((at, Err(e)));
+                    }
                 }
-            });
-        }
+            }
+            while let Some(reply) = tasks.join_next().await {
+                if let Ok(reply) = reply {
+                    let _ = tx.send(reply);
+                }
+            }
+            drop(tx);
+            ctx.request_repaint();
+            if !ids.is_empty() {
+                // A remote host allows only one change in flight, including releases.
+                let _ = link.ask_on(epoch, Ask::ReleaseLayout { ids }).await;
+            }
+        });
         store.batches.push(Batch {
             layout,
             replies: Replies::new(names.len(), rx),
@@ -397,7 +413,17 @@ impl Hub {
         let (tx, result) = mpsc::channel();
         let answer = link.ask(Ask::StartTerminal(Box::new(start)));
         s.runtime.spawn(async move {
-            let result = attach(link, answer.await, cols, rows, ctx.clone(), palette).await;
+            let result = match answer.await {
+                Answer::Terminal { terminal } => {
+                    let id = terminal.id;
+                    let attached = attach(&link, terminal, cols, rows, ctx.clone(), palette).await;
+                    // Release even when the attachment or colour fence failed.
+                    link.send(Request::Release { id });
+                    attached
+                }
+                Answer::Failed { text } => Err(text),
+                _ => Err("The work host did not confirm terminal startup".into()),
+            };
             if tx.send(result).is_ok() {
                 ctx.request_repaint();
             }
