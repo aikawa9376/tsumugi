@@ -739,7 +739,7 @@ a click selects a folder, its icon toggles it, and a double-click chooses it.
 the filer's keys come before those over the window.
 
 Instead of choosing a row, in the list or the file tree, `Ctrl+s` opens a
-shell and `Ctrl+e` Neovim in its directory: a directory's own, the worktree a
+shell and `Ctrl+Shift+E` or `Ctrl+e` Neovim in its directory: a directory's own, the worktree a
 session runs in, the scratch folder for the scratch row. `Ctrl+t` adds the
 directory's workspace to the tree with nothing started there.
 
