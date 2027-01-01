@@ -1,0 +1,89 @@
+use super::{ContentTab, Tab};
+use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Directory {
+    Local(String),
+    Remote { host: String, path: String },
+}
+
+fn decode(encoded: &str) -> Option<String> {
+    let mut bytes = encoded.bytes();
+    let mut decoded = Vec::with_capacity(encoded.len());
+    while let Some(byte) = bytes.next() {
+        decoded.push(if byte == b'%' {
+            let high = char::from(bytes.next()?).to_digit(16)?;
+            let low = char::from(bytes.next()?).to_digit(16)?;
+            (high * 16 + low) as u8
+        } else {
+            byte
+        });
+    }
+    let text = String::from_utf8(decoded).ok()?;
+    (!text.chars().any(char::is_control)).then_some(text)
+}
+
+impl Directory {
+    pub fn parse(uri: &str, machine: Option<&str>) -> Option<Self> {
+        let (scheme, rest) = uri.split_once("://")?;
+        if !scheme.eq_ignore_ascii_case("file") || rest.contains(['?', '#']) {
+            return None;
+        }
+        let slash = rest.find('/')?;
+        let host = decode(&rest[..slash])?;
+        let path = decode(&rest[slash..])?;
+        if host.contains(['/', '\\', '@']) || path.starts_with("//") || path.contains('\\') {
+            return None;
+        }
+        if host.is_empty()
+            || host.eq_ignore_ascii_case("localhost")
+            || machine.is_some_and(|name| host.eq_ignore_ascii_case(name))
+        {
+            Some(Self::Local(path))
+        } else {
+            Some(Self::Remote { host, path })
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TerminalSignals {
+    directories: HashMap<Tab, Directory>,
+    unread: HashSet<Tab>,
+}
+
+impl TerminalSignals {
+    pub fn cwd(&self, tab: &Tab) -> Option<&Directory> {
+        self.directories.get(tab)
+    }
+
+    pub fn set_cwd(&mut self, tab: &Tab, uri: &str, machine: Option<&str>) {
+        if let Some(directory) = Directory::parse(uri, machine) {
+            self.directories.insert(tab.clone(), directory);
+        } else {
+            self.directories.remove(tab);
+        }
+    }
+
+    pub fn alert(&mut self, tab: &Tab) {
+        if matches!(tab, Tab::Terminal(..)) {
+            self.unread.insert(tab.clone());
+        }
+    }
+
+    pub fn focus(&mut self, tab: &Tab) {
+        self.unread.remove(tab);
+    }
+
+    pub fn marked(&self, tab: &ContentTab<Tab>) -> bool {
+        !self.unread.is_empty() && tab.windows().iter().any(|w| self.unread.contains(&w.shows))
+    }
+
+    pub fn retain(&mut self, live: impl Fn(&Tab) -> bool) {
+        self.directories.retain(|tab, _| live(tab));
+        self.unread.retain(live);
+    }
+}

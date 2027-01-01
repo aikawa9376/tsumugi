@@ -52,10 +52,11 @@ fn attention_belongs_to_the_unfocused_terminal_even_under_zoom() {
     assert!(signals.marked(windows.current().unwrap()));
     windows.open_tab(agent);
     assert!(!signals.marked(windows.current().unwrap()));
+    let split = windows.tabs().iter().find(|t| t.zoomed()).unwrap();
     signals.focus(&a);
-    assert!(!signals.marked(&windows.tabs()[0]));
+    assert!(!signals.marked(split));
     signals.alert(&b);
-    assert!(signals.marked(&windows.tabs()[0]));
+    assert!(signals.marked(split));
     signals.focus(&b);
-    assert!(!signals.marked(&windows.tabs()[0]));
+    assert!(!signals.marked(split));
 }

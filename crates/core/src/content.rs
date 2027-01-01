@@ -11,6 +11,7 @@ mod layout;
 mod listing;
 mod moving;
 mod naming;
+mod signals;
 mod tab;
 mod windows;
 mod worktrees;
@@ -36,6 +37,7 @@ pub use listing::{exit_of, newly_waiting, rest_of, runs_nothing, waits_to_come_b
 pub(crate) use listing::{listed, tell_live};
 pub use moving::*;
 pub use naming::*;
+pub use signals::*;
 pub use tab::*;
 pub(crate) use windows::*;
 
@@ -44,6 +46,7 @@ pub struct ContentView {
     /// The tabs, each split into windows that each show one thing: the
     /// layout of the worktree selected.
     pub windows: Content<Tab>,
+    pub terminal_signals: TerminalSignals,
     /// The layouts of the worktrees not selected.
     pub(crate) layouts: worktrees::Layouts,
     /// What the browser pages open hang under.
@@ -108,6 +111,7 @@ impl Default for ContentView {
     fn default() -> Self {
         Self {
             windows: Content::default(),
+            terminal_signals: TerminalSignals::default(),
             layouts: worktrees::Layouts::default(),
             homes: homes::Homes::default(),
             place: None,
