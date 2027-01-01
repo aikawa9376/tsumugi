@@ -40,6 +40,12 @@ such as browser operations to the oldest connection that sets this flag.
 If none does, it falls back to the oldest window connection using an earlier
 version, which could also be a phone. With neither, the command fails at once.
 
+From version 112, terminal layout commands go to a desktop showing the
+target or split anchor in preference to the oldest desktop. An older
+destination requires an update. The window replies to each `Layout` event
+with a `LayoutResult` ask bearing its call number. The host waits up to
+three seconds. A split follows the patch listing its new terminal.
+
 Welcomed, the window says what it shows, again whenever that changes: the
 directories it has unfolded, the session its details describe, whether they list the
 machine's agents, whether its picker is open, the terminals its tabs show. The host sends it the work as it shows it, whole, as a

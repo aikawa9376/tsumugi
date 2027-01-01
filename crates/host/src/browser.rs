@@ -21,16 +21,25 @@ pub(crate) const WAIT: Duration = Duration::from_secs(60);
 type Answer = Result<BrowserResult, String>;
 
 #[derive(Debug)]
-struct Waiting {
+struct Waiting<R> {
     window: WindowId,
-    done: oneshot::Sender<Answer>,
+    done: oneshot::Sender<Result<R, String>>,
 }
 
 /// The commands handed to this host's windows that have not been answered.
-#[derive(Debug, Default)]
-pub(crate) struct Relay {
+#[derive(Debug)]
+pub(crate) struct Relay<R = BrowserResult> {
     next: AtomicU64,
-    waiting: Mutex<HashMap<u64, Waiting>>,
+    waiting: Mutex<HashMap<u64, Waiting<R>>>,
+}
+
+impl<R> Default for Relay<R> {
+    fn default() -> Self {
+        Self {
+            next: AtomicU64::new(0),
+            waiting: Mutex::default(),
+        }
+    }
 }
 
 impl Relay {
@@ -50,21 +59,37 @@ impl Relay {
                 command.name()
             ));
         };
+        self.dispatch(
+            window,
+            |call| tell(window, Event::Browser(BrowserCall { call, dir, command })),
+            wait,
+        )
+        .await
+    }
+}
+
+impl<R> Relay<R> {
+    pub(crate) async fn dispatch(
+        &self,
+        window: WindowId,
+        tell: impl FnOnce(u64),
+        wait: Duration,
+    ) -> Result<R, String> {
         let call = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let (done, answered) = oneshot::channel();
         self.waiting
             .lock()
-            .expect("the browser calls' lock")
+            .expect("the window calls' lock")
             .insert(call, Waiting { window, done });
-        tell(window, Event::Browser(BrowserCall { call, dir, command }));
+        tell(call);
         let outcome = tokio::time::timeout(wait, answered).await;
         self.waiting
             .lock()
-            .expect("the browser calls' lock")
+            .expect("the window calls' lock")
             .remove(&call);
         match outcome {
             Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err("The window went away before the browser answered".into()),
+            Ok(Err(_)) => Err("The window went away before answering".into()),
             Err(_) => Err(format!(
                 "The window did not answer within {} seconds",
                 wait.as_secs().max(1)
@@ -75,17 +100,17 @@ impl Relay {
     /// How many commands wait for a window's answer.
     #[cfg(test)]
     pub(crate) fn pending(&self) -> usize {
-        self.waiting.lock().expect("the browser calls' lock").len()
+        self.waiting.lock().expect("the window calls' lock").len()
     }
 
     /// The window answered the command numbered `call` with `result`.
     /// Whether anything was waiting for it: an answer to a command that timed
     /// out, or that never was, is dropped.
-    pub(crate) fn answered(&self, call: u64, result: BrowserResult) -> bool {
+    pub(crate) fn answered(&self, call: u64, result: R) -> bool {
         let waiting = self
             .waiting
             .lock()
-            .expect("the browser calls' lock")
+            .expect("the window calls' lock")
             .remove(&call);
         waiting.is_some_and(|waiting| waiting.done.send(Ok(result)).is_ok())
     }
@@ -93,7 +118,7 @@ impl Relay {
     /// `window` closed: what it was handed and had not answered never will
     /// be.
     pub(crate) fn window_left(&self, window: WindowId) {
-        let mut waiting = self.waiting.lock().expect("the browser calls' lock");
+        let mut waiting = self.waiting.lock().expect("the window calls' lock");
         let gone: Vec<u64> = waiting
             .iter()
             .filter(|(_, waiting)| waiting.window == window)
@@ -102,7 +127,7 @@ impl Relay {
         for call in gone {
             if let Some(waiting) = waiting.remove(&call) {
                 let _ = waiting.done.send(Err(
-                    "The window closed before the browser answered; open it and ask again".into(),
+                    "The window closed before answering; open it and ask again".into(),
                 ));
             }
         }

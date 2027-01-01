@@ -22,6 +22,13 @@ struct Work {
 impl Part for Work {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
+            Effect::LayoutResult {
+                environment,
+                call,
+                result,
+            } if state.reaches(&environment) => {
+                state.ask_in(&environment, Ask::LayoutResult { call, result }, refused)
+            }
             Effect::SetCheckpoint {
                 environment,
                 worktree,

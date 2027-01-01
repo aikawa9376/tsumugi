@@ -588,6 +588,21 @@ resource is addressed by ID, not by a name or the caller's directory.
 directory when omitted. A command terminal takes its program and arguments
 after `--`, and only it does.
 
+`start --split right|down` places the new terminal beside a terminal or
+agent session named by `--beside ID`. By default it splits the calling
+agent's pane or, outside an agent, the selected pane. If placement fails
+after startup the terminal survives, with a warning and `placed: false`
+in JSON.
+
+In an open window, `show --terminal ID` reveals or opens a terminal,
+including a floating shell. Only `show --focus` asks for the keys, and
+agents cannot ask for them. While writing in the prompt the tab stays put.
+A new tab opens behind a pane receiving keys. Zoom cannot hide that pane.
+Broadcast turns off if the set of recipients changes.
+For a docked pane, `zoom --terminal ID on|off` sets its zoom and
+`layout --terminal ID tall|fat|grid|equal` arranges its tab around it
+or gives the splits equal shares.
+
 `rename --terminal ID` takes `--name NAME` or `--clear` to restore automatic
 naming. Shells can move with `float --terminal ID` and `dock --terminal ID`.
 Docking returns the shell to the tree without opening a tab.
@@ -639,7 +654,8 @@ with: its exit code, or 128 and the number of the signal that ended it.
 `screen --json` returns `resource_id`, `lines` and `exit`, null while the
 program runs; `wait --json` returns `resource_id` and `line`; `input --json`
 returns `resource_id` and `sent`; `stop --json` returns `resource_id` and
-`stopped`.
+`stopped`. A split start adds the boolean `placed`. The window commands
+`show`, `zoom` and `layout` return `resource_id` in JSON or the ID alone.
 Without `--json`, `input` and `stop` print the resource ID.
 
 Invalid arguments exit with status 2. A missing resource, a failed launch or

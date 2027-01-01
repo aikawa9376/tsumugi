@@ -33,6 +33,7 @@ impl Ask {
             Self::HoldQueued { .. } | Self::EditQueued { .. } | Self::ReleaseQueued { .. }
                 | Self::BrowserResult { .. }
                 | Self::ReadTerminalForeground { .. }
+                | Self::LayoutResult { .. }
                 | Self::TerminalHost
                 | Self::PathEntries { .. }
                 | Self::ReadObsidianVault

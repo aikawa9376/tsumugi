@@ -3077,3 +3077,40 @@ fn layout_templates_are_hidden_in_old_snapshots_and_patches() {
         matches!(&to(B,sent)[0],Event::Patch(patch) if matches!(patch.changes.first(),Some(Change::Tree(TreeChange::LayoutTemplates{..}))))
     );
 }
+
+#[test]
+fn layout_prefers_the_desktop_with_the_pane_and_never_calls_a_phone_or_old_window() {
+    let mut host = Host::default();
+    let target = |host: &Host| host.layout_window(|s| s.terminals.contains(&42));
+    assert!(target(&host).is_err());
+    host.handle(A, hello(&[112]));
+    host.handle(A, Request::Watch(Box::default()));
+    assert!(target(&host).is_err());
+    host.handle(B, hello(&[109]));
+    host.handle(
+        B,
+        Request::Watch(Box::new(Sight {
+            carries: true,
+            ..Default::default()
+        })),
+    );
+    assert!(target(&host).unwrap_err().contains("update"));
+    host.handle(
+        A,
+        Request::Watch(Box::new(Sight {
+            carries: true,
+            ..Default::default()
+        })),
+    );
+    host.handle(B, hello(&[112]));
+    host.handle(
+        B,
+        Request::Watch(Box::new(Sight {
+            carries: true,
+            terminals: [42].into(),
+            ..Default::default()
+        })),
+    );
+    assert_eq!(target(&host), Ok(B));
+    assert_eq!(host.layout_window(|_| false), Ok(A));
+}

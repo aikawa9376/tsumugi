@@ -163,6 +163,10 @@ pub enum Ask {
         call: u64,
         result: crate::BrowserResult,
     },
+    LayoutResult {
+        call: u64,
+        result: Result<(), String>,
+    },
     CreateLocalIssue(tsumugi_model::NewLocalIssue),
     EditLocalIssue {
         id: String,

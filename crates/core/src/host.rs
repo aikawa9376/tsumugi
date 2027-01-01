@@ -454,6 +454,7 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         | Event::Type { .. }
         | Event::Answer { .. }
         | Event::Browser(_)
+        | Event::Layout { .. }
         | Event::SessionStates { .. }
         | Event::PullRequestCommentStates { .. }
         | Event::WatchBarrierAck { .. }
@@ -488,6 +489,11 @@ pub(crate) fn told(state: &mut ViewState, environment: EnvironmentId, event: Eve
             host.failed = Some(text.clone());
             status_line::set(status, Some(named(&state.hosts, text)))
         }
+        Event::Layout {
+            call,
+            terminal,
+            action,
+        } => crate::content::terminal_layout::run(state, environment, call, terminal, action),
         Event::Browser(call) => vec![Effect::Browser { environment, call }],
         Event::Type { session, typing } => vec![Effect::TypeInto {
             tab: Tab::Session(environment, session),

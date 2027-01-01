@@ -1312,3 +1312,23 @@ fn a_name_belongs_to_the_split_tab_across_moves_and_restart() {
     c.rename_tab(c.current().unwrap().key(), None);
     assert!(c.current().unwrap().shown_title().is_none());
 }
+
+#[test]
+fn targeted_edits_promote_the_preview_and_leave_the_current_tab_and_focus_alone() {
+    let mut c = one("a");
+    c.open_preview("b");
+    c.split_at(&"b", Dir::Down, "c");
+    assert!(!c.previewing());
+    assert_eq!(drawn(&c), "(b / c)");
+    assert_eq!(c.focused(), Some(&"b"));
+    c.reveal(&"a");
+    c.zoom_at(&"c", true);
+    assert_eq!(c.focused(), Some(&"a"));
+    assert!(c.tabs()[1].zoomed());
+    c.arrange_at(&"b", Some(Preset::Tall));
+    assert_eq!(c.focused(), Some(&"a"));
+    assert!(!c.tabs()[1].zoomed());
+    c.go_to_tab(1);
+    assert_eq!(drawn(&c), "(b | c)");
+    assert_eq!(c.focused(), Some(&"c"));
+}

@@ -2460,6 +2460,24 @@ mod tests {
     }
 
     #[test]
+    fn layout_and_its_non_mutating_reply_round_trip() {
+        round_trips(Event::Layout {
+            call: 1,
+            terminal: tsumugi_model::TerminalResourceId::new(),
+            action: crate::LayoutAction::Split {
+                direction: crate::SplitDirection::Right,
+                beside: Some(crate::LayoutPane::Session("agent".into())),
+            },
+        });
+        let ask = crate::Ask::LayoutResult {
+            call: 1,
+            result: Err("gone".into()),
+        };
+        assert!(!ask.mutates());
+        round_trips(ask);
+    }
+
+    #[test]
     fn a_browser_command_and_what_came_of_it_round_trip_and_answering_is_no_change() {
         use crate::{Ask, BrowserCall, BrowserCommand, BrowserResult};
         for command in [

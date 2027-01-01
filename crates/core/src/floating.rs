@@ -273,6 +273,19 @@ pub(crate) fn failed(state: &mut ViewState, environment: &EnvironmentId) {
     state.floating.starting.remove(environment);
 }
 
+pub(crate) fn show_shell(
+    state: &mut ViewState,
+    environment: EnvironmentId,
+    id: u128,
+    take_keys: bool,
+) {
+    state.floating.open = true;
+    state.floating.selected.insert(environment, id);
+    if take_keys {
+        focus(state);
+    }
+}
+
 /// A tab clicked: shown, and the panel has the keys.
 pub(crate) fn select(state: &mut ViewState, environment: EnvironmentId, id: u128) {
     state.floating.selected.insert(environment, id);

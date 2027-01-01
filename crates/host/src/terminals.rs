@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tsumugi_model::{SessionId, TerminalProgram, TerminalResourceId, TerminalSession};
-use tsumugi_protocol::Answer;
+use tsumugi_protocol::{Answer, Event, LayoutAction, LayoutPane, LayoutPreset, SplitDirection};
 use tsumugi_term::{Daemon, Input, Key, RegionSource};
 
 use crate::execution::{TerminalStartRequest, resolve_terminal, spawn_headless};
@@ -310,6 +310,7 @@ enum Operation {
     Wait(Wait),
     Input(TerminalResourceId, Vec<Input>),
     Stop(TerminalResourceId),
+    Layout(TerminalResourceId, LayoutAction),
     Start {
         program: TerminalProgram,
         dir: Option<PathBuf>,
@@ -319,6 +320,7 @@ enum Operation {
         background: bool,
         floating: bool,
         opener: Option<SessionId>,
+        split: Option<(SplitDirection, Option<String>)>,
     },
 }
 
@@ -340,6 +342,11 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
     let mut argv = None;
     let mut background = false;
     let mut floating = false;
+    let mut split = None;
+    let mut beside = None;
+    let mut on = None;
+    let mut preset = None;
+    let mut focus = false;
     let mut clear = false;
     let mut filters = Vec::new();
     let mut source = None;
@@ -361,11 +368,38 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
                 name = Some(rest.next().filter(|n| !n.trim().is_empty())?.clone());
             }
             ("start", "--floating") if !floating => floating = true,
-            ("screen" | "stop" | "input" | "wait" | "rename" | "float" | "dock", "--terminal")
-                if resource.is_none() =>
-            {
-                resource = Some(rest.next()?.parse().ok()?)
+            ("show", "--focus") if !focus => focus = true,
+            ("zoom", value @ ("on" | "off")) if on.is_none() => on = Some(value == "on"),
+            ("layout", value) if !value.starts_with("--") && preset.is_none() => {
+                preset = Some(match value {
+                    "tall" => LayoutPreset::Tall,
+                    "fat" => LayoutPreset::Fat,
+                    "grid" => LayoutPreset::Grid,
+                    "equal" => LayoutPreset::Equal,
+                    _ => return None,
+                });
             }
+            ("start", "--split") if split.is_none() => {
+                split = Some(match rest.next()?.as_str() {
+                    "right" => SplitDirection::Right,
+                    "down" => SplitDirection::Down,
+                    _ => return None,
+                });
+            }
+            ("start", "--beside") if beside.is_none() => {
+                let id = rest.next()?;
+                if id.parse::<SessionId>().is_err()
+                    && id.parse::<tsumugi_model::SessionCode>().is_err()
+                {
+                    return None;
+                }
+                beside = Some(id.clone());
+            }
+            (
+                "show" | "zoom" | "layout" | "screen" | "stop" | "input" | "wait" | "rename"
+                | "float" | "dock",
+                "--terminal",
+            ) if resource.is_none() => resource = Some(rest.next()?.parse().ok()?),
             ("wait", "--text") if pattern.is_none() => {
                 pattern = Some(Pattern::Text(rest.next()?.clone()))
             }
@@ -403,6 +437,9 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
         }
     }
     let operation = match command.as_str() {
+        "show" => Operation::Layout(resource?, LayoutAction::Show { focus }),
+        "zoom" => Operation::Layout(resource?, LayoutAction::Zoom { on: on? }),
+        "layout" => Operation::Layout(resource?, LayoutAction::Arrange { preset: preset? }),
         "list" => Operation::List(filters),
         "screen" => Operation::Screen(resource?, source.unwrap_or(Capture::Visible), ansi),
         "rename" if clear || name.is_some() => Operation::Rename(resource?, name),
@@ -419,6 +456,11 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
             if !floating
                 || (program == TerminalProgram::Shell && !background && opener.is_none()) =>
         {
+            if (split.is_some() && (floating || background))
+                || (beside.is_some() && split.is_none())
+            {
+                return None;
+            }
             let command = match (program, argv) {
                 (TerminalProgram::Command, Some(argv)) if !argv.is_empty() => argv,
                 (TerminalProgram::Command, _) | (_, Some(_)) => return None,
@@ -431,6 +473,7 @@ fn parse(args: &[String]) -> Option<(Operation, bool)> {
                 command,
                 background,
                 floating,
+                split: split.map(|direction| (direction, beside)),
                 opener,
             }
         }
@@ -486,14 +529,92 @@ fn changed(resource: TerminalResourceId, json: bool) -> String {
     }
 }
 
+fn anchor(watched: &Watched, id: &str) -> Result<LayoutPane, String> {
+    let host = watched.host();
+    let tree = host.work().tree();
+    if let Some(t) = tree
+        .terminals()
+        .iter()
+        .find(|t| Some(t.resource_id) == id.parse().ok())
+    {
+        if t.floating {
+            return Err("cannot split beside a floating terminal".into());
+        }
+        return Ok(LayoutPane::Terminal(t.resource_id));
+    }
+    let delegation = id.parse::<SessionId>().ok();
+    tree.sessions()
+        .iter()
+        .find(|s| {
+            (delegation.is_some() && s.delegation == delegation)
+                || s.code.as_ref().is_some_and(|code| code.as_str() == id)
+        })
+        .map(|s| LayoutPane::Session(s.id.clone()))
+        .ok_or_else(|| format!("no terminal or session {id}"))
+}
+
+async fn layout(
+    watched: &Watched,
+    terminal: TerminalResourceId,
+    action: LayoutAction,
+) -> Result<(), String> {
+    let (relay, window) = {
+        let host = watched.host();
+        let target = match &action {
+            LayoutAction::Split { beside, .. } => beside.clone(),
+            _ => Some(LayoutPane::Terminal(terminal)),
+        };
+        let tree = host.work().tree();
+        let window = host.layout_window(|s| match &target {
+            Some(LayoutPane::Session(id)) => {
+                s.session.as_ref() == Some(id)
+                    || s.conversations.contains(id)
+                    || s.questions.contains(id)
+            }
+            Some(LayoutPane::Terminal(id)) => tree
+                .terminals()
+                .iter()
+                .any(|t| t.resource_id == *id && s.terminals.contains(&t.id)),
+            None => false,
+        })?;
+        (host.layout.clone(), window)
+    };
+    relay
+        .dispatch(
+            window,
+            |call| {
+                watched.tell(
+                    window,
+                    Event::Layout {
+                        call,
+                        terminal,
+                        action,
+                    },
+                )
+            },
+            LAYOUT_WAIT,
+        )
+        .await?
+}
+
 async fn execute(
     watched: Option<&Watched>,
     daemon: &Daemon,
     operation: Operation,
+    warning: &mut String,
     json: bool,
     cwd: &std::path::Path,
 ) -> Result<String, String> {
     match operation {
+        Operation::Layout(resource, action) => {
+            layout(
+                watched.ok_or("no desktop window is open")?,
+                resource,
+                action,
+            )
+            .await?;
+            Ok(changed(resource, json))
+        }
         Operation::List(mut filters) => {
             for filter in &mut filters {
                 if let Filter::Dir(dir) = filter {
@@ -573,7 +694,20 @@ async fn execute(
             background,
             floating,
             opener,
+            split,
         } => {
+            let placement = if let Some((direction, beside)) = split {
+                let id = beside.or_else(|| opener.map(|id| id.to_string()));
+                let beside = match (watched, id) {
+                    (Some(watched), Some(id)) if watched.host().command_window().is_some() => {
+                        Some(anchor(watched, &id)?)
+                    }
+                    _ => None,
+                };
+                Some(LayoutAction::Split { direction, beside })
+            } else {
+                None
+            };
             if floating && watched.is_none() {
                 return Err("starting a floating shell requires a running work host".into());
             }
@@ -613,28 +747,59 @@ async fn execute(
                     diff: None,
                     line: None,
                     opener,
-                    show: !background && !floating,
+                    show: !background && !floating && placement.is_none(),
                     restored_from: None,
                 },
             )
             .await?;
-            if let Some(watched) = watched {
+            if watched.is_some() {
                 crate::asks::keep_terminal(&terminal).await;
-                watched.terminal_opened(terminal.clone());
             }
-            if json {
-                serde_json::to_string(&terminal).map_err(|e| e.to_string())
-            } else {
-                Ok(terminal.resource_id.to_string())
-            }
+            announced(watched, &terminal, placement, json, warning).await
         }
     }
 }
 
+async fn announced(
+    watched: Option<&Watched>,
+    terminal: &TerminalSession,
+    placement: Option<LayoutAction>,
+    json: bool,
+    warning: &mut String,
+) -> Result<String, String> {
+    if let Some(watched) = watched {
+        watched.terminal_opened(terminal.clone());
+    }
+    let mut placed = None;
+    if let Some(action) = placement {
+        let result = match watched {
+            Some(watched) => layout(watched, terminal.resource_id, action).await,
+            None => Err("no desktop window is open".into()),
+        };
+        placed = Some(result.is_ok());
+        if let Err(error) = result {
+            *warning = format!("terminal started but could not be placed: {error}");
+        }
+    }
+    if json {
+        let mut value = serde_json::to_value(terminal).map_err(|e| e.to_string())?;
+        if let Some(placed) = placed {
+            value["placed"] = placed.into();
+        }
+        Ok(value.to_string())
+    } else {
+        Ok(terminal.resource_id.to_string())
+    }
+}
+
+const LAYOUT_WAIT: Duration = Duration::from_secs(3);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
-const USAGE: &str = "usage: tsumugi terminal start [--program shell|neovim] [--dir PATH] [--name NAME] [--background | --floating (shell only)] [--json]
-       tsumugi terminal start --program command [--dir PATH] [--name NAME] [--background] [--json] -- PROGRAM [ARGS...]
+const USAGE: &str = "usage: tsumugi terminal start [--program shell|neovim] [--dir PATH] [--name NAME] [--background | --floating (shell only) | --split right|down [--beside ID]] [--json]
+       tsumugi terminal start --program command [--dir PATH] [--name NAME] [--background | --split right|down [--beside ID]] [--json] -- PROGRAM [ARGS...]
+       tsumugi terminal show --terminal ID [--focus] [--json]
+       tsumugi terminal zoom --terminal ID on|off [--json]
+       tsumugi terminal layout --terminal ID tall|fat|grid|equal [--json]
        tsumugi terminal list [--match KEY:VALUE]... [--json]
        tsumugi terminal rename --terminal ID (--name NAME | --clear) [--json]
        tsumugi terminal float --terminal ID [--json]
@@ -680,6 +845,18 @@ fn asked_as(
         return Err(2);
     };
     let named = match operation {
+        Operation::Layout(_, LayoutAction::Show { focus: true }) => match opener() {
+            Ok(None) => Vec::new(),
+            result => {
+                eprintln!(
+                    "tsumugi: {}",
+                    result
+                        .err()
+                        .unwrap_or_else(|| "an agent cannot use --focus".into())
+                );
+                return Err(2);
+            }
+        },
         Operation::Start {
             opener: Some(_), ..
         } => {
@@ -733,18 +910,20 @@ pub(crate) async fn run(
     watched: Option<&Watched>,
     args: &[String],
     cwd: &std::path::Path,
-) -> crate::command::Output {
+) -> Answer {
     use crate::command::Output;
     let Some((operation, json)) = parse(args) else {
         return Output {
             wrote: Err(refusal(args)),
             code: 2,
             effects_possible: false,
-        };
+        }
+        .answer(crate::remote::active());
     };
     let effects_possible = matches!(
         operation,
         Operation::Rename(..)
+            | Operation::Layout(..)
             | Operation::Move(..)
             | Operation::Input(..)
             | Operation::Stop(..)
@@ -753,21 +932,41 @@ pub(crate) async fn run(
     let limit = COMMAND_TIMEOUT
         + match &operation {
             Operation::Wait(wait) => wait.timeout,
+            Operation::Start { split: Some(_), .. } => LAYOUT_WAIT,
             _ => Duration::ZERO,
         };
+    let mut warning = String::new();
     let done = tokio::time::timeout(
         limit,
-        execute(watched, &crate::daemon::daemon(), operation, json, cwd),
+        execute(
+            watched,
+            &crate::daemon::daemon(),
+            operation,
+            &mut warning,
+            json,
+            cwd,
+        ),
     )
     .await
     .unwrap_or_else(|_| {
         Err("the terminal command timed out; a requested change may have completed".into())
     });
-    let code = if done.is_ok() { 0 } else { 1 };
-    Output {
-        wrote: done,
-        code,
-        effects_possible,
+    reply(done, warning, effects_possible)
+}
+
+fn reply(done: Result<String, String>, warning: String, effects_possible: bool) -> Answer {
+    match done {
+        Ok(stdout) => Answer::Ran {
+            stdout,
+            stderr: warning,
+            code: 0,
+        },
+        Err(text) => crate::command::Output {
+            wrote: Err(text),
+            code: 1,
+            effects_possible,
+        }
+        .answer(crate::remote::active()),
     }
 }
 
@@ -795,6 +994,108 @@ mod tests {
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn split_announces_the_terminal_before_asking_for_placement() {
+        use crate::work::{Host, WindowId};
+        use std::sync::{Arc, Mutex};
+        use tsumugi_protocol::{Request, Sight, WINDOW_LAYOUT};
+        let mut host = Host::default();
+        let window = WindowId(1);
+        host.handle(
+            window,
+            Request::Hello {
+                versions: vec![WINDOW_LAYOUT],
+            },
+        );
+        host.handle(
+            window,
+            Request::Watch(Box::new(Sight {
+                carries: true,
+                ..Default::default()
+            })),
+        );
+        let relay = host.layout.clone();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sent = events.clone();
+        let watched = Watched::new(
+            Arc::new(Mutex::new(host)),
+            Arc::new(move |to, event| {
+                assert_eq!(to, window);
+                if let Event::Layout { call, .. } = &event {
+                    assert!(relay.answered(*call, Ok(())));
+                }
+                sent.lock().unwrap().push(event);
+            }),
+        );
+        let terminal = tsumugi_model::testing::shell(5, "/r");
+        let action = LayoutAction::Split {
+            direction: SplitDirection::Right,
+            beside: None,
+        };
+        let mut warning = String::new();
+        let out = announced(Some(&watched), &terminal, Some(action), true, &mut warning)
+            .await
+            .unwrap();
+        assert!(warning.is_empty());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&out).unwrap()["placed"],
+            true
+        );
+        let sent = events.lock().unwrap();
+        assert!(
+            matches!(sent.as_slice(), [Event::Patch(_), Event::Layout { terminal: id, .. }] if *id == terminal.resource_id)
+        );
+    }
+
+    #[tokio::test]
+    async fn split_without_a_window_reports_the_resource_and_a_warning() {
+        let terminal = tsumugi_model::testing::shell(5, "/r");
+        let action = LayoutAction::Split {
+            direction: SplitDirection::Down,
+            beside: None,
+        };
+        let mut warning = String::new();
+        let out = announced(None, &terminal, Some(action), true, &mut warning).await;
+        let Answer::Ran {
+            stdout,
+            stderr,
+            code: 0,
+        } = reply(out, warning, true)
+        else {
+            panic!()
+        };
+        assert!(stderr.contains("window"));
+        let value: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(value["resource_id"], terminal.resource_id.to_string());
+        assert_eq!(value["placed"], false);
+    }
+
+    #[test]
+    fn layout_is_explicit_and_an_agent_cannot_take_the_keys() {
+        let id = TerminalResourceId::new().to_string();
+        for words in [
+            &["start", "--split", "down", "--beside", &id][..],
+            &["start", "--split", "right"],
+            &["show", "--terminal", &id],
+            &["zoom", "--terminal", &id, "off"],
+            &["layout", "--terminal", &id, "equal"],
+        ] {
+            assert!(parse(&args(words)).is_some());
+        }
+        for words in [
+            &["start", "--beside", &id][..],
+            &["start", "--split", "right", "--floating"],
+            &["start", "--split", "down", "--background"],
+            &["zoom", "--terminal", &id, "toggle"],
+            &["layout", "--terminal", &id],
+        ] {
+            assert!(parse(&args(words)).is_none());
+        }
+        let focus = args(&["show", "--terminal", &id, "--focus"]);
+        assert!(asked_as(&focus, || Ok(Some(SessionId::new().to_string()))).is_err());
+        assert!(asked_as(&focus, || Ok(None)).is_ok());
     }
 
     #[test]
@@ -1060,6 +1361,7 @@ mod tests {
                     command: args(&["claude", "--debug"]),
                     background: false,
                     floating: false,
+                    split: None,
                     opener: None,
                 },
                 false

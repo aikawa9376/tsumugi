@@ -112,6 +112,10 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             expected_revision,
             patch,
         } => crate::mobile_settings::patch(watched, expected_revision, *patch),
+        Ask::LayoutResult { call, result } => {
+            watched.host().layout.answered(call, result);
+            Ok(Answer::Done)
+        }
         Ask::BrowserResult { call, result } => {
             watched.browsed(call, result);
             Ok(Answer::Done)
@@ -1275,7 +1279,7 @@ async fn run(
         }
         Some((command, rest)) if command == "ports" => crate::ports::run(rest, cwd).await,
         Some((command, rest)) if command == "terminal" => {
-            crate::terminals::run(watched, rest, cwd).await
+            return crate::terminals::run(watched, rest, cwd).await;
         }
         _ => crate::command::Output {
             wrote: Err(format!("the work host runs no command {args:?}")),
