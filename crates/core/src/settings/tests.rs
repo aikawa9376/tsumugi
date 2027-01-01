@@ -1696,6 +1696,23 @@ fn console_feature_tags_are_checked_even_when_read_as_window_preferences() {
 }
 
 #[test]
+fn a_minimum_contrast_is_off_by_default_written_only_when_set_and_kept_in_range() {
+    let settings = Settings::parse("[console]").unwrap();
+    assert_eq!(settings.console.minimum_contrast, 1.);
+    assert!(
+        !toml::to_string(&settings)
+            .unwrap()
+            .contains("minimum_contrast")
+    );
+    for (written, read) in [("4.5", 4.5), ("3", 3.), ("0", 1.), ("99", 21.), ("nan", 1.)] {
+        let text = format!("[console]\nminimum_contrast = {written}\n");
+        let settings = Settings::parse(&text).unwrap();
+        assert_eq!(settings.console.minimum_contrast, read, "{written}");
+        assert_eq!(written_and_read(&settings).console, settings.console);
+    }
+}
+
+#[test]
 fn osc52_defaults_to_write_only_and_can_be_disabled() {
     for text in ["[console]", "[console]\nosc52 = 'write'"] {
         let settings = Settings::parse(text).unwrap();

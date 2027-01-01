@@ -131,6 +131,12 @@ Programs can copy text to the system clipboard with OSC 52. Set
 `console.osc52` to `"disabled"` to turn this off. Queries never read the
 system clipboard. Reconnecting neither copies old text nor repeats alerts.
 
+Themes and programs can pick text colours that are hard to read on the
+console's background. `console.minimum_contrast` sets the contrast every
+console keeps, in light and dark themes and for any colour a program names;
+it is off until chosen in Settings. Faint text stays fainter than the rest,
+and box drawing and text hidden in its background's colour are left alone.
+
 Each pane remembers the directory reported by OSC 7, keeping directories on
 other hosts distinct from local paths.
 

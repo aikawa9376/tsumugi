@@ -3,6 +3,7 @@
 
 use crate::{
     buffer_ring::RowUpdates,
+    contrast::Contrast,
     gpu_instances::{
         AtlasSides, BgInstance, DecorationInstance, FgInstance, InstanceBuffers, encode,
     },
@@ -11,6 +12,7 @@ use bytemuck::Zeroable;
 use felis_grid::ScreenBuffer;
 use felis_render_core::{
     SelectionRange,
+    appearance::FrameState,
     display_list::RowPaint,
     glyphs::{AtlasView, ShapeFrame},
     overlay::{ConfirmOverlay, LinkPreviewOverlay, PreeditOverlay, SearchOverlay},
@@ -40,10 +42,14 @@ pub struct CellFrame<'a> {
     /// Whether the scrollbar lane is drawn over the last columns while
     /// the view is scrolled back.
     pub scrollbar: bool,
+    /// The least WCAG ratio between text and its background; 1 or less
+    /// leaves every colour as the program and the theme chose it.
+    pub minimum_contrast: f32,
 }
 
-/// The frame-wide inputs every row's instances depend on. The theme is
-/// not here: its setters call [`RowCache::invalidate`] instead.
+/// The frame-wide inputs every row's instances depend on. The theme and
+/// the minimum contrast are not here: their setters call
+/// [`RowCache::invalidate`] instead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FrameKey {
     pub(crate) rows: u16,
@@ -165,12 +171,28 @@ impl RowCache {
         let clip_max_y = (reserved_bottom_rows > 0)
             .then(|| f32::from(rows.saturating_sub(reserved_bottom_rows)) * metrics.height as f32);
         let sides = AtlasSides::of(atlas);
+        let contrast = (frame.minimum_contrast > 1.0).then(|| Contrast {
+            screen,
+            theme,
+            frame: FrameState::for_screen(
+                screen,
+                frame.cursor_visible,
+                frame.viewport,
+                frame.selection,
+                frame.reverse_video,
+                preedit_cols,
+                reserved_bottom_rows,
+            ),
+            ratio: frame.minimum_contrast,
+            cell_width: metrics.width as f32,
+        });
         self.paint(
             &painter,
             key,
             screen.damage().dirty_rows(),
             clip_max_y,
             sides,
+            contrast.as_ref(),
         );
         let mut out = std::mem::take(&mut self.paint);
         out.clear();
@@ -211,6 +233,7 @@ impl RowCache {
         dirty: impl Iterator<Item = usize>,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) -> &mut InstanceBuffers {
         self.version += 1;
         let cursor = painter.cursor();
@@ -223,10 +246,10 @@ impl RowCache {
             dirty
                 .chain(cursor_rows.map(|(r, _)| usize::from(r)))
                 .filter(|&r| r < rows)
-                .all(|r| self.repaint_row(painter, r, clip_max_y, sides))
+                .all(|r| self.repaint_row(painter, r, clip_max_y, sides, contrast))
         };
         if !fits {
-            self.repaint_all(painter, key, clip_max_y, sides);
+            self.repaint_all(painter, key, clip_max_y, sides, contrast);
         }
         self.paint.clear();
         painter.push_scrollbar_lane(&mut self.paint);
@@ -262,9 +285,13 @@ impl RowCache {
         r: usize,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) {
         paint.clear();
         painter.extend_row(paint, r as u16);
+        if let Some(contrast) = contrast {
+            contrast.apply(r as u16, paint);
+        }
         if let Some(max_y) = clip_max_y {
             clip_cells_above(paint, max_y);
         }
@@ -278,6 +305,7 @@ impl RowCache {
         r: usize,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) -> bool {
         Self::paint_row_scratch(
             &mut self.row,
@@ -286,6 +314,7 @@ impl RowCache {
             r,
             clip_max_y,
             sides,
+            contrast,
         );
         let [bg, fg, deco] = self.stride;
         if self.row.bg.len() > bg || self.row.fg.len() > fg || self.row.deco.len() > deco {
@@ -306,13 +335,14 @@ impl RowCache {
         key: FrameKey,
         clip_max_y: Option<f32>,
         sides: AtlasSides,
+        contrast: Option<&Contrast<'_>>,
     ) {
         let rows = usize::from(key.rows);
         if !self.relayout && self.row_version.len() == rows {
             self.truncate_to_rows();
             let mut widest = [0usize; 3];
             let fits = (0..rows).all(|r| {
-                let fits = self.repaint_row(painter, r, clip_max_y, sides);
+                let fits = self.repaint_row(painter, r, clip_max_y, sides, contrast);
                 widest = widen(widest, &self.row);
                 fits
             });
@@ -334,6 +364,7 @@ impl RowCache {
                 r,
                 clip_max_y,
                 sides,
+                contrast,
             );
             widest = widen(widest, &self.row);
             flat.bg.extend_from_slice(&self.row.bg);
@@ -695,7 +726,7 @@ mod tests {
             };
             let dirty = self.screen.damage().dirty_rows();
             let sides = AtlasSides::of(&atlas);
-            let cached = cache.paint(&painter, key, dirty, clip, sides);
+            let cached = cache.paint(&painter, key, dirty, clip, sides, None);
             let got = InstanceBuffers {
                 bg: occupied(&cached.bg),
                 fg: occupied(&cached.fg),
@@ -785,6 +816,7 @@ mod tests {
                 confirm: None,
                 link_preview: None,
                 scrollbar,
+                minimum_contrast: 1.0,
             };
             let mut cache = RowCache::new(u64::MAX);
             let shaped = ShapeFrame::empty();

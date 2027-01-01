@@ -255,7 +255,7 @@ impl Osc52 {
 }
 
 /// How the console is drawn and takes keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConsoleSettings {
     /// Console display: `builtin`, `vte` for Linux terminal tabs with GTK3 VTE,
@@ -281,6 +281,31 @@ pub struct ConsoleSettings {
         deserialize_with = "read_features"
     )]
     pub font_features: Vec<String>,
+    /// The least contrast of console text with its background in the egui
+    /// window, as a WCAG ratio from 1 to 21: text nearer to it is lightened or
+    /// darkened, whatever way its colour was chosen. 1, the default, leaves
+    /// every colour alone. Faint text is changed less, and box drawing not at all.
+    #[serde(
+        skip_serializing_if = "is_any_contrast",
+        deserialize_with = "read_contrast"
+    )]
+    pub minimum_contrast: f64,
+}
+
+fn is_any_contrast(ratio: &f64) -> bool {
+    *ratio == 1.
+}
+
+fn read_contrast<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<f64, D::Error> {
+    f64::deserialize(reader).map(sane_contrast)
+}
+
+fn sane_contrast(ratio: f64) -> f64 {
+    if ratio.is_nan() {
+        1.
+    } else {
+        ratio.clamp(1., 21.)
+    }
 }
 
 fn read_features<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Vec<String>, D::Error> {
@@ -319,6 +344,7 @@ impl Default for ConsoleSettings {
             osc52: Osc52::default(),
             ligatures: true,
             font_features: Vec::new(),
+            minimum_contrast: 1.,
         }
     }
 }

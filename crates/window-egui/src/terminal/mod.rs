@@ -472,6 +472,7 @@ impl Store {
                 }
             }
         }
+        e.display.keep_contrast(settings);
         e.seen = true;
         e.visible.store(true, Ordering::Relaxed);
         if let Some(p) = &e.pane

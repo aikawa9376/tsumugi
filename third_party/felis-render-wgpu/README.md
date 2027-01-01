@@ -24,4 +24,8 @@ Only the egui preview uses this copy. The default desktop uses upstream.
 - `RendererConfig::hide_scrollbar` leaves out the scrollbar lane, whose
   fixed dark colours cover the last column. The window draws its own.
 
+- `Renderer::set_minimum_contrast` recolours text nearer to its cell's
+  background than a WCAG ratio (src/contrast.rs), in the row cache, where
+  indexed and direct colours are both resolved. Off unless set.
+
 Remove this copy when upstream exposes equivalent device and texture access.

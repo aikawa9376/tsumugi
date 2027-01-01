@@ -44,6 +44,7 @@ use wgpu::{
 
 mod buffer_ring;
 mod capture;
+mod contrast;
 #[doc(hidden)]
 pub mod glyph_cache;
 #[doc(hidden)]
@@ -289,6 +290,7 @@ pub struct Renderer {
     confirm: Option<ConfirmOverlay>,
     link_preview: Option<LinkPreviewOverlay>,
     hide_scrollbar: bool,
+    minimum_contrast: f32,
     /// Bottom rows the last `build_cell_instances` handed to the client's
     /// own chrome; read by the image builders, which run after it.
     chrome_rows: u16,
@@ -856,6 +858,7 @@ impl Renderer {
             confirm: None,
             link_preview: None,
             hide_scrollbar: cfg.hide_scrollbar,
+            minimum_contrast: 1.0,
             chrome_rows: 0,
             content_origin_px: [0.0, 0.0],
             bg_pipeline,
@@ -1022,6 +1025,15 @@ impl Renderer {
         }
         self.reverse_video = on;
         self.clear_color = clear_color_for_theme(&self.resolved_theme, on);
+    }
+
+    /// The least WCAG ratio kept between text and its background, from the
+    /// next frame on; 1 or less leaves the colours alone.
+    pub fn set_minimum_contrast(&mut self, ratio: f32) {
+        if self.minimum_contrast != ratio {
+            self.minimum_contrast = ratio;
+            self.cells.invalidate();
+        }
     }
 
     fn refresh_theme(&mut self) {
@@ -1384,6 +1396,7 @@ impl Renderer {
             confirm: self.confirm.as_ref(),
             link_preview: self.link_preview.as_ref(),
             scrollbar: !self.hide_scrollbar,
+            minimum_contrast: self.minimum_contrast,
         };
         let (_, reserved_bottom_rows) = self.cells.paint_frame(
             screen,
