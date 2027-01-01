@@ -201,6 +201,7 @@ fn curate(settings: &Settings) -> MobileMachineSettings {
             neovim_custom_command: !settings.neovim.command.is_empty(),
             neovim_via_shell: settings.neovim.via_shell,
             neovim_env_count: settings.neovim.env.len() as u32,
+            neovim_follow_theme: settings.neovim.follow_theme,
         },
         usage_guard: Some({
             let guard = &settings.governor.usage_guard;
@@ -696,6 +697,9 @@ fn apply_programs(settings: &mut Settings, patch: MobileProgramsPatch) {
     if let Some(via_shell) = patch.neovim_via_shell {
         settings.neovim.via_shell = via_shell;
     }
+    if let Some(follow) = patch.neovim_follow_theme {
+        settings.neovim.follow_theme = follow;
+    }
 }
 
 #[cfg(test)]
@@ -983,6 +987,7 @@ mod tests {
             }),
             programs: Some(MobileProgramsPatch {
                 neovim_via_shell: Some(true),
+                neovim_follow_theme: Some(true),
             }),
             ..Default::default()
         };
@@ -1014,6 +1019,7 @@ mod tests {
         assert!(!reread.rename_sessions);
         assert_eq!(reread.scratch_dir, "~/work/scratch");
         assert!(reread.neovim.via_shell);
+        assert!(reread.neovim.follow_theme);
 
         // Hidden, secret, and PC-only fields preserved verbatim
         assert_eq!(reread.zoom, 1.5);

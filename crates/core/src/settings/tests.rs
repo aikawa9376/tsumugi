@@ -382,6 +382,7 @@ fn settings_written_read_back_the_same() {
                     command: vec!["claude".into(), "--model".into(), "opus".into()],
                     via_shell: true,
                     env: BTreeMap::from([("FOO".into(), "1".into())]),
+                    follow_theme: false,
                 },
                 options: AgentOptions::Claude(SessionOptions {
                     model: "opus".into(),
@@ -434,6 +435,7 @@ fn settings_written_read_back_the_same() {
             command: vec!["nvim".into(), "--listen".into(), "/tmp/n".into()],
             via_shell: false,
             env: BTreeMap::new(),
+            follow_theme: false,
         },
         scratch_dir: "~/notes".into(),
         floating_terminal: FloatingTerminalSettings {
@@ -1650,4 +1652,18 @@ fn presets_replace_old_tiers_without_losing_other_settings() {
     assert_eq!(old.language, "ja");
     assert!(Settings::parse("[[presets]]\nname='x'\n[[presets]]\nname='x'").is_err());
     assert!(Settings::parse("[[presets]]\nname=' '").is_err());
+}
+
+#[test]
+fn neovim_s_follow_theme_is_written_only_when_set() {
+    let mut launch = tsumugi_model::config::Launch::default();
+    let off = serde_json::to_string(&launch).unwrap();
+    assert!(!off.contains("follow_theme"), "{off}");
+    assert_eq!(
+        serde_json::from_str::<tsumugi_model::config::Launch>(&off).unwrap(),
+        launch
+    );
+    launch.follow_theme = true;
+    let on = serde_json::to_string(&launch).unwrap();
+    assert!(on.contains("\"follow_theme\":true"), "{on}");
 }

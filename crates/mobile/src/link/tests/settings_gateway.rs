@@ -51,6 +51,7 @@ fn sample_snapshot(rev: &str) -> MobileSettingsSnapshot {
                 neovim_custom_command: false,
                 neovim_via_shell: false,
                 neovim_env_count: 0,
+                neovim_follow_theme: false,
             },
             usage_guard: None,
             voice_input: None,

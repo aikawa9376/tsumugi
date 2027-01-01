@@ -2016,6 +2016,17 @@ private fun ProgramsSettingsPage(
             )
         }
         item {
+            SettingsToggleRow(
+                title = "Follow Tsumugi theme",
+                detail = "Draw Neovim tabs and the prompt in Tsumugi's colours, whatever their configuration chooses.",
+                checked = programs.neovimFollowTheme,
+                enabled = editable,
+                onCheckedChange = { on ->
+                    onEdit { it.copy(programs = it.programs.copy(neovimFollowTheme = on)) }
+                },
+            )
+        }
+        item {
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surface,

@@ -236,6 +236,8 @@ pub struct MobileProgramsSettings {
     pub neovim_custom_command: bool,
     pub neovim_via_shell: bool,
     pub neovim_env_count: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub neovim_follow_theme: bool,
 }
 
 /// Partial update to work-machine settings. Only present fields are applied;
@@ -349,6 +351,8 @@ pub struct MobileGeneralPatch {
 pub struct MobileProgramsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub neovim_via_shell: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub neovim_follow_theme: Option<bool>,
 }
 
 fn is_keep<T>(set: &Set<T>) -> bool {
@@ -359,6 +363,16 @@ fn is_keep<T>(set: &Set<T>) -> bool {
 mod tests {
     use super::*;
     use crate::{Answer, Ask};
+
+    #[test]
+    fn programs_without_follow_theme_still_read_and_are_written_without_it() {
+        let old = r#"{"shell_custom_command":false,"shell_env_count":0,"neovim_custom_command":false,"neovim_via_shell":false,"neovim_env_count":0}"#;
+        let read: MobileProgramsSettings = serde_json::from_str(old).unwrap();
+        assert!(!read.neovim_follow_theme);
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let patch: MobileProgramsPatch = serde_json::from_str("{}").unwrap();
+        assert_eq!(patch, MobileProgramsPatch::default());
+    }
 
     #[test]
     fn every_agent_s_options_cross_the_wire_including_opencode_s_own_agent() {
@@ -422,6 +436,7 @@ mod tests {
                     neovim_custom_command: false,
                     neovim_via_shell: true,
                     neovim_env_count: 0,
+                    neovim_follow_theme: false,
                 },
                 usage_guard: Some(MobileUsageGuardSettings {
                     agents: Some(vec![MobileAgentUsageGuard {
