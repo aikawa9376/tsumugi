@@ -598,7 +598,7 @@ fn the_task_overview_resolves_its_session_and_dependencies_from_the_snapshot() {
         ..Default::default()
     };
     let overview = shown.issue(work).unwrap();
-    assert!(overview.session.is_some());
+    assert!(overview.live.agents[0].is_leader);
     assert_eq!(overview.after.len(), 2);
     assert!(!overview.after[0].holds_back());
     assert!(overview.after[1].holds_back());
@@ -647,4 +647,113 @@ fn only_the_session_foot_has_agent_gauges_even_with_a_session_open() {
         1,
     ));
     assert!(lines(&d).is_empty());
+}
+
+#[test]
+fn issue_agents_follow_both_edges_once_without_collecting_a_shared_repository() {
+    use tsumugi_model::{Rest, SessionId, State, Wait};
+    let a = SessionId::new();
+    let b = SessionId::new();
+    let run = Scenario::new().event(crate::testing::listing([
+        session("leader")
+            .delegation(a)
+            .requested_by("child", Some(b)),
+        session("child").cwd("/w/sub").parent(a).delegation(b),
+        session("nested").requested_by("child", Some(b)),
+        session("other").cwd("/w").state(State::Idle),
+        session("bad").cwd("/w").state(State::Failed),
+        session("ask").cwd("/w").waiting(Wait::Input),
+        session("busy").cwd("/w").state(State::Working),
+        session("gone").cwd("/w").rest(Rest::Exited),
+        session("sleep").cwd("/w").rest(Rest::Hibernated),
+    ]));
+    let work = run.state().hosts.own().work.as_ref().unwrap();
+    let mut issue = issue_in("task", "/w");
+    issue.session = Some("leader".into());
+    let rows = |issue: &tsumugi_model::LocalIssue| {
+        IssueAgents::of(issue, work)
+            .agents
+            .into_iter()
+            .map(|s| (s.session_id, s.depth))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        rows(&issue),
+        [
+            ("leader", 0),
+            ("child", 1),
+            ("nested", 2),
+            ("ask", 0),
+            ("bad", 0),
+            ("busy", 0),
+            ("other", 0),
+            ("sleep", 0)
+        ]
+    );
+    issue.project = None;
+    assert_eq!(rows(&issue), [("leader", 0), ("child", 1), ("nested", 2)]);
+}
+
+#[test]
+fn issue_agents_keep_urgent_paths_even_over_budget() {
+    use tsumugi_model::{SessionId, State, Wait};
+    let p = SessionId::new();
+    let mut sessions = vec![
+        session("parent").cwd("/w").delegation(p).state(State::Idle),
+        session("bad").parent(p).state(State::Failed),
+        session("quiet").cwd("/w").state(State::Idle),
+    ];
+    sessions.extend((0..6).map(|n| session(format!("ask{n}")).parent(p).waiting(Wait::Input)));
+    let run = Scenario::new().event(crate::testing::listing(sessions));
+    let live = IssueAgents::of(
+        &issue_in("task", "/w"),
+        run.state().hosts.own().work.as_ref().unwrap(),
+    );
+    let short = live.visible(false);
+    assert_eq!(short.len(), 8);
+    assert!(short.iter().all(|s| s.session_id != "quiet"));
+    assert_eq!(live.visible(true).len(), 9);
+}
+
+#[test]
+fn issue_agents_use_attempts_and_keep_the_live_requester_in_facts() {
+    use tsumugi_model::{Attempt, LocalIssueState, Requester, SessionId, State};
+    let holder = SessionId::new();
+    let run = Scenario::new().event(crate::testing::listing([
+        session("owner")
+            .cwd("/w/attempt")
+            .delegation(holder)
+            .code("abcd"),
+        session("attempt").cwd("/elsewhere").state(State::Working),
+        session("inside").cwd("/w/attempt/src").state(State::Idle),
+        session("outside").cwd("/w/other"),
+    ]));
+    let work = run.state().hosts.own().work.as_ref().unwrap();
+    let mut issue = issue_in("task", "/w");
+    issue.project = None;
+    issue.requester = Some(Requester {
+        session: holder,
+        holder: Some(holder),
+        name: "Owner".into(),
+        bot: None,
+    });
+    issue.attempts.push(Attempt {
+        number: 1,
+        tried_as: Default::default(),
+        state: LocalIssueState::Running,
+        record: None,
+        session: Some("attempt".into()),
+        worktree: Some("/w/attempt".into()),
+        base: String::new(),
+        error: None,
+    });
+    let live = IssueAgents::of(&issue, work);
+    assert_eq!(live.requester_live.unwrap().code, Some("abcd"));
+    assert_eq!(
+        live.agents.iter().map(|s| s.session_id).collect::<Vec<_>>(),
+        ["attempt", "inside"]
+    );
+    issue.project = Some("p".into());
+    issue.dir.clear();
+    assert_eq!(IssueAgents::of(&issue, work).agents.len(), 1);
 }

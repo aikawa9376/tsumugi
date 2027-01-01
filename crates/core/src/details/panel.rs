@@ -65,10 +65,13 @@ pub struct Shown {
     pub described: bool,
 }
 
+mod agents;
+pub use agents::{IssueAgent, IssueAgents};
+
 pub struct IssueOverview<'a> {
     pub record: &'a tsumugi_model::LocalIssue,
     pub bot: Option<&'a tsumugi_model::bot::Bot>,
-    pub session: Option<crate::standing::Standing>,
+    pub live: IssueAgents<'a>,
     pub after: Vec<&'a tsumugi_model::LocalIssue>,
 }
 
@@ -88,17 +91,10 @@ impl Shown {
             .bot
             .as_ref()
             .and_then(|id| crate::tree::listed_bot(Some(work), record.project.as_deref()?, id));
-        let session = record.session.as_ref().and_then(|id| {
-            let (_, session) = crate::tree::nav::find(crate::tree::listed(Some(work)), id)?;
-            Some(crate::standing::of(
-                session,
-                crate::tree::replies(Some(work)),
-            ))
-        });
         Some(IssueOverview {
             record,
             bot,
-            session,
+            live: IssueAgents::of(record, work),
             after: record.followed(all),
         })
     }

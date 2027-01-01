@@ -1,12 +1,22 @@
 //! All of one issue: what it asks, where it stands and what can be done of
 //! it.
 use super::{Change, Listed, Then, after, edit, held, start};
-use crate::{emoji::plain, forms::parts, sidebar::Draw, theme};
+use crate::{
+    details::rows::{self, Line},
+    emoji::plain,
+    forms::parts,
+    pictures::Portrait,
+    sidebar::Draw,
+    theme,
+    tokens::space,
+};
 use eframe::egui::{RichText, Ui, vec2};
 use tsumugi_core::{
     content::Area,
-    details::{Fact, issue_facts},
+    details::{Fact, IssueAgent, IssueAgents, issue_facts},
+    icons::Icon,
     msg::Msg,
+    standing::Tone,
     tone,
     tree::issue_pulls,
 };
@@ -25,6 +35,7 @@ pub(super) struct Held<'a> {
 
 #[derive(Default)]
 pub(super) struct Card {
+    agents_expanded: bool,
     picks: Option<start::Picks>,
     /// The attempts ticked to be compared, two at most.
     chosen: Vec<u32>,
@@ -65,19 +76,27 @@ impl Card {
         }
         // The heading or the row says how it stands, the choice below how
         // urgent it is.
+        let state = draw.state;
+        let live = state
+            .view
+            .hosts
+            .work(listed.env)
+            .filter(|_| single)
+            .map(|work| IssueAgents::of(issue, work))
+            .unwrap_or_default();
         for fact in known(draw, listed.env, issue) {
             if !matches!(fact.label, "State" | "Priority") {
-                row(ui, draw, &fact);
+                issue_row(ui, draw, listed.env, &fact, &live, true);
             }
         }
         pulls(ui, draw, listed.env, issue);
+        live_agents(ui, draw, listed.env, &live, &mut self.agents_expanded, true);
         let waiting = issue.waiting_on(listed.all);
         if !waiting.is_empty() {
             let titles: Vec<_> = waiting.iter().map(|i| i.title.as_str()).collect();
             parts::note(ui, draw.theme, &format!("Waits for: {}", titles.join(", ")));
         }
         if !edited {
-            let state = draw.state;
             let work = state.view.hosts.work(listed.env);
             if let Some(held) = tsumugi_core::held::of_issue(work, &issue.id) {
                 self.held.show(ui, draw, listed.env, held, editing);
@@ -97,7 +116,18 @@ impl Card {
                 picks.show(ui, draw, listed.env, issue, change, editing);
             });
         }
-        actions(ui, draw, listed, issue, change, edit, editing);
+        actions(
+            ui,
+            draw,
+            listed,
+            issue,
+            Held {
+                change,
+                edit,
+                editing,
+            },
+            live.agents.is_empty(),
+        );
         ui.add_space(8.);
     }
 
@@ -245,6 +275,169 @@ fn row(ui: &mut Ui, draw: &Draw<'_>, fact: &Fact) {
     crate::details::rows::fact_flush(ui, draw, told, fact.tone);
 }
 
+fn jump(draw: &mut Draw<'_>, env: &EnvironmentId, id: &str, sheet: bool) {
+    if sheet {
+        draw.out.push(Msg::LocalIssuesClose);
+    }
+    draw.out.extend([
+        Msg::ShowSession(env.clone(), id.into()),
+        Msg::Focus(Area::Console),
+    ]);
+}
+
+fn issue_row(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    env: &EnvironmentId,
+    fact: &Fact,
+    live: &IssueAgents<'_>,
+    sheet: bool,
+) {
+    let Some(owner) = live
+        .requester_live
+        .as_ref()
+        .filter(|_| fact.label == "Queued by")
+    else {
+        return row(ui, draw, fact);
+    };
+    let theme = draw.theme;
+    rows::row_from(ui, theme, 0., fact.label, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = space::MD;
+            if let Some(bot) = owner.bot {
+                let side = tsumugi_window_shared::bot_picture::TAB as f32;
+                let (at, _) =
+                    ui.allocate_exact_size(vec2(side, side), eframe::egui::Sense::hover());
+                draw.pictures
+                    .portrait(ui, draw.state, &Portrait::new(env, bot), theme, at);
+            }
+            if ui
+                .link(RichText::new(&fact.value).color(theme.var("--accent")))
+                .on_hover_text(owner.code.unwrap_or(owner.name))
+                .clicked()
+            {
+                jump(draw, env, owner.session_id, sheet);
+            }
+            ui.label(
+                RichText::new(owner.standing.word)
+                    .size(11.)
+                    .color(theme.var("--text-3")),
+            );
+        });
+    });
+}
+
+fn agent_line(env: &EnvironmentId, theme: &theme::Theme, a: &IssueAgent<'_>) -> Line {
+    let s = &a.standing;
+    let urgent = matches!(s.tone, Tone::Attention | Tone::Error);
+    let ink = if s.tone == Tone::Idle {
+        theme.var("--text-3")
+    } else {
+        theme.tone(s.tone)
+    };
+    let icon = if s.tone == Tone::Error {
+        Some(Icon::AlertTriangle)
+    } else {
+        s.icon
+    };
+    let mut title = if a.is_leader {
+        "Task leader · ".to_owned()
+    } else {
+        String::new()
+    };
+    title.push_str(a.name);
+    if let Some(code) = a.code {
+        title.push_str(&format!(" · {code}"));
+    }
+    title.push_str(&format!(" · {}", s.tip));
+    if a.depth > rows::MAX_VISUAL_DEPTH
+        && let Some(parent) = a.parent_name
+    {
+        title.push_str(&format!(" · Parent: {parent}"));
+    }
+    let asleep = s.word == "hibernated";
+    Line {
+        depth: a.depth,
+        icon: icon.map(|i| (i, ink)),
+        portrait: a.bot.map(|b| Portrait::new(env, b)),
+        name: a.name.into(),
+        badge: a.code.map(str::to_owned),
+        title,
+        strong: urgent || (a.is_leader && !asleep),
+        quiet: asleep || (a.depth > 0 && s.tone == Tone::Idle),
+        tag: s.word.into(),
+        tag_ink: Some(ink),
+        accent: urgent.then_some(ink),
+        ..Default::default()
+    }
+}
+
+fn live_agents(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    env: &EnvironmentId,
+    live: &IssueAgents<'_>,
+    expanded: &mut bool,
+    sheet: bool,
+) {
+    let n = live.agents.len();
+    if n == 0 {
+        return;
+    }
+    let theme = draw.theme;
+    ui.add_space(space::MD);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = space::SM;
+        let heading = if n == 1 {
+            "Agents".to_owned()
+        } else {
+            format!("Agents · {n}")
+        };
+        ui.label(
+            RichText::new(heading)
+                .size(12.)
+                .color(theme.var("--text-2")),
+        );
+        ui.spacing_mut().item_spacing.y = space::XS;
+        let visible = live.visible(*expanded);
+        let hidden = n - visible.len();
+        for a in visible {
+            let shown = &draw.state.view.details.shown;
+            let selected =
+                shown.environment == *env && shown.session.as_deref() == Some(a.session_id);
+            if agent_line(env, theme, a)
+                .agent(ui, draw, selected)
+                .clicked()
+            {
+                jump(draw, env, a.session_id, sheet);
+            }
+        }
+        if n > 7 && (*expanded || hidden > 0) {
+            let line = Line {
+                icon: Some((
+                    if *expanded {
+                        Icon::ChevronUp
+                    } else {
+                        Icon::Dots
+                    },
+                    theme.var("--text-3"),
+                )),
+                name: if *expanded { "Show fewer" } else { "Show all" }.into(),
+                quiet: true,
+                tag: if *expanded {
+                    String::new()
+                } else {
+                    format!("{hidden} more")
+                },
+                ..Default::default()
+            };
+            if line.show(ui, draw, false).clicked() {
+                *expanded = !*expanded;
+            }
+        }
+    });
+}
+
 fn pulls(ui: &mut Ui, draw: &mut Draw<'_>, env: &EnvironmentId, issue: &LocalIssue) {
     let work = draw.state.view.hosts.work(env);
     let pulls = issue_pulls(work, &issue.id);
@@ -314,10 +507,14 @@ fn actions(
     draw: &mut Draw<'_>,
     listed: &Listed<'_>,
     issue: &LocalIssue,
-    change: &mut Change,
-    edit: &mut Option<edit::Edit>,
-    editing: &mut bool,
+    lent: Held<'_>,
+    show_session: bool,
 ) {
+    let Held {
+        change,
+        edit,
+        editing,
+    } = lent;
     let theme = draw.theme;
     let id = issue.id.clone();
     let free = !change.busy();
@@ -344,7 +541,8 @@ fn actions(
                 *edit = Some(edit::Edit::of(issue));
                 draw.out.push(Msg::IssueEdit(Some(id.clone())));
             }
-            if let Some(session) = &issue.session
+            if show_session
+                && let Some(session) = &issue.session
                 && parts::compact(ui, theme, "Open session", true).clicked()
             {
                 draw.out.push(Msg::LocalIssuesClose);
@@ -446,7 +644,7 @@ impl Overview {
         let free = !self.change.busy();
         titled(ui, draw, issue, |_| {});
         for fact in known(draw, env, issue) {
-            row(ui, draw, &fact);
+            issue_row(ui, draw, env, &fact, &overview.live, false);
         }
         if let Some(bot) = overview.bot {
             ui.horizontal(|ui| {
@@ -462,19 +660,20 @@ impl Overview {
         } else if let Some(id) = &issue.bot {
             parts::note(ui, theme, id);
         }
-        if let Some(id) = &issue.session {
-            let label = overview.session.as_ref().map_or_else(
-                || "Open session".to_owned(),
-                |s| format!("Open session · {}", s.word),
-            );
-            if ui.link(label).clicked() {
-                draw.out.extend([
-                    Msg::ShowSession(env.clone(), id.clone()),
-                    Msg::Focus(Area::Console),
-                ]);
-            }
-        }
         ui.horizontal_wrapped(|ui| {
+            if overview.live.agents.is_empty()
+                && matches!(
+                    issue.state,
+                    LocalIssueState::Done
+                        | LocalIssueState::Closed
+                        | LocalIssueState::Failed
+                        | LocalIssueState::Cancelled
+                )
+                && let Some(id) = &issue.session
+                && parts::compact(ui, theme, "Open session", true).clicked()
+            {
+                jump(draw, env, id, false);
+            }
             let open = || Msg::LocalIssueShow(env.clone(), issue.id.clone());
             if parts::compact(ui, theme, "Open", true).clicked() {
                 draw.out.push(open());
@@ -507,6 +706,14 @@ impl Overview {
             }
         }
         self.change.pending.status(ui, theme);
+        live_agents(
+            ui,
+            draw,
+            env,
+            &overview.live,
+            &mut self.card.agents_expanded,
+            false,
+        );
         for dependency in &overview.after {
             let relation = if dependency.holds_back() {
                 "Waits for"
@@ -533,6 +740,101 @@ impl Overview {
 mod tests {
     use super::*;
     use eframe::egui::{self, Shape};
+    #[test]
+    fn issue_agents_overview_only_shortens_long_trees_and_links_the_requester() {
+        let issue: LocalIssue = serde_json::from_value(serde_json::json!({
+            "id":"task","number":1,"dir":"/w","title":"Task","body":"","state":"done",
+            "record":null,"session":null,"error":null,"schedule":null,
+            "requester":{"session":tsumugi_model::SessionId::new(),"name":"Caller"}
+        }))
+        .unwrap();
+        let agent = || IssueAgent {
+            session_id: "a",
+            name: "Worker",
+            code: None,
+            standing: tsumugi_core::standing::of_state(&tsumugi_model::State::Idle),
+            is_leader: false,
+            bot: None,
+            depth: 0,
+            parent_name: None,
+        };
+        for n in [0, 1, 9] {
+            let overview = tsumugi_core::details::IssueOverview {
+                record: &issue,
+                bot: None,
+                after: vec![],
+                live: IssueAgents {
+                    agents: (0..n).map(|_| agent()).collect(),
+                    requester_live: Some(agent()),
+                },
+            };
+            let state = crate::issues::State::default();
+            let ctx = egui::Context::default();
+            let theme = theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
+            let mut pictures = crate::pictures::Pictures::default();
+            theme::fonts(&ctx);
+            let mut out = Vec::new();
+            let mut panel = Overview::default();
+            let mut frame = |events| {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            vec2(400., 900.),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let mut draw = Draw {
+                            state: &state,
+                            gpu: None,
+                            theme: &theme,
+                            pictures: &mut pictures,
+                            out: &mut out,
+                        };
+                        panel.show(ui, &mut draw, &EnvironmentId::default(), &overview);
+                    },
+                )
+            };
+            let _ = frame(vec![]);
+            let output = frame(vec![]);
+            let texts: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.contains(&"Agents"), n == 1);
+            assert_eq!(texts.contains(&"Agents · 9"), n == 9);
+            assert_eq!(texts.contains(&"3 more"), n == 9);
+            assert!(texts.contains(&"idle"));
+            let at = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text() == "Caller" => {
+                        Some(t.pos + t.galley.size() / 2.)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let _ = frame(vec![egui::Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                let _ = frame(vec![egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            assert!(
+                matches!(out.as_slice(),[Msg::ShowSession(_,id),Msg::Focus(Area::Console)] if id=="a")
+            );
+        }
+    }
 
     #[test]
     fn facts_stand_below_one_another_in_line_with_the_text() {
