@@ -339,6 +339,10 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
                 None => Vec::new(),
             }
         }
+        Action::PlaceNext | Action::PlacePrev | Action::PlaceLast => {
+            switch_place(state, action);
+            Vec::new()
+        }
         Action::WorkspaceNext | Action::WorkspacePrev => {
             let environment = state.hosts.environment_of(state.content.active()).clone();
             let next = nav::next_workspace(
@@ -358,6 +362,72 @@ pub(crate) fn act(state: &mut ViewState, action: Action) -> Vec<Effect> {
             }
         }
         _ => Vec::new(),
+    }
+}
+
+fn switch_place(state: &mut ViewState, action: Action) {
+    use super::worktrees::TabGroup;
+    let hosts = &state.hosts;
+    let online = |env: &EnvironmentId| {
+        hosts.get(env).is_some_and(|host| {
+            host.work.is_some()
+                && !host.failed()
+                && !matches!(host.link, crate::host::Link::Refused { .. })
+        })
+    };
+    let mut full = tree::TreeView::default();
+    let sidebar = if state.tree.filter.is_empty() && !state.tree.organize.active_only {
+        &state.tree
+    } else {
+        full.organize = state.tree.organize.clone();
+        full.organize.active_only = false;
+        tree::build(
+            &mut full,
+            hosts,
+            &state.content.pages(),
+            &state.content.homes_unlisted(hosts),
+            None,
+        );
+        &full
+    };
+    let mut order = Vec::new();
+    let mut headings = Vec::new();
+    for row in sidebar.rows() {
+        let group = match row {
+            Item::Project(env, id) => TabGroup::Project(env.to_string(), id.clone()),
+            Item::Workspace(env, root) if sidebar.depth(row) == 0 => {
+                state.content.layouts.group(&Place::at(env, root))
+            }
+            _ => continue,
+        };
+        if online(row.environment()) && !order.contains(&group) {
+            order.push(group);
+            headings.push(row);
+        }
+    }
+    let forward = (action != Action::PlaceLast).then_some(action == Action::PlaceNext);
+    let view = &mut state.content;
+    let Some(group) = view.layouts.destination(&order, forward, online) else {
+        return;
+    };
+    let row = headings[order.iter().position(|g| g == &group).unwrap()].clone();
+    view.layouts.go_to(&mut view.windows, &group);
+    view.focus = home_area(view.active());
+    view.place = match &row {
+        Item::Project(env, id) => tree::listed_projects(hosts.work(env))
+            .iter()
+            .find(|p| &p.id == id)
+            .map(|p| Place::at(env, &p.folder)),
+        Item::Workspace(env, root) => Some(Place::at(env, root)),
+        _ => None,
+    };
+    state.tree.selected = Some(row);
+    view.layouts.selected = state.tree.named_project();
+    if let Some(tab) = view.active() {
+        tree::keep_cursor(&mut state.tree, tab.clone());
+    }
+    if state.sidebar.panel == crate::sidebar::Panel::Agents {
+        crate::sidebar::follow_shown(state);
     }
 }
 
