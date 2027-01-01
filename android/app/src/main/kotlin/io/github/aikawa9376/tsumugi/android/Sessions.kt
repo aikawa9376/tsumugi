@@ -540,7 +540,13 @@ private fun WorkContent(
         var selectedProject by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
         var creating by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
         var editing by rememberSaveable(screen.machine) { mutableStateOf(false) }
-        if (view == WorkView.Overview || view == WorkView.Projects) {
+        // The screen the sheets were opened on: they never stand over the other one.
+        var projectHost by rememberSaveable(screen.machine) { mutableStateOf(WorkView.Projects) }
+        val openProject = { id: String ->
+            projectHost = view
+            selectedProject = id
+        }
+        if (view == projectHost) {
             val selected = overview?.projects?.find { it.id == selectedProject }
                 ?: overview?.archivedProjects?.find { it.id == selectedProject }
             selected?.let { project ->
@@ -670,14 +676,20 @@ private fun WorkContent(
                     }
                     WorkView.Projects -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("projects/${machine.key}") {
-                            ProjectsScreen(screen, { selectedProject = it }, { creating = newProjectId() })
+                            ProjectsScreen(
+                                screen, openProject,
+                                onCreate = {
+                                    projectHost = view
+                                    creating = newProjectId()
+                                },
+                            )
                         }
                     }
                     WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
                         paneState.SaveableStateProvider("overview/${machine.key}") {
                             OverviewScreen(
                                 screen, usageActions, catchUpActions.refresh, onOpenSessionFromOverview,
-                                onCatchUp, onBots, onOpenProjects, { selectedProject = it }, onOpenSessions,
+                                onCatchUp, onBots, onOpenProjects, openProject, onOpenSessions,
                                 onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )
                         }
