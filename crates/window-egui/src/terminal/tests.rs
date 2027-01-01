@@ -339,3 +339,36 @@ fn osc133_missing_marks_leave_the_clipboard_alone() {
     assert!(matches!(out.as_slice(), [super::Msg::Notice(_)]));
     assert!(ctx.output(|o| o.commands.is_empty()));
 }
+
+#[test]
+fn the_corner_of_a_panel_is_not_the_terminal_behind_it() {
+    let ctx = egui::Context::default();
+    let corner = egui::pos2(298., 298.);
+    let mut seen = (false, false);
+    for _ in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(600., 600.))),
+            events: vec![egui::Event::PointerMoved(corner)],
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let sense = egui::Sense::click_and_drag();
+            let behind = ui.interact(ui.max_rect(), egui::Id::unique("behind"), sense);
+            seen = (behind.contains_pointer(), mouse::under(ui, &behind));
+            egui::Area::new(egui::Id::unique("panel"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(egui::pos2(100., 100.))
+                .show(ui.ctx(), |ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(200., 200.), egui::Sense::hover());
+                    let grip = Rect::from_min_max(rect.max - vec2(10., 10.), rect.max);
+                    ui.interact(grip, egui::Id::unique("grip"), sense);
+                });
+        });
+        output.textures_delta.clear();
+    }
+    assert_eq!(
+        seen,
+        (true, false),
+        "egui counts both, the terminal must not"
+    );
+}

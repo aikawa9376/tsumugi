@@ -111,11 +111,8 @@ fn handle(ui: &egui::Ui, rect: Rect, from: FloatingRect, edges: [i8; 2]) -> bool
         [x, y] if x == y => ResizeNwSe,
         _ => ResizeNeSw,
     };
-    let sense = if edges == [0, 0] {
-        egui::Sense::click_and_drag()
-    } else {
-        egui::Sense::drag()
-    };
+    // The click too: one that only drags leaves it to the pane behind.
+    let sense = egui::Sense::click_and_drag();
     let r = ui
         .interact(rect, ui.scope_id().with(("floating", edges)), sense)
         .on_hover_cursor(cursor);

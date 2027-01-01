@@ -71,6 +71,8 @@ struct Store {
     input_errors: Vec<mpsc::Receiver<String>>,
     shell: Option<shell::Pending>,
     ready: HashMap<Tab, start::Ready>,
+    /// Started, and held by the host until this window has told them the colours.
+    held: std::collections::HashSet<Tab>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
 }
@@ -166,6 +168,14 @@ impl Hub {
         let mut store = self.0.borrow_mut();
         store.ready.remove(tab);
         store.entries.remove(tab);
+    }
+    /// This window started the terminal; one already attached was let go then.
+    pub fn opened(&self, env: &EnvironmentId, id: u128) {
+        let mut store = self.0.borrow_mut();
+        let tab = Tab::Terminal(env.clone(), id);
+        if !store.ready.contains_key(&tab) && !store.entries.contains_key(&tab) {
+            store.held.insert(tab);
+        }
     }
     pub fn live(&self, tab: &Tab) -> Option<Arc<Pane>> {
         self.0
@@ -433,6 +443,7 @@ impl Store {
             context,
             entries,
             ready,
+            held,
             wakes,
             frames,
             ..
@@ -473,19 +484,20 @@ impl Store {
             entries.remove(tab);
         }
         if !entries.contains_key(tab) {
-            let Some(daemon) = s.daemon(tab.environment()) else {
+            let Some(link) = s.link(tab.environment()).cloned() else {
                 ui.label("Host unavailable");
                 return true;
             };
             match Entry::new(
                 ui.ctx(),
                 s,
-                daemon,
+                link,
                 n,
                 rect,
                 font,
                 settings,
                 ready.remove(tab),
+                held.remove(tab),
             ) {
                 Ok(e) => {
                     entries.insert(tab.clone(), e);
@@ -705,12 +717,13 @@ impl Entry {
     fn new(
         ctx: &egui::Context,
         s: &Services,
-        daemon: Daemon,
+        link: tsumugi_window_shared::link::Link,
         id: u128,
         rect: Rect,
         font: f32,
         settings: &tsumugi_core::settings::Settings,
         ready: Option<start::Ready>,
+        held: bool,
     ) -> Result<Self, String> {
         let mut display = gpu::Display::new(&s.gpu, font, settings)?;
         let scale = ctx.pixels_per_point();
@@ -733,16 +746,21 @@ impl Entry {
             let palette = s.palette.clone();
             s.runtime.spawn(async move {
                 let wake = ctx.clone();
-                let result = Pane::attach(&daemon, id, size, &palette, move || {
+                let result = Pane::attach(&link.daemon(), id, size, &palette, move || {
                     dirty.store(true, Ordering::Relaxed);
                     changed.store(true, Ordering::Relaxed);
                     if on.load(Ordering::Relaxed) {
                         wake.request_repaint();
                     }
                 })
-                .await
-                .map(Arc::new)
-                .map_err(|err| err.to_string());
+                .await;
+                if held {
+                    if let Ok(pane) = &result {
+                        let _ = tokio::time::timeout(Duration::from_secs(5), pane.fenced()).await;
+                    }
+                    link.send(tsumugi_protocol::Request::Release { id });
+                }
+                let result = result.map(Arc::new).map_err(|err| err.to_string());
                 if tx.send(result).is_ok() {
                     ctx.request_repaint();
                 }

@@ -518,6 +518,9 @@ impl State {
                     environment,
                     request,
                 } if self.reaches(&environment) => {
+                    if let tsumugi_protocol::Request::TerminalOpened { terminal } = &request {
+                        self.terminals.opened(&environment, terminal.id);
+                    }
                     if let Some(link) = self.link_in(&environment) {
                         link.send(request);
                     }

@@ -146,7 +146,7 @@ pub(super) fn show(
                     (toggle, label),
                     (Action::ShellVsplit, "Split shell right"),
                     (Action::ShellSplit, "Split shell below"),
-                    (Action::ConsoleBroadcastToggle, "Toggle broadcast input"),
+                    (Action::ConsoleBroadcastToggle, "Broadcast input"),
                 ] {
                     let mut item = egui::Button::new(text);
                     if let Some(keys) = view.chrome.keymap.keys_for(Context::Global, &action) {

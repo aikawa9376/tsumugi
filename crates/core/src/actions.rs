@@ -795,7 +795,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::ConsoleHintsInsert, "console.hints_insert", "paste a visible link, path or commit hash into this terminal").says("Insert console hint"),
     S::new(A::ConsoleBroadcastToggle, "console.broadcast_toggle", "toggle typing into all visible live shells in this tab")
         .icon(Icon::Terminal)
-        .row("Toggle broadcast input", Start),
+        .row("Broadcast input", Start),
     S::new(A::ConsoleSearch, "console.search", "search the live console and what scrolled off it, in a bar over the pane; in the floating terminal too").says("Search the console"),
     S::new(A::ConsolePrevPrompt, "console.prev_prompt", "jump to the previous shell prompt using OSC 133 marks in the egui console").says("Jump to the previous shell prompt"),
     S::new(A::ConsoleNextPrompt, "console.next_prompt", "jump to the next shell prompt using OSC 133 marks in the egui console").says("Jump to the next shell prompt"),
@@ -979,7 +979,7 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::AnnotationSave, "annotation.save", "replace the attached image with the edited PNG").says("Save image"),
     S::new(A::AnnotationCancel, "annotation.cancel", "close the editor and discard the current edit").says("Cancel"),
     S::new(A::FloatingToggle, "floating.toggle", "open the floating terminal, a shell over the window that every worktree shares; with it open, give it the keys; with it having them, close it, leaving its shells running ([details](content.md#the-floating-terminal))").says("Floating terminal"),
-    S::new(A::FloatingMove, "floating.move", "move the focused shell to the floating terminal or dock the floating shell in the current tab group").says("Float or dock shell"),
+    S::new(A::FloatingMove, "floating.move", "move the focused shell to the floating terminal or dock the floating shell in the current tab group").says("Float or dock shell").icon(Icon::AppWindow).row("Float shell", Start),
     S::new(A::FloatingNew, "floating.new", "in the floating terminal, open another shell in a tab of its own").says("New floating shell"),
     S::new(A::FloatingCloseTab, "floating.close_tab", "in the floating terminal, end the shell of the tab shown; the panel closes with the last").says("Close floating shell"),
     S::new(A::FloatingNext, "floating.next", "in the floating terminal, show the next tab, going round at the end").says("Next floating shell"),

@@ -1,6 +1,15 @@
 use super::*;
 use felis_protocol::messages::{InputMods, MouseAction, MouseButton, MouseEvent, MouseProtocol};
 
+/// Whether the pointer is over `r` and nothing is in front of it there: at the
+/// edge of a panel egui counts it as in what is behind the panel too.
+pub(super) fn under(ui: &egui::Ui, r: &egui::Response) -> bool {
+    r.contains_pointer()
+        && ui
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|at| ui.ctx().layer_id_at(at) == Some(ui.layer_id()))
+}
+
 impl Entry {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pointer(
@@ -21,10 +30,8 @@ impl Entry {
         );
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Terminal"));
         let cell = |pos| cell_at(rect, &size, pos);
-        if r.clicked()
-            || r.drag_started()
-            || (r.contains_pointer() && ui.input(|i| i.pointer.any_pressed()))
-        {
+        let under = under(ui, &r);
+        if r.clicked() || r.drag_started() || (under && ui.input(|i| i.pointer.any_pressed())) {
             if let Some(id) = id {
                 // The core knows whether the prompt or the program has the keys.
                 out.push(Msg::WindowFocus(id));
@@ -173,7 +180,7 @@ impl Entry {
         if self.reader.is_some() || ui.ctx().current_pass_index() != 0 || !ui.input(|i| i.focused) {
             return;
         }
-        let inside = r.contains_pointer() || r.is_pointer_button_down_on() || r.clicked();
+        let inside = under || r.is_pointer_button_down_on() || r.clicked();
         if !inside && self.mouse.local.is_none() && self.mouse.held.is_empty() {
             self.mouse.leave();
             return;
