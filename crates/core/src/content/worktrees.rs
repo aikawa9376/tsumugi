@@ -392,6 +392,29 @@ mod tests {
         assert_eq!(restored.active(), Some(&session_tab("a")));
     }
     #[test]
+    fn place_history_survives_regrouping_and_a_different_storage_order() {
+        let mut view = ContentView::default();
+        for id in ["a", "b", "c"] {
+            view.go_to_place(Place::at(&here(), id));
+            view.windows.open(session_tab(id));
+        }
+        let mut kept = view.keep_groups();
+        kept.away.reverse();
+        let mut restored = ContentView::default();
+        restored.restore_groups(kept, |s| super::super::from_kept(&s, &here()));
+        restored.regroup(|tab| match tab {
+            Tab::Session(_, id) => Some(Place::at(&here(), id.as_str())),
+            _ => None,
+        });
+        let group = |id: &str| TabGroup::Workspace(here().to_string(), id.into());
+        assert_eq!(restored.keep_groups().recent, [group("b"), group("a")]);
+        restored
+            .layouts
+            .edit(|c| c.close_showing(|t| t == &session_tab("b")));
+        assert_eq!(restored.keep_groups().recent, [group("a")]);
+    }
+
+    #[test]
     fn names_survive_regrouping_split_tabs() {
         let mut view = ContentView::default();
         view.windows.open(session_tab("a"));
