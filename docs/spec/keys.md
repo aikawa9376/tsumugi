@@ -335,6 +335,10 @@ The [key reference](reference/keys.md#actions) lists every action a binding
 can name: what it does, what the menu bar calls it, and the keys Tsumugi binds
 it to.
 
+Bind `place.next`, `place.prev` and `place.last` in `keys.toml` to switch
+[groups of tabs](content.md) and send keys to the destination pane.
+Next and previous repeat. All three start unbound.
+
 ## Tsumugi's own bindings
 
 The [key reference](reference/keys.md#default-bindings) holds them, written

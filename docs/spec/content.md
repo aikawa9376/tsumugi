@@ -44,6 +44,12 @@ even when the row has no running work. An empty group shows no tabs.
 Switching groups puts the previous layout away. Hidden sessions, terminals and
 Neovims run on, and what ended meanwhile is not among them when they come
 back. They are kept while the window runs ([across runs](#across-runs)).
+
+A place is a group of tabs. Next and previous visit places with open tabs
+in sidebar order, wrapping across connected machines. Last switches back
+to the most recently visited place still available. Switching restores
+the tab, focused pane and zoom, leaving unfinished prompts intact.
+
 Closing a tab closes every window in it. The tab shown
 is moved a place to either side by keys ([keys](reference/keys.md#actions)),
 and any tab is dragged to another place among the tabs.
