@@ -18,7 +18,7 @@ use felis_render_core::{
         CellPainter, ChromeBar, CursorPaint, PreeditSpan, bottom_bar_claim, clip_cells_above,
         extend_confirm, extend_link_preview, extend_preedit, extend_search, preedit_covered_cols,
     },
-    palette::ResolvedTheme,
+    palette::{ResolvedTheme, SEARCH_CURRENT_BG},
 };
 use felis_shaping::CellMetrics;
 
@@ -35,6 +35,9 @@ pub struct CellFrame<'a> {
     pub atlas_generation: u64,
     pub preedit: Option<&'a PreeditOverlay>,
     pub search: Option<&'a SearchOverlay>,
+    /// Under a match and under the current one, for a theme upstream's dark
+    /// pair does not suit.
+    pub search_colors: Option<[[f32; 4]; 2]>,
     pub confirm: Option<&'a ConfirmOverlay>,
     pub link_preview: Option<&'a LinkPreviewOverlay>,
 }
@@ -172,7 +175,19 @@ impl RowCache {
             // search is composing, and two bars in one row interleave
             // their glyphs rather than one hiding the other.
             let draw_bar = matches!(chrome, ChromeBar::Search);
+            let first = out.rects.len();
             extend_search(overlay, metrics, rows, cols, draw_bar, atlas, &mut out);
+            if let Some([hit, current]) = frame.search_colors
+                && !draw_bar
+            {
+                for rect in &mut out.rects[first..] {
+                    rect.color = if rect.color == SEARCH_CURRENT_BG {
+                        current
+                    } else {
+                        hit
+                    };
+                }
+            }
         }
         // After the search bar: an open question wins the bottom row.
         if let Some(overlay) = frame.confirm {
