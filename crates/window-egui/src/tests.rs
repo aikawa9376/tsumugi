@@ -283,7 +283,8 @@ fn ctrl_q_in_a_text_field_leaves_the_window_open() {
         }],
         ..Default::default()
     };
-    let output = ctx.run_ui(input, |_| {});
+    let mut output = ctx.run_ui(input, |_| {});
+    output.textures_delta.clear();
     assert!(
         output
             .viewport_output

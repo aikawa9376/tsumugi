@@ -17,7 +17,8 @@ use felis_grid::image_layout::ImageDraw;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
     ConnToClientMsg, GridDims, GridMsg, ImageMsg, ImageTarget, InputMods, InputMsg, MouseAction,
-    MouseButton, MouseEvent, PushMsg, RequestedDims, SessionInfo, SessionToDaemonMsg, ThemeChannel,
+    MouseButton, MouseEvent, MouseProtocol, PushMsg, RequestedDims, SessionInfo,
+    SessionToDaemonMsg, ThemeChannel,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{ClientDriver, Delivery, Incoming, Payload};
@@ -141,6 +142,8 @@ struct State {
     composed: String,
     grid_wake: std::sync::Weak<tokio::sync::Notify>,
     shadow: ShadowScreen,
+    mouse_protocol: MouseProtocol,
+    focused: bool,
     images: ImageShadow,
     layout: ImageLayout,
     overrides: Overrides,
@@ -750,6 +753,36 @@ impl Pane {
         }
     }
 
+    /// The daemon aggregates attached windows and checks DECSET 1004 at the PTY.
+    pub fn focus(&self, focused: bool) {
+        let mut state = self.state.lock().unwrap();
+        if state.focused != focused && self.send(InputMsg::FocusChange { focused }) {
+            state.focused = focused;
+        }
+    }
+
+    pub fn pointer_shape(&self) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap()
+            .shadow
+            .pointer_shape()
+            .map(str::to_owned)
+    }
+
+    pub fn mouse_protocol(&self) -> MouseProtocol {
+        self.state.lock().unwrap().mouse_protocol
+    }
+
+    pub fn mouse(&self, event: MouseEvent) {
+        if felis_grid::mouse_event_reported(self.mouse_protocol(), event.action)
+            && self.send(InputMsg::Mouse(event))
+            && event.action != MouseAction::Motion
+        {
+            self.record_input();
+        }
+    }
+
     /// Whether the program takes the mouse's wheel and clicks itself.
     pub fn takes_mouse(&self) -> bool {
         self.state.lock().unwrap().shadow.mouse_protocol_active()
@@ -966,6 +999,8 @@ impl State {
             signal_wake: None,
             composed: String::new(),
             grid_wake: Default::default(),
+            mouse_protocol: MouseProtocol::Off,
+            focused: false,
             shadow: ShadowScreen::new(dims.rows, dims.cols),
             images: ImageShadow::new(),
             layout: ImageLayout::new(),
@@ -1027,6 +1062,10 @@ impl State {
             return false;
         }
         self.signal(msg);
+        // ShadowScreen exposes only whether tracking is on.
+        if let GridMsg::ModeFlags { mouse_protocol, .. } = msg {
+            self.mouse_protocol = *mouse_protocol;
+        }
         if let GridMsg::Size { dims } = msg {
             overruled(&mut self.asked, *dims);
         }
@@ -1240,6 +1279,22 @@ mod tests {
             pane.take_grid(None).is_some(),
             "switching back needs a frame"
         );
+    }
+
+    #[tokio::test]
+    async fn focus_changes_only_once_per_transition() {
+        let (pane, mut queue) = queued_pane();
+        for focused in [false, true, true, false, false] {
+            pane.focus(focused);
+        }
+        assert_eq!(queue.len(), 2);
+        for _ in 0..2 {
+            let WriteRequest::Frames { frames, .. } = queue.try_recv().unwrap().request else {
+                panic!("expected focus input");
+            };
+            assert_eq!(frames.len(), 1);
+        }
+        assert_eq!(pane.last_input_ms.load(Ordering::Relaxed), 0);
     }
 
     #[tokio::test]

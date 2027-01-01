@@ -15,6 +15,16 @@ including diagnostic undercurls and coloured underlines in scrollback.
 Working marks in the sidebar and tabs breathe with a faint ripple. They stay
 still when the window loses focus. Hidden marks never keep the window redrawing.
 
+In the live console, double-click a word or triple-click a logical line to
+copy it. Soft wraps disappear from the copy. Alt-drag selects a rectangle,
+Shift-click extends the selection and dragging past the top or bottom
+scrolls through history. Hold Shift to select or follow a link even when
+the program takes the mouse. Programs can request button, movement and
+focus reports and change the pointer over the console.
+Movement is reported on entering a cell, including when a program asks
+for pixel coordinates (`?1016`). Motion within a cell is not reported.
+Button and wheel events still carry the current pixel position.
+
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
 Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
 session requires confirmation. Unavailable viewers identify the selected tab.

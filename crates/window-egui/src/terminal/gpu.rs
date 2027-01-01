@@ -2,6 +2,7 @@ use super::*;
 use eframe::wgpu::FilterMode;
 use felis_grid::image_layout::ImageLayout;
 use felis_protocol::ImageId;
+use felis_render_core::SelectionRange;
 use felis_render_core::{
     ImageData, ImageSource,
     overlay::PreeditOverlay,
