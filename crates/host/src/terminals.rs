@@ -578,13 +578,78 @@ mod tests {
             id.to_string(),
             "--json".into(),
         ];
-        assert_eq!(parse(&args), Some((Operation::Screen(id), true)));
+        assert_eq!(
+            parse(&args),
+            Some((Operation::Screen(id, Capture::Visible, false), true))
+        );
         assert_eq!(parse(&["screen".into(), "server".into()]), None);
         assert_eq!(parse(&["stop".into()]), None);
     }
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn terminal_controls_require_an_unambiguous_target_and_mode() {
+        let id = TerminalResourceId::new().to_string();
+        for words in [
+            &["rename", "--terminal", &id, "--clear", "--name", "x"][..],
+            &["rename", "--terminal", &id],
+            &["rename", "--terminal", &id, "--name", " "],
+            &["float"],
+            &["dock", "--terminal", &id, "--name", "x"],
+            &["start", "--floating", "--program", "neovim"],
+            &["start", "--floating", "--background"],
+            &["screen", "--terminal", &id, "--scrollback", "--last-output"],
+            &["list", "--match", "state:unknown"],
+            &["list", "--match", "unknown:x"],
+        ] {
+            assert_eq!(parse(&args(words)), None, "{words:?}");
+        }
+        assert!(asked_as(&args(&["start", "--floating"]), || panic!()).is_ok());
+    }
+
+    #[test]
+    fn matches_compose_and_directories_end_at_component_boundaries() {
+        let (Operation::List(filters), _) = parse(&args(&[
+            "list",
+            "--match",
+            "name:pi",
+            "--match",
+            "dir:src",
+            "--match",
+            "title:a:b",
+            "--match",
+            "program:shell",
+            "--match",
+            "state:running",
+        ]))
+        .unwrap() else {
+            panic!()
+        };
+        let mut row = Listed {
+            terminal: TerminalSession {
+                name: "api".into(),
+                cwd: "src/api".into(),
+                ..Default::default()
+            },
+            title: Some("a:b!".into()),
+        };
+        assert_eq!(filters.len(), 5);
+        assert!(filters.iter().all(|f| f.matches(&row)));
+        row.terminal.cwd = "src2".into();
+        assert!(!filters.iter().all(|f| f.matches(&row)));
+    }
+
+    #[test]
+    fn oversized_captures_keep_the_tail_even_after_json_escaping() {
+        let lines = vec!["\x1b".repeat(300), "last".into()];
+        for json in [true, false] {
+            let reply = render_screen(&TerminalSession::default(), &lines, json, 256);
+            assert!(serde_json::to_string(&reply).unwrap().len() <= 256);
+            assert!(reply.contains("truncated") && reply.contains("last"));
+        }
     }
 
     fn waiting(words: &[&str]) -> Option<Wait> {
@@ -787,6 +852,7 @@ mod tests {
                     name: None,
                     command: args(&["claude", "--debug"]),
                     background: false,
+                    floating: false,
                     opener: None,
                 },
                 false

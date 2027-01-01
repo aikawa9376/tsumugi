@@ -1146,3 +1146,116 @@ fn a_session_the_terminal_host_took_with_it_comes_back_resuming_its_conversation
     let after = runs_of(&runs, 2);
     assert_eq!(after.len(), 2, "{after:?}");
 }
+
+#[test]
+fn terminal_cli_updates_shell_tags_and_the_recovery_record_together() {
+    use tsumugi_host::delegation::{app::database, store::Store};
+    let hosts = Hosts::new();
+    let dir = hosts.0.path();
+    let shell = hosts.run(&[
+        "terminal",
+        "start",
+        "--floating",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--json",
+    ]);
+    let id = shell["resource_id"].as_str().unwrap();
+    assert_eq!(shell["floating"], true);
+    assert!(shell.get("show").is_none());
+    let journal = dir.join("state/tsumugi/instances/headless-test/delegation");
+    for (verb, name, given, floating) in [
+        ("dock", &["--name", "build"][..], true, false),
+        ("float", &["--clear"][..], false, true),
+    ] {
+        hosts.run(&["terminal", verb, "--terminal", id, "--json"]);
+        hosts.run(
+            &[
+                &["terminal", "rename", "--terminal", id, "--json"][..],
+                name,
+            ]
+            .concat(),
+        );
+        let listed = hosts.run(&[
+            "terminal",
+            "list",
+            "--match",
+            "program:shell",
+            "--match",
+            "state:running",
+            "--json",
+        ]);
+        assert_eq!(listed[0]["resource_id"], id);
+        assert_eq!(listed[0]["floating"] == true, floating);
+        assert_eq!(listed[0]["name_given"] == true, given);
+        let kept = Store::open(&database(&journal))
+            .unwrap()
+            .terminals()
+            .unwrap();
+        let saved = &kept[0].terminal;
+        assert_eq!((saved.floating, saved.name_given), (floating, given));
+        if given {
+            assert_eq!(saved.name, "build");
+            assert_eq!(listed[0]["name"], "build");
+        }
+    }
+}
+
+#[test]
+fn terminal_cli_reads_coloured_history_and_requires_marks_for_last_output() {
+    let hosts = Hosts::new();
+    for marked in [false, true] {
+        let script = if marked {
+            r"printf '\033]133;A\007\033]133;B\007cmd\n\033]133;C\007result\n\033]133;D;0\007ready'; sleep 30"
+        } else {
+            r"printf '\033[31mearly\033[0m\n'; i=0; while [ $i -lt 50 ]; do echo line; i=$((i+1)); done; echo ready; sleep 30"
+        };
+        let t = hosts.run(&[
+            "terminal",
+            "start",
+            "--program",
+            "command",
+            "--json",
+            "--",
+            "/bin/sh",
+            "-c",
+            script,
+        ]);
+        let id = t["resource_id"].as_str().unwrap();
+        hosts.run(&[
+            "terminal",
+            "wait",
+            "--terminal",
+            id,
+            "--text",
+            "ready",
+            "--json",
+        ]);
+        let last = [
+            "terminal",
+            "screen",
+            "--terminal",
+            id,
+            "--last-output",
+            "--json",
+        ];
+        if marked {
+            assert_eq!(hosts.run(&last)["lines"], serde_json::json!(["result"]));
+        } else {
+            let output = isolated(hosts.0.path()).args(last).output().unwrap();
+            assert_eq!(output.status.code(), Some(1));
+            assert!(String::from_utf8_lossy(&output.stderr).contains("OSC 133"));
+            let history = hosts.run(&[
+                "terminal",
+                "screen",
+                "--terminal",
+                id,
+                "--scrollback",
+                "--ansi",
+                "--json",
+            ]);
+            let first = history["lines"][0].as_str().unwrap();
+            assert!(first.contains("early") && first.contains('\x1b'));
+        }
+    }
+}
