@@ -363,6 +363,13 @@ impl Field {
                 .show(ui.ctx(), |ui| {
                     super::complete::popup(draw.theme).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.;
+                        let mut selection = crate::motion::Selection::new(
+                            ui,
+                            "nvim-completion",
+                            ui.scope_id(),
+                            draw.state.view.config.settings.smooth_selection,
+                        );
+                        selection.offset(first as f32 * 30.);
                         let items = popup.items.iter().enumerate().skip(first).take(8);
                         let rows: Vec<_> = items
                             .map(|(i, item)| {

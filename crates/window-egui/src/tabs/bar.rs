@@ -223,6 +223,12 @@ impl Bar {
                 let output = scroll.show(&mut child, |ui| {
                     ui.spacing_mut().item_spacing.x = 0.;
                     ui.horizontal(|ui| {
+                        let mut strip_line = crate::motion::Selection::new(
+                            ui,
+                            "main-tabs",
+                            ui.scope_id(),
+                            draw.state.view.config.settings.smooth_selection,
+                        );
                         let mut indicator = None;
                         for (i, entry) in self.entries.iter().enumerate() {
                             if gaps[i] == GROUP_GAP {
@@ -576,14 +582,13 @@ impl Bar {
                             r.on_hover_text(format!("{tip} · {windows_label}{code}"));
                         }
                         if let Some(rect) = indicator {
-                            let left = ui.ctx().animate_value_with_time(
-                                ui.make_persistent_id("tab-line"),
-                                rect.left() - ui.min_rect().left(),
-                                0.16,
+                            strip_line.underline(
+                                ui,
+                                egui::Id::unique(shown),
+                                rect,
+                                draw.theme.var("--text"),
+                                *moving,
                             );
-                            let line =
-                                rect.translate(vec2(left + ui.min_rect().left() - rect.left(), 0.));
-                            super::underline(ui, line, draw.theme);
                         }
                     });
                 });

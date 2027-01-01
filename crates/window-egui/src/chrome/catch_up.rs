@@ -17,6 +17,7 @@ use tsumugi_model::{
 type Part = (String, Color32);
 
 struct Row {
+    id: egui::Id,
     target: Option<Destination>,
     name: String,
     about: Vec<Part>,
@@ -79,6 +80,12 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
+            let _selection = crate::motion::Selection::new(
+                ui,
+                "catch-up",
+                egui::Id::unique((&list.environment, &list.list.query)),
+                draw.state.view.config.settings.smooth_selection,
+            );
             let mut at = 0;
             for group in groups {
                 let project = group.project.as_ref();
@@ -180,6 +187,7 @@ fn rows(group: Group, list: &Listing, draw: &Draw<'_>) -> Vec<Row> {
             QuestionKind::Reply => "Awaiting a reply".into(),
         };
         rows.push(Row {
+            id: egui::Id::unique(("question", &question.session)),
             target: Some(Destination::Question(question.session)),
             name: question.name,
             about: vec![(reason, theme.tone(standing::Tone::Attention))],
@@ -188,6 +196,7 @@ fn rows(group: Group, list: &Listing, draw: &Draw<'_>) -> Vec<Row> {
     }
     for lesson in group.lessons {
         rows.push(Row {
+            id: egui::Id::unique(("lesson", lesson.id)),
             name: lesson.title.clone(),
             about: vec![(
                 format!("Lesson · {} · {}", lesson.source(), when(lesson.at_ms)),
@@ -201,6 +210,7 @@ fn rows(group: Group, list: &Listing, draw: &Draw<'_>) -> Vec<Row> {
         let by = report.bot.as_ref();
         let by = by.map_or_else(|| "Report".to_owned(), |bot| format!("Report · {bot}"));
         rows.push(Row {
+            id: egui::Id::unique(("report", report.id)),
             name: report.title.clone(),
             about: vec![(format!("{by} · {}", when(report.at_ms)), quiet)],
             said: None,
@@ -212,6 +222,7 @@ fn rows(group: Group, list: &Listing, draw: &Draw<'_>) -> Vec<Row> {
         let text = reply.text.lines().filter(|l| !l.trim().is_empty());
         let shown = if whole { usize::MAX } else { 2 };
         rows.push(Row {
+            id: egui::Id::unique(("previous", &reply.code)),
             name: reply.bot.clone(),
             about: vec![(
                 format!("{} · {}", reply.heading(), when(reply.at_ms)),
@@ -291,6 +302,7 @@ fn activity(event: Event, target: Option<Destination>, theme: &Theme) -> Row {
     let mut about = vec![plain(&format!("{kind} · {} · Then ", when(event.at_ms)))];
     about.extend([before, plain(" · At fetch "), now, plain(&last)]);
     Row {
+        id: egui::Id::unique(("event", event.sequence)),
         target,
         name,
         about,
@@ -330,9 +342,10 @@ fn paint(ui: &mut egui::Ui, row: &Row, at: usize, on: bool, theme: &Theme) -> bo
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, leads, on, &row.name));
-    if on || leads && response.hovered() {
-        let fill = if on { "--select" } else { "--track" };
-        ui.painter().rect_filled(rect, 6, theme.var(fill));
+    if on {
+        crate::motion::Selection::row(ui, row.id, rect, theme.var("--select"), 6, None);
+    } else if leads && response.hovered() {
+        ui.painter().rect_filled(rect, 6, theme.var("--track"));
     }
     let id = egui::Id::unique("catch-up-cursor");
     if on && ui.data(|d| d.get_temp::<usize>(id)) != Some(at) {

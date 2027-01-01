@@ -282,7 +282,8 @@ pub enum Entry {
 }
 
 impl Entry {
-    fn key(&self) -> &str {
+    /// The stable identity used by the cursor and its highlight.
+    pub fn key(&self) -> &str {
         match self {
             // No address, path or session name starts with a NUL, so no row
             // takes a heading's place.

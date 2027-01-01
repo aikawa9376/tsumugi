@@ -230,11 +230,23 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Choic
     area.max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| match picker.mode {
-            Mode::List => lines(ui, picker, draw),
-            Mode::Tree => {
-                tree(ui, picker, draw);
-                None
+        .show(ui, |ui| {
+            let _selection = crate::motion::Selection::new(
+                ui,
+                "go",
+                egui::Id::unique((
+                    picker.mode == Mode::List,
+                    picker.aim().scope,
+                    &picker.list.query,
+                )),
+                draw.state.view.config.settings.smooth_selection,
+            );
+            match picker.mode {
+                Mode::List => lines(ui, picker, draw),
+                Mode::Tree => {
+                    tree(ui, picker, draw);
+                    None
+                }
             }
         })
         .inner
@@ -322,21 +334,9 @@ fn scopes(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
     });
 }
 
-/// A row to click, filled while the cursor is on it and kept in sight as the
-/// cursor moves.
-pub(super) fn line(
-    ui: &mut egui::Ui,
-    i: usize,
-    on: bool,
-    name: &str,
-    theme: &Theme,
-) -> (Rect, bool) {
-    let (rect, response) = line_response(ui, i, on, name, theme);
-    (rect, response.clicked())
-}
-
 pub(super) fn line_response(
     ui: &mut egui::Ui,
+    identity: impl FnOnce() -> egui::Id,
     i: usize,
     on: bool,
     name: &str,
@@ -345,13 +345,17 @@ pub(super) fn line_response(
     let size = vec2(ui.available_width(), LINE);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, on, name));
-    if on || response.hovered() {
-        let fill = if on { "--select" } else { "--track" };
-        ui.painter().rect_filled(rect, 6, theme.var(fill));
-    }
     if on {
-        ui.painter()
-            .rect_filled(rect.with_max_x(rect.left() + 2.), 0., theme.accent);
+        crate::motion::Selection::row(
+            ui,
+            identity(),
+            rect,
+            theme.var("--select"),
+            6,
+            Some(theme.accent),
+        );
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, 6, theme.var("--track"));
     }
     let id = egui::Id::unique("picker-cursor");
     if on && ui.data(|d| d.get_temp::<usize>(id)) != Some(i) {
@@ -388,8 +392,15 @@ fn lines(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Ch
                     .color(draw.theme.var("--text-3")),
             );
         }
-        let (rect, clicked) = line(ui, i, i == picker.list.cursor, &row.name, draw.theme);
-        if clicked {
+        let (rect, response) = line_response(
+            ui,
+            || egui::Id::unique((&row.name, &row.place, &row.badge)),
+            i,
+            i == picker.list.cursor,
+            &row.name,
+            draw.theme,
+        );
+        if response.clicked() {
             draw.out.push(Msg::PickerChoose(i));
         }
         if ui.is_rect_visible(rect) {
@@ -467,7 +478,8 @@ fn tree(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) {
             tsumugi_core::content::file_name(&row.path)
         };
         let on = picker.filer.cursor() == Some(&row);
-        let (rect, response) = line_response(ui, i, on, &name, draw.theme);
+        let (rect, response) =
+            line_response(ui, || egui::Id::unique(&row.path), i, on, &name, draw.theme);
         let left = rect.left() + PAD + row.depth as f32 * 16.;
         let icon = if picker.filer.is_expanded(&row) {
             Icon::FolderOpen

@@ -403,7 +403,13 @@ impl Editor {
             if let Some(place) = place {
                 self.menu
                     .refresh(&self.text, &state.view, &place, agent, state.revision);
-                self.menu.show(ui, &mut self.text, field, draw.theme);
+                self.menu.show(
+                    ui,
+                    &mut self.text,
+                    field,
+                    draw.theme,
+                    state.view.config.settings.smooth_selection,
+                );
             }
         }
         let response = ui.add_enabled(

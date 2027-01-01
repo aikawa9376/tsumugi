@@ -92,7 +92,14 @@ impl Menu {
         }
         self.words.clear();
     }
-    pub fn show(&mut self, ui: &Ui, text: &mut String, id: egui::Id, theme: &crate::theme::Theme) {
+    pub fn show(
+        &mut self,
+        ui: &Ui,
+        text: &mut String,
+        id: egui::Id,
+        theme: &crate::theme::Theme,
+        smooth: bool,
+    ) {
         let n = self.words.len();
         if n == 0 {
             return;
@@ -113,6 +120,12 @@ impl Menu {
             .show(ui.ctx(), |ui| {
                 popup(theme).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.;
+                    let _selection = crate::motion::Selection::new(
+                        ui,
+                        "completion",
+                        id.with(&self.query),
+                        smooth,
+                    );
                     let title = |i| self.titles.get(i).map_or("", String::as_str);
                     let words = self.words.iter().enumerate();
                     let rows: Vec<_> = words
@@ -191,16 +204,21 @@ pub(super) fn suggestions(
     let notes = widest(&mut drawn.iter().map(|(_, note)| note.size().x));
     let gap = if notes > 0. { 12. } else { 0. };
     let mut clicked = None;
-    for (i, ((name, note), (word, _, on))) in drawn.into_iter().zip(rows).enumerate() {
+    for (i, ((name, note), (word, detail, on))) in drawn.into_iter().zip(rows).enumerate() {
         let size = egui::vec2(names + gap + notes + 24., 30.);
         let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
         crate::a11y::toggle(&r, *on, word);
-        if *on || r.hovered() {
-            ui.painter().rect_filled(rect, 0, theme.var("--select"));
-        }
         if *on {
-            ui.painter()
-                .rect_filled(rect.with_max_x(rect.left() + 2.), 0, theme.accent);
+            crate::motion::Selection::row(
+                ui,
+                egui::Id::unique((word, detail)),
+                rect,
+                theme.var("--select"),
+                6,
+                Some(theme.accent),
+            );
+        } else if r.hovered() {
+            ui.painter().rect_filled(rect, 0, theme.var("--select"));
         }
         let at = |x: f32, high: f32| rect.left_center() + egui::vec2(12. + x, -high / 2.);
         let (name_at, note_at) = (at(0., name.size().y), at(names + gap, note.size().y));

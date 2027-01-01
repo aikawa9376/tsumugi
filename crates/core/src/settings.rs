@@ -411,6 +411,9 @@ pub struct Settings {
     /// How the tab switcher, which Ctrl+Tab opens, orders its tabs: `mru`,
     /// by when each was shown last, or `sequential`, in the order of the tabs.
     pub tab_switch_order: TabSwitchOrder,
+    /// Glide the selection highlight smoothly when moving through lists and tabs.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub smooth_selection: bool,
     /// Close a command's tabs and splits when it finishes successfully; its
     /// output stays available from the tree. Off, its windows stay open too.
     pub close_successful_commands: bool,
@@ -593,6 +596,7 @@ impl Default for Settings {
             restore_sessions: RestoreSessions::Ask,
             hibernate_after: 0,
             tab_switch_order: TabSwitchOrder::Mru,
+            smooth_selection: true,
             close_successful_commands: true,
             shell: ShellLaunch::default(),
             neovim: Launch::default(),

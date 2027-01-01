@@ -164,6 +164,8 @@ pub struct Preferences {
     /// Left out at its default, so that a version without it reads the file.
     #[serde(default, skip_serializing_if = "is_mru")]
     tab_switch_order: TabSwitchOrder,
+    #[serde(default = "on", skip_serializing_if = "is_enabled")]
+    smooth_selection: bool,
     pub console: ConsoleSettings,
     #[serde(default)]
     browser: BrowserSettings,
@@ -172,6 +174,10 @@ pub struct Preferences {
     dark_theme: String,
     #[serde(default)]
     pub panel: DetailsLayout,
+}
+
+fn is_enabled(value: &bool) -> bool {
+    *value
 }
 
 fn is_mru(order: &TabSwitchOrder) -> bool {
@@ -224,6 +230,7 @@ impl Preferences {
             usage_left: settings.usage_left,
             agent_in_tree: settings.agent_in_tree,
             tab_switch_order: settings.tab_switch_order,
+            smooth_selection: settings.smooth_selection,
             console: settings.console.clone(),
             browser: settings.browser.clone(),
             appearance: settings.appearance,
@@ -247,6 +254,7 @@ impl Preferences {
         settings.usage_left = self.usage_left;
         settings.agent_in_tree = self.agent_in_tree;
         settings.tab_switch_order = self.tab_switch_order;
+        settings.smooth_selection = self.smooth_selection;
         settings.console = self.console.clone();
         settings.browser = self.browser.clone();
         settings.panel = self.panel.clone();
@@ -754,6 +762,23 @@ mod tests {
             named(sequential, Ok(ordered(mru))).as_deref(),
             Some("sequential")
         );
+    }
+
+    #[test]
+    fn smooth_selection_is_a_window_preference() {
+        let mut work = Settings::default();
+        let mut prefs = Preferences::of(&work);
+        assert!(
+            !toml::to_string(&prefs)
+                .unwrap()
+                .contains("smooth_selection")
+        );
+        prefs.smooth_selection = false;
+        let saved = toml::to_string(&prefs).unwrap();
+        toml::from_str::<Preferences>(&saved)
+            .unwrap()
+            .apply(&mut work);
+        assert!(!work.smooth_selection);
     }
 
     #[test]

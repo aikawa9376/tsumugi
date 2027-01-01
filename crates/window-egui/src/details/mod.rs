@@ -164,6 +164,13 @@ impl Stage {
         let work = shown.joined(&state.hosts, &state.readings);
         let now = now_ms();
         let tab = details.drill.tab();
+        let subject = egui::Id::unique((
+            shown.subject(),
+            &shown.session,
+            &shown.worktree,
+            &shown.environment,
+            shown.issue_id(),
+        ));
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
             crate::tabs::baseline(
@@ -178,6 +185,12 @@ impl Stage {
                     ui.spacing_mut().item_spacing.x = 2.;
                     ui.set_height(crate::tokens::height::TAB_BAR);
                     ui.add_space(2.);
+                    let mut strip = crate::motion::Selection::new(
+                        ui,
+                        "details-tabs",
+                        subject,
+                        draw.state.view.config.settings.smooth_selection,
+                    );
                     for (i, t) in tabs.iter().enumerate() {
                         let on = i == tab;
                         let r = sheet(ui, draw, t, on).on_hover_text(format!(
@@ -186,6 +199,15 @@ impl Stage {
                             i + 1
                         ));
                         a11y::tab(&r, on, &t.title);
+                        if on {
+                            strip.underline(
+                                ui,
+                                subject.with(i),
+                                r.rect,
+                                draw.theme.var("--text"),
+                                false,
+                            );
+                        }
                         if r.clicked() {
                             draw.out
                                 .extend([Msg::Focus(Area::Details), Msg::DetailsTab(i)])
@@ -200,6 +222,12 @@ impl Stage {
         }
         let list = d::list(details, work);
         let selected = list.as_ref().and_then(|l| details.drill.selected(l));
+        let item = selected.and_then(|i| match list.as_ref()? {
+            Listing::Entries(rows) => rows.get(i).map(|row| egui::Id::unique(row.key())),
+            Listing::Files(files) => files.get(i).map(|file| egui::Id::unique(&file.path)),
+            Listing::Log(log) => log.get(i).map(|commit| egui::Id::unique(&commit.id)),
+            _ => None,
+        });
         let next = (tab, selected.unwrap_or(usize::MAX));
         let follow = self.cursor != Some(next);
         self.cursor = Some(next);
@@ -262,6 +290,13 @@ impl Stage {
                     bottom: 12,
                 }))
                 .show(ui, |ui| {
+                    let _selection = crate::motion::Selection::new(
+                        ui,
+                        "details-foot",
+                        subject.with(tab),
+                        draw.state.view.config.settings.smooth_selection,
+                    )
+                    .with_item(item);
                     readings.show(ui, draw, &foot, |ui, draw, part| {
                         if part.placed.component == Component::Section {
                             section(ui, draw, &part.placed);
@@ -306,6 +341,12 @@ impl Stage {
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = crate::tokens::space::SM;
                 ui.set_max_width(ui.available_width());
+                let _selection = crate::motion::Selection::new(
+                    ui,
+                    "details-body",
+                    subject.with(tab),
+                    draw.state.view.config.settings.smooth_selection,
+                ).with_item(item);
                 let scroll = self.scroll.take();
                 match scroll {
                     Some(Scroll::Top) => ui.scroll_to_cursor(Some(egui::Align::Min)),
@@ -821,9 +862,7 @@ fn sheet(ui: &mut Ui, draw: &mut Draw<'_>, tab: &d::DetailsTab, on: bool) -> egu
     let text = name.as_ref().map_or(0., |n| n.size().x);
     let size = egui::vec2(2. * pad + mark + gap + text, crate::tokens::height::TAB_BAR);
     let (rect, r) = ui.allocate_exact_size(size, egui::Sense::click());
-    if on {
-        crate::tabs::underline(ui, rect, theme);
-    } else if r.hovered() {
+    if !on && r.hovered() {
         ui.painter().rect_filled(rect, 0., theme.var("--track"));
     }
     let y = rect.center().y;
