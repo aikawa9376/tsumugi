@@ -128,3 +128,29 @@ pub(crate) fn selection(
         actions,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrow_selection_bars_keep_the_action_at_the_right_without_moving_rows() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            for width in [120, 208, 276, 600] {
+                ui.push_id(width, |ui| {
+                    ui.set_width(width as f32);
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    let before = ui.available_rect_before_wrap();
+                    let bar = selection(ui, &theme, 123, true, true);
+                    let target = bar.actions.rect;
+                    assert!((target.right() - before.right()).abs() < 1.);
+                    assert!(target.left() >= before.left());
+                    assert_eq!(target.height(), 30.);
+                    assert_eq!(ui.available_rect_before_wrap().top() - before.top(), 30.);
+                });
+            }
+        });
+    }
+}
