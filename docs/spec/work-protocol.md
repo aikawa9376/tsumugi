@@ -34,6 +34,12 @@ A window says hello in turn, naming the versions it speaks. The work host
 welcomes it in the version they share, or refuses it, naming the versions it
 speaks.
 
+From version 109, desktop windows set `carries` to true in every `Watch`,
+even when showing nothing. Phones omit it. The host sends window commands
+such as browser operations to the oldest connection that sets this flag.
+If none does, it falls back to the oldest window connection using an earlier
+version, which could also be a phone. With neither, the command fails at once.
+
 Welcomed, the window says what it shows, again whenever that changes: the
 directories it has unfolded, the session its details describe, whether they list the
 machine's agents, whether its picker is open, the terminals its tabs show. The host sends it the work as it shows it, whole, as a
