@@ -10,8 +10,8 @@ use felis_daemon::SessionPool;
 use felis_daemon::serve::DaemonCaps;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
-    ConnToClientMsg, GridMsg, RegionSource, RegionToClientMsg, RegionToDaemonMsg, RequestedDims,
-    SpawnArgs, StopMode,
+    ConnToClientMsg, Correlation, GridMsg, RegionSource, RegionToClientMsg, RegionToDaemonMsg,
+    RequestedDims, SpawnArgs, StopMode,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{Delivery, Endpoint, Incoming};
@@ -459,7 +459,17 @@ impl Daemon {
         let mut conn = self.ops().await?;
         conn.attach(id, AttachIntent::Deliberate).await?;
         rehydrated(&mut conn).await?;
-        conn.open_stream(&request).await?;
+        // One answer goes by the number of its request, a run of rows by its
+        // stream: the daemon ends a connection that mixes them up.
+        if matches!(request, RegionToDaemonMsg::Request { .. }) {
+            let number = conn.driver.issue_request().map_err(proto)?;
+            conn.writer
+                .send_correlated(&request, Correlation::request(number))
+                .await
+                .map_err(proto)?;
+        } else {
+            conn.open_stream(&request).await?;
+        }
         let mut rows = Vec::new();
         loop {
             let Some(frame) = conn.next_frame().await? else {
