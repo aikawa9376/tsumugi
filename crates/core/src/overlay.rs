@@ -857,6 +857,12 @@ pub(crate) fn answer(state: &mut ViewState, yes: bool) -> Vec<Effect> {
             name,
             force: true,
         }],
+        Ask::CancelWake {
+            environment, id, ..
+        } => vec![Effect::ChangeProject {
+            environment,
+            ask: tsumugi_protocol::Ask::DeleteSchedule { id },
+        }],
         Ask::DeleteBot {
             environment, id, ..
         } => vec![Effect::ChangeProject {

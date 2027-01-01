@@ -83,6 +83,8 @@ pub enum Msg {
     /// Read the report of a scheduled run, by its id.
     ReportShow(EnvironmentId, u64),
     ReportClose,
+    /// Open the sheet of local issues, which lists the schedules.
+    SchedulesShow,
     /// Go to the session or the issue the report shown came from.
     ReportFollow,
     /// The lesson candidate's sheet was put away.

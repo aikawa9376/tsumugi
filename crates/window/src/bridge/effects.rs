@@ -130,6 +130,10 @@ impl AppCtx {
                 });
             }
             Effect::ShowReport(environment, id) => self.dispatch(Msg::ReportShow(environment, id)),
+            Effect::EditBot(environment, project, bot) => {
+                self.dispatch(Msg::EditBot(environment, project, bot))
+            }
+            Effect::ShowSchedules => self.dispatch(Msg::SchedulesShow),
             Effect::ScrollReport(scroll) => crate::report_sheet::scroll(scroll),
             Effect::ShowEnded(environment, code) => {
                 self.dispatch(Msg::EndedShow(environment, code))

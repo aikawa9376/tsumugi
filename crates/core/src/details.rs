@@ -106,6 +106,8 @@ pub enum Group {
     BotFiles,
     BotConnectors,
     BotSchedules,
+    /// The schedules of the session, or of the bot whose Home Chat it is.
+    Schedules,
     ProjectSessions,
     ProjectTasks,
     ProjectRepositories,
@@ -176,7 +178,7 @@ impl Group {
             Group::BotSetup => "Setup",
             Group::BotFiles => "Files",
             Group::BotConnectors => "Connectors",
-            Group::BotSchedules => "Schedules",
+            Group::BotSchedules | Group::Schedules => "Schedules",
             Group::Profiles => "Profiles",
             Group::Ports => "Ports",
         }
@@ -270,6 +272,8 @@ pub enum Entry {
     Prompt(PromptRow),
     /// A conversation an agent kept in the worktree, which is resumed.
     Past(PastRow),
+    /// A schedule of the session or the bot, which opens where it is kept.
+    Schedule(Box<ScheduleRow>),
     /// The row standing for a group's links not shown, which shows them all.
     More {
         group: Group,
@@ -310,6 +314,7 @@ impl Entry {
                 Group::BotFiles => "\0BotFiles",
                 Group::BotConnectors => "\0BotConnectors",
                 Group::BotSchedules => "\0BotSchedules",
+                Group::Schedules => "\0schedules",
                 Group::Profiles => "\0profiles",
                 Group::Ports => "\0ports",
             },
@@ -335,6 +340,7 @@ impl Entry {
             Entry::Commit(c) => c.id.as_str(),
             Entry::Prompt(p) => p.key.as_str(),
             Entry::Past(p) => p.key.as_str(),
+            Entry::Schedule(row) => &row.id,
             Entry::More { group, .. } => match group {
                 Group::Sessions => "\0more sessions",
                 Group::Messages => "\0more messages",
@@ -363,6 +369,7 @@ impl Entry {
                 Group::BotFiles => "\0more BotFiles",
                 Group::BotConnectors => "\0more BotConnectors",
                 Group::BotSchedules => "\0more BotSchedules",
+                Group::Schedules => "\0more schedules",
                 Group::Profiles => "\0more profiles",
                 Group::Ports => "\0more ports",
             },
@@ -392,6 +399,8 @@ impl Entry {
             Entry::Commit(_) => Group::Log,
             Entry::Prompt(_) => Group::Prompts,
             Entry::Past(_) => Group::History,
+            // A bot's component lists the same rows, under a heading of its own.
+            Entry::Schedule(_) => Group::Schedules,
             Entry::More { group, .. } => *group,
         }
     }
@@ -870,7 +879,8 @@ pub fn said(group: Group, rows: &[Entry]) -> String {
                 _ => None,
             }),
         ),
-        Group::BotSetup | Group::BotFiles | Group::BotConnectors | Group::BotSchedules => {
+        Group::Schedules | Group::BotSchedules => schedules_summary(rows),
+        Group::BotSetup | Group::BotFiles | Group::BotConnectors => {
             overview::bot_summary(group, rows)
         }
         Group::ProjectSessions

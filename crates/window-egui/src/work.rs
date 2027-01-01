@@ -249,6 +249,10 @@ impl Part for Work {
             }
             Effect::ShowSession(environment, id) => out.push(Msg::ShowSession(environment, id)),
             Effect::ShowReport(environment, id) => out.push(Msg::ReportShow(environment, id)),
+            Effect::EditBot(environment, project, bot) => {
+                out.push(Msg::EditBot(environment, project, bot))
+            }
+            Effect::ShowSchedules => out.push(Msg::SchedulesShow),
             Effect::Show { thing, how } => out.push(Msg::Show {
                 thing,
                 place: None,

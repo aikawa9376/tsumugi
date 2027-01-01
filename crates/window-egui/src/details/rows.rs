@@ -16,6 +16,8 @@ use tsumugi_model::{
 
 const LINE: f32 = 28.;
 const KEY: f32 = 88.;
+/// The side of the button that cancels a wake.
+const CANCEL: f32 = 20.;
 
 /// One row, from the left: its place in what holds it, a mark, a name, a chip
 /// and what is told of it.
@@ -40,6 +42,8 @@ pub struct Line {
     pub accent: Option<Color32>,
     pub step: Option<(Status, f32)>,
     pub summary: bool,
+    /// Room kept at the right for a button drawn over the row.
+    pub gutter: f32,
 }
 
 impl Line {
@@ -101,7 +105,7 @@ impl Line {
         if !self.letters.is_empty() {
             x += 6.;
         }
-        let mut right = rect.right() - 8.;
+        let mut right = rect.right() - 8. - self.gutter;
         if !self.tag.is_empty() {
             let room = (rect.width() * 0.40).max(24.);
             let ink = self.tag_ink.unwrap_or(quiet);
@@ -642,7 +646,19 @@ pub fn part(
                 _ => None,
             };
             let tone = toned(draw, row.tone);
-            let color = tone.unwrap_or_else(|| draw.theme.var(ink.unwrap_or("--text-2")));
+            let mut color = tone.unwrap_or_else(|| draw.theme.var(ink.unwrap_or("--text-2")));
+            let schedule = match part.rows.get(row.at) {
+                Some(Entry::Schedule(s)) => Some(s),
+                _ => None,
+            };
+            if schedule.is_some_and(|s| s.paused && !s.failed && !s.waiting) {
+                color = draw.theme.var("--text-3");
+            }
+            let tag_ink = schedule.and_then(|s| match () {
+                () if s.failed => Some(draw.theme.var("--fail")),
+                () if s.waiting => Some(draw.theme.var("--wait")),
+                () => None,
+            });
             lines.push((
                 row.at,
                 Line {
@@ -652,6 +668,13 @@ pub fn part(
                     badge: row.badge,
                     tag: row.tag,
                     title: row.target,
+                    quiet: schedule.is_some_and(|s| s.paused),
+                    tag_ink,
+                    gutter: if schedule.is_some_and(|s| s.once) {
+                        CANCEL
+                    } else {
+                        0.
+                    },
                     ..Line::default()
                 },
             ));
@@ -746,6 +769,15 @@ pub fn part(
                     if follow && on {
                         r.scroll_to_me(None);
                     }
+                    if let Some(Entry::Schedule(s)) = entry
+                        && let Some(ask) = s.cancel(&shown.environment)
+                    {
+                        let pressed =
+                            (on || ui.rect_contains_pointer(r.rect)) && cancel(ui, draw, &r);
+                        if pressed || r.secondary_clicked() {
+                            draw.out.push(Msg::Confirm(Box::new(ask)));
+                        }
+                    }
                     if r.clicked() {
                         if let Some(id) = task_id {
                             draw.out
@@ -821,6 +853,27 @@ pub fn part(
             });
         super::log::show(ui, draw, commits, selected, follow);
     }
+}
+
+/// The button at the end of `row` that cancels its wake; whether it was
+/// pressed.
+fn cancel(ui: &mut Ui, draw: &mut Draw<'_>, row: &Response) -> bool {
+    let at = pos2(row.rect.right() - 4. - CANCEL / 2., row.rect.center().y);
+    let hit = Rect::from_center_size(at, vec2(CANCEL, CANCEL));
+    let r = ui.interact(hit, row.id.with("cancel"), Sense::click());
+    crate::a11y::button(&r, "Cancel wake");
+    let ink = if r.hovered() || r.has_focus() {
+        draw.theme.var("--fail")
+    } else {
+        draw.theme.var("--text-3")
+    };
+    draw.pictures.icon(
+        ui,
+        Icon::X,
+        Rect::from_center_size(at.round(), vec2(12., 12.)),
+        ink,
+    );
+    r.on_hover_text("Cancel wake").clicked()
 }
 
 /// Draws the row at `at` of the panel's list, and opens it at a press.

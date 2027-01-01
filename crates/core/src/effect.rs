@@ -178,6 +178,10 @@ pub enum Effect {
     ShowSession(EnvironmentId, String),
     /// Open the report of a scheduled run in its sheet.
     ShowReport(EnvironmentId, u64),
+    /// Open the sheet of the bot of this id of this project.
+    EditBot(EnvironmentId, String, String),
+    /// Open the sheet that lists the environment's schedules.
+    ShowSchedules,
     ScrollReport(crate::viewers::Scroll),
     /// Show the session with this code, or its summary once it has ended.
     ShowEnded(EnvironmentId, tsumugi_model::SessionCode),
