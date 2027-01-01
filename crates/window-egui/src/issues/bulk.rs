@@ -457,6 +457,38 @@ mod tests {
     use tsumugi_window_shared::bulk_issues::Scope;
 
     #[test]
+    fn menu_aligns_right_below_or_flips_above_and_stays_inside() {
+        let room = Rect::from_min_size(pos2(10., 20.), vec2(600., 400.));
+        let anchor = Rect::from_min_size(pos2(420., 40.), vec2(80., 30.));
+        let menu = menu_rect(room, anchor, 192.);
+        assert_eq!(menu.right_top(), anchor.right_bottom());
+        assert_eq!(menu.size(), vec2(220., 192.));
+        let low = anchor.translate(vec2(-400., 300.));
+        let menu = menu_rect(room, low, 216.);
+        assert_eq!(menu.bottom(), low.top());
+        assert!(room.contains_rect(menu));
+    }
+
+    #[test]
+    fn priority_has_its_own_cursor_and_back_after_the_three_levels() {
+        use egui::Key;
+        let mut menu = Menu::default();
+        assert_eq!(menu.cursor, 0);
+        menu.key(Key::J, ACTIONS);
+        menu.key(Key::ArrowDown, ACTIONS);
+        menu.key(Key::Enter, ACTIONS);
+        assert_eq!(menu.chosen, Some(Choice::Priority));
+        let mut menu = Menu::default();
+        menu.key(Key::K, PRIORITIES);
+        menu.key(Key::ArrowUp, PRIORITIES);
+        menu.key(Key::Space, PRIORITIES);
+        assert_eq!(menu.chosen.take(), Some(Choice::Preview(Action::Priority(Priority::Low))));
+        menu.key(Key::J, PRIORITIES);
+        menu.key(Key::Enter, PRIORITIES);
+        assert_eq!(menu.chosen, Some(Choice::Back));
+    }
+
+    #[test]
     fn of_group_keeps_visible_order_and_closes_when_not_working() {
         let group = Group {
             environment: EnvironmentId::new("local"),
