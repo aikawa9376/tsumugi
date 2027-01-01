@@ -91,13 +91,8 @@ impl Editor {
             }
             if self.open {
                 self.form(ui, draw, env, owner, editing);
-            } else if parts::button(
-                ui,
-                theme,
-                parts::Weight::Plain,
-                "New schedule…",
-                self.saving.is_none(),
-            ) {
+            } else if parts::compact(ui, theme, "New schedule…", self.saving.is_none()).clicked()
+            {
                 self.error = None;
                 self.open = true;
             }
@@ -197,27 +192,35 @@ impl Editor {
             parts::note(ui, theme, &format!("Tick held since {ago}"));
         }
         let id = &schedule.id;
-        ui.horizontal(|ui| {
-            let plain = parts::Weight::Plain;
+        ui.horizontal_wrapped(|ui| {
             let enable = !schedule.enabled;
             let (label, does) = if enable {
                 ("Enable", "Allow the times from now on")
             } else {
                 ("Pause", "Pause; times that pass are not run")
             };
-            let toggle = ui.scope(|ui| parts::button(ui, theme, plain, label, !busy));
-            toggle.response.on_hover_text(does);
-            if toggle.inner {
+            if parts::compact(ui, theme, label, !busy)
+                .on_hover_text(does)
+                .clicked()
+            {
                 let set = Ask::SetScheduleEnabled {
                     id: id.clone(),
                     enabled: enable,
                 };
                 self.change(draw, env, id, set);
             }
-            if parts::button(ui, theme, plain, "Run now", !busy) {
+            if parts::compact(ui, theme, "Run now", !busy).clicked() {
                 self.change(draw, env, id, Ask::RunSchedule { id: id.clone() });
             }
-            if parts::button(ui, theme, parts::Weight::Danger, "Delete schedule", !busy) {
+            if parts::compact_with_weight(
+                ui,
+                theme,
+                parts::Weight::Danger,
+                "Delete schedule",
+                !busy,
+            )
+            .clicked()
+            {
                 self.rows.ask_delete(id.clone());
             }
         });
@@ -233,11 +236,13 @@ impl Editor {
                 theme,
                 "Its times are no longer run. Issues it already queued are left alone.",
             );
-            ui.horizontal(|ui| {
-                if parts::button(ui, theme, parts::Weight::Plain, "Cancel", !busy) {
+            ui.horizontal_wrapped(|ui| {
+                if parts::compact(ui, theme, "Cancel", !busy).clicked() {
                     self.rows.keep();
                 }
-                if parts::button(ui, theme, parts::Weight::Danger, "Delete", !busy) {
+                if parts::compact_with_weight(ui, theme, parts::Weight::Danger, "Delete", !busy)
+                    .clicked()
+                {
                     self.change(draw, env, id, Ask::DeleteSchedule { id: id.clone() });
                 }
             });

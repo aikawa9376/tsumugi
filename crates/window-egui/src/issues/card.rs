@@ -155,7 +155,7 @@ impl Card {
         if let Some((first, second)) = pair {
             parts::note(ui, theme, "What either has not committed is left out.");
             let label = format!("Compare #{} with #{}", first.number, second.number);
-            if parts::button(ui, theme, parts::Weight::Plain, &label, true) {
+            if parts::compact(ui, theme, &label, true).clicked() {
                 let tree = tsumugi_core::tree::listed(state.view.hosts.work(env));
                 match tsumugi_core::attempts::compare(env, tree, first, second) {
                     Ok(open) => {
@@ -207,22 +207,22 @@ impl Card {
             parts::failed(ui, theme, text);
         }
         ui.horizontal_wrapped(|ui| {
-            let plain = parts::Weight::Plain;
             if let Some(session) = &attempt.session
-                && parts::button(ui, theme, plain, "Open session", true)
+                && parts::compact(ui, theme, "Open session", true).clicked()
             {
                 draw.out.push(Msg::LocalIssuesClose);
                 let session = session.clone();
                 draw.out.push(Msg::ShowSession(env.clone(), session));
             }
             if let Some(open) = tsumugi_core::attempts::change(env, attempt)
-                && parts::button(ui, theme, plain, "Diff", true)
+                && parts::compact(ui, theme, "Diff", true).clicked()
             {
                 draw.out.push(Msg::LocalIssuesClose);
                 draw.out.push(open);
             }
             if let Some(path) = &attempt.worktree
-                && parts::button(ui, theme, parts::Weight::Danger, "Discard", true)
+                && parts::compact_with_weight(ui, theme, parts::Weight::Danger, "Discard", true)
+                    .clicked()
             {
                 draw.out.push(Msg::WorktreeDiscard {
                     environment: env.clone(),
@@ -323,7 +323,6 @@ fn actions(
     let free = !change.busy();
     let mut ask = None;
     ui.horizontal(|ui| {
-        let plain = parts::Weight::Plain;
         let mut priority = issue.priority;
         ui.add_enabled_ui(free, |ui| {
             let key = ("issue-priority", &issue.id);
@@ -339,13 +338,14 @@ fn actions(
             }
         });
         parts::to_right(ui, "actions", |ui| {
-            if issue.state == LocalIssueState::Open && parts::button(ui, theme, plain, "Edit", free)
+            if issue.state == LocalIssueState::Open
+                && parts::compact(ui, theme, "Edit", free).clicked()
             {
                 *edit = Some(edit::Edit::of(issue));
                 draw.out.push(Msg::IssueEdit(Some(id.clone())));
             }
             if let Some(session) = &issue.session
-                && parts::button(ui, theme, plain, "Open session", true)
+                && parts::compact(ui, theme, "Open session", true).clicked()
             {
                 draw.out.push(Msg::LocalIssuesClose);
                 let session = session.clone();
@@ -358,7 +358,7 @@ fn actions(
             let alone = listed.sheet.selected.as_ref() == Some(&issue.id);
             if issue.state.can_hide() {
                 let label = if issue.hidden { "Unhide" } else { "Hide" };
-                if parts::button(ui, theme, plain, label, free) {
+                if parts::compact(ui, theme, label, free).clicked() {
                     let hidden = !issue.hidden;
                     let then = if hidden && alone {
                         Then::Close
@@ -373,7 +373,14 @@ fn actions(
                 }
             }
             if issue.state.can_delete()
-                && parts::button(ui, theme, parts::Weight::Danger, "Delete issue", free)
+                && parts::compact_with_weight(
+                    ui,
+                    theme,
+                    parts::Weight::Danger,
+                    "Delete issue",
+                    free,
+                )
+                .clicked()
             {
                 let then = if alone { Then::Close } else { Then::Nothing };
                 ask = Some((Ask::DeleteLocalIssue { id: id.clone() }, then));
@@ -387,23 +394,22 @@ fn actions(
 
 fn lifecycle(ui: &mut Ui, draw: &Draw<'_>, issue: &LocalIssue, free: bool) -> Option<Ask> {
     let theme = draw.theme;
-    let plain = parts::Weight::Plain;
     let id = &issue.id;
     let mut ask = None;
     if matches!(issue.state, LocalIssueState::Open | LocalIssueState::Queued)
-        && parts::button(ui, theme, plain, "Cancel", free)
+        && parts::compact(ui, theme, "Cancel", free).clicked()
     {
         ask = Some(Ask::CancelLocalIssue { id: id.clone() });
     }
     if issue.state.can_close() {
-        if parts::button(ui, theme, plain, "Done", free) {
+        if parts::compact(ui, theme, "Done", free).clicked() {
             ask = Some(Ask::DoneLocalIssue { id: id.clone() });
         }
-        if parts::button(ui, theme, plain, "Close issue", free) {
+        if parts::compact(ui, theme, "Close issue", free).clicked() {
             ask = Some(Ask::CloseLocalIssue { id: id.clone() });
         }
     }
-    if issue.state.can_reopen() && parts::button(ui, theme, plain, "Reopen", free) {
+    if issue.state.can_reopen() && parts::compact(ui, theme, "Reopen", free).clicked() {
         ask = Some(Ask::ReopenLocalIssue { id: id.clone() });
     }
     ask
@@ -469,12 +475,12 @@ impl Overview {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            let plain = parts::Weight::Plain;
             let open = || Msg::LocalIssueShow(env.clone(), issue.id.clone());
-            if parts::button(ui, theme, plain, "Open", true) {
+            if parts::compact(ui, theme, "Open", true).clicked() {
                 draw.out.push(open());
             }
-            if issue.state == LocalIssueState::Open && parts::button(ui, theme, plain, "Edit", free)
+            if issue.state == LocalIssueState::Open
+                && parts::compact(ui, theme, "Edit", free).clicked()
             {
                 draw.out
                     .extend([open(), Msg::IssueEdit(Some(issue.id.clone()))]);

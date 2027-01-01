@@ -658,10 +658,20 @@ fn chip_size(text: &egui::Galley) -> egui::Vec2 {
 
 /// The small button of a row or a band.
 pub fn compact(ui: &mut Ui, theme: &Theme, label: &str, enabled: bool) -> egui::Response {
+    compact_with_weight(ui, theme, Weight::Plain, label, enabled)
+}
+
+pub fn compact_with_weight(
+    ui: &mut Ui,
+    theme: &Theme,
+    weight: Weight,
+    label: &str,
+    enabled: bool,
+) -> egui::Response {
     press(
         ui,
         theme,
-        Weight::Plain,
+        weight,
         label,
         enabled,
         ButtonSize::Compact,
