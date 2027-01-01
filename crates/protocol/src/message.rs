@@ -230,6 +230,53 @@ pub enum Event {
     /// worktree, which this window renders; it answers with
     /// `Ask::BrowserResult`.
     Browser(crate::BrowserCall),
+    Layout {
+        call: u64,
+        terminal: tsumugi_model::TerminalResourceId,
+        action: LayoutAction,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutPane {
+    Terminal(tsumugi_model::TerminalResourceId),
+    Session(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitDirection {
+    Right,
+    Down,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutPreset {
+    Tall,
+    Fat,
+    Grid,
+    Equal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LayoutAction {
+    Split {
+        direction: SplitDirection,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beside: Option<LayoutPane>,
+    },
+    Show {
+        focus: bool,
+    },
+    Zoom {
+        on: bool,
+    },
+    Arrange {
+        preset: LayoutPreset,
+    },
 }
 
 /// What the host says of a request it carried out.

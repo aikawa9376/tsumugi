@@ -32,6 +32,7 @@ impl Ask {
             // a connection-local hold and cannot be replayed after reconnect.
             Self::HoldQueued { .. } | Self::EditQueued { .. } | Self::ReleaseQueued { .. }
                 | Self::BrowserResult { .. }
+                | Self::LayoutResult { .. }
                 | Self::TerminalHost
                 | Self::PathEntries { .. }
                 | Self::ReadObsidianVault

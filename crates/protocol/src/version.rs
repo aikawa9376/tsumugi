@@ -274,6 +274,7 @@ pub const TERMINAL_NAMES: Version = Version(107);
 pub const LAYOUT_TEMPLATES: Version = Version(108);
 /// Windows advertise whether they carry commands in each Watch.
 pub const WINDOW_COMMANDS: Version = Version(109);
+pub const WINDOW_LAYOUT: Version = Version(112);
 
 /// An older host ignores the request to end and may reopen the chat.
 pub const TIDY_AND_END: Version = Version(84);
@@ -359,6 +360,7 @@ pub const SPOKEN: &[Version] = &[
     TERMINAL_NAMES,
     LAYOUT_TEMPLATES,
     WINDOW_COMMANDS,
+    WINDOW_LAYOUT,
 ];
 
 /// The version two peers work in: the newest both speak, or none.
@@ -382,6 +384,10 @@ pub struct Hello {
 }
 
 impl Hello {
+    pub fn supports_window_layout(&self, negotiated: Version) -> bool {
+        negotiated >= WINDOW_LAYOUT && self.speaks.contains(&WINDOW_LAYOUT)
+    }
+
     pub fn supports_terminal_names(&self, negotiated: Version) -> bool {
         negotiated >= TERMINAL_NAMES && self.speaks.contains(&TERMINAL_NAMES)
     }
@@ -1292,4 +1298,12 @@ fn layout_templates_require_108_and_an_advertisement() {
     assert!(peer(SPOKEN).supports_layout_templates(LAYOUT_TEMPLATES));
     assert!(!peer(SPOKEN).supports_layout_templates(TERMINAL_FLOATING));
     assert!(!peer(&[TERMINAL_FLOATING]).supports_layout_templates(LAYOUT_TEMPLATES));
+}
+
+#[cfg(test)]
+#[test]
+fn window_layout_requires_112_and_an_advertisement() {
+    assert!(peer(SPOKEN).supports_window_layout(WINDOW_LAYOUT));
+    assert!(!peer(SPOKEN).supports_window_layout(WINDOW_COMMANDS));
+    assert!(!peer(&[WINDOW_COMMANDS]).supports_window_layout(WINDOW_LAYOUT));
 }

@@ -259,6 +259,7 @@ pub struct Seen {
 #[derive(Debug, Clone, Default)]
 struct Shown {
     declares_commands: bool,
+    accepts_layout: bool,
     work: Work,
     seen: Seen,
     inputs: BTreeMap<u128, u64>,
@@ -357,6 +358,7 @@ impl Shown {
         }
         Self {
             work,
+            accepts_layout: version >= tsumugi_protocol::WINDOW_LAYOUT,
             declares_commands: version >= tsumugi_protocol::WINDOW_COMMANDS,
             reads_tidy,
             reads_bot_schedules,
@@ -447,6 +449,7 @@ pub struct Host {
     quits: Option<mpsc::UnboundedReceiver<u128>>,
     /// The commands agents gave the browser, which windows have not answered.
     browser: std::sync::Arc<crate::browser::Relay>,
+    pub(crate) layout: std::sync::Arc<crate::browser::Relay<Result<(), String>>>,
     pub(crate) pull_request_comments: std::sync::Arc<crate::pull_request_comments::Watch>,
     pub(crate) issue_publications:
         std::sync::Arc<tokio::sync::Mutex<Option<crate::local_issues::Published>>>,
@@ -489,6 +492,7 @@ impl Host {
             quit,
             quits: Some(quits),
             browser: Default::default(),
+            layout: Default::default(),
             pull_request_comments: Default::default(),
             usage_readings: Default::default(),
             issue_publications: Default::default(),
@@ -509,6 +513,24 @@ impl Host {
                 shown.declares_commands.then_some(shown.seen.sight.carries),
             )
         }))
+    }
+
+    pub(crate) fn layout_window(
+        &self,
+        prefers: impl Fn(&Sight) -> bool,
+    ) -> Result<WindowId, String> {
+        let preferred =
+            crate::window_choice::choose(self.windows.iter().filter_map(|(&id, shown)| {
+                let sight = &shown.seen.sight;
+                (shown.declares_commands && prefers(sight)).then_some((id, Some(sight.carries)))
+            }));
+        let id = preferred
+            .or_else(|| self.command_window())
+            .ok_or("no desktop window is open")?;
+        if !self.windows[&id].accepts_layout {
+            return Err("please update the window to use terminal layout commands".into());
+        }
+        Ok(id)
     }
 
     pub(crate) fn browser(&self) -> std::sync::Arc<crate::browser::Relay> {
@@ -746,6 +768,7 @@ impl Host {
             self.session_questions.clear();
         }
         self.browser.window_left(window);
+        self.layout.window_left(window);
         if self.windows.remove(&window).is_none() {
             return;
         }
