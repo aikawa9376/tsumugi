@@ -53,6 +53,8 @@
 "Ctrl+q f" = "console.hints"
 "Ctrl+q y" = "console.hints_copy"
 "Ctrl+q F" = "console.hints_insert"
+"Ctrl+q g o" = "console.copy_last_output"
+"Ctrl+q g O" = "console.read_last_output"
 "Ctrl+Tab" = "tab.recent"
 "Ctrl+Shift+Tab" = "tab.recent_prev"
 "Ctrl+PageDown" = "tab.next"
@@ -296,6 +298,8 @@
 "Ctrl+u" = "scroll.half_up"
 
 [console]
+"Ctrl+Shift+ArrowUp" = "console.prev_prompt"
+"Ctrl+Shift+ArrowDown" = "console.next_prompt"
 "Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"

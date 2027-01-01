@@ -27,8 +27,9 @@ Button and wheel events still carry the current pixel position.
 
 In a live console, use hints to open, copy or paste a visible link, file
 location or commit hash, even across soft wraps. Type the label to choose
-without sending those keys to the program. Escape, a click, a wrong key,
-a change to the displayed rows or loss of focus cancels hints.
+without sending those keys to the program. Escape, a click, the wheel, a
+wrong key or loss of focus cancels hints. A label goes away with its text,
+and with the last one the hints end: output elsewhere does not disturb them.
 Opening a hash copies it. Local files open at the indicated line where
 supported. Remote paths are available for copying and pasting only.
 
@@ -154,3 +155,11 @@ native menu bar and the GPU terminal. Nobody has used it by hand yet: Japanese
 input, the PDF viewer and pasted pictures are untried. The system's title bar
 has the window's buttons, so the header shows none. File dialogs, diagrams and
 the built-in browser report that they are unavailable.
+
+## Shell prompts
+
+In a console whose shell emits OSC 133 marks, move between prompts even
+when input is read-only. Copy the last completed command's output as
+plain text or open a snapshot in the console's Neovim reader. Soft wraps
+stay within a line. Missing marks or empty output leave the clipboard
+alone. Tsumugi leaves shell startup files to the user.

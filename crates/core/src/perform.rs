@@ -315,14 +315,17 @@ pub(crate) fn perform(
         }
         Action::ConsoleHints | Action::ConsoleHintsCopy | Action::ConsoleHintsInsert => {
             use crate::effect::HintAction;
-            if !matches!(thing,Some(Tab::Terminal(..)|Tab::Session(..))) || state.content.reading_conversation() || state.console.reading {
+            if !matches!(thing, Some(Tab::Terminal(..) | Tab::Session(..)))
+                || state.content.reading_conversation()
+                || state.console.reading
+            {
                 return Vec::new();
             }
-            let mut effects=step(state,Msg::Focus(Area::Console));
+            let mut effects = step(state, Msg::Focus(Area::Console));
             effects.push(Effect::ConsoleHints(match action {
-                Action::ConsoleHintsCopy=>HintAction::Copy,
-                Action::ConsoleHintsInsert=>HintAction::Insert,
-                _=>HintAction::Open,
+                Action::ConsoleHintsCopy => HintAction::Copy,
+                Action::ConsoleHintsInsert => HintAction::Insert,
+                _ => HintAction::Open,
             }));
             effects
         }
@@ -334,7 +337,11 @@ pub(crate) fn perform(
             effects.push(Effect::ReadConsole(Vec::new()));
             effects
         }
-        Action::ConsoleRead => Vec::new(),
+        Action::ConsoleRead
+        | Action::ConsolePrevPrompt
+        | Action::ConsoleNextPrompt
+        | Action::ConsoleCopyLastOutput
+        | Action::ConsoleReadLastOutput => Vec::new(),
         Action::PromptFocus
         | Action::PromptWrite
         | Action::PromptSend

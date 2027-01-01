@@ -1276,9 +1276,43 @@ fn a_late_escape_starts_a_new_pair() {
 }
 
 #[test]
-fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys(){
-    for (name,action) in [("f",Action::ConsoleHints),("y",Action::ConsoleHintsCopy),("F",Action::ConsoleHintsInsert)]{
-        let run=window().send_all([press(Key::new("q").ctrl(),with_pane()),key(name)]);
-        assert_eq!(run.last_effects(),[Effect::PerformKey(action,Key::new(name))]);
+fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys() {
+    for (name, action) in [
+        ("f", Action::ConsoleHints),
+        ("y", Action::ConsoleHintsCopy),
+        ("F", Action::ConsoleHintsInsert),
+    ] {
+        let run = window().send_all([press(Key::new("q").ctrl(), with_pane()), key(name)]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
+    }
+}
+
+#[test]
+fn osc133_shell_keys_never_reach_the_program() {
+    let shell = || window().send(show(Tab::Terminal(here(), 1)));
+    for (name, action) in [
+        ("ArrowUp", Action::ConsolePrevPrompt),
+        ("ArrowDown", Action::ConsoleNextPrompt),
+    ] {
+        let chord = Key {
+            ctrl: true,
+            shift: true,
+            ..Key::new(name)
+        };
+        let run = shell().send(press(chord.clone(), with_pane()));
+        assert_eq!(run.last_effects(), [Effect::PerformKey(action, chord)]);
+    }
+    for (name, action) in [
+        ("o", Action::ConsoleCopyLastOutput),
+        ("O", Action::ConsoleReadLastOutput),
+    ] {
+        let run = shell().send_all([ctrl_q(), key("g"), key(name)]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
     }
 }

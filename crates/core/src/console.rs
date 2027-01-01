@@ -438,6 +438,16 @@ pub(crate) fn press(state: &mut ViewState, key: Key, probe: Probe) -> Vec<Effect
         return vec![Effect::PerformKey(action, key)];
     }
     let resolved = state.chrome.keymap.resolve(&contexts, &seq, &key);
+    // A shell normally sees only global bindings. Keep prompt navigation
+    // local to consoles without taking their other keys from the shell.
+    if passing
+        && area == Area::Console
+        && resolved == Step::Nothing
+        && let Step::Run(action @ (Action::ConsolePrevPrompt | Action::ConsoleNextPrompt)) =
+            state.chrome.keymap.resolve(&[Context::Console], &seq, &key)
+    {
+        return vec![Effect::PerformKey(action, key)];
+    }
     // Escape still leaves insert mode or cancels an operation immediately;
     // waiting for the second one here would swallow that first use.
     let resolved =

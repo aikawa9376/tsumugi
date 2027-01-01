@@ -365,3 +365,45 @@ Neovim がエラーの「Enter を押してください」で止まっている�
 - [設定の全一覧](spec/reference/settings.md)
 - [ビルドと配布](building.md)
 - [利用しているオープンソースと出典](../ACKNOWLEDGEMENTS.md)
+
+## シェルのプロンプト移動と出力コピー（egui）
+
+コンソールで `Ctrl+Shift+↑` / `Ctrl+Shift+↓` を押すと前後のプロンプトに移動します。
+`Ctrl+q g o` で直近の完了したコマンドの出力をコピーし、`Ctrl+q g O` で同じ範囲を
+Neovim で開きます。どちらも色を除いたテキストで、画面上の折り返しは改行になりません。
+
+OSC 133 に対応したシェルが必要です。すでに有効なら設定は不要です。
+以下は対話シェルの設定末尾に自分で追加する例です。追加後に新しいシェルを開いてください。
+プロンプトを毎回作り直すテーマでは、その生成処理で末尾に B を付けてください。
+
+### zsh（~/.zshrc）
+
+```zsh
+_tsumugi_precmd() {
+  local previous=$?
+  printf '\033]133;D;%d\007\033]133;A\007' "$previous"
+  return "$previous"
+}
+_tsumugi_preexec() { printf '\033]133;C\007' }
+precmd_functions+=(_tsumugi_precmd)
+preexec_functions+=(_tsumugi_preexec)
+PS1+=$'%{\e]133;B\a%}'
+```
+
+### bash 5.1 以降（~/.bashrc）
+
+```bash
+_tsumugi_prompt() { printf '\033]133;D\007\033]133;A\007'; }
+PROMPT_COMMAND+=(_tsumugi_prompt)
+PS1+='\[\e]133;B\a\]'
+PS0+=$'\e]133;C\a'
+```
+
+### fish 4 以降
+
+[fish の標準機能](https://fishshell.com/docs/4.0/relnotes.html)で OSC 133 が出ます。
+設定の追加は不要です。新しい対話シェルで次のように試せます。
+
+```fish
+printf '%s\n' (string repeat -n 200 x)
+```

@@ -326,6 +326,9 @@ impl State {
         {
             self.problem = Some(text);
         }
+        for msg in self.terminals.shell_reply(&self.view) {
+            self.dispatch(msg);
+        }
         for msg in self.terminals.receive() {
             self.dispatch(msg);
         }
@@ -392,8 +395,10 @@ impl State {
     }
 
     pub fn dispatch(&mut self, mut msg: Msg) {
-        if let Some(chosen)=self.terminals.hint_key(&self.view,&msg) {
-            if let Some(next)=chosen {self.dispatch(next);}
+        if let Some(chosen) = self.terminals.hint_key(&msg) {
+            for msg in chosen {
+                self.dispatch(msg);
+            }
             return;
         }
         if let Msg::PromptTaken(taken) = &mut msg
@@ -428,6 +433,9 @@ impl State {
             self.revision = self.revision.wrapping_add(1);
         }
         self.terminals.probe_message(&self.view, &mut msg);
+        if let Msg::Perform { action, .. } = &msg {
+            self.terminals.shell_action(&self.view, action);
+        }
         let asked = matches!(&msg, Msg::MenuRun { .. } | Msg::PickerChoose(_))
             || matches!(&msg, Msg::PickerKey(key) if key.key == "Enter");
         let mut missing = false;
@@ -667,6 +675,11 @@ impl State {
                 Effect::Host { request, .. } => missing |= self.unsupported(&request) || asked,
                 ref e @ Effect::ReadConsole(_) if self.terminals.effect(&self.view, e) => {
                     self.dispatch(Msg::ReadingStarted)
+                }
+                Effect::ConsoleHints(action) => {
+                    if let Some(msg) = self.terminals.hints(&self.view, action) {
+                        self.dispatch(msg);
+                    }
                 }
                 ref e if self.editors.effect(&self.view, e) => {}
                 ref e if self.terminals.effect(&self.view, e) => {}

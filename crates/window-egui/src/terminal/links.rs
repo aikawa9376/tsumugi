@@ -7,10 +7,10 @@ mod tests;
 
 type Cell = (u16, u16);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Hit {
     pub first: Cell,
-    last: Cell,
+    pub last: Cell,
     pub text: String,
 }
 
@@ -20,7 +20,7 @@ impl Hit {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Target {
     Web,
     File(PathBuf, Option<u32>, Option<u32>),
@@ -56,8 +56,12 @@ fn web(text: &str) -> bool {
         && url::Url::parse(text).is_ok()
 }
 
-fn hash(text: &str) -> bool {
-    (7..=40).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
+pub(super) fn hash(text: &str) -> bool {
+    // A plain number or a word of these letters is no commit.
+    (7..=40).contains(&text.len())
+        && text.bytes().all(|b| b.is_ascii_hexdigit())
+        && text.bytes().any(|b| b.is_ascii_digit())
+        && text.bytes().any(|b| b.is_ascii_alphabetic())
 }
 
 fn location(text: &str) -> (&str, Option<u32>, Option<u32>) {

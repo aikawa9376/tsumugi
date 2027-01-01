@@ -175,6 +175,10 @@ changes them ([keys](../keys.md)).
 | `scroll.bottom` |  | scroll to the bottom, what `scroll.down` scrolls | `viewer`: `G` |
 | `console.send_next` |  | send the next key as it is, whatever it is bound to | `console`: `Ctrl+g Ctrl+o` |
 | `console.pass_every_key` |  | send every key as it is until `Escape`; `Ctrl+c` sends `Escape` meanwhile | `console`: `i`, `a`, `I`, `A`, `Ctrl+g i`, `Ctrl+g Ctrl+i` |
+| `console.prev_prompt` |  | jump to the previous shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowUp` |
+| `console.next_prompt` |  | jump to the next shell prompt using OSC 133 marks in the egui console | `console`: `Ctrl+Shift+ArrowDown` |
+| `console.copy_last_output` |  | copy the last command output using OSC 133 marks in the egui console | `global`: `Ctrl+q g o` |
+| `console.read_last_output` |  | read the last command output in Neovim using OSC 133 marks in the egui console | `global`: `Ctrl+q g O` |
 | `console.read` |  | read the console with Vim's keys, to move, search, select and yank in it, whatever it shows: a shell or a session showing a dialog too, whose keys are otherwise all its own; from a session's prompt, read the console above it | `global`: `Ctrl+q [` |
 | `prompt.focus` | Prompt | give the prompt the keys |  |
 | `prompt.write` |  | give the prompt the keys, and the key pressed with them | `tree`: `i`, `a`<br>`agents`: `i`, `a`<br>`console`: `o`, `O`<br>`conversation`: `i`, `a`, `I`, `A`, `o`, `O` |
@@ -386,6 +390,8 @@ changes them ([keys](../keys.md)).
 "Ctrl+q M" = "tab.merge_last"
 "Ctrl+q m m" = "tab.merge_last"
 "Ctrl+q [" = "console.read"
+"Ctrl+q g o" = "console.copy_last_output"
+"Ctrl+q g O" = "console.read_last_output"
 "Ctrl+Tab" = "tab.recent"
 "Ctrl+Shift+Tab" = "tab.recent_prev"
 "Ctrl+PageDown" = "tab.next"
@@ -629,6 +635,8 @@ changes them ([keys](../keys.md)).
 "Ctrl+u" = "scroll.half_up"
 
 [console]
+"Ctrl+Shift+ArrowUp" = "console.prev_prompt"
+"Ctrl+Shift+ArrowDown" = "console.next_prompt"
 "Escape Escape" = "sidebar.focus"
 "] ]" = "window.next"
 "[ [" = "window.prev"

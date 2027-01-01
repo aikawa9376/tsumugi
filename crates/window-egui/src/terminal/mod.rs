@@ -14,6 +14,7 @@ mod mouse;
 mod nvim;
 mod reader;
 mod selection;
+mod shell;
 mod signals;
 mod start;
 #[cfg(test)]
@@ -54,7 +55,7 @@ type Checks = (
 );
 #[derive(Default)]
 struct Store {
-    hints:Option<hints::Mode>,
+    hints: Option<hints::Mode>,
     wakes: HashMap<Tab, wake::Wake>,
     frames: u64,
     checks: Option<Checks>,
@@ -64,6 +65,7 @@ struct Store {
     positions: HashMap<Tab, (u32, u32)>,
     pending: Vec<start::Pending>,
     input_errors: Vec<mpsc::Receiver<String>>,
+    shell: Option<shell::Pending>,
     ready: HashMap<Tab, start::Ready>,
     context: Option<Services>,
     entries: HashMap<Tab, Entry>,
@@ -269,11 +271,12 @@ impl Hub {
         } else {
             None
         };
-        let mut store=self.0.borrow_mut();
-        if let Some(mode)=&store.hints && (target!=Some(&mode.tab) || !store.entries.get(&mode.tab).is_some_and(|e|e.seen)) {
-            store.hints=None;
+        let mut store = self.0.borrow_mut();
+        if let Some(mode) = &store.hints
+            && (target != Some(&mode.tab) || !store.entries.get(&mode.tab).is_some_and(|e| e.seen))
+        {
+            store.hints = None;
         }
-        let hinting=store.hints.is_some();
         for (tab, e) in &mut store.entries {
             if !e.seen && !e.visible.swap(false, Ordering::Relaxed) {
                 continue;
@@ -282,7 +285,7 @@ impl Hub {
                 if !window_focused || !e.seen {
                     e.mouse.cancel(p);
                 }
-                p.focus(!hinting && e.seen && target == Some(tab));
+                p.focus(e.seen && target == Some(tab));
             }
             if !e.seen {
                 e.reader = None;
@@ -560,8 +563,8 @@ impl Store {
         {
             editor.cursor(line, col);
         }
-        let hinting=focused && self.hints.as_ref().is_some_and(|mode| &mode.tab==tab);
-        let focused=focused && !hinting;
+        let hinting = focused && self.hints.as_ref().is_some_and(|mode| &mode.tab == tab);
+        let focused = focused && !hinting;
         if !hinting {
             e.pointer(ui, rect, id, tab, view, out, &p, size);
         }
@@ -569,8 +572,9 @@ impl Store {
         let editor = e.editor.as_mut().and_then(|g| g.frame(size, &e.palette));
         #[cfg(not(unix))]
         let editor: Option<Arc<Screen>> = None;
-        let pictures = editor.is_none();
+        let reader = editor.is_none() && e.reader.as_ref().is_some_and(|r| !r.snapshot);
         let screen = editor.or_else(|| e.reader.as_mut()?.frame(ui, size, out));
+        let overlay = reader && screen.is_some();
         let caret = screen
             .as_ref()
             .map_or_else(|| p.summary().caret, |screen| screen.caret);
@@ -595,18 +599,20 @@ impl Store {
             e.fail(err);
             ui.ctx().request_repaint();
         }
-        if pictures {
-            let offset = e
-                .reader
-                .as_ref()
-                .map_or(egui::Vec2::ZERO, reader::Reader::offset);
-            e.images.show(s, ui, rect, size, &p, offset);
+        if overlay && let Some(reader) = &e.reader {
+            e.images
+                .show(ui, rect, &p, e.display.cell_px(), reader.offset());
+        } else {
+            e.images.hide();
         }
         if let Some(frame) = &e.display.previous {
             if hinting {
-                if let Some(mode)=&self.hints && mode.paint(ui,rect,size,draw.theme,&frame.screen) {
-                } else {
-                    self.hints=None;
+                if !self
+                    .hints
+                    .as_mut()
+                    .is_some_and(|mode| mode.paint(ui, rect, size, draw.theme, &frame.screen))
+                {
+                    self.hints = None;
                     ui.ctx().request_repaint();
                 }
             } else {

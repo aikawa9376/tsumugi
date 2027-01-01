@@ -16,4 +16,9 @@ Only the egui preview uses this copy. The default desktop uses upstream.
   fallback faces use their regular style. Platforms with dynamic fallback
   must keep using native discovery with no private file list.
 
+- The image sheet starts at 2048 px (16 MiB), doubles when the live
+  pictures do not fit, up to upstream's 8192 px (256 MiB), and is dropped
+  once no picture is placed. Upstream allocates the largest at once and
+  keeps it, which each pane would pay for.
+
 Remove this copy when upstream exposes equivalent device and texture access.

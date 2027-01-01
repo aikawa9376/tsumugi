@@ -23,11 +23,12 @@ pub use daemon::{
 };
 pub use felis_client_core::{GridPos, Selection};
 pub use felis_grid::UnderlineStyle;
+pub use felis_protocol::messages::{PromptJump, RegionSource};
 #[cfg(windows)]
 pub use held::{HOLD, hold};
 pub use input::{Input, Key};
 pub use palette::{Palette, Rgb};
-pub use pane::{Drawn, GridFrame, Pane, PaneSignals, Picture, ScreenSummary, Size};
+pub use pane::{Drawn, GridFrame, ImageFrame, Pane, PaneSignals, Picture, ScreenSummary, Size};
 pub use permission::InputPermission;
 pub use presence::Presence;
 pub use screen::{Cursor, CursorShape, Line, Part, Run, Screen, Style, block, set_apart};

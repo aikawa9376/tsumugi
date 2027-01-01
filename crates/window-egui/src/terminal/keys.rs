@@ -3,7 +3,7 @@ use egui::{Event, ImeEvent};
 
 use tsumugi_nvim::notation;
 
-fn target(view: &ViewState) -> Option<&Tab> {
+pub(super) fn target(view: &ViewState) -> Option<&Tab> {
     let tab = view.content.active()?;
     (!view.content.conversation(tab) && number(tab).is_some()).then_some(tab)
 }
@@ -22,14 +22,10 @@ impl Hub {
         };
         probe.pane = true;
         probe.rows = p.dims().1;
-        probe.scrolls_itself = p.takes_mouse();
+        probe.scrolls_itself = p.takes_mouse() && !e.reader.as_ref().is_some_and(|r| r.snapshot);
         probe.reader = e.reader.as_ref().map(reader::Reader::at);
     }
     pub fn effect(&self, view: &ViewState, effect: &Effect) -> bool {
-        if let Effect::ConsoleHints(action)=effect {
-            self.hints(view,*action);
-            return true;
-        }
         if matches!(effect, Effect::ConsoleLive) {
             // The tab may already show the conversation over its console.
             if let Some(tab) = view.content.active()
@@ -90,7 +86,7 @@ impl Hub {
                     return false;
                 };
                 let initial = keys.iter().filter_map(notation).collect::<String>();
-                e.reader = Some(reader::Reader::start(s, daemon, p.clone(), initial));
+                e.reader = Some(reader::Reader::start(s, daemon, p.clone(), initial, None));
             }
             Effect::ReaderKey(k) => {
                 if let (Some(r), Some(keys)) = (&e.reader, notation(k)) {

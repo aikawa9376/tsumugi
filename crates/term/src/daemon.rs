@@ -10,8 +10,8 @@ use felis_daemon::SessionPool;
 use felis_daemon::serve::DaemonCaps;
 use felis_protocol::MessageKind;
 use felis_protocol::messages::{
-    ConnToClientMsg, GridMsg, RegionSource, RegionToClientMsg, RegionToDaemonMsg, RequestedDims,
-    SpawnArgs, StopMode,
+    ConnToClientMsg, Correlation, GridMsg, RegionSource, RegionToClientMsg, RegionToDaemonMsg,
+    RequestedDims, SpawnArgs, StopMode,
 };
 use felis_transport::local::{ReadHalf, WriteHalf};
 use felis_transport::{Delivery, Endpoint, Incoming};
@@ -431,16 +431,45 @@ impl Daemon {
         Ok(())
     }
 
+    /// Plain text with continuations stitched by the daemon.
+    pub async fn region(&self, id: u128, source: RegionSource) -> Result<String> {
+        let request = RegionToDaemonMsg::Request {
+            source,
+            ansi: false,
+        };
+        self.capture(id, request)
+            .await?
+            .pop()
+            .ok_or_else(|| Error::Protocol("missing region reply".into()))
+    }
+
     async fn rows(&self, id: u128, source: RegionSource, ansi: bool) -> Result<Vec<String>> {
+        self.capture(
+            id,
+            RegionToDaemonMsg::Rows {
+                source,
+                ansi,
+                max_rows: None,
+            },
+        )
+        .await
+    }
+
+    async fn capture(&self, id: u128, request: RegionToDaemonMsg) -> Result<Vec<String>> {
         let mut conn = self.ops().await?;
         conn.attach(id, AttachIntent::Deliberate).await?;
         rehydrated(&mut conn).await?;
-        conn.open_stream(&RegionToDaemonMsg::Rows {
-            source,
-            ansi,
-            max_rows: None,
-        })
-        .await?;
+        // One answer goes by the number of its request, a run of rows by its
+        // stream: the daemon ends a connection that mixes them up.
+        if matches!(request, RegionToDaemonMsg::Request { .. }) {
+            let number = conn.driver.issue_request().map_err(proto)?;
+            conn.writer
+                .send_correlated(&request, Correlation::request(number))
+                .await
+                .map_err(proto)?;
+        } else {
+            conn.open_stream(&request).await?;
+        }
         let mut rows = Vec::new();
         loop {
             let Some(frame) = conn.next_frame().await? else {
@@ -454,9 +483,16 @@ impl Daemon {
                 Incoming::Payload(p) if p.kind == MessageKind::Region => {
                     if let Delivery::Deliver(d) =
                         conn.driver.decode::<RegionToClientMsg>(&p).map_err(proto)?
-                        && let RegionToClientMsg::Row { text, ansi: a, .. } = d.msg
                     {
-                        rows.push(a.unwrap_or(text));
+                        match d.msg {
+                            RegionToClientMsg::Row { text, ansi, .. } => {
+                                rows.push(ansi.unwrap_or(text))
+                            }
+                            RegionToClientMsg::Reply { data, .. } => {
+                                return Ok(vec![String::from_utf8_lossy(&data).into_owned()]);
+                            }
+                            _ => {}
+                        }
                     }
                 }
                 _ => {}
