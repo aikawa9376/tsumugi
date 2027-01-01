@@ -231,3 +231,18 @@ impl Display {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn console_ligatures_switch_between_default_custom_and_unshaped_runs() {
+        let mut settings = Settings::default();
+        assert_eq!(features(&settings), ["calt", "liga"]);
+        settings.console.font_features = vec!["ss01".into()];
+        assert_eq!(features(&settings), ["ss01"]);
+        settings.console.ligatures = false;
+        assert!(features(&settings).is_empty());
+    }
+}

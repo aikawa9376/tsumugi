@@ -450,6 +450,7 @@ fn settings_written_read_back_the_same() {
             option_as_alt: OptionAsAlt::Right,
             cursor_blink: true,
             renderer: TerminalRenderer::Vte,
+            ..Default::default()
         },
         browser: BrowserSettings {
             engine: BrowserEngine::Webkit,
@@ -1666,4 +1667,19 @@ fn neovim_s_follow_theme_is_written_only_when_set() {
     launch.follow_theme = true;
     let on = serde_json::to_string(&launch).unwrap();
     assert!(on.contains("\"follow_theme\":true"), "{on}");
+}
+
+#[test]
+fn console_ligatures_default_on_and_only_nondefault_options_are_written() {
+    let settings = Settings::parse("[console]").unwrap();
+    assert!(settings.console.ligatures);
+    let saved = toml::to_string(&settings).unwrap();
+    assert!(!saved.contains("ligatures"));
+    assert!(!saved.contains("font_features"));
+    let settings = Settings::parse(
+        "[console]\nligatures = false\nfont_features = [' calt ', 'liga', '-clig', 'ss01', 'bad', 'longer', '絵']",
+    ).unwrap();
+    assert!(!settings.console.ligatures);
+    assert_eq!(settings.console.font_features, ["calt", "liga", "-clig", "ss01"]);
+    assert_eq!(written_and_read(&settings).console, settings.console);
 }
