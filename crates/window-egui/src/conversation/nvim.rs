@@ -43,6 +43,8 @@ enum Command {
     Write,
     StopWriting,
     Click(usize, usize),
+    /// Whether the theme is a light one now.
+    Light(bool),
 }
 
 enum Update {
@@ -213,6 +215,33 @@ impl Field {
         true
     }
 
+    /// Draws in the colours the window has now: a window starts in a theme of
+    /// its own before the chosen one is read, and another can be chosen later.
+    fn take_colours(&mut self, palette: &Palette) {
+        if self.palette != *palette {
+            write_theme(&theme_file(), palette);
+            self.recolour(palette);
+        }
+        self.ground(palette);
+    }
+
+    /// Neovim's own default is no part of the prompt's ground.
+    fn ground(&mut self, palette: &Palette) {
+        if let Some(frame) = &mut self.frame
+            && frame.screen.background != palette.background
+        {
+            Arc::make_mut(&mut frame.screen).background = palette.background;
+        }
+    }
+
+    fn recolour(&mut self, palette: &Palette) {
+        let now = light(palette.background);
+        if now != light(self.palette.background) {
+            self.tell(Command::Light(now));
+        }
+        self.palette = palette.clone();
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -221,10 +250,7 @@ impl Field {
         focused: bool,
         palette: &Palette,
     ) -> egui::Response {
-        if self.palette != *palette {
-            self.palette = palette.clone();
-            write_theme(&theme_file(), palette);
-        }
+        self.take_colours(palette);
         let settings = &draw.state.view.config.settings;
         let scale = ui.ctx().pixels_per_point();
         let snap = |v: f32| (v * scale).round() / scale;
@@ -399,14 +425,12 @@ async fn run(
                 Some(Event::Redraw) => {
                     stale = true;
                     let state = nvim.state();
-                    let mut screen = state.screen();
-                    screen.background = palette.background;
                     let line = state
                         .cmdline()
                         .map(|c| format!("{}{}", c.firstc, c.text))
                         .or_else(|| state.message().map(str::to_owned));
                     tell(Update::Frame(Box::new(Frame {
-                        screen: Arc::new(screen),
+                        screen: Arc::new(state.screen()),
                         mode: mode_of(&state),
                         popup: state.popup().cloned(),
                         line,
@@ -487,9 +511,68 @@ async fn ask(nvim: &Embedded, command: Command) {
         Command::Commands(list) => nvim.set_commands(&list).await,
         Command::Root(root) => nvim.set_root(root.as_deref()).await,
         Command::Write => nvim.start_writing().await,
+        Command::Light(light) => nvim.set_light(light).await,
     };
 }
 
 fn light(c: Rgb) -> bool {
     u32::from(c.r) * 3 + u32::from(c.g) * 6 + u32::from(c.b) > 1280
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_begun_in_another_theme_is_drawn_on_the_ground_of_the_one_now() {
+        let themed = |background, foreground| Palette {
+            background,
+            foreground,
+            ..Palette::default()
+        };
+        let (dark, light) = (
+            themed(Rgb::new(0x22, 0x23, 0x23), Rgb::new(0xf2, 0xf4, 0xf8)),
+            themed(Rgb::new(0xee, 0xe9, 0xd9), Rgb::new(0x58, 0x6e, 0x75)),
+        );
+        let (send, mut commands) = unbounded_channel();
+        let (_tx, updates) = mpsc::channel();
+        let screen = |background| {
+            Arc::new(Screen {
+                cols: 1,
+                rows: 0,
+                lines: vec![],
+                cursor: None,
+                caret: None,
+                background,
+            })
+        };
+        let mut field = Field {
+            send,
+            updates,
+            frame: Some(Frame {
+                screen: screen(dark.background),
+                mode: ("", ""),
+                popup: None,
+                line: None,
+            }),
+            display: None,
+            preedit: String::new(),
+            preedit_cursor: None,
+            height: 1,
+            size: (0, 0),
+            cell: 17.,
+            used: Instant::now(),
+            palette: dark,
+        };
+        let ground = |field: &Field| field.frame.as_ref().unwrap().screen.background;
+        field.recolour(&light);
+        field.ground(&light);
+        assert_eq!(ground(&field), light.background);
+        assert!(matches!(commands.try_recv(), Ok(Command::Light(true))));
+        // What Neovim draws next comes on a ground of its own.
+        field.frame.as_mut().unwrap().screen = screen(Rgb::new(0, 0, 0));
+        field.ground(&light);
+        assert_eq!(ground(&field), light.background);
+        assert!(commands.try_recv().is_err());
+    }
 }
