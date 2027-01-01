@@ -337,7 +337,13 @@ internal fun SessionPane(
                     )
                 }
             } else if (conversation) {
-                LocalHeldStarts.current.starts.askedBy(selection.session)?.let { HeldStartCard(it, folded = true) }
+                LocalHeldStarts.current.starts.askedBy(selection.session)?.let {
+                    // In line with the composer under it, and touching neither it nor the conversation.
+                    HeldStartCard(
+                        it, folded = true,
+                        modifier = Modifier.padding(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.md),
+                    )
+                }
                 val queued = detail?.queued.orEmpty()
                 if (queued.isNotEmpty()) {
                     HorizontalDivider()
