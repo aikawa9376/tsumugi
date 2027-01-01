@@ -503,7 +503,7 @@ fn only_reading_keys_start_reading_with_the_keys_before() {
     assert!(window().send(key("z")).last_effects().is_empty());
     assert!(
         window()
-            .send_all([press(Key::new("q").ctrl(), with_pane()), key("z")])
+            .send_all([press(Key::new("q").ctrl(), with_pane()), key("y")])
             .last_effects()
             .is_empty()
     );
