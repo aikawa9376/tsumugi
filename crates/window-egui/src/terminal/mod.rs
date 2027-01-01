@@ -10,6 +10,7 @@ mod media;
 #[cfg(unix)]
 mod nvim;
 mod reader;
+mod signals;
 mod start;
 #[cfg(test)]
 mod tests;
@@ -79,6 +80,7 @@ impl Services {
     }
 }
 struct Entry {
+    signals: signals::Watch,
     visible: Arc<AtomicBool>,
     seen: bool,
     output: Arc<AtomicBool>,
@@ -437,12 +439,6 @@ impl Store {
         }
         e.seen = true;
         e.visible.store(true, Ordering::Relaxed);
-        if let Ok(result) = e.attached.try_recv() {
-            match result {
-                Ok(p) => e.pane = Some(p),
-                Err(err) => e.fail(err),
-            }
-        }
         if let Some(p) = &e.pane
             && p.exited()
             && e.error.is_none()
@@ -583,10 +579,10 @@ impl Entry {
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();
         let output = Arc::new(AtomicBool::new(true));
-        let (visible, pane, palette) = if let Some(r) = ready {
+        let (visible, pane, palette, signals) = if let Some(r) = ready {
             r.pane.resize(size);
             images.dirty = r.dirty;
-            (r.visible, Some(r.pane), r.palette)
+            (r.visible, Some(r.pane), r.palette, r.signals)
         } else {
             let visible = Arc::new(AtomicBool::new(true));
             let on = visible.clone();
@@ -612,9 +608,10 @@ impl Entry {
                     ctx.request_repaint();
                 }
             });
-            (visible, None, s.palette.clone())
+            (visible, None, s.palette.clone(), signals::Watch::default())
         };
         Ok(Self {
+            signals,
             visible,
             seen: true,
             output,

@@ -5,7 +5,7 @@ use eframe::egui::Ui;
 use std::sync::mpsc;
 use tsumugi_core::{
     fonts,
-    settings::{OptionAsAlt, Settings, TerminalRenderer},
+    settings::{OptionAsAlt, Osc52, Settings, TerminalRenderer},
 };
 
 /// The weights a font is offered in.
@@ -93,6 +93,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         now.console.option_as_alt,
         sides.map(|(side, name)| (side, name.to_string())),
         |s, side| s.console.option_as_alt = side,
+    );
+    cx.toggle(
+        ui,
+        "Terminal clipboard writes",
+        "Allow programs to copy text up to 1 MiB with OSC 52. Programs cannot read the system clipboard through OSC 52.",
+        now.console.osc52 == Osc52::Write,
+        |s, on| s.console.osc52 = if on { Osc52::Write } else { Osc52::Disabled },
     );
     cx.toggle(
         ui,
