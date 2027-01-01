@@ -136,6 +136,14 @@ impl Images {
 mod tests {
     use super::*;
     #[test]
+    fn live_picture_hits_use_half_open_physical_rectangles() {
+        let dst = [11., 19., 22., 38.];
+        assert!(hit(dst, vec2(11., 19.)));
+        assert!(!hit(dst, vec2(33., 19.)));
+        assert!(!hit(dst, vec2(11., 57.)));
+    }
+
+    #[test]
     fn console_picture_hit_follows_reader_scroll() {
         let pic = Picture {
             shows: 1,

@@ -1247,6 +1247,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn image_placements_redraw_without_uploading_until_the_display_is_rebuilt() {
+        let (pane, _queue) = queued_pane();
+        let id = ImageId(7);
+        let place = |anchor_row| ImageMsg::Placement {
+            image_id: id,
+            placement_id: None,
+            anchor_row,
+            anchor_col: 2,
+            cols: 4,
+            rows: 2,
+            source: None,
+            z_index: -1,
+            requested: None,
+            serial: None,
+        };
+        for msg in [
+            ImageMsg::Header {
+                id,
+                target: ImageTarget::New {
+                    width: 1, height: 1,
+                    format: felis_protocol::messages::ImageFormat::Rgba32,
+                    serial: None,
+                },
+            },
+            ImageMsg::Chunk { id, bytes: vec![1,2,3,4].into() },
+            ImageMsg::Complete { id },
+            place(1),
+        ] {
+            assert!(pane.state.lock().unwrap().image(&msg));
+        }
+        let cell = (11., 19.);
+        let mut images = ImageFrame::default();
+        let first = pane.take_grid_with_images(None, cell, &mut images).unwrap();
+        assert_eq!(images.dirty, [id]);
+        assert_eq!(images.layout.under_text()[0].dst[0], 11.);
+        assert!(pane.take_grid_with_images(Some(&first), cell, &mut images).is_none());
+        assert!(!images.changed);
+
+        assert!(pane.state.lock().unwrap().image(&place(2)));
+        pane.take_grid_with_images(Some(&first), cell, &mut images);
+        assert!(images.changed);
+        assert!(images.dirty.is_empty());
+        assert_eq!(images.layout.under_text()[0].dst[1], 19.);
+        assert_eq!(images.pixels(id).unwrap().rgba, [1,2,3,4]);
+
+        let mut rebuilt = ImageFrame::default();
+        pane.take_grid_with_images(None, cell, &mut rebuilt);
+        assert_eq!(rebuilt.dirty, rebuilt.layout.live_images());
+        assert_eq!(rebuilt.dirty, [id]);
+        assert!(pane.state.lock().unwrap().image(&ImageMsg::PlacementRemoved {
+            image_id: id, placement_id: None,
+        }));
+        pane.take_grid_with_images(Some(&first), cell, &mut rebuilt);
+        assert!(rebuilt.changed);
+        assert!(rebuilt.layout.under_text().is_empty());
+        assert!(rebuilt.pixels(id).is_none());
+    }
+
+    #[tokio::test]
     async fn grid_frames_consume_damage_once_and_notice_cursor_and_colour_changes() {
         let (pane, _queue) = queued_pane();
         let first = pane.take_grid(None).unwrap();

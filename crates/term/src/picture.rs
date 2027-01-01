@@ -216,6 +216,15 @@ mod closest_tests {
     }
 
     #[test]
+    fn raw_pixels_find_the_original_without_encoding_the_drawing() {
+        let original = page(400, 300, 2);
+        let small = original.thumbnail(200, 150).into_rgba8();
+        let copies = [(1, thumb(&page(400,300,1)).unwrap()), (2, thumb(&original).unwrap())];
+        assert_eq!(closest_rgba(200, 150, &small, copies.clone()), Some(2));
+        assert_eq!(closest_rgba(200, 150, &[], copies), None);
+    }
+
+    #[test]
     fn a_picture_made_smaller_finds_the_copy_of_its_original() {
         let pages: Vec<_> = (0..3).map(|seed| page(1600, 900, seed)).collect();
         let copies: Vec<_> = (pages.iter().enumerate())
