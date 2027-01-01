@@ -223,7 +223,13 @@ pub(crate) fn parse_args(args: &[String]) -> Option<Option<PathBuf>> {
     }
 }
 
-pub const USAGE: &str = "usage: tsumugi ports [--worktree <dir> | --all]";
+crate::cli::help::operations! {
+    USAGE, "ports", "Defaults to the current worktree.",
+    ("",
+     "List listening ports by session and process for one worktree or all worktrees.",
+     "[--worktree <dir> | --all]",
+     "--all and --worktree are combined or the directory is missing."),
+}
 
 /// `listings` as lines a person reads.
 pub(crate) fn text(listings: &[Listing]) -> String {

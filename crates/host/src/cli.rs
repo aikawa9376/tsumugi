@@ -1,6 +1,8 @@
 //! What the `tsumugi` command was asked to do.
 
+pub(crate) mod help;
 use crate::paths::{DEFAULT_INSTANCE, INSTANCE_ENV, WORK_INSTANCE_ENV, is_instance};
+pub use help::help;
 use std::path::PathBuf;
 
 /// What `tsumugi` does, by its arguments.
@@ -402,7 +404,15 @@ impl Command {
     }
 }
 
-pub const USAGE: &str = "usage: tsumugi [[--instance <name>] [--new-window] | --version | connect [--check | discover | pair <address> [--name <name>] | ssh <host> [--port <port>] [--remote-port <port>] [--start] [--install] [--name <name>]]| discover | pair <address> [--name <name>]] | terminal … | ports [--worktree <dir> | --all] | browser … | mcp … | editor … | session … | metrics [--days N] [--json] | issue <list|show|create|start|cancel|retry|close|reopen|delete> … | gate [--dir <path>] [--wait <seconds>] | cleanup [--dir <path>] [--remove] | worktree merge [--dir <path> | --branch <name>] [--check] [--stash | --commit] [--message <text>] [--close-issue] [--remove] [--resolve] | skills <list|get|install|update> … | daemon [stop | restart] [--force] | host [stop | restart] [--force] | remote <daemon|host|info|gateway [--listen <address>] [--no-advertise]|tailcat [--pair|enable|disable|status]|pair|devices|revoke <fingerprint>|publish-apk <apk> <build-tools-dir>|enable [--listen <address>] [--no-advertise]|disable> [--instance <name>]]";
+pub const USAGE: &str =
+    "usage: tsumugi [--instance <name>] [--new-window] | --version | <command> [arguments]
+
+Commands
+  browser   terminal   ports      editor    session   skills
+  issue     project    bot        schedule  gate      cleanup   worktree
+  connect   remote     daemon     host      metrics   mcp       mcp-server
+
+Run tsumugi <command> --help for usage. Editor arguments go to Neovim.";
 
 /// The command `args` ask for; `None` for one tsumugi does not know, which
 /// must not open a window: a program that ran an older tsumugi's subcommand

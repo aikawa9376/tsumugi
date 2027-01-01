@@ -7,8 +7,14 @@ use std::path::{Path, PathBuf};
 
 use crate::command::Output;
 
-const GATE_USAGE: &str = "usage: tsumugi gate [--dir <path>] [--wait <seconds>]";
-const CLEANUP_USAGE: &str = "usage: tsumugi cleanup [--dir <path> | --tasks] [--remove]";
+crate::cli::help::operations! {
+    GATE_USAGE, "gate", "Uncommitted changes are excluded.",
+    ("",
+     "Check the latest commit in the selected repository. Wait 600 seconds by default, at most 3600.",
+     "[--dir <path>] [--wait <seconds>]",
+     "the directory has no repository or no gate command is configured."),
+}
+pub(crate) const CLEANUP_USAGE: &str = "usage: tsumugi cleanup [--dir <path> | --tasks] [--remove]";
 
 /// What `tsumugi gate` or `tsumugi cleanup` was asked.
 #[derive(Debug, Default, PartialEq, Eq)]

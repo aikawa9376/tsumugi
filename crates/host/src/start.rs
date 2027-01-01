@@ -12,7 +12,21 @@ use crate::delegation::budget::Limits;
 use crate::scratch;
 use crate::starting;
 
-const USAGE: &str = "usage: tsumugi session start [--dir <path>] [--worktree [--base <rev>]] [--name <name>] [--background] [--supervised [--max-turns <n>] [--max-tokens <n>] [--max-cost-usd <usd>]] [--permissions <default|read_only> | --permissions-file <path>] [--agent <claude|codex|pi|opencode|cursor|antigravity>] [--preset <name> | --tier <name>] [--profile <id>] [--model <model>] [-- <prompt>]";
+crate::cli::help::operations! {
+    USAGE, "session", "Use a session code or ID to select an existing session.",
+    ("start",
+     "Launch an agent with a prompt after -- or from stdin. Supervision enables limits.",
+     "[--dir <path>] [--worktree [--base <rev>]] [--name <name>] [--background] [--supervised [--max-turns <n>] [--max-tokens <n>] [--max-cost-usd <usd>]] [--permissions <default|read_only> | --permissions-file <path>] [--agent <claude|codex|pi|opencode|cursor|antigravity>] [--preset <name> | --tier <name>] [--profile <id>] [--model <model>] [--effort <level>] [-- <prompt>]",
+     "the prompt is empty, --base lacks --worktree, limits lack supervision or a preset conflicts with agent, profile or model."),
+    ("explain",
+     "Explain a session state or interpret a saved screen with the named agent.",
+     "<session> [--json] | --file <path> --agent <agent> [--json]",
+     "a file lacks an agent or a session and file are both given."),
+    ("auto-nudge",
+     "Toggle reminders after idle minutes (default 10), up to a maximum (default 3).",
+     "<session> (--on [--idle-minutes N] [--max N] | --off)",
+     "counts are not positive or --off has extra options."),
+}
 
 /// What `tsumugi session start` was asked for.
 #[derive(Debug, Default, PartialEq)]
@@ -244,7 +258,7 @@ async fn start_as(
 /// the file is where this command runs, and a session asked of its work host.
 fn explain_cli(args: &[String], rest: &[String]) -> i32 {
     if crate::explain::parse(rest).is_none() {
-        eprintln!("{}", crate::explain::USAGE);
+        eprintln!("{USAGE}");
         return 2;
     }
     match crate::explain::of_file(rest) {
@@ -266,6 +280,10 @@ fn explain_cli(args: &[String], rest: &[String]) -> i32 {
 
 /// `tsumugi session <args>`. Returns the process exit code.
 pub fn cli(args: &[String]) -> i32 {
+    if !args.first().is_some_and(|op| HELP.accepts(op)) {
+        eprintln!("{USAGE}");
+        return 2;
+    }
     if args.first().is_some_and(|op| op == "auto-nudge") {
         let mut command = vec!["session".to_string()];
         command.extend_from_slice(args);
@@ -281,7 +299,7 @@ pub fn cli(args: &[String]) -> i32 {
         return explain_cli(args, rest);
     }
     let Some(asked) = asked(args) else {
-        eprintln!("{USAGE}\n{}", crate::explain::USAGE);
+        eprintln!("{USAGE}");
         return 2;
     };
     let input = match &asked.prompt {
@@ -454,7 +472,11 @@ pub(crate) async fn run(
         && op == "auto-nudge"
     {
         let Some((enabled, minutes, max)) = auto_nudge(rest) else {
-            return Output{wrote:Err("usage: tsumugi session auto-nudge <session> --on [--idle-minutes 10] [--max 3] | --off".into()),code:2,effects_possible:false};
+            return Output {
+                wrote: Err(USAGE.into()),
+                code: 2,
+                effects_possible: false,
+            };
         };
         let wrote = crate::watch::auto_nudge::set(session, enabled, minutes, max)
             .await
@@ -536,6 +558,18 @@ pub(crate) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_help_matches_the_parser() {
+        HELP.check_examples(
+            &["start -- hello", "explain abc", "auto-nudge abc --on"],
+            |args| match args[0].as_str() {
+                "explain" => crate::explain::parse(&args[1..]).is_some(),
+                "auto-nudge" => auto_nudge(&args[2..]).is_some(),
+                _ => asked(args).is_some(),
+            },
+        );
+    }
 
     fn args(words: &[&str]) -> Vec<String> {
         words.iter().map(|w| w.to_string()).collect()

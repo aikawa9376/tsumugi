@@ -1526,7 +1526,7 @@ fn hook_cli() -> i32 {
     0
 }
 
-const USAGE: &str = "usage: tsumugi mcp [--channel | --antigravity | hook | writing | plan | antigravity | --client [--read-only | --allow-start] [--instance <name>]]";
+pub(crate) const USAGE: &str = "usage: tsumugi mcp [--channel | --antigravity | hook | writing | plan | antigravity | --client [--read-only | --allow-start] [--instance <name>]]";
 
 /// What `tsumugi mcp --client` is given to do by its options, or none when
 /// they are not understood: reading with `--read-only`, starting tasks too
