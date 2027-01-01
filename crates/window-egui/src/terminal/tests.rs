@@ -295,14 +295,22 @@ fn a_movement_burst_keeps_button_transitions_in_order() {
         PointerMoved(b),
         button(false),
     ];
-    assert_eq!(
-        mouse::events(&events, true),
-        [
-            PointerMoved(a),
-            button(true),
-            PointerMoved(b),
-            button(false)
-        ]
-    );
+    assert_eq!(mouse::events(&events, true), events);
     assert_eq!(mouse::events(&events, false), [button(true), button(false)]);
+}
+
+#[test]
+fn motion_requires_a_new_cell_or_reentry_even_with_pixel_coordinates() {
+    use felis_protocol::messages::MouseAction;
+    let mut pointer = mouse::Pointer::default();
+    let rect = Rect::from_min_size(egui::Pos2::ZERO, vec2(120., 80.));
+    let size = dimensions([180, 120], [12, 24], 1.5);
+    let moved = |x| mouse::event(rect, size, 1.5, egui::pos2(x, 1.),
+        egui::Modifiers::NONE, None, MouseAction::Motion);
+    assert!(pointer.update(moved(1.)));
+    assert!(!pointer.update(moved(7.)));
+    assert!(pointer.update(moved(8.)));
+    pointer.leave();
+    assert!(pointer.update(moved(9.)));
+    assert_eq!(moved(9.).px, 14);
 }
