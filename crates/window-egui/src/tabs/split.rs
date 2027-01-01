@@ -230,3 +230,14 @@ fn split_title_reserves_room_even_in_a_short_pane() {
     assert_eq!(bar.bottom(), body.top());
     assert_eq!(split_rect(bar).1.height(), 0.);
 }
+
+#[test]
+fn split_zoom_and_close_leave_the_title_its_own_hit_area() {
+    let bar = Rect::from_min_size(egui::Pos2::ZERO, vec2(110., height::WIN_BAR));
+    let (title, zoom, close) = bar_parts(bar);
+    assert!(title.is_positive());
+    assert_eq!(zoom.size(), close.size());
+    assert_eq!(title.right(), zoom.left());
+    assert!(zoom.right() <= close.left());
+    assert_eq!(close.center().y, bar.center().y);
+}
