@@ -547,6 +547,29 @@ mod tests {
     }
 
     #[test]
+    fn underline_shapes_and_special_colours_reach_the_screen() {
+        use tsumugi_term::UnderlineStyle::*;
+        let u = ui(r#"[
+            ["hl_attr_define",[1,{"underline":true,"reverse":true}],
+             [2,{"underdouble":true,"special":66051}],
+             [3,{"undercurl":true,"special":66051}],
+             [4,{"underdotted":true,"special":66051}],
+             [5,{"underdashed":true,"special":66051}]],
+            ["grid_resize",[1,5,1]],
+            ["grid_line",[1,0,0,[["a",1],["b",2],["c",3],["d",4],["e",5]],false]]
+        ]"#);
+        let s = u.screen();
+        for (i, kind) in [Single, Double, Curly, Dotted, Dashed]
+            .into_iter()
+            .enumerate()
+        {
+            let style = s.lines[0].runs[i].style;
+            assert_eq!(style.underline_style, Some(kind));
+            assert_eq!(style.underline_color, (i != 0).then_some(Rgb::new(1, 2, 3)));
+        }
+    }
+
+    #[test]
     fn a_highlight_id_carries_over_to_cells_that_omit_it() {
         let u = ui(r#"[
             ["hl_attr_define",[7,{"foreground":16711680,"bold":true},{},[]]],

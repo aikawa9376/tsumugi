@@ -340,6 +340,25 @@ mod tests {
         assert_eq!((held.lines.as_ptr(), held.marks.as_ptr()), addresses);
     }
 
+    #[tokio::test]
+    async fn underline_changes_refresh_the_reader_highlight() {
+        let (e, _rx) = start().await;
+        let mut m = mark(0, "#ffffff");
+        m.underline_style = Some(tsumugi_term::UnderlineStyle::Curly);
+        for blue in [1, 2] {
+            m.underline_color = Some(tsumugi_term::Rgb::new(0, 0, blue));
+            e.show(lines(&["x"]), vec![m.clone()], 30, (0, 0), true, "#101010")
+                .await
+                .unwrap();
+            let attr = |key: &str| format!("synIDattr(hlID('{}'), '{key}', 'gui')", m.group());
+            assert_eq!(e.eval(&attr("undercurl")).await, Value::from("1"));
+            assert_eq!(
+                e.eval(&attr("sp#")).await,
+                Value::from(format!("#00000{blue}"))
+            );
+        }
+    }
+
     fn mark(line: usize, fg: &str) -> Mark {
         Mark {
             line,
