@@ -74,6 +74,7 @@ impl Entry {
                     if let Some(reader) = &self.reader {
                         reader.scroll(lines, p)
                     } else if tracking && !mods.shift {
+                        self.display.trail.record_input();
                         let button = if lines > 0 {
                             MouseButton::WheelUp
                         } else {
@@ -94,6 +95,7 @@ impl Entry {
                     } else if mods.shift {
                         p.scroll(lines);
                     } else {
+                        self.display.trail.record_input();
                         p.wheel(lines, col, row)
                     }
                 }
@@ -218,6 +220,7 @@ impl Entry {
                                 Some(button),
                                 MouseAction::Press,
                             );
+                            self.display.trail.record_input();
                             self.mouse.held.push(button);
                             self.mouse.send(p, press);
                         } else if left {
@@ -227,6 +230,7 @@ impl Entry {
                             self.mouse.local = Some((cell(pos), viewport, modifiers));
                         }
                     } else if self.mouse.held.contains(&button) {
+                        self.display.trail.record_input();
                         self.mouse.held.retain(|b| *b != button);
                         self.mouse.send(
                             p,
@@ -296,6 +300,7 @@ impl Entry {
                         MouseAction::Drag,
                     );
                     if self.mouse.update(moved) {
+                        self.display.trail.record_input();
                         p.mouse(moved);
                     }
                 }

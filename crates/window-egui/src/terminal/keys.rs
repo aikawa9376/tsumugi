@@ -145,9 +145,15 @@ impl Hub {
         }
         match effect {
             Effect::PaneKey(_) | Effect::PaneScrollKey(_) | Effect::PaneText { .. } => {
+                if shared_input(effect) || matches!(effect, Effect::PaneScrollKey(_)) {
+                    e.display.trail.record_input();
+                }
                 deliver(e, effect)
             }
-            Effect::PaneWheel(lines) => p.wheel(*lines, 0, 0),
+            Effect::PaneWheel(lines) => {
+                e.display.trail.record_input();
+                p.wheel(*lines, 0, 0)
+            }
             Effect::ReadConsole(keys) => {
                 let Some(daemon) = s.daemon(tab.environment()) else {
                     return false;

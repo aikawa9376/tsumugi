@@ -121,7 +121,7 @@ impl Part for Stage {
             }
             Effect::FloatingKey(_) | Effect::FloatingText { .. } => {
                 if let Some(p) = tsumugi_core::floating::shown(&state.view)
-                    .and_then(|t| state.terminals.live(&t))
+                    .and_then(|t| state.terminals.floating_input_pane(&t))
                 {
                     match effect {
                         Effect::FloatingKey(k) => {
