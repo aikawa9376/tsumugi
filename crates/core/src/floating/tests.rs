@@ -65,13 +65,19 @@ fn the_toggle_key_opens_the_floating_terminal_with_the_keys_and_starts_its_first
 
 #[test]
 fn a_search_stays_in_the_floating_terminal() {
-    let run = window(&[7]).send(toggle()).send(Msg::Perform {
-        action: Action::ConsoleSearch,
-        key: None,
-        probe: Box::default(),
-    });
-    assert!(run.state().floating.focused);
-    assert_eq!(run.last_effects(), [Effect::ConsoleSearch]);
+    let filter = Key::new("F").ctrl().shift();
+    for (action, key) in [
+        (Action::ConsoleSearch, None),
+        (Action::Filter, Some(filter)),
+    ] {
+        let run = window(&[7]).send(toggle()).send(Msg::Perform {
+            action,
+            key,
+            probe: Box::default(),
+        });
+        assert!(run.state().floating.focused);
+        assert_eq!(run.last_effects(), [Effect::ConsoleSearch]);
+    }
 }
 
 #[test]

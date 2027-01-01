@@ -1291,21 +1291,39 @@ fn hint_sequences_are_console_commands_even_when_the_pane_takes_keys() {
 }
 
 #[test]
-fn the_search_keys_hold_in_a_shell_a_session_and_its_prompt() {
+fn the_filter_key_searches_the_console_that_has_the_keys() {
+    let filter = |key: Option<Key>, pane| Msg::Perform {
+        action: Action::Filter,
+        key,
+        probe: Box::new(Probe {
+            pane,
+            ..Default::default()
+        }),
+    };
+    let chord = Key::new("F").ctrl().shift();
     let shell = || window().send(show(Tab::Terminal(here(), 1)));
     let prompt = || window().send(Msg::Focus(Area::Prompt));
-    let chord = Key {
-        shift: true,
-        ..Key::new("F").ctrl()
-    };
     for run in [window(), shell(), prompt()] {
-        let run = run.send(press(chord.clone(), with_pane()));
-        assert_eq!(
-            run.last_effects(),
-            [Effect::PerformKey(Action::ConsoleSearch, chord.clone())]
-        );
+        let run = run.send(filter(Some(chord.clone()), true));
+        assert_eq!(run.last_effects().last(), Some(&Effect::ConsoleSearch));
+        assert_eq!(run.state().content.focus, Area::Console);
     }
-    let run = shell().send_all([ctrl_q(), key("/")]);
+    let tree = window().send(Msg::Focus(Area::Sidebar));
+    for run in [
+        tree.send(filter(Some(chord.clone()), true)),
+        window().send(filter(Some(chord), false)),
+        window().send(filter(None, true)),
+    ] {
+        assert_eq!(run.last_effects().last(), Some(&Effect::FilterFocus(true)));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+    }
+}
+
+#[test]
+fn the_search_sequence_works_while_a_shell_takes_the_keys() {
+    let run = window()
+        .send(show(Tab::Terminal(here(), 1)))
+        .send_all([ctrl_q(), key("/")]);
     assert_eq!(
         run.last_effects(),
         [Effect::PerformKey(Action::ConsoleSearch, Key::new("/"))]

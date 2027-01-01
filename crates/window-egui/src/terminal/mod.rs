@@ -656,6 +656,7 @@ impl Store {
             if used.closed {
                 p.end_search();
                 self.search = None;
+                ui.memory_mut(|m| m.surrender_focus(search::field()));
                 ui.ctx().request_repaint();
             }
         }
