@@ -324,6 +324,7 @@ async fn open_tabs(
             daemon,
             settings,
             TerminalStartRequest {
+                name_given: tab.title.is_some(),
                 floating: false,
                 name: tab.title.clone().unwrap_or_else(|| "Terminal".into()),
                 cwd: worktree.to_path_buf(),

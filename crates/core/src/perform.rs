@@ -17,7 +17,7 @@ use crate::effect::Effect;
 use crate::msg::Msg;
 use crate::overlay::confirm::Ask;
 use crate::overlay::naming::Kind as NamingKind;
-use crate::overlay::rename::Place as RenamePlace;
+use crate::overlay::rename::{Place as RenamePlace, Target as RenameTarget};
 use crate::state::ViewState;
 use crate::tree::nav::{self, Item};
 use crate::tree::{self, Key as TreeKey, Sweep};
@@ -501,31 +501,62 @@ pub(crate) fn perform(
                 None => Vec::new(),
             }
         }
-        Action::SessionRename => {
-            if area == Area::Sidebar
-                && state.sidebar.panel == crate::sidebar::Panel::Agents
-                && cur.is_none()
-            {
+        Action::TabRename => {
+            let Some(tab) = state.content.windows.current() else {
                 return Vec::new();
-            }
-            let chosen = match cur.as_ref().map(Item::own) {
-                Some(Item::Session(environment, id) | Item::Waiting(environment, id))
-                    if on_list =>
-                {
-                    Some((environment.clone(), id.clone()))
-                }
-                _ => match &thing {
-                    Some(Tab::Session(environment, id)) => Some((environment.clone(), id.clone())),
-                    _ => None,
+            };
+            let Some(id) = RenameTarget::strip(tab) else {
+                return Vec::new();
+            };
+            let environment = tab.focused().shows.environment().clone();
+            step(
+                state,
+                Msg::RenameStart {
+                    environment,
+                    id,
+                    place: RenamePlace::Tab,
                 },
+            )
+        }
+        Action::TerminalRename | Action::SessionRename => {
+            let row = match cur.as_ref().map(Item::own) {
+                Some(Item::Session(e, id) | Item::Waiting(e, id)) => {
+                    Some((e.clone(), RenameTarget::Session(id.clone())))
+                }
+                Some(Item::Terminal(e, id)) => Some((e.clone(), RenameTarget::Terminal(*id))),
+                _ => None,
             };
-            let Some((environment, id)) = chosen else {
-                return Vec::new();
-            };
-            let place = if on_list {
-                RenamePlace::Sidebar
+            let (environment, id, place) = if state.floating.focused {
+                let Some(Tab::Terminal(env, id)) = crate::floating::shown(state) else {
+                    return Vec::new();
+                };
+                (env, RenameTarget::Terminal(id), RenamePlace::Floating)
+            } else if on_list
+                && (action == Action::SessionRename || key.is_none() && area == Area::Sidebar)
+            {
+                let Some((env, id)) = row else {
+                    return Vec::new();
+                };
+                (env, id, RenamePlace::Sidebar)
             } else {
-                RenamePlace::Tab
+                let Some(tab) = thing else { return Vec::new() };
+                let Some(id) = RenameTarget::pane(&tab) else {
+                    return Vec::new();
+                };
+                let split = state
+                    .content
+                    .windows
+                    .current()
+                    .is_some_and(|t| t.windows().len() > 1);
+                (
+                    tab.environment().clone(),
+                    id,
+                    if split {
+                        RenamePlace::Pane
+                    } else {
+                        RenamePlace::Tab
+                    },
+                )
             };
             step(
                 state,

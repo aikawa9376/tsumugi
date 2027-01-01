@@ -88,6 +88,7 @@ pub(super) fn needs_split(action: &Action) -> bool {
         action,
         Action::WindowLayoutTall
             | Action::WindowLayoutFat
+            | Action::TabRename
             | Action::WindowLayoutGrid
             | Action::ConsoleBroadcastToggle
     )
@@ -236,7 +237,7 @@ pub fn entries(
             .collect(),
         Target::Row(Item::Terminal(_, _)) => opens
             .into_iter()
-            .chain([copy_name])
+            .chain([offer(Action::TerminalRename), copy_name])
             .chain(here)
             .chain([close, stop_terminal])
             .collect(),
@@ -344,6 +345,7 @@ pub fn entries(
                     Action::WindowLayoutTall,
                     Action::WindowLayoutFat,
                     Action::WindowLayoutGrid,
+                    Action::TabRename,
                 ]
                 .map(offer),
             );
@@ -353,6 +355,7 @@ pub fn entries(
                 }
                 Tab::Terminal(..) => items.extend([
                     offer(Action::ConsoleBroadcastToggle),
+                    offer(Action::TerminalRename),
                     close_tab,
                     stop_terminal,
                 ]),

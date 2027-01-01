@@ -1650,6 +1650,7 @@ pub fn task_named(path: &Path, tasks: &[tsumugi_model::LocalIssue]) -> Option<St
 /// Where the focused window is, while it shows something, a task's folder
 /// named by the task of `tasks`.
 pub fn crumbs(
+    signals: &crate::content::TerminalSignals,
     showing: &Showing,
     work: Option<&WorkSnapshot>,
     tasks: &[tsumugi_model::LocalIssue],
@@ -1703,13 +1704,10 @@ pub fn crumbs(
         Tab::Session(_, id) => nav::find(tree, id)
             .map(|(_, s)| s.name.clone())
             .unwrap_or_else(|| id.clone()),
-        Tab::Terminal(_, n) => terminals(work)
-            .iter()
-            .find(|s| s.id == *n)
-            .map(|s| s.name.clone())
-            .unwrap_or_default(),
         Tab::Draft { .. } => "new session".into(),
-        Tab::Diff { .. } => crate::content::thing_name(tree, terminals(work), tab),
+        Tab::Terminal(..) | Tab::Diff { .. } => {
+            crate::content::thing_name(signals, tree, terminals(work), tab)
+        }
         Tab::Viewer(_, path) => path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

@@ -397,6 +397,7 @@ pub enum Msg {
     /// environment and its id.
     PanesLive(BTreeSet<(EnvironmentId, String)>),
     TerminalSignal {
+        title: Option<String>,
         tab: Tab,
         cwd: Option<String>,
         machine: Option<String>,
@@ -991,21 +992,21 @@ pub enum Msg {
     /// `place` shows it.
     RenameStart {
         environment: EnvironmentId,
-        id: String,
+        id: crate::overlay::rename::Target,
         place: RenamePlace,
     },
     /// The field for the session `id` of `environment` where `place` shows it
     /// now holds `text`.
     RenameText {
         environment: EnvironmentId,
-        id: String,
+        id: crate::overlay::rename::Target,
         place: RenamePlace,
         text: String,
     },
     /// The field left, the name typed kept or given up.
     RenameEnd {
         environment: EnvironmentId,
-        id: String,
+        id: crate::overlay::rename::Target,
         place: RenamePlace,
         commit: bool,
     },

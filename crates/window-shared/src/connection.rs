@@ -276,6 +276,7 @@ pub fn label(request: &Request) -> String {
         },
         Request::Stop { .. } | Request::Kill { .. } => "Stop a remote program".into(),
         Request::Rename { name, .. } => format!("Rename session: {name}"),
+        Request::RenameTerminal { .. } => "Rename terminal".into(),
         Request::SetTerminalFloating { .. } => "Move a shell".into(),
         Request::EndTerminal { .. } => "Close a terminal".into(),
         Request::KeepWorkspace { dir, .. } => format!("Add to the tree: {}", dir.display()),

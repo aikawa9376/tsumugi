@@ -538,6 +538,7 @@ impl Keep {
             ..
         } = connection;
         let mut catch_up = false;
+        let mut terminal_names = false;
         let mut terminal_floating = false;
         let mut auto_nudge = false;
         let mut dismiss_reply = false;
@@ -557,6 +558,7 @@ impl Keep {
                     Ok(Some(event)) => {
                         if let Event::Welcome { version } = event {
                             catch_up = hello.supports_catch_up(version);
+                            terminal_names = hello.supports_terminal_names(version);
                             terminal_floating = hello.supports_terminal_floating(version);
                             auto_nudge = version >= tsumugi_protocol::AUTO_NUDGE && hello.speaks.contains(&tsumugi_protocol::AUTO_NUDGE);
                             dismiss_reply = hello.supports_reply_wait_dismiss(version);
@@ -584,6 +586,11 @@ impl Keep {
                             {
                                 let _ = waiting.reply.send(Answer::Failed { text: NOT_SENT.into() });
                             }
+                            continue;
+                        }
+                        if !terminal_names && matches!(request, Request::RenameTerminal { .. }) {
+                            let text = "Update the work machine to rename a terminal".into();
+                            self.tell(Told::Notice { text });
                             continue;
                         }
                         if !terminal_floating && moves_terminal(&request) {
@@ -782,6 +789,10 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(answer, Answer::Failed { text } if text.contains("Tidy & end")));
+        link.send(Request::RenameTerminal { id: 9, name: None });
+        assert!(
+            matches!(told(&mut events).await, Event::Told(Told::Notice { text }) if text.contains("Update the work machine"))
+        );
         let answer = tokio::time::timeout(
             Duration::from_secs(2),
             link.ask(Ask::SetTerminalFloating {

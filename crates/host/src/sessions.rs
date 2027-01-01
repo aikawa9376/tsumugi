@@ -10,6 +10,7 @@ use tsumugi_term::tags;
 use crate::delegation::launch::{CODE_TAG, PARENT_TAG, SESSION_TAG, SHOW_TAG};
 
 pub(crate) const KIND: &str = "tsumugi.kind";
+pub(crate) const NAME_GIVEN: &str = "tsumugi.name-given";
 pub const NAME: &str = "tsumugi.name";
 /// The directory a session was started in, which the daemon does not list
 /// (felis-terminal/felis#7).
@@ -185,6 +186,7 @@ pub fn read_any_environment(session: &tsumugi_term::Session) -> Option<Kept> {
             opener: tags::value(t, PARENT_TAG).and_then(|id| id.parse().ok()),
             show: tags::value(t, SHOW_TAG).is_some(),
             exit: tags::value(t, EXIT).and_then(|code| code.parse().ok()),
+            name_given: tags::value(t, NAME_GIVEN).is_some(),
             floating: tags::value(t, FLOATING).is_some(),
             restored_from: tags::value(t, RESTORED),
         })),
@@ -315,6 +317,9 @@ pub fn terminal_tags(terminal: &TerminalSession) -> Vec<String> {
     }
     if terminal.show {
         out.extend(tags::tagged(SHOW_TAG, "1"));
+    }
+    if terminal.name_given {
+        out.extend(tags::tagged(NAME_GIVEN, "1"));
     }
     if terminal.floating {
         out.extend(tags::tagged(FLOATING, "1"));
@@ -1024,6 +1029,7 @@ mod tests {
     fn a_floating_terminal_stays_floating_in_what_the_terminal_host_keeps() {
         let terminal = TerminalSession {
             floating: true,
+            name_given: true,
             ..tsumugi_model::testing::shell(9, "/home/me")
         };
         let s = kept(9, terminal_tags(&terminal));

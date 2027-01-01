@@ -7,6 +7,7 @@ use tsumugi_core::{
     icons::Icon,
     keymap::Context,
     msg::Msg,
+    overlay::rename::{Place, Target},
 };
 
 fn split_rect(rect: Rect) -> (Rect, Rect) {
@@ -103,7 +104,18 @@ pub(super) fn show(
                 Sense::click_and_drag(),
             );
             crate::a11y::button_for(&handle, "Focus or drag split", &title);
-            if handle.clicked() {
+            let rename = Target::pane(thing);
+            let start_rename = |id| Msg::RenameStart {
+                environment: thing.environment().clone(),
+                id,
+                place: Place::Pane,
+            };
+            if handle.double_clicked()
+                && let Some(target) = rename.clone()
+            {
+                draw.out.push(Msg::WindowFocus(id));
+                draw.out.push(start_rename(target));
+            } else if handle.clicked() {
                 draw.out.push(Msg::WindowFocus(id));
             }
             if handle.drag_started()
@@ -142,6 +154,13 @@ pub(super) fn show(
             let mut requested = zoom_button.clicked().then_some(toggle.clone());
             zoom_button.on_hover_text(label);
             handle.context_menu(|ui| {
+                if let Some(target) = rename.clone()
+                    && ui.button("Rename pane…").clicked()
+                {
+                    draw.out.push(Msg::WindowFocus(id));
+                    draw.out.push(start_rename(target));
+                    ui.close();
+                }
                 for (action, text) in [
                     (toggle, label),
                     (Action::ShellVsplit, "Split shell right"),
@@ -219,14 +238,21 @@ pub(super) fn show(
                 }
                 start.x += space::XL + space::MD;
             }
-            draw.pictures.emoji.line(
-                &paint.with_clip_rect(heading),
-                start,
-                &title,
-                crate::theme::bold(13.),
-                theme.var("--text"),
-                (heading.right() - start.x).max(0.),
-            );
+            if let Some(edit) = &view.overlays.rename
+                && let Some(target) = rename
+                && edit.is_for(thing.environment(), &target, Place::Pane)
+            {
+                crate::sidebar::filter::rename(ui, heading, edit, draw.out);
+            } else {
+                draw.pictures.emoji.line(
+                    &paint.with_clip_rect(heading),
+                    start,
+                    &title,
+                    crate::theme::bold(13.),
+                    theme.var("--text"),
+                    (heading.right() - start.x).max(0.),
+                );
+            }
             body
         } else {
             rect

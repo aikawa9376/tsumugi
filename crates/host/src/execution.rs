@@ -137,6 +137,7 @@ pub struct ResolvedLaunch {
 
 #[derive(Debug, Clone, Default)]
 pub struct TerminalStartRequest {
+    pub name_given: bool,
     pub name: String,
     pub cwd: PathBuf,
     pub program: TerminalProgram,
@@ -250,6 +251,7 @@ pub fn resolve_terminal(
         show: request.show,
         exit: None,
         restored_from: request.restored_from,
+        name_given: request.name_given,
         floating: request.floating,
     };
     let mut env = env;

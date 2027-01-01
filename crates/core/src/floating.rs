@@ -83,7 +83,7 @@ pub(crate) fn is_own(action: &Action) -> bool {
 /// An action ran from the keys: any but the panel's own takes the keys to
 /// where it acts. A search acts on the terminal that has them.
 pub(crate) fn leave_for(state: &mut ViewState, action: &Action) {
-    if !is_own(action) && *action != Action::ConsoleSearch {
+    if !is_own(action) && !matches!(action, Action::ConsoleSearch | Action::TerminalRename) {
         state.floating.focused = false;
     }
 }

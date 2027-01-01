@@ -229,6 +229,9 @@ pub struct GridFrame {
 struct State {
     search: search::Search,
     signals: PaneSignals,
+    title_only: bool,
+    title: String,
+    title_wake: Option<signals::Wake>,
     signal_wake: Option<signals::Wake>,
     composed: String,
     grid_wake: std::sync::Weak<tokio::sync::Notify>,
@@ -1145,8 +1148,9 @@ async fn serve(
         };
         let (ok, drawn, signal, surplus) = {
             let mut s = reading.lock().unwrap();
+            s.title_only = false;
             let ok = s.take(id, &mut conn.driver, &p);
-            let drawn = !s.shadow.is_rehydrating();
+            let drawn = !s.title_only && !s.shadow.is_rehydrating();
             if ok
                 && drawn
                 && let Some(wake) = s.grid_wake.upgrade()
@@ -1179,6 +1183,9 @@ impl State {
         Self {
             search: Default::default(),
             signals: PaneSignals::default(),
+            title_only: false,
+            title: String::new(),
+            title_wake: None,
             signal_wake: None,
             composed: String::new(),
             grid_wake: Default::default(),
@@ -1254,6 +1261,7 @@ impl State {
         if self.shadow.apply(msg).is_err() {
             return false;
         }
+        self.title_only = matches!(msg, GridMsg::Title { .. });
         self.signal(msg);
         self.search_moved(msg);
         // ShadowScreen exposes only whether tracking is on.

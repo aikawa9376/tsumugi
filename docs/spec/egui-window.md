@@ -59,6 +59,11 @@ send prompts or answer questions there.
 A marked conversation summary starts folded into one line with its time
 and any recorded token counts. Open it to read the full summary.
 
+Double-click a split tab or use its menu to give the whole tab a name.
+Clear it to follow the focused pane again. A tab keeps its name across
+restarts and while it has just one pane, showing the pane name until it
+splits again. A pane moved into a new tab starts without a tab name.
+
 Arrange a split tab from its context menu or the command palette. Tall puts
 the focused pane on the left, Fat puts it on top and Grid starts with it
 at the top left. The other panes keep their order. Borders remain draggable.
@@ -131,6 +136,14 @@ Zooming a pane, switching tabs or groups, or losing all but one eligible
 shell turns broadcast off with a notice.
 
 ## Terminal signals
+
+An independent terminal follows its program’s title or the folder reported
+by its shell. These titles stay in the window that received them. Agent
+conversations keep their own names.
+A name you give a terminal takes precedence until you clear it. Renaming
+a terminal never types into the program it runs.
+Double-click its tab, split header or sidebar row to edit the name in place.
+The pane rename action also works on the selected floating shell.
 
 A bell or an OSC 9, 99 or 777 notification from an unfocused terminal marks
 its tab until that pane receives focus. Agent sessions keep their own status.

@@ -84,6 +84,16 @@ impl<T: Clone + PartialEq> Content<T> {
             self.preview = Some(ContentTab::single(w.id, w));
         }
     }
+    pub(crate) fn rename_tab(&mut self, key: u64, title: Option<String>) {
+        if let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.key() == key && t.windows().len() > 1)
+        {
+            tab.title = title;
+        }
+    }
+
     pub fn tabs(&self) -> &[ContentTab<T>] {
         &self.tabs
     }

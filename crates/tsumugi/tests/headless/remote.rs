@@ -110,7 +110,18 @@ fn remote_mutations_survive_lost_replies_and_retire_old_ids() {
         assert_eq!(ask(&mut link, applied(&stamp, &changed)).await, Answer::Mutation { status: MutationState::Conflict });
         let daemon = tsumugi_term::Daemon::new(info["terminal"]["socket"].as_str().unwrap());
         assert_eq!(daemon.sessions().await.unwrap().len(), 1);
-        for i in 2..4200 {
+        let id = daemon.sessions().await.unwrap()[0].id;
+        for (index, name) in [Some("build".to_owned()), None].into_iter().enumerate() {
+            let given = name.is_some();
+            let current = MutationStamp { id: format!("{:032x}", index + 2), ..stamp.clone() };
+            let rename = Request::RenameTerminal { id, name };
+            assert!(matches!(ask(&mut link, applied(&current, &rename)).await, Answer::Mutation { status: MutationState::Result { answer } } if *answer == Answer::Done));
+            let listed = daemon.sessions().await.unwrap();
+            assert!(listed[0].tags.contains(&"tsumugi.name=build".to_string()));
+            assert_eq!(listed[0].tags.contains(&"tsumugi.name-given=1".to_string()), given);
+            assert!(!daemon.visible(id).await.unwrap().iter().any(|line| line.contains("/rename")));
+        }
+        for i in 4..4200 {
             let epoch = match ask(&mut link, Ask::MutationEpoch).await { Answer::MutationEpoch { epoch } => epoch, other => panic!("{other:?}") };
             let current = MutationStamp { epoch, id: format!("{i:032x}"), ..stamp.clone() };
             assert!(matches!(ask(&mut link, applied(&current, &changed)).await, Answer::Mutation { status: MutationState::Result { .. } }));

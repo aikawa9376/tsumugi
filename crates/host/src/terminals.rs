@@ -416,6 +416,7 @@ async fn execute(
                 daemon,
                 &crate::settings::current(),
                 TerminalStartRequest {
+                    name_given: false,
                     floating: false,
                     name,
                     cwd,

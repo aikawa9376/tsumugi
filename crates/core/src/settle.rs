@@ -549,7 +549,7 @@ fn picker_offered(state: &mut ViewState, _: &mut Vec<Effect>) {
 
 /// The picker's cursor stays on its row while the rows move under it.
 fn picker_kept(state: &mut ViewState, _: &mut Vec<Effect>) {
-    picker::keep_cursor(&mut state.picker, &state.hosts, &state.tree);
+    picker::keep_cursor(state);
 }
 
 /// A directory opened in the picker's tree before it was listed is moved

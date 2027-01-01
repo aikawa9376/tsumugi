@@ -658,6 +658,7 @@ impl Host {
             | Request::Release { .. }
             | Request::EndIdleShell { .. }
             | Request::EndTerminal { .. }
+            | Request::RenameTerminal { .. }
             | Request::SetTerminalFloating { .. }
             | Request::KeepWorkspace { .. }
             | Request::DropWorkspace { .. }) => {

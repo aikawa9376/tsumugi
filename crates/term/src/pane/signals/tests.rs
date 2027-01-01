@@ -104,3 +104,26 @@ fn observer_notifications_wake_only_the_matching_live_pane_once() {
     assert!(state.signal_waker().is_none());
     assert!(state.take_signals().attention);
 }
+
+#[test]
+fn rehydrated_titles_are_bounded_clean_and_can_be_cleared() {
+    let mut state = pane();
+    for msg in [
+        GridMsg::RehydrateBegin,
+        GridMsg::Title {
+            value: format!(" \n\u{202e}{}", "猫".repeat(200)),
+        },
+        GridMsg::RehydrateEnd,
+    ] {
+        assert!(state.grid(&msg));
+    }
+    assert_eq!(state.signals.title.take(), Some("猫".repeat(128)));
+    assert!(state.grid(&GridMsg::Title {
+        value: "猫".repeat(130)
+    }));
+    assert!(state.signals.title.is_none());
+    assert!(state.grid(&GridMsg::Title {
+        value: String::new()
+    }));
+    assert_eq!(state.signals.title.as_deref(), Some(""));
+}

@@ -84,3 +84,24 @@ fn a_background_window_keeps_the_selected_terminal_unread_until_focus_returns() 
             .marked(view.content.windows.current().unwrap())
     );
 }
+
+#[test]
+fn only_independent_terminals_follow_titles_and_short_folders() {
+    let env = EnvironmentId::new("here");
+    let tab = Tab::Terminal(env.clone(), 1);
+    let mut signals = TerminalSignals::default();
+    let shell = tsumugi_model::testing::shell(1, "/r");
+    assert_eq!(signals.name(&env, &shell), shell.name);
+    signals.set_cwd(&tab, "file://box/home/me/src", None);
+    assert_eq!(signals.name(&env, &shell), "box:~/src");
+    signals.set_title(&Tab::Session(env.clone(), "a".into()), "spinner".into());
+    assert!(signals.titles.is_empty());
+    signals.set_title(&tab, "build".into());
+    assert_eq!(signals.name(&env, &shell), "build");
+    let mut named = shell.clone();
+    named.name_given = true;
+    assert_eq!(signals.name(&env, &named), named.name);
+    signals.set_cwd(&tab, "file:///work/project/src", None);
+    signals.set_title(&tab, String::new());
+    assert_eq!(signals.name(&env, &shell), "project/src");
+}

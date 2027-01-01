@@ -6,6 +6,7 @@ mod tests;
 
 #[derive(Default)]
 pub struct PaneSignals {
+    pub title: Option<String>,
     pub cwd: Option<String>,
     pub attention: bool,
     pub clipboard: Option<String>,
@@ -14,6 +15,12 @@ pub struct PaneSignals {
 pub(super) type Wake = Box<dyn FnOnce() + Send>;
 
 impl Pane {
+    pub fn take_title(&self, wake: impl FnOnce() + Send + 'static) -> Option<String> {
+        let mut state = self.state.lock().unwrap();
+        state.title_wake = Some(Box::new(wake));
+        state.signals.title.take()
+    }
+
     pub fn cwd(&self) -> Option<String> {
         self.state.lock().unwrap().shadow.cwd().map(str::to_owned)
     }
@@ -29,13 +36,18 @@ impl Pane {
 
 impl State {
     fn take_signals(&mut self) -> PaneSignals {
-        std::mem::take(&mut self.signals)
+        // Title updates have a separate, slower wake than bells and clipboard writes.
+        let mut signals = std::mem::take(&mut self.signals);
+        self.signals.title = signals.title.take();
+        signals
     }
 
     pub(super) fn signal_waker(&mut self) -> Option<Wake> {
         if self.signals.attention || self.signals.clipboard.is_some() || self.signals.cwd.is_some()
         {
             self.signal_wake.take()
+        } else if self.signals.title.is_some() {
+            self.title_wake.take()
         } else {
             None
         }
@@ -51,6 +63,17 @@ impl State {
 
     pub(super) fn signal(&mut self, msg: &GridMsg) {
         match msg {
+            GridMsg::Title { value } => {
+                let clean: String = value.chars()
+                    .filter(|c| !c.is_control() && !matches!(*c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+                    .skip_while(|c| c.is_whitespace())
+                    .take(128).collect();
+                let title = clean.trim_end();
+                if self.title != title {
+                    self.title = title.to_owned();
+                    self.signals.title = Some(self.title.clone());
+                }
+            }
             GridMsg::Cwd { value } => self.signals.cwd = Some(value.clone()),
             GridMsg::Attention { .. } if !self.shadow.is_rehydrating() => {
                 self.signals.attention = true;

@@ -314,6 +314,18 @@ mod tests {
         assert_eq!(restored.active(), Some(&session_tab("a")));
     }
     #[test]
+    fn names_survive_regrouping_split_tabs() {
+        let mut view = ContentView::default();
+        view.windows.open(session_tab("a"));
+        view.windows
+            .split(crate::content::Axis::Row, session_tab("b"));
+        let key = view.windows.current().unwrap().key();
+        view.windows.rename_tab(key, Some("pair".into()));
+        view.regroup(|_| Some(Place::at(&here(), "/a")));
+        assert_eq!(view.windows.current().unwrap().shown_title(), Some("pair"));
+    }
+
+    #[test]
     fn a_tab_in_a_folder_nothing_lists_stays_in_the_group_it_was_put_in() {
         let mut view = ContentView::default();
         view.go_to_place(Place::at(&here(), "/a"));

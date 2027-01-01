@@ -12,7 +12,10 @@ use tsumugi_core::{
     content::{BrowserId, DropAt, Tab, TabKind, WindowId},
     icons::Icon,
     msg::Msg,
-    overlay::{context_menu::Target as MenuTarget, rename::Place},
+    overlay::{
+        context_menu::Target as MenuTarget,
+        rename::{Place, Target as RenameTarget},
+    },
     standing::Tone,
     state::ViewState,
 };
@@ -122,12 +125,13 @@ impl Bar {
             self.revision = Some(draw.state.revision);
             self.freed = freed;
             self.entries.clear();
-            self.entries.extend(
-                windows
-                    .tabs()
-                    .iter()
-                    .map(|t| entry(view, t.focused().id, &t.focused().shows, &self.freed)),
-            );
+            self.entries.extend(windows.tabs().iter().map(|t| {
+                let mut item = entry(view, t.focused().id, &t.focused().shows, &self.freed);
+                if let Some(title) = t.shown_title() {
+                    item.name = title.to_owned();
+                }
+                item
+            }));
         }
         let shown = windows.focused_window();
         let reveal = added || self.shown != shown;
@@ -271,11 +275,11 @@ impl Bar {
                                 crate::chrome::menu::open(at, target, draw.out);
                             }
                             if r.double_clicked()
-                                && let Tab::Session(env, id) = tab
+                                && let Some(id) = RenameTarget::strip(&windows.tabs()[i])
                             {
                                 draw.out.push(Msg::RenameStart {
-                                    environment: env.clone(),
-                                    id: id.clone(),
+                                    environment: tab.environment().clone(),
+                                    id,
                                     place: Place::Tab,
                                 });
                             } else if r.clicked() {
@@ -432,8 +436,8 @@ impl Bar {
                             }
                             label.max.x = label.max.x.max(label.min.x);
                             if let Some(edit) = &view.overlays.rename
-                                && let Tab::Session(env, id) = &windows.tabs()[i].focused().shows
-                                && edit.is_for(env, id, Place::Tab)
+                                && let Some(id) = RenameTarget::strip(&windows.tabs()[i])
+                                && edit.is_for(tab.environment(), &id, Place::Tab)
                             {
                                 filter::rename(ui, label, edit, draw.out);
                             } else {

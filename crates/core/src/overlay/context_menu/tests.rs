@@ -131,8 +131,10 @@ fn a_menu_draws_going_starting_and_ending_apart() {
                 Action::WindowLayoutTall,
                 Action::WindowLayoutFat,
                 Action::WindowLayoutGrid,
+                Action::TabRename,
                 Action::ConsoleBroadcastToggle
             ],
+            vec![Action::TerminalRename],
             vec![Action::TabClose, Action::TerminalStop]
         ]
     );
@@ -144,7 +146,8 @@ fn a_menu_draws_going_starting_and_ending_apart() {
             Action::ShellSplit,
             Action::WindowLayoutTall,
             Action::WindowLayoutFat,
-            Action::WindowLayoutGrid
+            Action::WindowLayoutGrid,
+            Action::TabRename
         ]
     );
 }
@@ -389,6 +392,7 @@ fn a_terminal_row_opens_it_starts_beside_it_and_offers_an_explicit_stop() {
         [
             &OPENS[..],
             &[
+                Action::TerminalRename,
                 Action::CursorCopy,
                 Action::SessionNew,
                 Action::ShellOpen,
@@ -476,6 +480,7 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
             Action::WindowLayoutTall,
             Action::WindowLayoutFat,
             Action::WindowLayoutGrid,
+            Action::TabRename,
             Action::TabClose,
             Action::SessionRename,
             Action::SessionStop
@@ -489,7 +494,9 @@ fn closing_a_tab_and_stopping_its_agent_or_terminal_are_distinct_actions() {
             Action::WindowLayoutTall,
             Action::WindowLayoutFat,
             Action::WindowLayoutGrid,
+            Action::TabRename,
             Action::ConsoleBroadcastToggle,
+            Action::TerminalRename,
             Action::TabClose,
             Action::TerminalStop
         ]
@@ -640,6 +647,7 @@ fn the_lines_of_a_diff_open_the_file_in_neovim_and_its_tab_offers_shell_splits()
             Action::WindowLayoutTall,
             Action::WindowLayoutFat,
             Action::WindowLayoutGrid,
+            Action::TabRename,
             Action::TabClose
         ]
     );

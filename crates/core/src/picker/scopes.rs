@@ -16,6 +16,7 @@ pub struct Aim<'a> {
 /// What a picker with no scopes searches.
 const GO: &[PickerSource] = &[
     PickerSource::Sessions,
+    PickerSource::Terminals,
     PickerSource::Projects,
     PickerSource::Bots,
     PickerSource::Directories,

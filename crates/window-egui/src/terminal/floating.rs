@@ -231,11 +231,30 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                                     {
                                         let on = tab.as_ref()
                                             == Some(&Tab::Terminal(env.clone(), shell.id));
+                                        use tsumugi_core::overlay::rename::{Place, Target};
+                                        if let Some(edit) = &view.overlays.rename
+                                            && edit.is_for(
+                                                &env,
+                                                &Target::Terminal(shell.id),
+                                                Place::Floating,
+                                            )
+                                        {
+                                            let (rect, _) = ui.allocate_exact_size(
+                                                vec2(144., 24.),
+                                                egui::Sense::hover(),
+                                            );
+                                            ui.scroll_to_rect(rect, None);
+                                            crate::sidebar::filter::rename(
+                                                ui, rect, edit, draw.out,
+                                            );
+                                            continue;
+                                        }
                                         let (slot, r) = ui.allocate_exact_size(
                                             vec2(if index < 9 { 24. } else { 30. }, 24.),
                                             egui::Sense::click(),
                                         );
-                                        crate::a11y::tab(&r, on, &shell.name);
+                                        let name = view.content.terminal_signals.name(&env, shell);
+                                        crate::a11y::tab(&r, on, &name);
                                         let hot = on || r.hovered() || r.has_focus();
                                         if on {
                                             ui.painter().hline(
@@ -257,7 +276,17 @@ pub fn panel(ctx: &egui::Context, draw: &mut Draw<'_>) {
                                             egui::FontId::monospace(11.),
                                             theme.var(if hot { "--text" } else { "--text-2" }),
                                         );
-                                        if r.on_hover_text(&shell.name).clicked() {
+                                        if r.double_clicked() {
+                                            draw.out.push(Msg::FloatingSelect {
+                                                environment: env.clone(),
+                                                id: shell.id,
+                                            });
+                                            draw.out.push(Msg::RenameStart {
+                                                environment: env.clone(),
+                                                id: Target::Terminal(shell.id),
+                                                place: Place::Floating,
+                                            });
+                                        } else if r.on_hover_text(&name).clicked() {
                                             draw.out.push(Msg::FloatingSelect {
                                                 environment: env.clone(),
                                                 id: shell.id,

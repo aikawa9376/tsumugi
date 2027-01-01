@@ -82,13 +82,7 @@ fn picker(run: &Scenario) -> &GoPicker {
 
 /// The rows the picker lists, as drawn.
 fn picker_lines(run: &Scenario) -> Vec<Line> {
-    let view = &run.state().picker;
-    go_lines(
-        picker(run),
-        &view.home,
-        &run.state().hosts,
-        &run.state().tree,
-    )
+    go_lines(picker(run), run.state())
 }
 
 fn names(run: &Scenario) -> Vec<String> {
@@ -880,19 +874,13 @@ fn a_turn_waiting_for_a_reply_stands_waiting_and_one_that_reported_idle_in_the_p
 
 /// The sessions the picker lists, by id, as they stand now.
 fn session_ids(run: &Scenario) -> Vec<String> {
-    let view = &run.state().picker;
-    go_rows(
-        picker(run),
-        &view.home,
-        &run.state().hosts,
-        &run.state().tree,
-    )
-    .into_iter()
-    .filter_map(|c| match c {
-        Choice::Session(s) => Some(s.id),
-        _ => None,
-    })
-    .collect()
+    go_rows(picker(run), run.state())
+        .into_iter()
+        .filter_map(|c| match c {
+            Choice::Session(s) => Some(s.id),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The host listing the sessions `ids` in the states beside them, as its
@@ -941,15 +929,9 @@ fn the_cursor_stays_on_its_session_while_a_change_of_state_moves_it() {
         .send(ctrl("n"))
         .send(ctrl("n"));
     let on = |run: &Scenario| {
-        let view = &run.state().picker;
-        go_rows(
-            picker(run),
-            &view.home,
-            &run.state().hosts,
-            &run.state().tree,
-        )
-        .into_iter()
-        .nth(picker(run).list.cursor)
+        go_rows(picker(run), run.state())
+            .into_iter()
+            .nth(picker(run).list.cursor)
     };
     let Some(Choice::Session(was)) = on(&run) else {
         panic!("the cursor is not on a session: {:?}", on(&run));
@@ -2183,12 +2165,7 @@ fn project_scope_keeps_only_the_five_sources_of_the_current_project() {
         .tell(files_of("/one", &["a.rs"]))
         .tell(files_of("/two", &["b.rs"]))
         .send(Msg::PickerQuery("&".into()));
-    let rows = go_rows(
-        picker(&run),
-        &run.state().picker.home,
-        &run.state().hosts,
-        &run.state().tree,
-    );
+    let rows = go_rows(picker(&run), run.state());
     let [
         Choice::Session(s),
         Choice::Bot(b),
@@ -2265,5 +2242,88 @@ fn osc133_actions_from_the_picker_reach_the_window() {
             .send(key("Enter"));
         assert!(run.state().picker.open.is_none());
         assert!(run.last_effects().contains(&Effect::Perform(action)));
+    }
+}
+
+#[test]
+fn terminal_choices_follow_live_titles_and_focus_the_right_surface() {
+    use crate::testing::{listed, shell, snapshot};
+    let floating = tsumugi_model::TerminalSession {
+        floating: true,
+        ..shell(8, "/tmp/tools")
+    };
+    let ended = tsumugi_model::TerminalSession {
+        exit: Some(0),
+        ..shell(9, "/tmp")
+    };
+    let open = || {
+        window()
+            .event(
+                snapshot().listed(
+                    listed()
+                        .session(session("a"))
+                        .terminal(shell(7, "/r/a"))
+                        .terminal(floating.clone())
+                        .terminal(ended.clone()),
+                ),
+            )
+            .send(Msg::ShowSession(here(), "a".into()))
+            .send(Msg::TerminalSignal {
+                tab: Tab::Terminal(here(), 7),
+                title: Some("compiler".into()),
+                cwd: None,
+                machine: None,
+                attention: false,
+            })
+            .send(Msg::PickerOpen)
+    };
+    let run = open();
+    assert_eq!(
+        picker_lines(&run)
+            .iter()
+            .filter(|l| l.mark == Mark::Terminal)
+            .count(),
+        2
+    );
+    let run = run.send(Msg::PickerQuery("compiler".into()));
+    assert_eq!(under_cursor(run.state()), Some((here(), "/r/a".into())));
+    let run = run.send(key("Enter"));
+    assert_eq!(
+        run.state().content.active(),
+        Some(&Tab::Terminal(here(), 7))
+    );
+    assert_eq!(run.state().content.focus, Area::Console);
+    assert!(!run.state().floating.open);
+
+    let run = open().send(Msg::PickerQuery("floating".into()));
+    assert_eq!(picker_lines(&run)[0].badge, "floating");
+    let run = run.send(key("Enter"));
+    assert!(run.state().floating.open && run.state().floating.focused);
+    assert_eq!(
+        crate::floating::shown(run.state()),
+        Some(Tab::Terminal(here(), 8))
+    );
+    assert_eq!(run.state().content.active(), Some(&session_tab("a")));
+}
+
+#[test]
+fn directory_pickers_never_offer_a_running_terminal() {
+    let run = window()
+        .event(
+            crate::testing::snapshot().listed(
+                crate::testing::listed()
+                    .session(session("a"))
+                    .terminal(crate::testing::shell(7, "/r/a")),
+            ),
+        )
+        .send(Msg::PickerOpen);
+    let mut p = picker(&run).clone();
+    for purpose in [Purpose::Shell, Purpose::Add, Purpose::Neovim] {
+        p.purpose = purpose;
+        assert!(
+            !go_rows(&p, run.state())
+                .iter()
+                .any(|r| matches!(r, Choice::Terminal(_)))
+        );
     }
 }

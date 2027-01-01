@@ -594,6 +594,7 @@ pub fn read_kept(text: &str) -> Kept<String> {
     match from_kept(text, &EnvironmentId::unbound()) {
         Some(_) => Kept {
             tabs: vec![KeptTab {
+                title: None,
                 root: KeptNode::Window(text.trim().to_string()),
                 focus: 0,
             }],
@@ -764,6 +765,7 @@ mod tests {
     fn an_old_file_holding_one_kept_tab_reads_as_that_tab_alone_and_anything_else_as_nothing() {
         let one = Kept {
             tabs: vec![KeptTab {
+                title: None,
                 root: KeptNode::Window("session:a".to_string()),
                 focus: 0,
             }],

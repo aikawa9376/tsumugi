@@ -129,6 +129,7 @@ pub fn picker_for_choice(
                     Choice::Directory(_)
                     | Choice::Worktree(_)
                     | Choice::Session(_)
+                    | Choice::Terminal(_)
                     | Choice::Clone(_)
                     | Choice::Scratch,
                 ) => choose,

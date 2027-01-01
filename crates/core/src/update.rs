@@ -456,12 +456,16 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             content::choose_options(&mut state.content, &environment, tab, options)
         }
         Msg::TerminalSignal {
+            title,
             tab,
             cwd,
             machine,
             attention,
         } => {
             let signals = &mut state.content.terminal_signals;
+            if let Some(title) = title {
+                signals.set_title(&tab, title);
+            }
             if let Some(uri) = cwd {
                 signals.set_cwd(&tab, &uri, machine.as_deref());
             }

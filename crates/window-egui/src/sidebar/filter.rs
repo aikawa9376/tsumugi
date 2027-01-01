@@ -107,7 +107,7 @@ pub fn rename(ui: &mut egui::Ui, rect: egui::Rect, edit: &Rename, out: &mut Vec<
                 .desired_width(rect.width()),
         )
     });
-    crate::a11y::field(&r, "Rename session");
+    crate::a11y::field(&r, "Rename");
     let environment = edit.environment.clone();
     let id = edit.id.clone();
     let place = edit.place;
