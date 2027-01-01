@@ -1,6 +1,9 @@
 //! A window onto one session in the daemon: the screen and images it sends,
 //! mirrored as they change, and the input sent to it.
 
+mod signals;
+pub use signals::PaneSignals;
+
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -133,6 +136,8 @@ pub struct GridFrame {
 }
 
 struct State {
+    signals: PaneSignals,
+    signal_wake: Option<signals::Wake>,
     composed: String,
     grid_wake: std::sync::Weak<tokio::sync::Notify>,
     shadow: ShadowScreen,
@@ -406,6 +411,7 @@ impl Pane {
         let (out, queue) = mpsc::unbounded_channel::<QueuedWrite>();
         let waker: Waker = Arc::new(waker);
         let reader = tokio::spawn(serve(
+            id,
             conn,
             queue,
             state.clone(),
@@ -881,6 +887,7 @@ impl Pane {
 /// Write what `queue` asks to `conn` and mirror what it sends into
 /// `reading`, waking `waker` on each change drawn, until either side ends.
 async fn serve(
+    id: u128,
     mut conn: Connection<ReadHalf, WriteHalf>,
     mut queue: mpsc::UnboundedReceiver<QueuedWrite>,
     reading: Arc<Mutex<State>>,
@@ -928,7 +935,7 @@ async fn serve(
             _ => continue,
         };
         let mut s = reading.lock().unwrap();
-        let ok = s.take(&mut conn.driver, &p);
+        let ok = s.take(id, &mut conn.driver, &p);
         let drawn = !s.shadow.is_rehydrating();
         if ok
             && drawn
@@ -936,7 +943,11 @@ async fn serve(
         {
             wake.notify_one();
         }
+        let signal = s.signal_waker();
         drop(s);
+        if let Some(wake) = signal {
+            wake();
+        }
         if !ok {
             break;
         }
@@ -951,6 +962,8 @@ async fn serve(
 impl State {
     fn new(dims: GridDims, palette: Palette, exited: bool, cell: (f32, f32)) -> Self {
         Self {
+            signals: PaneSignals::default(),
+            signal_wake: None,
             composed: String::new(),
             grid_wake: Default::default(),
             shadow: ShadowScreen::new(dims.rows, dims.cols),
@@ -971,7 +984,7 @@ impl State {
 
     /// Take one message `payload` carries in; `false` when it cannot be, and
     /// the connection has to end.
-    fn take(&mut self, driver: &mut ClientDriver, payload: &Payload) -> bool {
+    fn take(&mut self, id: u128, driver: &mut ClientDriver, payload: &Payload) -> bool {
         match payload.kind {
             MessageKind::Grid => match driver.decode::<GridMsg>(payload) {
                 Ok(Delivery::Deliver(d)) => self.grid(&d.msg),
@@ -983,6 +996,16 @@ impl State {
                 Ok(_) => true,
                 Err(_) => false,
             },
+            MessageKind::Notify => {
+                match driver.decode::<felis_protocol::messages::NotifyToClientMsg>(payload) {
+                    Ok(Delivery::Deliver(d)) => {
+                        self.notify(id, &d.msg);
+                        true
+                    }
+                    Ok(_) => true,
+                    Err(_) => false,
+                }
+            }
             MessageKind::Push => match driver.decode::<PushMsg>(payload) {
                 Ok(Delivery::Deliver(d)) => {
                     if matches!(d.msg, PushMsg::SessionExited { .. }) {
@@ -1003,6 +1026,7 @@ impl State {
         if self.shadow.apply(msg).is_err() {
             return false;
         }
+        self.signal(msg);
         if let GridMsg::Size { dims } = msg {
             overruled(&mut self.asked, *dims);
         }
