@@ -1205,11 +1205,27 @@ pub struct TerminalEntry {
     /// Matches SessionEntry.session while that session is listed.
     pub opener_id: Option<String>,
     pub opener_name: Option<String>,
+    pub project_ids: Vec<String>,
 }
 
 pub(crate) fn terminals(work: &WorkSnapshot) -> Vec<TerminalEntry> {
     use tsumugi_model::TerminalProgram;
     let tree = work.tree.tree();
+    if work.tree.terminals().is_empty() {
+        return Vec::new();
+    }
+    let memberships: Vec<_> = work
+        .tree
+        .projects
+        .iter()
+        .map(|p| (&p.id, crate::issues::Membership::new(work, p)))
+        .collect();
+    let openers: std::collections::HashMap<_, _> = work
+        .tree
+        .sessions()
+        .iter()
+        .filter_map(|s| s.delegation.map(|id| (id, s)))
+        .collect();
     // Floating shells have no node in the workspace tree.
     let mut entries: Vec<_> = work
         .tree
@@ -1221,12 +1237,7 @@ pub(crate) fn terminals(work: &WorkSnapshot) -> Vec<TerminalEntry> {
                 TerminalProgram::Command => TerminalKind::Command,
                 TerminalProgram::Neovim => return None,
             };
-            let opener = t.opener.and_then(|id| {
-                work.tree
-                    .sessions()
-                    .iter()
-                    .find(|s| s.delegation == Some(id))
-            });
+            let opener = t.opener.and_then(|id| openers.get(&id).copied());
             let workspace = tree
                 .terminal(t.id)
                 .map(|(ws, ..)| ws)
@@ -1239,6 +1250,16 @@ pub(crate) fn terminals(work: &WorkSnapshot) -> Vec<TerminalEntry> {
                 (Some(project), None) => Some(project.name.clone()),
                 _ => workspace.map(|ws| ws.name.clone()),
             };
+            let root = workspace.map(|ws| ws.root.as_path());
+            let project_ids = memberships
+                .iter()
+                .filter(|(_, membership)| {
+                    membership.contains(&t.cwd, root, None)
+                        || root.is_some_and(|path| membership.contains(path, None, None))
+                        || opener.is_some_and(|s| membership.session(work, s))
+                })
+                .map(|(id, _)| (*id).clone())
+                .collect();
             Some(TerminalEntry {
                 id: tsumugi_model::daemon::hex(t.id),
                 name: t.name.clone(),
@@ -1251,6 +1272,7 @@ pub(crate) fn terminals(work: &WorkSnapshot) -> Vec<TerminalEntry> {
                 opened_by_agent: t.opener.is_some(),
                 opener_id: opener.map(|s| s.id.clone()),
                 opener_name: opener.map(|s| s.name.clone()),
+                project_ids,
             })
         })
         .collect();

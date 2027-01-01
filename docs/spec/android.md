@@ -868,6 +868,9 @@ unfinished tasks, repositories, bots and pinned resources; a project without
 repositories shows no section for them. Fold a section
 to keep its summary in view. A session, task or bot opens its conversation,
 task details or Home Chat. Task counts still lead to Issues.
+Where available, **Terminals** opens the same screens as Overview for
+terminals in the project or started by its sessions. A terminal shared by
+several projects appears in each.
 
 On a work machine that supports [Secrets and Variables](project-secrets.md),
 open a project's details to add, change or delete them. Only Variables

@@ -22,6 +22,10 @@ import io.github.aikawa9376.tsumugi.core.ProjectDetail
 import io.github.aikawa9376.tsumugi.core.ProjectSection
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import io.github.aikawa9376.tsumugi.core.ReportEntry
+import io.github.aikawa9376.tsumugi.core.TerminalEntry
+
+internal fun projectTerminals(rows: List<TerminalEntry>, project: String, supported: Boolean) =
+    if (supported) rows.filter { project in it.projectIds } else emptyList()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,6 +43,11 @@ internal fun ProjectDetailScreen(
     onClose: () -> Unit,
 ) {
     val detail = project.detail
+    val console = LocalSessionConsole.current
+    val terminals = remember(console?.terminals, console?.terminalSupported, project.id) {
+        projectTerminals(console?.terminals.orEmpty(), project.id, console?.terminalSupported == true)
+    }
+    var selected by remember(machine, project.id) { mutableStateOf<TerminalEntry?>(null) }
     var expanded by rememberSaveable(project.id) { mutableStateOf(listOf("Sessions", "Tasks")) }
     val toggle: (String) -> Unit = { name ->
         expanded = if (name in expanded) expanded - name else expanded + name
@@ -67,6 +76,16 @@ internal fun ProjectDetailScreen(
                     }
                     section("Sessions", Kind.Session, detail.sessions, expanded, toggle, onSession)
                     section("Tasks", Kind.Issue, detail.tasks, expanded, toggle, onTask)
+                    if (terminals.isNotEmpty()) {
+                        val name = "Terminals"
+                        val summary = "${terminals.count { it.running }} running · ${terminals.size} total"
+                        heading(name, summary.takeIf { name !in expanded }, name in expanded, toggle) {
+                            WorkspaceIcon(R.drawable.ic_terminal_2, Modifier.size(18.dp), tint = LocalKindColors.current.port)
+                        }
+                        if (name in expanded) items(terminals, key = { "$name/${it.id}" }) { row ->
+                            TerminalRow(row, enabled = console?.live == true, showProject = false) { selected = row }
+                        }
+                    }
                     reports(detail.reports, expanded, toggle, onReport)
                     if (showsRepositories(detail)) {
                         section("Repositories", Kind.Repo, detail.repositories, expanded, toggle)
@@ -80,6 +99,7 @@ internal fun ProjectDetailScreen(
             }
         }
     }
+    selected?.let { TerminalDialog(it) { selected = null } }
 }
 
 /** A project that has no repository, as a personal assistant's, has no section saying so. */

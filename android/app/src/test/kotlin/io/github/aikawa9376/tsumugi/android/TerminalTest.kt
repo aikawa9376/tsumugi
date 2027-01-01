@@ -8,7 +8,17 @@ import org.junit.Test
 
 class TerminalTest {
     private fun shell(id: String, agent: Boolean = false, running: Boolean = true) =
-        TerminalEntry(id, id, TerminalKind.SHELL, "/", null, false, running, null, agent, null, null)
+        TerminalEntry(id, id, TerminalKind.SHELL, "/", null, false, running, null, agent, null, null, emptyList())
+
+    @Test fun projectRowsKeepOrderAndOpenByIdOnlyWhenSupported() {
+        val a = shell("a").copy(projectIds = listOf("p", "q"))
+        val b = shell("b").copy(projectIds = listOf("q"))
+        val rows = listOf(b, shell("other"), a)
+        assertEquals(listOf(b, a), projectTerminals(rows, "q", true))
+        assertEquals("a", projectTerminals(rows, "p", true).single().target().id)
+        assertTrue(projectTerminals(rows, "missing", true).isEmpty())
+        assertTrue(projectTerminals(rows, "p", false).isEmpty())
+    }
 
     @Test fun groupsKeepHostOrderAndEmptyListsHaveNoHeadings() {
         val rows = listOf(shell("z", true), shell("b"), shell("a"), shell("x", running = false))
