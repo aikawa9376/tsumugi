@@ -21,6 +21,9 @@ Shift-click extends the selection and dragging past the top or bottom
 scrolls through history. Hold Shift to select or follow a link even when
 the program takes the mouse. Programs can request button, movement and
 focus reports and change the pointer over the console.
+Movement is reported on entering a cell, including when a program asks
+for pixel coordinates (`?1016`). Motion within a cell is not reported.
+Button and wheel events still carry the current pixel position.
 
 Navigate the tree, waiting sessions and Agents with Vim keys or the pointer.
 Filter the sidebar, rename sessions and arrange tabs across panes. Ending a
