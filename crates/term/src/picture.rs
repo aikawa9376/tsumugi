@@ -47,7 +47,39 @@ const ALIKE: f64 = 4.0;
 /// `data:` URLs. None when none shows the same.
 pub fn closest<T>(drawn: &str, copies: impl IntoIterator<Item = (T, Arc<str>)>) -> Option<T> {
     let drawn = decoded(drawn)?;
-    let (width, height) = (drawn.width(), drawn.height());
+    closest_with(
+        drawn.width(),
+        drawn.height(),
+        |w, h| drawn.thumbnail_exact(w, h).to_rgba8(),
+        copies,
+    )
+}
+
+/// Match the displayed frame directly, without a PNG round trip.
+pub fn closest_rgba<T>(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    copies: impl IntoIterator<Item = (T, Arc<str>)>,
+) -> Option<T> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let drawn = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, rgba)?;
+    closest_with(
+        width,
+        height,
+        |w, h| image::imageops::thumbnail(&drawn, w, h),
+        copies,
+    )
+}
+
+fn closest_with<T>(
+    width: u32,
+    height: u32,
+    thumbnail: impl Fn(u32, u32) -> image::RgbaImage,
+    copies: impl IntoIterator<Item = (T, Arc<str>)>,
+) -> Option<T> {
     let scale = |bound: u32, side: u32| f64::from(bound) / f64::from(side.max(1));
     let fit = scale(THUMB_WIDTH, width)
         .min(scale(THUMB_HEIGHT, height))
@@ -67,10 +99,7 @@ pub fn closest<T>(drawn: &str, copies: impl IntoIterator<Item = (T, Arc<str>)>) 
         if (across - down).abs() > slack {
             continue;
         }
-        let apart = apart(
-            &drawn.thumbnail_exact(w, h).to_rgba8(),
-            &copy.thumbnail_exact(w, h).to_rgba8(),
-        );
+        let apart = apart(&thumbnail(w, h), &copy.thumbnail_exact(w, h).to_rgba8());
         if apart <= ALIKE && found.as_ref().is_none_or(|(least, _)| apart < *least) {
             found = Some((apart, which));
         }
@@ -102,7 +131,7 @@ fn apart(one: &image::RgbaImage, other: &image::RgbaImage) -> f64 {
 }
 
 /// RGBA pixels as a PNG `data:` URL.
-pub(crate) fn rgba_url(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<str>> {
+pub fn rgba_url(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<str>> {
     let mut bytes = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut bytes, width, height);
@@ -219,7 +248,10 @@ mod closest_tests {
     fn raw_pixels_find_the_original_without_encoding_the_drawing() {
         let original = page(400, 300, 2);
         let small = original.thumbnail(200, 150).into_rgba8();
-        let copies = [(1, thumb(&page(400,300,1)).unwrap()), (2, thumb(&original).unwrap())];
+        let copies = [
+            (1, thumb(&page(400, 300, 1)).unwrap()),
+            (2, thumb(&original).unwrap()),
+        ];
         assert_eq!(closest_rgba(200, 150, &small, copies.clone()), Some(2));
         assert_eq!(closest_rgba(200, 150, &[], copies), None);
     }
