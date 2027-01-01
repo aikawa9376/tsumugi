@@ -971,3 +971,35 @@ fn auto_nudge_on_fresh_and_upgraded_stores_survives_restart_and_stops_once() {
         assert!(bodies(&mut db, id).is_empty());
     }
 }
+
+#[test]
+fn floating_survives_restart_and_interruption_and_old_shells_start_docked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    let shell = TerminalSession {
+        id: 1,
+        floating: true,
+        ..Default::default()
+    };
+    db.open_terminal(&shell, None, 1).unwrap();
+    db.connection
+        .execute_batch("ALTER TABLE terminals DROP COLUMN floating; PRAGMA user_version=59")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert!(!db.terminals().unwrap()[0].terminal.floating);
+    db.set_terminal_floating(1, true).unwrap();
+    db.open_terminal(&TerminalSession { id: 2, ..shell }, None, 2)
+        .unwrap();
+    db.connection
+        .execute_batch("PRAGMA user_version=59")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert!(db.terminals().unwrap().iter().all(|t| t.terminal.floating));
+    db.set_terminal_floating(2, false).unwrap();
+    db.interrupt_terminal(1).unwrap();
+    assert!(db.interrupted_terminals().unwrap()[0].terminal.floating);
+    assert!(!db.terminals().unwrap()[0].terminal.floating);
+}

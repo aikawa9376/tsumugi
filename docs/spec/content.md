@@ -526,7 +526,8 @@ but without the keys, it gives it them; pressed with the keys, it closes
 it. Closing only hides the panel: its shells keep running, their output
 and the programs in them untouched, and opening it again shows them as they
 were, whichever worktree, session or machine was shown meanwhile and
-after the window restarts.
+after the window restarts. Bringing back an interrupted floating shell
+returns it to the panel.
 
 The panel has a tab for each shell. `floating.new` opens another,
 `floating.close_tab` ends the one shown and closes the panel with the last,
