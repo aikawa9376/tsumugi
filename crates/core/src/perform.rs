@@ -867,6 +867,9 @@ pub(crate) fn perform(
         | Action::SessionPrev
         | Action::WorkspaceNext
         | Action::WorkspacePrev
+        | Action::PlaceNext
+        | Action::PlacePrev
+        | Action::PlaceLast
         | Action::SessionNew
         | Action::ShellOpen
         | Action::ShellVsplit

@@ -86,6 +86,9 @@ pub enum Action {
     SessionPrev,
     WorkspaceNext,
     WorkspacePrev,
+    PlaceNext,
+    PlacePrev,
+    PlaceLast,
     SessionPick,
     SessionNew,
     SessionScratch,
@@ -412,6 +415,7 @@ pub enum Steps {
     Waiting,
     Sessions,
     Workspaces,
+    Places,
 }
 
 impl ActionSpec {
@@ -559,6 +563,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::SessionPrev, "session.prev", "open the session before the one shown, in the tree's order over every session, folded away or filtered out too, going round at the start, as `cursor.go` does; the keys stay in the area they are in").bar("Previous Session", Icon::MessageUp).repeats(Steps::Sessions),
     S::new(A::WorkspaceNext, "workspace.next", "open a session of the workspace after the one shown, in the tree's order over every workspace holding a session, folded away or filtered out too, going round at the end: the session last shown there since the window opened, or else its first, as `cursor.go` does; the keys stay in the area they are in").bar("Next Workspace", Icon::FolderDown).repeats(Steps::Workspaces),
     S::new(A::WorkspacePrev, "workspace.prev", "open a session of the workspace before the one shown, as `workspace.next` does, going round at the start").bar("Previous Workspace", Icon::FolderUp).repeats(Steps::Workspaces),
+    S::new(A::PlaceNext, "place.next", "switch to the next group with open tabs in sidebar order across connected machines, wrapping at the end and restoring its focused pane").bar("Next Place", Icon::ArrowRight).repeats(Steps::Places),
+    S::new(A::PlacePrev, "place.prev", "switch to the previous group with open tabs as `place.next` does, wrapping at the start").bar("Previous Place", Icon::ChevronUp).repeats(Steps::Places),
+    S::new(A::PlaceLast, "place.last", "return to the most recently visited group still available with open tabs, alternating between the two places on successive presses").bar("Last Place", Icon::ArrowsExchange2),
     S::new(A::SessionPick, "session.pick", "open the picker, to go to a session or choose where a new one works ([details](tree.md#going-to-a-session-or-starting-one))").bar("Go to or Start Session…", Icon::Search),
     S::new(A::SessionNew, "session.new", "start a session, with the prompt ready to write its first message: in the selected row's worktree or directory from the tree, in the one the focused window shows from elsewhere")
         .bar("New Session", Icon::MessagePlus)
@@ -1208,6 +1215,9 @@ mod tests {
             SessionPrev,
             WorkspaceNext,
             WorkspacePrev,
+            PlaceNext,
+            PlacePrev,
+            PlaceLast,
             SessionPick,
             SessionNew,
             SessionScratch,

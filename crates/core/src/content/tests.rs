@@ -3063,3 +3063,108 @@ fn presets_discard_drags_from_the_old_split_tree() {
     assert!(run.state().content.drag.is_none());
     assert!(run.state().content.moving.is_none());
 }
+
+#[test]
+fn place_steps_restore_a_shell_only_project_once_with_its_tab_pane_and_zoom() {
+    Scenario::new()
+        .event(snapshot().listed(listed().outside_git()
+            .terminal(shell(1, "/a"))
+            .terminal(shell(2, "/aa"))
+            .terminal(shell(3, "/a"))
+            .terminal(shell(4, "/b"))).with(|work| {
+                work.tree.projects = serde_json::from_str(r#"[
+                    {"id":"a","name":"A","folder":"/first","repositories":[{"alias":"one","path":"/a"},{"alias":"two","path":"/aa"}]},
+                    {"id":"b","name":"B","folder":"/second","repositories":[{"alias":"shared","path":"/a"},{"alias":"other","path":"/b"}]},
+                    {"id":"c","name":"C","folder":"/third"}]"#).unwrap();
+            }))
+        .with_state(|state| {
+            let view = &mut state.content;
+            view.go_to_place(Place::at(&here(), "/first"));
+            view.windows.open(Tab::Terminal(here(), 1));
+            view.windows.open_tab(Tab::Terminal(here(), 2));
+            view.windows.split(Axis::Row, Tab::Terminal(here(), 3));
+            view.windows.toggle_zoom();
+            let before = view.windows.clone();
+            view.go_to_place(Place::at(&here(), "/second"));
+            view.windows.open(Tab::Terminal(here(), 4));
+            view.go_to_place(Place::at(&here(), "/third"));
+            view.focus = Area::Sidebar;
+            for action in [Action::PlaceNext, Action::PlacePrev] {
+                crate::update::step(state, Msg::Window(action));
+                assert_eq!(state.content.windows, before);
+                assert_eq!(state.content.focus, Area::Console);
+                assert_eq!(state.tree.named_project().as_deref(), Some("a"));
+                crate::update::step(state, Msg::Window(Action::PlaceNext));
+                assert_eq!(state.content.active(), Some(&Tab::Terminal(here(), 4)));
+            }
+        });
+}
+
+#[test]
+fn place_last_toggles_after_restore_and_skips_closed_places() {
+    let run = two_projects(Default::default())
+        .send(show_at(session_tab("a"), "/a"))
+        .send(show_at(session_tab("b"), "/b"));
+    let mut kept = run.state().content.keep_groups();
+    let closed = worktrees::TabGroup::Workspace(here().to_string(), "/gone".into());
+    kept.recent.insert(0, closed);
+    let run = two_projects(kept).send(Msg::Window(Action::PlaceLast));
+    assert_eq!(active(&run), Some(session_tab("a")));
+    let run = run.send(Msg::Window(Action::PlaceLast));
+    assert_eq!(active(&run), Some(session_tab("b")));
+}
+
+#[test]
+fn place_last_skips_a_failed_machine_without_forgetting_it() {
+    use tsumugi_protocol::{Event, Told};
+    let local = session_tab("local");
+    let remote = Tab::Session(there(), "remote".into());
+    let run = Scenario::new()
+        .event(
+            snapshot().listed(
+                listed()
+                    .outside_git()
+                    .session(session("local").cwd("/same")),
+            ),
+        )
+        .send(Msg::EnvironmentOpened {
+            environment: there(),
+            name: "There".into(),
+        });
+    let other = || {
+        snapshot().listed(
+            listed()
+                .outside_git()
+                .session(session("remote").cwd("/same")),
+        )
+    };
+    let run = run
+        .event_from(there(), other())
+        .send(Msg::Show {
+            thing: remote.clone(),
+            place: Some(Place::at(&there(), "/same")),
+            how: None,
+        })
+        .send(show_at(local.clone(), "/same"))
+        .event_from(
+            there(),
+            Event::Told(Told::Failure {
+                text: "offline".into(),
+            }),
+        )
+        .send(Msg::Focus(Area::Sidebar))
+        .send(Msg::Window(Action::PlaceNext))
+        .send(Msg::Window(Action::PlaceLast));
+    assert_eq!(active(&run), Some(local.clone()));
+    assert_eq!(run.state().content.focus, Area::Sidebar);
+    let run = run
+        .event_from(there(), other())
+        .send(Msg::Window(Action::PlaceLast));
+    assert_eq!(active(&run), Some(remote));
+    assert_eq!(
+        run.state().content.place,
+        Some(Place::at(&there(), "/same"))
+    );
+    let run = run.send(Msg::Window(Action::PlacePrev));
+    assert_eq!(active(&run), Some(local));
+}

@@ -17,6 +17,7 @@ pub(crate) struct Layouts {
     pub(crate) selected: Option<String>,
     routes: Vec<(Place, TabGroup)>,
     pub(super) shown_of: Option<TabGroup>,
+    recent: Vec<TabGroup>,
     away: Vec<(TabGroup, Content<Tab>)>,
 }
 
@@ -119,6 +120,10 @@ impl Layouts {
         if from == *place {
             return;
         }
+        self.recent.retain(|g| g != place && *g != from);
+        if !windows.is_empty() {
+            self.recent.insert(0, from.clone());
+        }
         let next = self
             .away
             .iter()
@@ -130,6 +135,44 @@ impl Layouts {
         if !put_away.is_empty() {
             self.away.push((from, put_away));
         }
+    }
+
+    fn trim_recent(&mut self) {
+        self.recent
+            .retain(|group| self.away.iter().any(|(g, c)| g == group && !c.is_empty()));
+    }
+
+    pub(super) fn destination(
+        &self,
+        order: &[TabGroup],
+        forward: Option<bool>,
+        online: impl Fn(&EnvironmentId) -> bool,
+    ) -> Option<TabGroup> {
+        let available = |group: &TabGroup| {
+            self.away.iter().any(|(g, c)| {
+                g == group && c.focused().is_some_and(|tab| online(tab.environment()))
+            })
+        };
+        let Some(forward) = forward else {
+            return self
+                .recent
+                .iter()
+                .find(|g| order.contains(g) && available(g))
+                .cloned();
+        };
+        let n = order.len();
+        let at = order.iter().position(|g| Some(g) == self.shown_of.as_ref());
+        (0..n)
+            .map(|i| {
+                let index = if forward {
+                    (at.map_or(0, |a| a + 1) + i) % n
+                } else {
+                    (at.unwrap_or(n) + n - 1 - i) % n
+                };
+                &order[index]
+            })
+            .find(|g| available(g))
+            .cloned()
     }
 
     pub(super) fn away_for(&mut self, group: TabGroup) -> &mut Content<Tab> {
@@ -155,6 +198,7 @@ impl Layouts {
             f(c);
         }
         self.away.retain(|(_, c)| !c.is_empty());
+        self.trim_recent();
     }
 }
 
@@ -191,6 +235,13 @@ impl ContentView {
                 (!k.tabs.is_empty()).then_some(k)
             })
             .collect();
+        kept.recent = self
+            .layouts
+            .recent
+            .iter()
+            .filter(|g| kept.away.iter().any(|k| k.group.as_ref() == Some(*g)))
+            .cloned()
+            .collect();
         kept
     }
     pub(super) fn restore_groups(
@@ -199,6 +250,7 @@ impl ContentView {
         back: impl Fn(String) -> Option<Tab>,
     ) {
         self.layouts.shown_of = kept.group.take();
+        self.layouts.recent = std::mem::take(&mut kept.recent);
         let away = std::mem::take(&mut kept.away);
         let mut seen = std::collections::HashSet::new();
         self.windows = Content::restore_unique(kept, &back, &mut seen);
@@ -210,10 +262,12 @@ impl ContentView {
                 (!windows.is_empty()).then_some((group, windows))
             })
             .collect();
+        self.layouts.trim_recent();
     }
 
     pub(super) fn regroup(&mut self, place: impl Fn(&Tab) -> Option<Place>) {
         let mut groups: Vec<Kept<Tab>> = Vec::new();
+        let mut renamed = Vec::new();
         let mut shown = self.layouts.shown_of.clone();
         let current = std::iter::once((shown.clone(), std::mem::take(&mut self.windows)));
         let away = std::mem::take(&mut self.layouts.away)
@@ -256,12 +310,23 @@ impl ContentView {
                 if index == kept.current {
                     if source == 0 {
                         shown = group.clone();
+                    } else if let (Some(old), Some(new)) = (&saved, &group) {
+                        renamed.push((old.clone(), new.clone()));
                     }
                     if source == 0 || shown != group {
                         target.current = target.tabs.len();
                     }
                 }
                 target.tabs.push(layout);
+            }
+        }
+        for old in std::mem::take(&mut self.layouts.recent) {
+            let next = renamed
+                .iter()
+                .find(|(g, _)| *g == old)
+                .map_or(old, |(_, g)| g.clone());
+            if Some(&next) != shown.as_ref() && !self.layouts.recent.contains(&next) {
+                self.layouts.recent.push(next);
             }
         }
         self.layouts.shown_of = shown.clone();
@@ -274,6 +339,7 @@ impl ContentView {
                 self.layouts.away.push((group, windows));
             }
         }
+        self.layouts.trim_recent();
     }
 
     /// Show the layout of `place` and make it what the middle is of; what is
@@ -325,6 +391,29 @@ mod tests {
         restored.go_to_place(Place::at(&here(), "a"));
         assert_eq!(restored.active(), Some(&session_tab("a")));
     }
+    #[test]
+    fn place_history_survives_regrouping_and_a_different_storage_order() {
+        let mut view = ContentView::default();
+        for id in ["a", "b", "c"] {
+            view.go_to_place(Place::at(&here(), id));
+            view.windows.open(session_tab(id));
+        }
+        let mut kept = view.keep_groups();
+        kept.away.reverse();
+        let mut restored = ContentView::default();
+        restored.restore_groups(kept, |s| super::super::from_kept(&s, &here()));
+        restored.regroup(|tab| match tab {
+            Tab::Session(_, id) => Some(Place::at(&here(), id.as_str())),
+            _ => None,
+        });
+        let group = |id: &str| TabGroup::Workspace(here().to_string(), id.into());
+        assert_eq!(restored.keep_groups().recent, [group("b"), group("a")]);
+        restored
+            .layouts
+            .edit(|c| c.close_showing(|t| t == &session_tab("b")));
+        assert_eq!(restored.keep_groups().recent, [group("a")]);
+    }
+
     #[test]
     fn names_survive_regrouping_split_tabs() {
         let mut view = ContentView::default();
