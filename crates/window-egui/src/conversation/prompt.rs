@@ -13,7 +13,7 @@ use tsumugi_core::{
     question,
 };
 use tsumugi_protocol::{Answer, Ask, QuestionRead};
-use tsumugi_window_shared::link::failure;
+use tsumugi_window_shared::{link::failure, unsettled};
 
 pub(super) const LEAD: f32 = space::XL;
 
@@ -302,13 +302,25 @@ impl Editor {
         if self.waiting.is_some() {
             return;
         }
-        let (Some(link), Some(runtime)) = (state.link_in(environment), &state.runtime) else {
+        let Some(runtime) = state
+            .runtime
+            .as_ref()
+            .filter(|_| state.reaches(environment))
+        else {
             return;
+        };
+        let written = match (&action, &ask) {
+            (Action::Submit, Ask::SubmitPrompt { session, .. }) => unsettled::context(
+                &Tab::Session(environment.clone(), session.clone()),
+                &self.text,
+                &self.images,
+            ),
+            _ => None,
         };
         let (tx, rx) = mpsc::channel();
         self.waiting = Some((action, rx));
         self.error = None;
-        let answer = link.ask(ask);
+        let answer = state.ask_prompt(environment, ask, written);
         let ctx = ui.ctx().clone();
         runtime.spawn(async move {
             let _ = tx.send(answer.await);

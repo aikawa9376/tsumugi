@@ -29,7 +29,6 @@ mod tests;
 #[derive(Default)]
 struct Stage {
     previous: extras::Previous,
-    agents: extras::Agents,
     scroll: Option<Scroll>,
     cursor: Option<(usize, usize)>,
     readiness: Option<Checks>,
@@ -421,6 +420,9 @@ impl Stage {
                             Component::Environment => {
                                 machine::card(ui, draw, &shown.environment, now);
                             }
+                            Component::EnvironmentWaiting => {
+                                crate::machines::unsettled::show(ui, draw, &shown.environment);
+                            }
                             Component::EnvironmentRetry
                             | Component::EnvironmentPair
                             | Component::EnvironmentSettings => {
@@ -439,7 +441,7 @@ impl Stage {
                                 rows::part(ui, draw, p, selected, follow, now);
                                 let folded = matches!(p.rows.first(), None | Some(Entry::Heading { folded: true, .. }));
                                 if !folded {
-                                    self.agents.show(ui, draw, now);
+                                    extras::agents(ui, draw, now);
                                 }
                                 skip_rows = true;
                             }

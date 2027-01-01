@@ -76,13 +76,6 @@ fn previous_reply_preview_spends_its_lines_on_text() {
 }
 
 #[test]
-fn login_refreshes_after_one_minute() {
-    let at = Instant::now();
-    assert!(!extras::stale(at, at + Duration::from_secs(59)));
-    assert!(extras::stale(at, at + Duration::from_secs(60)));
-}
-
-#[test]
 fn readiness_summary_uses_the_same_marks_as_the_checks() {
     use d::CheckTone::*;
     use tsumugi_core::icons::Icon;

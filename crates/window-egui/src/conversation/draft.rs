@@ -1,8 +1,14 @@
 //! A session not started yet: where it starts and what it starts as. The
 //! prompt written below starts it.
-use crate::{client::State, sidebar::Draw};
+use crate::{
+    client::State,
+    forms::parts::{Weight, button},
+    logins::{self, Notice},
+    sidebar::Draw,
+};
 use eframe::egui::{self, Rect, RichText};
 use std::sync::mpsc;
+use tsumugi_connect::journal::PromptContext;
 use tsumugi_core::{
     content::{Tab, fresh_name, label_from},
     msg::Msg,
@@ -13,7 +19,10 @@ use tsumugi_core::{
 };
 use tsumugi_model::{AgentPermissions, EnvironmentId, profile::ProfileId};
 use tsumugi_protocol::{Answer, Ask, HostPath, Request, SessionStart};
-use tsumugi_window_shared::launch::{effort_choices, kept_effort, models_of};
+use tsumugi_window_shared::{
+    launch::{effort_choices, kept_effort, models_of},
+    unsettled,
+};
 
 /// What became of a session asked to start: its draft and its id, or why not.
 pub type Started = Result<(Tab, String), String>;
@@ -188,6 +197,7 @@ pub(crate) fn setup(form: &mut egui::Ui, draw: &mut Draw<'_>, tab: Option<&Tab>,
                     );
                     ui.end_row();
                     options(ui, draw, tab, &current, field_width);
+                    login(ui, draw, tab, &current, field_width);
                 });
         });
 }
@@ -281,6 +291,72 @@ fn options(
     }
 }
 
+/// What to do before a session can start, when the login of `profile` says
+/// there is something.
+fn login(
+    ui: &mut egui::Ui,
+    draw: &mut Draw<'_>,
+    tab: Option<&Tab>,
+    profile: &ProfileId,
+    field_width: f32,
+) {
+    let state = draw.state;
+    let theme = draw.theme;
+    let environment = state.view.hosts.environment_of(tab);
+    let settings = state
+        .view
+        .hosts
+        .settings(environment, &state.view.config.settings);
+    let Some(profile) = settings.profiles.iter().find(|p| p.id == *profile) else {
+        return;
+    };
+    let known = crate::logins::watch(state, environment, profile);
+    let remote = state.is_remote(environment);
+    let Some(notice) = logins::notice(&known, profile.agent(), remote) else {
+        return;
+    };
+    ui.label(
+        RichText::new("Login")
+            .size(12.)
+            .color(theme.var("--text-3")),
+    );
+    ui.vertical(|ui| {
+        ui.set_width(field_width);
+        let said = match &notice {
+            Notice::Waiting(_) => "Waiting for login…",
+            Notice::LoggedOut(said, _) | Notice::Missing(said) => said,
+        };
+        ui.add(egui::Label::new(RichText::new(said).size(12.).color(theme.var("--text-2"))).wrap());
+        ui.horizontal_wrapped(|ui| match &notice {
+            Notice::Waiting(terminal) => {
+                if button(ui, theme, Weight::Plain, "Check again", true) {
+                    crate::logins::check(state, environment, profile);
+                }
+                if button(ui, theme, Weight::Plain, "Cancel", true)
+                    && let Some(link) = state.link_in(environment)
+                {
+                    link.send(Request::EndTerminal { id: *terminal });
+                }
+            }
+            Notice::LoggedOut(_, true) => {
+                if button(ui, theme, Weight::Primary, "Open login terminal", true) {
+                    draw.out.push(Msg::OpenLogin {
+                        environment: environment.clone(),
+                        profile: profile.id.clone(),
+                    });
+                }
+            }
+            Notice::LoggedOut(_, false) => {}
+            Notice::Missing(_) => {
+                if button(ui, theme, Weight::Plain, "Check again", !known.asking) {
+                    crate::logins::check(state, environment, profile);
+                }
+            }
+        });
+    });
+    ui.end_row();
+}
+
 /// Asks the host to start what `start` says.
 pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui::Context) {
     let Tab::Draft {
@@ -293,7 +369,8 @@ pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui
         return;
     };
     let environment = environment.clone();
-    let ask = Box::new(SessionStart {
+    let written = unsettled::context(&start.draft, &start.taken.text, &start.taken.images);
+    let ask = SessionStart {
         agent: start.taken.agent,
         profile: start.options.preset.is_none().then_some(start.profile),
         preset: start.options.preset,
@@ -312,9 +389,9 @@ pub fn start(state: &State, start: Start, tell: mpsc::Sender<Started>, ctx: egui
         pull_request_comments_draft: start.claim,
         cols: 120,
         rows: 40,
-    });
+    };
     let draft = start.draft;
-    launch(state, &environment, *ask, ctx, move |started| {
+    launch(state, &environment, ask, written, ctx, move |started| {
         let _ = tell.send(started.map(|id| (draft, id)));
     });
 }
@@ -344,7 +421,7 @@ pub fn resume(
         ..Default::default()
     };
     let env = environment.clone();
-    launch(state, &env, start, ctx, move |started| {
+    launch(state, &env, start, None, ctx, move |started| {
         let _ = tell.send(match started {
             Ok(id) => vec![
                 Msg::Relist,
@@ -364,6 +441,7 @@ fn launch(
     state: &State,
     environment: &EnvironmentId,
     start: SessionStart,
+    written: Option<PromptContext>,
     ctx: egui::Context,
     tell: impl FnOnce(Result<String, String>) + Send + 'static,
 ) {
@@ -372,7 +450,8 @@ fn launch(
     };
     let name = start.name.clone();
     if start.preset.is_some() && !state.view.hosts.get(environment).is_some_and(|host|matches!(&host.link,tsumugi_core::host::Link::Ready{version} if *version>=tsumugi_protocol::PRESETS)){return tell(Err("Update the work host to use presets".into()));}
-    let answer = link.ask(Ask::StartSession(Box::new(start)));
+    let ask = Ask::StartSession(Box::new(start));
+    let answer = state.ask_prompt(environment, ask, written);
     runtime.spawn(async move {
         let started = match answer.await {
             Answer::Session { id } => Ok(id),

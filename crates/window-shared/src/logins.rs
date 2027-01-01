@@ -26,12 +26,6 @@ pub fn without_login(agent: Agent) -> Option<&'static str> {
     }
 }
 
-/// The login terminal an ask that waits for the terminal `after`, when one
-/// is named, waits for, `waiting` being the one waited for already.
-pub fn waited(waiting: Option<u128>, after: Option<u128>) -> Option<u128> {
-    after.or(waiting)
-}
-
 /// The login terminal `waiting` while it is waited for still once an ask
 /// that waited for the terminal `after` is answered, `standing` when the
 /// CLI gave one.
@@ -53,14 +47,6 @@ pub fn ends_wait(waited: u128, after: Option<u128>, standing: Option<LoginStandi
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_ask_waits_for_the_terminal_it_names_or_else_the_one_waited_for() {
-        assert_eq!(waited(None, None), None);
-        assert_eq!(waited(None, Some(7)), Some(7));
-        assert_eq!(waited(Some(7), None), Some(7));
-        assert_eq!(waited(Some(7), Some(8)), Some(8));
-    }
 
     #[test]
     fn a_terminal_waited_for_is_waited_for_still_until_an_answer_ends_the_wait() {

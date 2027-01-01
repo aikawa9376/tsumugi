@@ -26,6 +26,7 @@ mod emoji;
 mod everyday;
 mod forms;
 mod issues;
+mod logins;
 mod machines;
 mod markdown;
 mod metrics;

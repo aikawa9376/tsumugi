@@ -35,6 +35,7 @@ pub struct State {
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,
     pub preferences: crate::preferences::Preferences,
     pub terminals: crate::terminal::Hub,
+    pub(crate) logins: crate::logins::Logins,
     pub view: ViewState,
     pub hosts: Hosts,
     pub readings: Readings,

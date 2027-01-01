@@ -296,7 +296,10 @@ requires checking the work before initiating another change. A remote CLI
 command that loses its answer reports uncertainty and does not retry it.
 
 The window reports failures discovered after reconnecting before removing
-the corresponding operations. It shows retained operations that need attention. Checking an
+the corresponding operations. Operations that need attention and saved
+drafts are counted in the header and listed with the connection of the
+machine they were sent to, never with another's; nothing is shown while
+there are none. Each stays until the user settles it there. Checking an
 outcome only queries it. A known failure can restore its draft; a confirmed
 send can clear its matching draft. An unknown outcome requires explicitly
 checking the work and choosing whether the prompt was sent or should be
@@ -306,4 +309,5 @@ Restoring an unsent draft keeps a durable local copy, including drafts whose
 tabs do not outlive the window. Saved copies remain available across window
 restarts until explicitly deleted or until the matching prompt's confirmed
 send has been handled. Restoring a copy preserves a different draft already
-in its tab.
+in its tab, and leaves the copy among the saved ones. A restored draft
+keeps the pull request comments its session was to take.

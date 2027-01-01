@@ -234,7 +234,9 @@ window or such a row is described.
 - **host-processes** — short-lived commands the work host launches, by kind.
 - **environment** — how the machine's connection stands, when it last worked,
   its address and key, and what went wrong.
-- **environment-waiting** — the changes and drafts waiting for it.
+- **environment-waiting** — the changes sent to it whose outcome the user has to
+  settle, and the drafts saved from them
+  ([remote hosts](remote-execution.md#changes-across-a-lost-connection)).
 - **environment-retry**, **environment-pair** and **environment-settings** — buttons
   that try its connection again, while that can be done, pair with it again,
   and open Settings on it.
