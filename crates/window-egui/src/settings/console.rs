@@ -95,6 +95,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings, installed: &mut Fo
         now.console.cursor_blink,
         |s, on| s.console.cursor_blink = on,
     );
+    cx.toggle(
+        ui,
+        "Cursor trail",
+        "Show a brief trail behind the console and Neovim cursor when it jumps across cells.",
+        now.console.cursor_trail,
+        |s, on| s.console.cursor_trail = on,
+    );
     let set = now.console.minimum_contrast;
     let mut contrasts = vec![
         (1., "Off".to_string()),

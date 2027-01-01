@@ -8,6 +8,9 @@ runs separately with its own layout and never launches a host.
 The focused console accepts keys, selection and scrollback through its
 host. Confirming Japanese composition consumes the confirming Enter. A quiet
 window schedules no continuous redraw.
+Cursor jumps leave a brief trail in the focused console and embedded Neovim,
+including the prompt. Ordinary single-cell typing stays sharp. Turn off
+Cursor trail in Console settings to disable it everywhere.
 Embedded Neovim and the console reader preserve underline shapes and colours,
 including diagnostic undercurls and coloured underlines in scrollback.
 Working marks in the sidebar and tabs breathe with a faint ripple. They stay
