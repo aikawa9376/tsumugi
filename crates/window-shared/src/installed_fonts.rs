@@ -44,6 +44,90 @@ fn draws_equal_cells(face: &ttf_parser::Face) -> bool {
     )
 }
 
+/// Files for a private primary family. An empty list leaves discovery
+/// entirely to the platform, including its aliases and variable instances.
+pub fn console_faces(family: &str, weight: u16) -> Vec<std::path::PathBuf> {
+    if family.is_empty() {
+        thread_local! {
+            static BUNDLE: Option<tempfile::TempDir> = unpack();
+        }
+        return BUNDLE.with(|dir| {
+            let Some(dir) = dir else { return Vec::new() };
+            let styles = ["Regular", "Italic", "Bold", "BoldItalic"];
+            styles
+                .into_iter()
+                .skip(if weight > 500 { 2 } else { 0 })
+                .map(|style| dir.path().join(format!("{style}.ttf")))
+                .collect()
+        });
+    }
+    if weight == 400 {
+        return Vec::new();
+    }
+    use fontdb::{Database, Family, Query, Source, Style, Weight};
+    static SYSTEM: std::sync::OnceLock<Database> = std::sync::OnceLock::new();
+    let db = SYSTEM.get_or_init(|| {
+        let mut db = Database::new();
+        db.load_system_fonts();
+        db
+    });
+    let mut files = Vec::new();
+    for w in [weight, weight.max(700)] {
+        for style in [Style::Normal, Style::Italic] {
+            let Some(id) = db.query(&Query {
+                families: &[Family::Name(family)],
+                weight: Weight(w),
+                style,
+                ..Default::default()
+            }) else {
+                return Vec::new();
+            };
+            let Some(face) = db.face(id) else {
+                return Vec::new();
+            };
+            if files.is_empty() && face.weight == Weight::NORMAL {
+                return Vec::new();
+            }
+            let (Source::File(path) | Source::SharedFile(path, _)) = &face.source else {
+                return Vec::new();
+            };
+            if !files.contains(path) {
+                files.push(path.clone());
+            }
+        }
+    }
+    files
+}
+
+fn unpack() -> Option<tempfile::TempDir> {
+    let dir = tempfile::tempdir().ok()?;
+    for (style, bytes) in [
+        (
+            "Regular",
+            include_bytes!("../../../assets/fonts/JetBrainsMonoNerdFontMono-Regular.woff2")
+                .as_slice(),
+        ),
+        (
+            "Italic",
+            include_bytes!("../../../assets/fonts/JetBrainsMonoNerdFontMono-Italic.woff2")
+                .as_slice(),
+        ),
+        (
+            "Bold",
+            include_bytes!("../../../assets/fonts/JetBrainsMonoNerdFontMono-Bold.woff2").as_slice(),
+        ),
+        (
+            "BoldItalic",
+            include_bytes!("../../../assets/fonts/JetBrainsMonoNerdFontMono-BoldItalic.woff2")
+                .as_slice(),
+        ),
+    ] {
+        let data = wuff::decompress_woff2(bytes).ok()?;
+        std::fs::write(dir.path().join(format!("{style}.ttf")), data).ok()?;
+    }
+    Some(dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

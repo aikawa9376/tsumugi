@@ -41,6 +41,40 @@ pub(crate) enum Source<'a> {
     Editor(Arc<Screen>, &'a Palette, &'a str),
 }
 
+// CoreText resolves missing glyphs on demand. Register only in this process
+// so that its per-character lookup stays attached to the primary face.
+#[cfg(target_os = "macos")]
+fn register_bundle() {
+    use objc2_foundation::{NSString, NSURL};
+    use std::ffi::c_void;
+
+    #[link(name = "CoreText", kind = "framework")]
+    unsafe extern "C" {
+        fn CTFontManagerRegisterFontsForURL(
+            url: *const c_void,
+            scope: u32,
+            error: *mut *mut c_void,
+        ) -> bool;
+    }
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(|| {
+        for path in tsumugi_window_shared::installed_fonts::console_faces("", 400) {
+            if let Some(path) = path.to_str() {
+                let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+                // SAFETY: NSURL bridges to CFURL and stays alive through this
+                // call. Scope 1 is process-local and the error out-pointer is optional.
+                unsafe {
+                    CTFontManagerRegisterFontsForURL(
+                        std::ptr::from_ref(&*url).cast(),
+                        1,
+                        std::ptr::null_mut(),
+                    );
+                }
+            }
+        }
+    });
+}
+
 fn features(settings: &Settings) -> Vec<String> {
     let console = &settings.console;
     if !console.ligatures {
@@ -60,6 +94,7 @@ pub(crate) struct Display {
     pixels: [u32; 2],
     font: f32,
     family: String,
+    weight: u16,
     ligatures: bool,
     tags: Vec<String>,
     pub changed: bool,
@@ -80,20 +115,35 @@ impl Drop for Display {
 impl Display {
     pub fn matches_font(&self, settings: &Settings) -> bool {
         self.family == settings.font_family
+            && self.weight == settings.font_weight
             && self.ligatures == settings.console.ligatures
             && (!self.ligatures || self.tags == settings.console.font_features)
     }
 
     pub fn new(gpu: &RenderState, font: f32, settings: &Settings) -> Result<Self, String> {
         let family = &settings.font_family;
-        let renderer = Renderer::new_shared(
+        #[cfg(target_os = "linux")]
+        let primary =
+            tsumugi_window_shared::installed_fonts::console_faces(family, settings.font_weight);
+        #[cfg(not(target_os = "linux"))]
+        let primary = Vec::new();
+        #[cfg(target_os = "macos")]
+        if family.is_empty() {
+            register_bundle();
+        }
+        let name = if family.is_empty() {
+            cfg!(target_os = "macos").then(|| tsumugi_core::fonts::FAMILY.to_owned())
+        } else {
+            Some(family.clone())
+        };
+        let renderer = Renderer::new_shared_with_primary(
             gpu.device.clone(),
             gpu.queue.clone(),
             1,
             1,
             RendererConfig {
                 font_features: features(settings),
-                font_family: (!family.is_empty()).then(|| family.to_owned()),
+                font_family: name,
                 font_size_physical_px: Some(font),
                 font_fallbacks: tsumugi_window_shared::installed_fonts::CONSOLE_FALLBACKS
                     .iter()
@@ -101,6 +151,7 @@ impl Display {
                     .collect(),
                 ..Default::default()
             },
+            &primary,
         )
         .map_err(|err| err.to_string())?;
         Ok(Self {
@@ -111,6 +162,7 @@ impl Display {
             pixels: [0; 2],
             font,
             family: family.clone(),
+            weight: settings.font_weight,
             ligatures: settings.console.ligatures,
             tags: settings.console.font_features.clone(),
             changed: true,
