@@ -814,7 +814,7 @@ replacing their prerequisites and deleting several issues are not offered.
 Open **Overview** from the drawer to see how the machine stands: how many
 sessions are working, in background, waiting on you, idle, failed or asleep, those
 waiting on you by name, which opens the session when chosen, and for each
-project how many of its tasks are open, queued, running, waiting, done or
+project with active or queued tasks how many of its tasks are open, queued, running, waiting, done or
 failed, with the ones running or waiting by number and title, and the issues
 of repositories and directories counted the same way. A session whose turn
 ended with a report that waits for no reply counts as idle there, whoever's it
@@ -840,7 +840,11 @@ You can refresh from the heading even when caught up, or retry after a
 failed read. **Acknowledge all projects** appears only for activity you
 can acknowledge and stays visible while confirmation is in progress.
 
-From Overview, create a project with no repositories and open its details.
+Open **Projects** from the drawer or Overview to browse cached projects even
+when disconnected. Sessions needing a reply and running tasks stand out,
+including those in archived projects. Overview previews active tasks and
+opens the full project for the rest. When connected, create a project
+with no repositories and go straight to its details.
 Add repositories on the PC. In the details, **Edit** lets you rename the
 project, change its description or archive it after confirmation. Its sessions
 keep running. Open **Archived projects** to find it again and unarchive it.
@@ -878,7 +882,7 @@ the list, and one that cannot be settled says why and stays. A work machine
 that does not offer lessons shows none.
 
 Overview also leads on to the screens behind what it shows: a task running or
-waiting opens its issue; a project's heading or count chips open Issues on
+waiting opens its issue; a project's count chips open Issues on
 **Tasks**, and those of **Repository issues** on **Issues**; the heading or chips
 of **Sessions** open the session list; and an AI usage row that is signed out
 opens the agent login. Panels that only report, such as System usage and the
