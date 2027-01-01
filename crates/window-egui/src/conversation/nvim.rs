@@ -68,6 +68,8 @@ pub struct Field {
     frame: Option<Frame>,
     display: Option<gpu::Display>,
     pub preedit: String,
+    /// The clause of it being converted, in bytes.
+    pub preedit_cursor: Option<(usize, usize)>,
     height: usize,
     size: (u16, u16),
     pub cell: f32,
@@ -125,6 +127,7 @@ impl Field {
             frame: None,
             display: None,
             preedit: String::new(),
+            preedit_cursor: None,
             height: 1,
             size: (0, 0),
             cell: 17.,
@@ -265,7 +268,7 @@ impl Field {
             source,
             focused,
             settings.console.cursor_blink,
-            None,
+            self.preedit_cursor,
         ) {
             ui.label(err);
         }

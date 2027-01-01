@@ -64,7 +64,7 @@ back. It also draws terminal images and,
 unless kitty draws consoles, file editors through Neovim's GUI. Conversation views, the prompt, the console reader
 and unfocused splits keep their existing displays.
 
-In the egui console, the input method's active segment is highlighted
+In the egui console and prompt, the input method's active segment is highlighted
 during composition when the input method reports it.
 
 On Linux the webview window's built-in display draws the focused session or terminal on the

@@ -320,7 +320,9 @@ impl pane_router::Pane for Viewer {
     }
 }
 
-fn preedit_bytes(text: &str, chars: std::ops::Range<usize>) -> Option<(usize, usize)> {
+/// A clause of what is being composed, which egui counts in characters and
+/// felis in bytes.
+pub(crate) fn preedit_bytes(text: &str, chars: std::ops::Range<usize>) -> Option<(usize, usize)> {
     let offset = |n| {
         text.char_indices()
             .map(|(i, _)| i)

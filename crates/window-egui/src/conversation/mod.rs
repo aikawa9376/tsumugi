@@ -62,19 +62,23 @@ pub fn input(state: &State, event: &egui::Event, out: &mut Vec<Msg>, pairs: &mut
     if crate::terminal::key(event, out, pairs, paired) {
         return true;
     }
-    let compose = |text: &str| {
+    let compose = |text: &str, clause: Option<std::ops::Range<usize>>| {
         if let Some(mut editor) = state.editors.existing(state.view.content.active())
             && let Some(field) = &mut editor.field
         {
             text.clone_into(&mut field.preedit);
+            field.preedit_cursor = clause.and_then(|r| crate::terminal::preedit_bytes(text, r));
         }
     };
     match event {
-        egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => compose(text),
+        egui::Event::Ime(egui::ImeEvent::Preedit {
+            text,
+            active_range_chars,
+        }) => compose(text, active_range_chars.clone()),
         egui::Event::Paste(text)
         | egui::Event::Text(text)
         | egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
-            compose("");
+            compose("", None);
             if !text.is_empty() {
                 out.push(Msg::Text {
                     text: text.clone(),

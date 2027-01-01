@@ -48,18 +48,14 @@ fn draws_equal_cells(face: &ttf_parser::Face) -> bool {
 /// entirely to the platform, including its aliases and variable instances.
 pub fn console_faces(family: &str, weight: u16) -> Vec<std::path::PathBuf> {
     if family.is_empty() {
-        thread_local! {
-            static BUNDLE: Option<tempfile::TempDir> = unpack();
-        }
-        return BUNDLE.with(|dir| {
-            let Some(dir) = dir else { return Vec::new() };
-            let styles = ["Regular", "Italic", "Bold", "BoldItalic"];
-            styles
-                .into_iter()
-                .skip(if weight > 500 { 2 } else { 0 })
-                .map(|style| dir.path().join(format!("{style}.ttf")))
-                .collect()
+        static BUNDLE: std::sync::OnceLock<Vec<std::path::PathBuf>> = std::sync::OnceLock::new();
+        let files = BUNDLE.get_or_init(|| {
+            let dir = tsumugi_model::paths::state_dir()
+                .join("tsumugi")
+                .join("fonts");
+            unpack(&dir).unwrap_or_default()
         });
+        return bundled(files, weight);
     }
     if weight == 400 {
         return Vec::new();
@@ -99,8 +95,17 @@ pub fn console_faces(family: &str, weight: u16) -> Vec<std::path::PathBuf> {
     files
 }
 
-fn unpack() -> Option<tempfile::TempDir> {
-    let dir = tempfile::tempdir().ok()?;
+/// The faces of `files` for `weight`, which are regular, italic, bold and both.
+fn bundled(files: &[std::path::PathBuf], weight: u16) -> Vec<std::path::PathBuf> {
+    let skipped = if weight > 500 { 2 } else { 0 };
+    files.iter().skip(skipped).cloned().collect()
+}
+
+/// Put the fonts built in into `dir`, once for each version of them: the
+/// renderer takes files.
+fn unpack(dir: &std::path::Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+    std::fs::create_dir_all(dir)?;
+    let mut files = Vec::new();
     for (style, bytes) in [
         (
             "Regular",
@@ -122,10 +127,18 @@ fn unpack() -> Option<tempfile::TempDir> {
                 .as_slice(),
         ),
     ] {
-        let data = wuff::decompress_woff2(bytes).ok()?;
-        std::fs::write(dir.path().join(format!("{style}.ttf")), data).ok()?;
+        let file = dir.join(format!("{style}-{}.ttf", bytes.len()));
+        if !file.exists() {
+            let data = wuff::decompress_woff2(bytes)
+                .map_err(|_| std::io::Error::other("a font built in cannot be read"))?;
+            // Whole or not at all: another window may be starting too.
+            let mut whole = tempfile::NamedTempFile::new_in(dir)?;
+            std::io::Write::write_all(&mut whole, &data)?;
+            whole.persist(&file)?;
+        }
+        files.push(file);
     }
-    Some(dir)
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -134,8 +147,11 @@ mod tests {
 
     #[test]
     fn console_faces_keep_nerd_icons_and_switch_to_bold_above_medium() {
-        let regular = console_faces("", 400);
-        let bold = console_faces("", 600);
+        let dir = tempfile::tempdir().unwrap();
+        let files = unpack(dir.path()).unwrap();
+        assert_eq!(unpack(dir.path()).unwrap(), files);
+        let regular = bundled(&files, 400);
+        let bold = bundled(&files, 600);
         assert_eq!(regular.len(), 4);
         assert_eq!(bold, regular[2..]);
         for (index, file) in regular.iter().enumerate() {
