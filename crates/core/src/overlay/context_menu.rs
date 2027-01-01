@@ -327,16 +327,16 @@ pub fn entries(
             .collect(),
         Target::Start(_) => here.into_iter().collect(),
         Target::Tab(tab) => {
-            let mut items = vec![
-                offer(Action::ShellVsplit),
-                offer(Action::ShellSplit),
-                offer(Action::ConsoleBroadcastToggle),
-            ];
+            let mut items = vec![offer(Action::ShellVsplit), offer(Action::ShellSplit)];
             match tab {
                 Tab::Session(..) => {
                     items.extend([close_tab].into_iter().chain(rename).chain(ending))
                 }
-                Tab::Terminal(..) => items.extend([close_tab, stop_terminal]),
+                Tab::Terminal(..) => items.extend([
+                    offer(Action::ConsoleBroadcastToggle),
+                    close_tab,
+                    stop_terminal,
+                ]),
                 Tab::Draft { .. } => {}
                 _ => items.push(close_tab),
             }
