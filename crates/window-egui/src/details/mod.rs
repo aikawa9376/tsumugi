@@ -421,6 +421,9 @@ impl Stage {
                             Component::Environment => {
                                 machine::card(ui, draw, &shown.environment, now);
                             }
+                            Component::EnvironmentWaiting => {
+                                crate::machines::unsettled::show(ui, draw, &shown.environment);
+                            }
                             Component::EnvironmentRetry
                             | Component::EnvironmentPair
                             | Component::EnvironmentSettings => {

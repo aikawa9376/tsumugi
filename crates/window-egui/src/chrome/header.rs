@@ -1,7 +1,10 @@
 use crate::{client::State, machines::ui as machine_ui, sidebar::Draw};
 use eframe::egui::{self, ViewportCommand as Command, vec2};
-use tsumugi_core::{actions::Action, icons::Icon, msg::Msg, overlay::context_menu::Reach, tree};
+use tsumugi_core::{
+    actions::Action, details::Component, icons::Icon, msg::Msg, overlay::context_menu::Reach, tree,
+};
 use tsumugi_model::EnvironmentId;
+use tsumugi_window_shared::{connection::Note, unsettled};
 
 #[test]
 fn branch_crumb_uses_the_small_monospace_face() {
@@ -391,6 +394,11 @@ fn environment(ui: &mut egui::Ui, d: &mut Draw<'_>, env: &EnvironmentId) {
                     if let Some(note) = st.note {
                         machine_ui::pill(ui, d, note);
                     }
+                    let status = state.remote_status(id);
+                    if let Some(count) = status.as_ref().and_then(unsettled::count) {
+                        let count = egui::RichText::new(count).size(11.);
+                        ui.label(count.color(d.theme.var("--wait")));
+                    }
                     if *retryable
                         && crate::forms::parts::compact(ui, d.theme, "Retry", true).clicked()
                     {
@@ -419,8 +427,21 @@ fn environment(ui: &mut egui::Ui, d: &mut Draw<'_>, env: &EnvironmentId) {
     } else {
         ui.label(&label);
     }
-    if let Some(note) = standing.note {
+    let count = state.remote_status(env).as_ref().and_then(unsettled::count);
+    // The count says what the note would, and how much of it.
+    if let Some(note) = standing.note
+        && (count.is_none() || note != Note::SendUnconfirmed)
+    {
         machine_ui::pill(ui, d, note);
+    }
+    if let Some(count) = count
+        && chip(ui, d, count, true)
+    {
+        if !state.view.details.shown.open {
+            d.out.push(perform(Action::DetailsToggle));
+        }
+        let waiting = Component::EnvironmentWaiting;
+        d.out.push(Msg::DetailsShowComponent(waiting));
     }
 }
 
