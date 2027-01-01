@@ -242,7 +242,13 @@ pub(super) fn show(
                 && let Some(target) = rename
                 && edit.is_for(thing.environment(), &target, Place::Pane)
             {
-                crate::sidebar::filter::rename(ui, heading, edit, draw.out);
+                // As tall as a name's field in the sidebar; its text has no other place in a
+                // taller one than the top.
+                let field = Rect::from_min_max(
+                    pos2(start.x - 4., heading.center().y - 11.),
+                    pos2(heading.right(), heading.center().y + 11.),
+                );
+                crate::sidebar::filter::rename(ui, field, edit, draw.out);
             } else {
                 draw.pictures.emoji.line(
                     &paint.with_clip_rect(heading),

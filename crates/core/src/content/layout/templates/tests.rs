@@ -49,11 +49,15 @@ fn a_mixed_tab_keeps_its_split_focus_and_relative_paths() {
     let panes = kept.root.panes();
     assert_eq!(panes[0].cwd, Path::new("src"));
     assert!(panes[0].name_given && !panes[1].name_given);
+    assert_eq!(panes[0].name.as_deref(), Some("server"));
+    assert!(panes[1].name.is_none());
     assert_eq!(panes[1].file.as_deref(), Some(Path::new("src/main.rs")));
     assert!(capture(&tab, &Place::at(&here(), "/else"), &terminals, &signals).is_err());
-    signals.set_cwd(&shell, "file://elsewhere/srv", None);
-    let (body, _) = capture(&tab, &Place::at(&here(), "/p"), &terminals, &signals).unwrap();
-    assert_eq!(body.tabs[0].root.panes()[0].cwd, Path::new(""));
+    for away in ["file://elsewhere/srv", "file:///tmp"] {
+        signals.set_cwd(&shell, away, None);
+        let (body, _) = capture(&tab, &Place::at(&here(), "/p"), &terminals, &signals).unwrap();
+        assert_eq!(body.tabs[0].root.panes()[0].cwd, Path::new(""));
+    }
 }
 
 #[test]

@@ -208,7 +208,9 @@ Open Saved Layouts (`layouts.open`) to keep the current tab under a name,
 rename a layout or delete it after confirmation. Like [saved commands](saved-commands.md),
 layouts belong to the project on its work machine and survive a restart.
 Saving keeps shells, Neovim files and reproducible shell commands. Other panes
-drop out. The picker shows the scripts before you choose a layout.
+drop out. A shell that has left the worktree is saved with the folder it
+started in. Names given to panes and to the tab are kept. The picker shows
+the scripts before you choose a layout.
 
 Choosing a layout runs its programs in the selected worktree and opens one
 new tab with the saved splits, proportions and focus. Directories and files

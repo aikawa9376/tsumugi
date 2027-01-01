@@ -69,10 +69,9 @@ pub(crate) fn capture(
             None
         };
         let cwd = match signals.cwd(&w.shows) {
-            Some(Directory::Local(path)) => Path::new(path),
-            // A work machine's own shells report it by its name, and so does a
-            // shell that went on to another machine: that folder is not here.
-            Some(Directory::Remote { path, .. })
+            // One that has left the worktree, or gone on to another machine, is
+            // kept with the folder it started in.
+            Some(Directory::Local(path) | Directory::Remote { path, .. })
                 if Path::new(path).starts_with(&place.worktree) =>
             {
                 Path::new(path)
@@ -82,7 +81,9 @@ pub(crate) fn capture(
         panes.insert(
             w.id,
             TemplatePane {
-                name: Some(t.name.clone()),
+                // A number given to tell two shells apart means nothing in a layout.
+                name: (t.name_given || t.program == TerminalProgram::Command)
+                    .then(|| t.name.clone()),
                 name_given: t.name_given,
                 program: t.program,
                 script,
