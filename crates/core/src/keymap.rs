@@ -333,17 +333,17 @@ impl Keymap {
         self.resolve_exactly(contexts, &pressed)
     }
 
-    /// Whether `key` is held with Ctrl and begins a `global` binding: the
+    /// Whether `key` is held with Ctrl or Alt and begins a `global` binding: the
     /// window commands' prefix, or a key that is no character bound alone,
     /// as `Ctrl+Tab` is. Ctrl with a character bound alone stays out of
     /// Neovim's insert mode, which uses those keys itself.
-    fn prefix(&self, key: &Key) -> bool {
+    pub fn prefix(&self, key: &Key) -> bool {
         let character = key.key.chars().count() == 1;
-        key.ctrl
+        (key.ctrl || key.alt)
             && self.bindings.iter().any(|(c, seq, a)| {
                 *c == Context::Global
                     && *a != Action::None
-                    && (seq.len() > 1 || !character)
+                    && (seq.len() > 1 || key.ctrl && !character)
                     && seq[0].matches(key)
             })
     }

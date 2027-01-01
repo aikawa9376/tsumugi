@@ -316,9 +316,12 @@ A sequence is keys separated by spaces, pressed one after another: `g g`,
 `Ctrl+q h`. When the keys pressed so far complete one binding and start
 another, the complete one runs.
 
-A key held with Ctrl that begins a `global` sequence, as `Ctrl+q` does, is a
+A key held with Ctrl or Alt that begins a multi-key `global` sequence,
+such as `Ctrl+q` or `Alt+Space`, is a
 prefix: it reaches the `global` bindings wherever the keys are, as a Command
-key does. So does Ctrl with a key that is no character, such as `Ctrl+Tab`,
+key does. Alt alone with a single key stays with Neovim during insertion.
+An input method keeps its composition keys. On macOS, Option counts as
+Alt according to `option_as_alt`. The window also takes Ctrl with a key that is no character, such as `Ctrl+Tab`,
 bound alone in `global`; Ctrl with a character bound alone is Neovim's in
 the prompt's insert mode. In a sequence begun with Ctrl held, a later key held with Ctrl too
 means what it means without, as after Vim's `Ctrl-w`, unless the sequence is

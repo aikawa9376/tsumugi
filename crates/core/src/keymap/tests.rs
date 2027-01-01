@@ -1085,3 +1085,22 @@ fn z_folds_the_top_level_rows_of_the_tree_and_of_agents() {
         }
     }
 }
+
+#[test]
+fn only_alt_sequences_reach_global_while_inserting() {
+    let map = Keymap::with_user(
+        "[global]\n'Alt+Space n' = 'shell.open'\n'Alt+ArrowLeft' = 'window.left'",
+    )
+    .unwrap();
+    let here = [Context::Prompt];
+    assert_eq!(step(&map, &here, &[], "Alt+Space"), Step::Wait);
+    assert_eq!(
+        step(&map, &here, &["Alt+Space"], "n"),
+        Step::Run("shell.open".parse().unwrap())
+    );
+    assert_eq!(step(&map, &here, &[], "Alt+ArrowLeft"), Step::Nothing);
+    assert_eq!(
+        step(&Keymap::defaults(), &here, &[], "Alt+Space"),
+        Step::Nothing
+    );
+}

@@ -119,7 +119,8 @@ impl eframe::App for App {
             return;
         }
         self.state.terminals.hint_events(&mut raw.events);
-        self.input.guard(&mut raw.events, now);
+        self.input
+            .guard_keys(&mut raw.events, now, Some(&self.state.view.chrome.keymap));
         if self.state.view.overlays.rename.is_some() {
             return;
         }
