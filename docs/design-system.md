@@ -13,8 +13,8 @@ Every UI change follows this document. When a better pattern replaces a rule her
 3. **Never drop capabilities or Vim ergonomics.** Vim navigation, embedded Neovim, Project vs Repository boundaries and user custom keybindings are non-negotiable.
 4. **One semantic role per color.** Surfaces and UI chrome stay neutral. Chromatic colors are reserved strictly for the **6 status tones** and **6 entity kinds**.
 5. **Calm motion, zero idle cost.** Among status marks only `Working` animates (breathing dot or ripple). `Attention` never blinks.
-   - On PC egui, only user cursor and selection moves may trigger brief spatial motion (console and Neovim cursor trails, selection highlights and tab underlines). Show input and text unobscured on frame zero.
-   - Use exponential or critical damping. Snap exactly within 0.5pt or at 160ms, whichever comes first. Snap immediately on first paint, scroll, resize, tab or pane switch, alternate screen change or IME composition.
+   - On PC egui, only user cursor and selection moves may trigger brief spatial motion (console and Neovim cursor trails, cross-pane focus trails, selection highlights and tab underlines). Show input and text unobscured on frame zero.
+   - Use exponential or critical damping. Snap exactly within 0.5pt or at 160ms, whichever comes first. Snap immediately on first paint, scroll, resize, tab switch, modal open/close, alternate screen change or IME composition (intra-pane trails also snap on pane switch).
    - Stop requesting repaints on the settling frame. Background, unfocused, off-screen, disabled (including `animation_time <= 0`) and resting motion costs **0 redraws and 0 polls**.
 6. **No magic numbers.** Use named tokens (`crates/window-egui/src/tokens.rs` on PC; `Theme.kt` / `TsumugiSpacing` on Android) rather than scattering literal floats or `dp` values.
 

@@ -12,6 +12,10 @@ Cursor jumps leave a brief trail in the focused console and embedded Neovim,
 including the prompt. Ordinary single-cell typing stays sharp. Turn off
 Cursor trail in Console settings to disable it everywhere.
 
+Focus jumps between panels, splits, floating terminals and the prompt leave a
+brief trail. Clicking directly in the destination moves focus immediately.
+Turn off Focus jump trail in Window settings to disable this effect.
+
 List highlights and active tab underlines glide to a new selection. They
 follow scrolling immediately, as do hover highlights when the pointer moves.
 Turn off Smooth selection highlights in Window settings for instant changes.
