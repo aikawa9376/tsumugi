@@ -4,12 +4,13 @@ use felis_protocol::ImageId;
 use felis_render_core::SelectionRange;
 use felis_render_core::{
     ImageData, ImageSource,
-    overlay::PreeditOverlay,
+    overlay::{PreeditOverlay, SearchHitSpan, SearchOverlay},
     palette::{Theme, srgb_to_linear_rgba},
 };
 use felis_render_wgpu::{Renderer, RendererConfig};
 use tsumugi_core::settings::Settings;
-use tsumugi_term::{GridFrame, ImageFrame, Rgb};
+use tsumugi_term::{GridFrame, HitSpan, ImageFrame, Rgb};
+use tsumugi_window_shared::themes::mix;
 
 struct Pixels<'a>(&'a ImageFrame);
 impl ImageSource for Pixels<'_> {
@@ -41,6 +42,12 @@ fn theme(frame: &GridFrame) -> Theme {
         theme.palette[usize::from(index)] = Some(rgb(colour));
     }
     theme
+}
+
+/// Under a match and under the current one. The text keeps its colours, so
+/// both stay near the background, whichever that is.
+fn marks(palette: &Palette) -> [Rgb; 2] {
+    [0.2, 0.42].map(|amount| mix(palette.background, palette.ansi[3], amount))
 }
 
 pub(crate) enum Source<'a> {
@@ -109,6 +116,8 @@ pub(crate) struct Display {
     pub(super) previous: Option<GridFrame>,
     focused: bool,
     selection: Option<SelectionRange>,
+    hits: Vec<HitSpan>,
+    marked: bool,
     preedit_cursor: Option<(usize, usize)>,
     blink: Instant,
     visible: bool,
@@ -179,6 +188,8 @@ impl Display {
             previous: None,
             focused: false,
             selection: None,
+            hits: Vec::new(),
+            marked: false,
             preedit_cursor: None,
             blink: Instant::now(),
             visible: true,
@@ -220,6 +231,27 @@ impl Display {
     pub(super) fn cell_px(&self) -> (f32, f32) {
         let c = self.renderer.cell_metrics();
         (c.width as f32, c.height as f32)
+    }
+
+    /// The matches of a search to draw with the next frame.
+    pub(super) fn mark(&mut self, hits: Vec<HitSpan>) {
+        if self.hits == hits {
+            return;
+        }
+        let spans = hits.iter().map(|hit| SearchHitSpan {
+            row: hit.row,
+            col_start: hit.start,
+            col_end: hit.end,
+            is_current: hit.current,
+        });
+        // With no label the renderer draws no bar of its own.
+        self.renderer
+            .set_search_overlay((!hits.is_empty()).then(|| SearchOverlay {
+                label: String::new(),
+                visible_hits: spans.collect(),
+            }));
+        self.hits = hits;
+        self.marked = true;
     }
 
     pub fn paint(
@@ -273,6 +305,10 @@ impl Display {
             if prior.is_none_or(|old| old.palette != frame.palette || old.indexed != frame.indexed)
             {
                 self.renderer.set_theme(&theme(&frame));
+                let marks = marks(&frame.palette);
+                self.renderer.set_search_colors(Some(
+                    marks.map(|c| srgb_to_linear_rgba([c.r, c.g, c.b], 1.0)),
+                ));
             }
             self.renderer.set_reverse_video(frame.reverse);
             self.renderer.set_window_focused(focused);
@@ -307,7 +343,8 @@ impl Display {
             ui.ctx()
                 .request_repaint_after(Duration::from_millis(500 - ms % 500));
         }
-        if dirty || self.images.changed || visible != self.visible {
+        if dirty || self.images.changed || self.marked || visible != self.visible {
+            self.marked = false;
             self.visible = visible;
             self.renderer.set_cursor_blink_visible(visible);
             self.renderer
@@ -336,6 +373,29 @@ impl Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_over_a_match_can_be_read_on_a_light_and_on_a_dark_ground() {
+        let light = |c: Rgb| {
+            let [r, g, b, _] = srgb_to_linear_rgba([c.r, c.g, c.b], 1.0);
+            0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+        };
+        let contrast = |a, b| {
+            let (a, b) = (light(a), light(b));
+            a.max(b) / a.min(b)
+        };
+        let day = Palette::from_ghostty(
+            "palette = 3=#ac5402\nbackground = #f6f2ee\nforeground = #3d2b5a",
+        )
+        .unwrap();
+        for palette in [Palette::default(), day] {
+            let [hit, current] = marks(&palette);
+            assert!(contrast(palette.foreground, hit) >= 4.5);
+            assert!(contrast(palette.foreground, current) >= 3.);
+            assert!(contrast(hit, current) >= 1.3);
+            assert!(contrast(palette.background, hit) >= 1.15);
+        }
+    }
 
     #[test]
     fn console_ligatures_switch_between_default_custom_and_unshaped_runs() {

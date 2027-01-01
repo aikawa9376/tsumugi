@@ -681,6 +681,11 @@ impl State {
                         self.dispatch(msg);
                     }
                 }
+                Effect::ConsoleSearch => {
+                    if let Some(msg) = self.terminals.search(&self.view) {
+                        self.dispatch(msg);
+                    }
+                }
                 ref e if self.editors.effect(&self.view, e) => {}
                 ref e if self.terminals.effect(&self.view, e) => {}
                 // No live reader or editor remains to update.

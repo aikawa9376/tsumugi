@@ -112,7 +112,9 @@ impl eframe::App for App {
         let now = Instant::now();
         self.state.terminals.hint_events(&mut raw.events);
         self.input.guard(&mut raw.events, now);
-        if conversation::queue_input(ctx, &mut raw.events) {
+        if conversation::queue_input(ctx, &mut raw.events)
+            || (self.state.terminals).search_events(ctx, &self.state.view, &mut raw.events)
+        {
             return;
         }
         if self.demo.is_some() || egui::Popup::is_any_open(ctx) {
