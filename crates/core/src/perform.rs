@@ -321,7 +321,11 @@ pub(crate) fn perform(
             effects.push(Effect::ReadConsole(Vec::new()));
             effects
         }
-        Action::ConsoleRead => Vec::new(),
+        Action::ConsoleRead
+        | Action::ConsolePrevPrompt
+        | Action::ConsoleNextPrompt
+        | Action::ConsoleCopyLastOutput
+        | Action::ConsoleReadLastOutput => Vec::new(),
         Action::PromptFocus
         | Action::PromptWrite
         | Action::PromptSend

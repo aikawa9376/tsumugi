@@ -1282,7 +1282,11 @@ fn osc133_shell_keys_never_reach_the_program() {
         ("ArrowUp", Action::ConsolePrevPrompt),
         ("ArrowDown", Action::ConsoleNextPrompt),
     ] {
-        let chord = Key { ctrl: true, shift: true, ..Key::new(name) };
+        let chord = Key {
+            ctrl: true,
+            shift: true,
+            ..Key::new(name)
+        };
         let run = shell().send(press(chord.clone(), with_pane()));
         assert_eq!(run.last_effects(), [Effect::PerformKey(action, chord)]);
     }
@@ -1291,6 +1295,9 @@ fn osc133_shell_keys_never_reach_the_program() {
         ("O", Action::ConsoleReadLastOutput),
     ] {
         let run = shell().send_all([ctrl_q(), key("g"), key(name)]);
-        assert_eq!(run.last_effects(), [Effect::PerformKey(action, Key::new(name))]);
+        assert_eq!(
+            run.last_effects(),
+            [Effect::PerformKey(action, Key::new(name))]
+        );
     }
 }
