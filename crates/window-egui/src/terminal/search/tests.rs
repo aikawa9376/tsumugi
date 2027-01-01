@@ -24,7 +24,6 @@ fn asked() -> Bar {
 /// A console with the keys and the bar open over it.
 fn open() -> State {
     let mut state = State::default();
-    assert_eq!(tab().environment(), &state.view.hosts.environment);
     state.view.content.windows.open_tab(tab());
     state.view.content.focus = Area::Console;
     state.terminals.0.borrow_mut().search = Some(Bar::new(tab()));

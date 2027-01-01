@@ -112,8 +112,9 @@ impl eframe::App for App {
         let now = Instant::now();
         self.state.terminals.hint_events(&mut raw.events);
         self.input.guard(&mut raw.events, now);
+        let (view, hub) = (&self.state.view, &self.state.terminals);
         if conversation::queue_input(ctx, &mut raw.events)
-            || (self.state.terminals).search_events(ctx, &self.state.view, &mut raw.events)
+            || hub.search_events(ctx, view, &mut raw.events)
         {
             return;
         }

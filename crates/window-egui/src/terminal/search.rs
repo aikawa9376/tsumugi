@@ -300,7 +300,7 @@ impl Bar {
         let typed = ui.add(
             TextEdit::singleline(&mut self.query.text)
                 .id(field())
-                .desired_width(ui.available_width())
+                .desired_width(ui.available_width().max(TOOL))
                 .frame(
                     egui::Frame::NONE
                         .inner_margin(egui::Margin::symmetric(8, 4))
