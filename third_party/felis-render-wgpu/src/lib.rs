@@ -590,8 +590,42 @@ impl Renderer {
         height: u32,
         cfg: RendererConfig,
     ) -> Result<Self, RendererError> {
+        Self::new_shared_with_primary(device, queue, width, height, cfg, &[])
+    }
+
+    /// Private primary faces over a platform's enumerated fallback chain.
+    /// Recreate the renderer when changing the primary or its features.
+    pub fn new_shared_with_primary(
+        device: Device,
+        queue: Queue,
+        width: u32,
+        height: u32,
+        cfg: RendererConfig,
+        primary: &[PathBuf],
+    ) -> Result<Self, RendererError> {
         let cfg = offscreen_config(cfg)?;
-        let stack = resolve_font_stack(None, &cfg)?;
+        let mut stack = resolve_font_stack(None, &cfg);
+        if !primary.is_empty()
+            && let Ok(mut local) = FontStack::discover_in_files(
+                primary,
+                cfg.font_family.as_deref(),
+                &cfg.font_features,
+                &[],
+                &cfg.style_faces(),
+            )
+        {
+            if let Ok(system) = &stack {
+                // Explicit fallbacks stay ahead of the platform monospace default.
+                for i in (1..system.len()).chain([0]) {
+                    local = local.with_fallback_features(
+                        system.font_at(i, felis_shaping::FontStyle::REGULAR).clone(),
+                        system.features_at(i).to_vec(),
+                    );
+                }
+            }
+            stack = Ok(local);
+        }
+        let stack = stack?;
         Ok(Self::build_offscreen(
             device,
             queue,

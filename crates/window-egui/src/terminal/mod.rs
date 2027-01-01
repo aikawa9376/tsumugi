@@ -98,6 +98,7 @@ struct Entry {
     selection: Option<SelectionRange>,
     scroll: f32,
     preedit: String,
+    preedit_cursor: Option<(usize, usize)>,
 }
 fn number(tab: &Tab) -> Option<u128> {
     match tab {
@@ -250,7 +251,7 @@ impl Hub {
                     e.editor = None;
                     e.reconnect = None;
                 }
-                e.compose(String::new());
+                e.compose(String::new(), None);
             }
         }
     }
@@ -319,7 +320,28 @@ impl pane_router::Pane for Viewer {
     }
 }
 
+/// A clause of what is being composed, which egui counts in characters and
+/// felis in bytes.
+pub(crate) fn preedit_bytes(text: &str, chars: std::ops::Range<usize>) -> Option<(usize, usize)> {
+    let offset = |n| {
+        text.char_indices()
+            .map(|(i, _)| i)
+            .chain([text.len()])
+            .nth(n)
+    };
+    Some((offset(chars.start)?, offset(chars.end)?))
+}
+
+fn cell_at(rect: Rect, size: &Size, pos: egui::Pos2) -> (u16, u16) {
+    let d = pos - rect.min;
+    (
+        ((d.y / size.cell_height as f32) as u16).min(size.rows - 1),
+        ((d.x / size.cell_width as f32) as u16).min(size.cols - 1),
+    )
+}
+
 fn grid_rect(area: Rect, scale: f32) -> Rect {
+    let area = area.shrink(crate::tokens::space::LG);
     let snap = |p: egui::Pos2| ((p.to_vec2() * scale).round() / scale).to_pos2();
     Rect::from_min_max(snap(area.min), snap(area.max))
 }
@@ -367,17 +389,16 @@ impl Store {
         }
         wakes.remove(tab);
         let scale = ui.ctx().pixels_per_point();
-        let screen = Rect::from_min_max(area.min + vec2(12., 10.), area.max - vec2(12., 0.));
-        let rect = grid_rect(screen, scale);
+        let rect = grid_rect(area, scale);
         if !ui.is_visible() || !rect.is_positive() || !ui.is_rect_visible(rect) {
             return true;
         }
         let settings = &view.config.settings;
         let font = settings.font_size as f32 * scale;
-        let family = &settings.font_family;
-        if entries.get(tab).is_some_and(|e| {
-            e.display.family != *family || e.error.is_some() && Instant::now() >= e.retry
-        }) {
+        if entries
+            .get(tab)
+            .is_some_and(|e| e.error.is_some() && Instant::now() >= e.retry)
+        {
             entries.remove(tab);
         }
         if !entries.contains_key(tab) {
@@ -392,7 +413,7 @@ impl Store {
                 n,
                 rect,
                 font,
-                family,
+                settings,
                 ready.remove(tab),
             ) {
                 Ok(e) => {
@@ -405,6 +426,15 @@ impl Store {
             }
         }
         let e = entries.get_mut(tab).unwrap();
+        if !e.display.matches_font(settings) {
+            match gpu::Display::new(&s.gpu, font, settings) {
+                Ok(display) => e.display = display,
+                Err(err) => {
+                    ui.label(err);
+                    return true;
+                }
+            }
+        }
         e.seen = true;
         e.visible.store(true, Ordering::Relaxed);
         if let Ok(result) = e.attached.try_recv() {
@@ -457,7 +487,7 @@ impl Store {
             view.floating.focused
         }) && tsumugi_core::overlay::holder(view).is_none();
         if !focused && !e.preedit.is_empty() {
-            e.compose(String::new());
+            e.compose(String::new(), None);
         }
         let size = e.display.resize(rect, scale, font);
         if e.display.changed {
@@ -499,10 +529,14 @@ impl Store {
             Some(screen) => gpu::Source::Editor(screen, &e.palette, &e.preedit),
             None => gpu::Source::Live(&p, e.selection),
         };
-        if let Err(err) = e
-            .display
-            .paint(ui, rect, source, focused, settings.console.cursor_blink)
-        {
+        if let Err(err) = e.display.paint(
+            ui,
+            rect,
+            source,
+            focused,
+            settings.console.cursor_blink,
+            e.preedit_cursor,
+        ) {
             e.fail(err);
             ui.ctx().request_repaint();
         }
@@ -541,10 +575,10 @@ impl Entry {
         id: u128,
         rect: Rect,
         font: f32,
-        family: &str,
+        settings: &tsumugi_core::settings::Settings,
         ready: Option<start::Ready>,
     ) -> Result<Self, String> {
-        let mut display = gpu::Display::new(&s.gpu, font, family)?;
+        let mut display = gpu::Display::new(&s.gpu, font, settings)?;
         let size = display.resize(rect, ctx.pixels_per_point(), font);
         let (tx, attached) = mpsc::channel();
         let mut images = media::Images::default();
@@ -600,13 +634,15 @@ impl Entry {
             selection: None,
             scroll: 0.,
             preedit: String::new(),
+            preedit_cursor: None,
         })
     }
     fn fail(&mut self, error: String) {
         self.error = Some(error);
         self.retry = Instant::now() + Duration::from_secs(2);
     }
-    fn compose(&mut self, text: String) {
+    fn compose(&mut self, text: String, range: Option<std::ops::Range<usize>>) {
+        self.preedit_cursor = range.and_then(|r| preedit_bytes(&text, r));
         if let Some(p) = &self.pane {
             p.compose(text.clone());
         }
@@ -630,13 +666,7 @@ impl Entry {
             egui::Sense::click_and_drag(),
         );
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Terminal"));
-        let cell = |pos: egui::Pos2| {
-            let d = pos - rect.min;
-            (
-                ((d.y / size.cell_height as f32) as u16).min(size.rows - 1),
-                ((d.x / size.cell_width as f32) as u16).min(size.cols - 1),
-            )
-        };
+        let cell = |pos| cell_at(rect, &size, pos);
         if r.clicked() || r.drag_started() {
             if let Some(id) = id {
                 // The core knows whether the prompt or the program has the keys.

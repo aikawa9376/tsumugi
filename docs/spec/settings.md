@@ -64,7 +64,10 @@ back. It also draws terminal images and,
 unless kitty draws consoles, file editors through Neovim's GUI. Conversation views, the prompt, the console reader
 and unfocused splits keep their existing displays.
 
-On Linux the built-in display draws the focused session or terminal on the
+In the egui console and prompt, the input method's active segment is highlighted
+during composition when the input method reports it.
+
+On Linux the webview window's built-in display draws the focused session or terminal on the
 GPU, in X11 and Wayland windows alike: the text grid, the cursor, scrolling
 and what an input method composes in the console. The page draws the console
 instead while it shows an image, while the reader is open, and when the GPU,
@@ -182,6 +185,13 @@ The Settings window offers the font among Tsumugi's own, which is drawn when
 none is named, and the families installed whose letters and digits are all
 as wide, the console being a grid. A family the settings name that is not installed is offered as
 such and kept, drawn in Tsumugi's own meanwhile, until another is picked.
+
+In the egui window, changing the console font or its OpenType features
+also changes open consoles. Ligatures keep the same grid cells for the
+cursor and selection. Turning them off suspends the whole feature list
+without losing it. On Linux the egui console picks the requested weight
+from the family's available static faces. The bundled family offers regular
+and bold. Characters missing from it still use system fonts.
 
 A theme is one of those Tsumugi comes with, as many light as dark, each taken
 from a theme for Vim or Neovim whose licence lets Tsumugi ship it (Nightfox and

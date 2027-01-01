@@ -68,6 +68,8 @@ pub struct Field {
     frame: Option<Frame>,
     display: Option<gpu::Display>,
     pub preedit: String,
+    /// The clause of it being converted, in bytes.
+    pub preedit_cursor: Option<(usize, usize)>,
     height: usize,
     size: (u16, u16),
     pub cell: f32,
@@ -125,6 +127,7 @@ impl Field {
             frame: None,
             display: None,
             preedit: String::new(),
+            preedit_cursor: None,
             height: 1,
             size: (0, 0),
             cell: 17.,
@@ -241,9 +244,9 @@ impl Field {
         if self
             .display
             .as_ref()
-            .is_none_or(|d| d.family != settings.font_family)
+            .is_none_or(|d| !d.matches_font(settings))
         {
-            self.display = gpu::Display::new(gpu, font, &settings.font_family).ok();
+            self.display = gpu::Display::new(gpu, font, settings).ok();
         }
         let (Some(display), Some(frame)) = (&mut self.display, &self.frame) else {
             return response;
@@ -259,7 +262,14 @@ impl Field {
             let _ = self.send.send(Command::Resize(wanted.0, wanted.1));
         }
         let source = gpu::Source::Editor(frame.screen.clone(), palette, &self.preedit);
-        if let Err(err) = display.paint(ui, rect, source, focused, settings.console.cursor_blink) {
+        if let Err(err) = display.paint(
+            ui,
+            rect,
+            source,
+            focused,
+            settings.console.cursor_blink,
+            self.preedit_cursor,
+        ) {
             ui.label(err);
         }
         let cell = vec2(size.cell_width as f32, size.cell_height as f32);

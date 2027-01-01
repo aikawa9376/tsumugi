@@ -127,8 +127,29 @@ fn a_prompt_shortens_the_grid_without_moving_its_origin() {
     let full = Rect::from_min_size(egui::pos2(2., 4.), vec2(600., 500.));
     let above = Rect::from_min_max(full.min, full.max - vec2(0., 100.));
     let rect = grid_rect(above, 1.5);
-    assert_eq!(rect.min, full.min);
-    assert_eq!(rect.bottom(), 404.);
+    assert_eq!(rect.min, grid_rect(full, 1.5).min);
+    assert_eq!(rect, above.shrink(crate::tokens::space::LG));
+}
+
+#[test]
+fn console_grid_and_clicks_share_the_snapped_inset_at_fractional_scale() {
+    let area = Rect::from_min_size(egui::pos2(0.25, 0.25), vec2(144., 104.));
+    let rect = grid_rect(area, 1.5);
+    assert_eq!(rect.min, egui::pos2(12., 12.));
+    assert_eq!(rect.max, egui::pos2(132., 92.));
+    let size = dimensions([180, 120], [12, 24], 1.5);
+    assert_eq!((size.cols, size.rows), (15, 5));
+    assert_eq!(cell_at(rect, &size, rect.min), (0, 0));
+    assert_eq!(cell_at(rect, &size, rect.min + vec2(8., 16.)), (1, 1));
+    assert_eq!(cell_at(rect, &size, area.max), (4, 14));
+}
+
+#[test]
+fn preedit_ranges_are_character_offsets_in_egui_and_bytes_in_felis() {
+    let text = "a😀変換";
+    assert_eq!(preedit_bytes(text, 2..4), Some((5, 11)));
+    assert_eq!(preedit_bytes(text, 1..1), Some((1, 1)));
+    assert_eq!(preedit_bytes(text, 1..5), None);
 }
 
 #[test]

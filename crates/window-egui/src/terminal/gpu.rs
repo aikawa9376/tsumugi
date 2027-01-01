@@ -8,6 +8,7 @@ use felis_render_core::{
     palette::{Theme, srgb_to_linear_rgba},
 };
 use felis_render_wgpu::{Renderer, RendererConfig};
+use tsumugi_core::settings::Settings;
 use tsumugi_term::{GridFrame, Rgb};
 struct NoImages;
 impl ImageSource for NoImages {
@@ -40,6 +41,51 @@ pub(crate) enum Source<'a> {
     Editor(Arc<Screen>, &'a Palette, &'a str),
 }
 
+// CoreText resolves missing glyphs on demand. Register only in this process
+// so that its per-character lookup stays attached to the primary face.
+#[cfg(target_os = "macos")]
+fn register_bundle() {
+    use objc2_foundation::{NSString, NSURL};
+    use std::ffi::c_void;
+
+    #[link(name = "CoreText", kind = "framework")]
+    unsafe extern "C" {
+        fn CTFontManagerRegisterFontsForURL(
+            url: *const c_void,
+            scope: u32,
+            error: *mut *mut c_void,
+        ) -> bool;
+    }
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(|| {
+        for path in tsumugi_window_shared::installed_fonts::console_faces("", 400) {
+            if let Some(path) = path.to_str() {
+                let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+                // SAFETY: NSURL bridges to CFURL and stays alive through this
+                // call. Scope 1 is process-local and the error out-pointer is optional.
+                unsafe {
+                    CTFontManagerRegisterFontsForURL(
+                        std::ptr::from_ref(&*url).cast(),
+                        1,
+                        std::ptr::null_mut(),
+                    );
+                }
+            }
+        }
+    });
+}
+
+fn features(settings: &Settings) -> Vec<String> {
+    let console = &settings.console;
+    if !console.ligatures {
+        Vec::new()
+    } else if console.font_features.is_empty() {
+        vec!["calt".into(), "liga".into()]
+    } else {
+        console.font_features.clone()
+    }
+}
+
 pub(crate) struct Display {
     editor: Option<Arc<Screen>>,
     gpu: RenderState,
@@ -47,11 +93,15 @@ pub(crate) struct Display {
     texture: Option<egui::TextureId>,
     pixels: [u32; 2],
     font: f32,
-    pub family: String,
+    family: String,
+    weight: u16,
+    ligatures: bool,
+    tags: Vec<String>,
     pub changed: bool,
     pub(super) previous: Option<GridFrame>,
     focused: bool,
     selection: Option<SelectionRange>,
+    preedit_cursor: Option<(usize, usize)>,
     blink: Instant,
     visible: bool,
     pub submissions: u64,
@@ -64,14 +114,37 @@ impl Drop for Display {
     }
 }
 impl Display {
-    pub fn new(gpu: &RenderState, font: f32, family: &str) -> Result<Self, String> {
-        let renderer = Renderer::new_shared(
+    pub fn matches_font(&self, settings: &Settings) -> bool {
+        self.family == settings.font_family
+            && self.weight == settings.font_weight
+            && self.ligatures == settings.console.ligatures
+            && (!self.ligatures || self.tags == settings.console.font_features)
+    }
+
+    pub fn new(gpu: &RenderState, font: f32, settings: &Settings) -> Result<Self, String> {
+        let family = &settings.font_family;
+        #[cfg(target_os = "linux")]
+        let primary =
+            tsumugi_window_shared::installed_fonts::console_faces(family, settings.font_weight);
+        #[cfg(not(target_os = "linux"))]
+        let primary = Vec::new();
+        #[cfg(target_os = "macos")]
+        if family.is_empty() {
+            register_bundle();
+        }
+        let name = if family.is_empty() {
+            cfg!(target_os = "macos").then(|| tsumugi_core::fonts::FAMILY.to_owned())
+        } else {
+            Some(family.clone())
+        };
+        let renderer = Renderer::new_shared_with_primary(
             gpu.device.clone(),
             gpu.queue.clone(),
             1,
             1,
             RendererConfig {
-                font_family: (!family.is_empty()).then(|| family.to_owned()),
+                font_features: features(settings),
+                font_family: name,
                 font_size_physical_px: Some(font),
                 font_fallbacks: tsumugi_window_shared::installed_fonts::CONSOLE_FALLBACKS
                     .iter()
@@ -79,6 +152,7 @@ impl Display {
                     .collect(),
                 ..Default::default()
             },
+            &primary,
         )
         .map_err(|err| err.to_string())?;
         Ok(Self {
@@ -88,11 +162,15 @@ impl Display {
             texture: None,
             pixels: [0; 2],
             font,
-            family: family.into(),
+            family: family.clone(),
+            weight: settings.font_weight,
+            ligatures: settings.console.ligatures,
+            tags: settings.console.font_features.clone(),
             changed: true,
             previous: None,
             focused: false,
             selection: None,
+            preedit_cursor: None,
             blink: Instant::now(),
             visible: true,
             submissions: 0,
@@ -137,13 +215,17 @@ impl Display {
         source: Source<'_>,
         focused: bool,
         blink: bool,
+        preedit_cursor: Option<(usize, usize)>,
     ) -> Result<(), String> {
         let selection = match &source {
             Source::Live(_, sel) => *sel,
             Source::Editor(..) => None,
         };
         let switch = self.editor.is_some() != matches!(&source, Source::Editor(..));
-        let force = switch || self.focused != focused || self.selection != selection;
+        let force = switch
+            || self.focused != focused
+            || self.selection != selection
+            || self.preedit_cursor != preedit_cursor;
         if switch {
             self.previous = None;
         }
@@ -183,12 +265,13 @@ impl Display {
                     (frame.viewport == 0 && !frame.composed.is_empty()).then(|| PreeditOverlay {
                         anchor: (c.row, c.col),
                         text: frame.composed.clone(),
-                        cursor: None,
+                        cursor: preedit_cursor,
                     }),
                 );
             self.previous = Some(frame);
             self.focused = focused;
             self.selection = selection;
+            self.preedit_cursor = preedit_cursor;
             self.blink = Instant::now();
         }
         let Some(frame) = &self.previous else {
@@ -229,5 +312,20 @@ impl Display {
             egui::Color32::WHITE,
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn console_ligatures_switch_between_default_custom_and_unshaped_runs() {
+        let mut settings = Settings::default();
+        assert_eq!(features(&settings), ["calt", "liga"]);
+        settings.console.font_features = vec!["ss01".into()];
+        assert_eq!(features(&settings), ["ss01"]);
+        settings.console.ligatures = false;
+        assert!(features(&settings).is_empty());
     }
 }
