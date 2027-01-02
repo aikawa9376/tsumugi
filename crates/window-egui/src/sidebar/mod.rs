@@ -4,6 +4,7 @@ mod row;
 mod summary;
 mod tree;
 
+use crate::theme::ScrollExt;
 use crate::tokens::{radius, space};
 use crate::{
     client::State,
@@ -100,7 +101,8 @@ impl List {
             .id_salt(id)
             .auto_shrink([false, false])
             .max_height(height.max(1.))
-            .show_viewport(ui, |ui, viewport| {
+            .content_margin(egui::Margin::symmetric(space::LG as i8, 0))
+            .show_scroll_viewport(ui, draw.theme, |ui, viewport| {
                 // A row is known by its place: two lists drawn at once would
                 // otherwise take each other's clicks.
                 let _selection = crate::motion::Selection::new(
@@ -319,158 +321,176 @@ impl Sidebar {
             .frame(
                 egui::Frame::NONE
                     .fill(draw.theme.var("--panel"))
-                    .inner_margin(egui::Margin::symmetric(12, 0)),
+                    .inner_margin(egui::Margin::ZERO),
             )
             .show(ui, |ui| {
-                ui.spacing_mut().scroll.dormant_handle_opacity = 0.22;
-                ui.spacing_mut().scroll.active_handle_opacity = 0.4;
                 ui.spacing_mut().item_spacing.y = 0.;
                 switch(ui, panel, draw);
                 let before_selection = self.bulk_tree.clone();
-                if panel == Panel::Tree
-                    && let Some(group) = self.bulk_tree.group().cloned()
-                {
-                    let count = self.bulk_tree.ordered(&group, &self.bulk_rows.rows).len();
-                    let bar = crate::issues::bar::selection(
-                        ui,
-                        draw.theme,
-                        count,
-                        !self.bulk_rows.rows.is_empty(),
-                        true,
-                    );
-                    if bar.all {
-                        self.bulk_tree.select_all(&group, &self.bulk_rows.rows);
-                    }
-                    if bar.clear {
-                        self.bulk_tree.clear();
-                    }
-                    if bar.actions.clicked() {
-                        self.bulk_dialog =
-                            Bulk::of_group(&self.bulk_tree, group.clone(), &self.bulk_rows.rows);
-                    }
-                    if let Some(dialog) = &mut self.bulk_dialog {
-                        dialog.anchor = bar.actions.rect;
-                    }
-                } else {
-                    let width = ui.available_width();
-                    let band = ui
-                        .allocate_ui_with_layout(
-                            vec2(width, crate::tokens::height::SELECTION),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.set_min_size(vec2(width, crate::tokens::height::SELECTION));
-                                ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
-                                ui.spacing_mut().item_spacing.x = 2.;
-                                let quiet = draw.theme.var("--text-3");
-                                let short = |text: &str, limit: f32| {
-                                    if width <= limit {
-                                        text.split_whitespace()
-                                            .next()
-                                            .unwrap_or_default()
-                                            .to_owned()
-                                    } else {
-                                        text.to_owned()
-                                    }
-                                };
-                                ui.label(
-                                    egui::RichText::new(short(&self.counts.0, 255.))
-                                        .size(11.)
-                                        .color(quiet),
-                                );
-                                for (icon, tone, text) in &self.counts.1 {
-                                    let idle = *tone == Tone::Idle;
-                                    let color = if idle { quiet } else { draw.theme.tone(*tone) };
-                                    ui.add_space(if width <= 255. { 2. } else { 6. });
-                                    let size = if idle || *tone == Tone::Working {
-                                        6.
-                                    } else {
-                                        12.
-                                    };
-                                    let (rect, _) =
-                                        ui.allocate_exact_size(vec2(size, size), Sense::hover());
-                                    if size == 6. {
-                                        ui.painter().circle_filled(rect.center(), 3., color);
-                                    } else {
-                                        draw.pictures.icon(ui, *icon, rect, color);
-                                    }
-                                    let font = if idle {
-                                        egui::FontId::proportional(11.)
-                                    } else {
-                                        crate::theme::bold(11.)
-                                    };
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(short(text, 200.))
-                                                .font(font)
-                                                .color(color),
-                                        )
-                                        .truncate(),
-                                    );
-                                }
-                            },
-                        )
-                        .response
-                        .rect;
-                    ui.painter().line_segment(
-                        [band.left_bottom(), band.right_bottom()],
-                        (1., draw.theme.var("--divider")),
-                    );
-                }
-                let filter = ui.horizontal(|ui| {
-                    ui.set_height(32.);
-                    ui.spacing_mut().item_spacing.x = space::MD;
-                    filter::show(ui, draw);
-                    ui.spacing_mut().item_spacing.x = 2.;
+                let span = ui.max_rect().x_range();
+                let inset =
+                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(space::LG as i8, 0));
+                inset.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    if panel == Panel::Tree
+                        && let Some(group) = self.bulk_tree.group().cloned()
                     {
-                        let (rect, response) =
-                            ui.allocate_exact_size(vec2(22., 22.), Sense::click());
-                        let active = view.tree.active_only();
-                        crate::a11y::toggle(&response, active, "Active only");
-                        if active || response.hovered() {
-                            ui.painter().rect_filled(
-                                rect,
-                                4.,
-                                draw.theme.var(if active {
-                                    "--run-tint"
-                                } else {
-                                    "--line-strong"
-                                }),
+                        let count = self.bulk_tree.ordered(&group, &self.bulk_rows.rows).len();
+                        let bar = crate::issues::bar::selection(
+                            ui,
+                            draw.theme,
+                            count,
+                            !self.bulk_rows.rows.is_empty(),
+                            true,
+                        );
+                        ui.painter().hline(
+                            span,
+                            ui.min_rect().bottom() - 0.5,
+                            (1., draw.theme.var("--divider")),
+                        );
+                        if bar.all {
+                            self.bulk_tree.select_all(&group, &self.bulk_rows.rows);
+                        }
+                        if bar.clear {
+                            self.bulk_tree.clear();
+                        }
+                        if bar.actions.clicked() {
+                            self.bulk_dialog = Bulk::of_group(
+                                &self.bulk_tree,
+                                group.clone(),
+                                &self.bulk_rows.rows,
                             );
                         }
+                        if let Some(dialog) = &mut self.bulk_dialog {
+                            dialog.anchor = bar.actions.rect;
+                        }
+                    } else {
+                        let width = ui.available_width();
+                        let band = ui
+                            .allocate_ui_with_layout(
+                                vec2(width, crate::tokens::height::SELECTION),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_min_size(vec2(width, crate::tokens::height::SELECTION));
+                                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                                    ui.spacing_mut().item_spacing.x = 2.;
+                                    let quiet = draw.theme.var("--text-3");
+                                    let short = |text: &str, limit: f32| {
+                                        if width <= limit {
+                                            text.split_whitespace()
+                                                .next()
+                                                .unwrap_or_default()
+                                                .to_owned()
+                                        } else {
+                                            text.to_owned()
+                                        }
+                                    };
+                                    ui.label(
+                                        egui::RichText::new(short(&self.counts.0, 255.))
+                                            .size(11.)
+                                            .color(quiet),
+                                    );
+                                    for (icon, tone, text) in &self.counts.1 {
+                                        let idle = *tone == Tone::Idle;
+                                        let color =
+                                            if idle { quiet } else { draw.theme.tone(*tone) };
+                                        ui.add_space(if width <= 255. { 2. } else { 6. });
+                                        let size = if idle || *tone == Tone::Working {
+                                            6.
+                                        } else {
+                                            12.
+                                        };
+                                        let (rect, _) = ui
+                                            .allocate_exact_size(vec2(size, size), Sense::hover());
+                                        if size == 6. {
+                                            ui.painter().circle_filled(rect.center(), 3., color);
+                                        } else {
+                                            draw.pictures.icon(ui, *icon, rect, color);
+                                        }
+                                        let font = if idle {
+                                            egui::FontId::proportional(11.)
+                                        } else {
+                                            crate::theme::bold(11.)
+                                        };
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(short(text, 200.))
+                                                    .font(font)
+                                                    .color(color),
+                                            )
+                                            .truncate(),
+                                        );
+                                    }
+                                },
+                            )
+                            .response
+                            .rect;
+                        ui.painter().hline(
+                            span,
+                            band.bottom() - 0.5,
+                            (1., draw.theme.var("--divider")),
+                        );
+                    }
+                    let filter = ui.horizontal(|ui| {
+                        ui.set_height(32.);
+                        ui.spacing_mut().item_spacing.x = space::MD;
+                        filter::show(ui, draw);
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        {
+                            let (rect, response) =
+                                ui.allocate_exact_size(vec2(22., 22.), Sense::click());
+                            let active = view.tree.active_only();
+                            crate::a11y::toggle(&response, active, "Active only");
+                            if active || response.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    4.,
+                                    draw.theme.var(if active {
+                                        "--run-tint"
+                                    } else {
+                                        "--line-strong"
+                                    }),
+                                );
+                            }
+                            draw.pictures.icon(
+                                ui,
+                                Icon::Activity,
+                                rect.shrink(4.),
+                                if active {
+                                    draw.theme.accent
+                                } else {
+                                    draw.theme.var("--text-3")
+                                },
+                            );
+                            if response.on_hover_text("Active").clicked() {
+                                draw.out.push(Msg::SidebarPanel(Panel::Tree));
+                                draw.out.push(Msg::TreeActiveOnly);
+                            }
+                        }
+                        let (rect, plus) = ui.allocate_exact_size(vec2(22., 22.), Sense::click());
+                        crate::a11y::button(&plus, "Start a session");
                         draw.pictures.icon(
                             ui,
-                            Icon::Activity,
+                            Icon::Plus,
                             rect.shrink(4.),
-                            if active {
-                                draw.theme.accent
-                            } else {
-                                draw.theme.var("--text-3")
-                            },
+                            draw.theme.var("--text-2"),
                         );
-                        if response.on_hover_text("Active").clicked() {
-                            draw.out.push(Msg::SidebarPanel(Panel::Tree));
-                            draw.out.push(Msg::TreeActiveOnly);
+                        if plus.on_hover_text("Start a session").clicked() {
+                            draw.out.push(Msg::PickerOpen);
                         }
-                    }
-                    let (rect, plus) = ui.allocate_exact_size(vec2(22., 22.), Sense::click());
-                    crate::a11y::button(&plus, "Start a session");
-                    draw.pictures
-                        .icon(ui, Icon::Plus, rect.shrink(4.), draw.theme.var("--text-2"));
-                    if plus.on_hover_text("Start a session").clicked() {
-                        draw.out.push(Msg::PickerOpen);
-                    }
+                    });
+                    let row = filter.response.rect;
+                    let focused = ui.memory(|m| m.has_focus(filter::find()));
+                    ui.painter().hline(
+                        span,
+                        row.bottom() - 0.5,
+                        (
+                            1.,
+                            draw.theme
+                                .var(if focused { "--accent" } else { "--divider" }),
+                        ),
+                    );
                 });
-                let row = filter.response.rect.expand2(vec2(space::LG, 0.));
-                let focused = ui.memory(|m| m.has_focus(filter::find()));
-                ui.painter().hline(
-                    row.x_range(),
-                    row.bottom() - 0.5,
-                    (
-                        1.,
-                        draw.theme
-                            .var(if focused { "--accent" } else { "--divider" }),
-                    ),
-                );
                 let height = ui.available_height();
                 let waiting = panel == Panel::Tree && !self.waiting.rows.is_empty();
                 let reserved = if waiting {
@@ -479,7 +499,7 @@ impl Sidebar {
                     0.
                 };
                 if self.main.rows.is_empty() {
-                    ui.weak("No matching work");
+                    inset.show(ui, |ui| ui.weak("No matching work"));
                 }
                 if panel == Panel::Tree {
                     let mut bulk = TreeBulk {
@@ -504,8 +524,8 @@ impl Sidebar {
                     let title = egui::RichText::new("Waiting on you").size(12.);
                     egui::Frame::NONE
                         .inner_margin(egui::Margin {
-                            left: 8,
-                            right: 8,
+                            left: 20,
+                            right: 20,
                             top: space::BASE as i8,
                             bottom: space::MD as i8,
                         })
@@ -537,7 +557,8 @@ fn switch(ui: &mut egui::Ui, panel: Panel, draw: &mut Draw<'_>) {
         vec2(ui.available_width(), crate::tokens::height::TAB_BAR),
         Sense::hover(),
     );
-    crate::tabs::baseline(ui, inner.expand2(vec2(space::LG, 0.)), draw.theme);
+    crate::tabs::baseline(ui, inner, draw.theme);
+    let inner = inner.shrink2(vec2(space::LG, 0.));
     let mut strip = crate::motion::Selection::new(
         ui,
         "sidebar-tabs",
@@ -589,58 +610,69 @@ pub fn confirm(ctx: &egui::Context, draw: &mut Draw<'_>) {
         (theme.var("--select"), theme.var("--text-2"))
     };
     let room = ctx.content_rect().size();
-    let response = parts::modal(theme, "confirm").show(ctx, |ui| {
-        ui.set_width((room.x - 64.).clamp(280., 420.));
-        ui.spacing_mut().item_spacing = vec2(space::BASE, 0.);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = space::LG;
-            let (rect, _) = ui.allocate_exact_size(vec2(28., 28.), Sense::hover());
-            ui.painter().rect_filled(rect, radius::MD, tile);
-            let mark = Rect::from_center_size(rect.center(), vec2(15., 15.));
-            draw.pictures.icon(ui, icon, mark, ink);
-            ui.add(
-                egui::Label::new(egui::RichText::new(&title).font(crate::theme::bold(16.))).wrap(),
-            );
-        });
-        ui.add_space(space::BASE);
-        egui::ScrollArea::vertical()
-            .max_height((room.y * 0.45).max(120.))
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(body)
-                        .size(13.)
-                        .line_height(Some(19.5))
-                        .color(theme.var("--text-2")),
-                );
+    let response = parts::modal(theme, "confirm")
+        .frame(parts::modal_frame(theme).inner_margin(egui::Margin::symmetric(0, 18)))
+        .show(ctx, |ui| {
+            let sides = egui::Margin::symmetric(20, 0);
+            let inset = egui::Frame::NONE.inner_margin(sides);
+            ui.set_width((room.x - 64.).clamp(280., 420.) + 40.);
+            ui.spacing_mut().item_spacing = vec2(space::BASE, 0.);
+            inset.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = space::LG;
+                    let (rect, _) = ui.allocate_exact_size(vec2(28., 28.), Sense::hover());
+                    ui.painter().rect_filled(rect, radius::MD, tile);
+                    let mark = Rect::from_center_size(rect.center(), vec2(15., 15.));
+                    draw.pictures.icon(ui, icon, mark, ink);
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&title).font(crate::theme::bold(16.)))
+                            .wrap(),
+                    );
+                })
             });
-        if let Some((label, mut on)) = ask.option() {
-            ui.add_space(space::LG);
-            ui.horizontal(|ui| {
-                if parts::check(ui, &mut on, label).changed() {
-                    out.push(Msg::ConfirmToggle);
+            ui.add_space(space::BASE);
+            egui::ScrollArea::vertical()
+                .max_height((room.y * 0.45).max(120.))
+                .auto_shrink([false, true])
+                .content_margin(sides)
+                .show_scroll(ui, theme, |ui| {
+                    ui.label(
+                        egui::RichText::new(body)
+                            .size(13.)
+                            .line_height(Some(19.5))
+                            .color(theme.var("--text-2")),
+                    );
+                });
+            inset.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if let Some((label, mut on)) = ask.option() {
+                    ui.add_space(space::LG);
+                    ui.horizontal(|ui| {
+                        if parts::check(ui, &mut on, label).changed() {
+                            out.push(Msg::ConfirmToggle);
+                        }
+                        parts::key_chip(ui, theme, "b");
+                    });
                 }
-                parts::key_chip(ui, theme, "b");
+                ui.add_space(space::XL);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let yes = if ask.destroys() {
+                        Weight::Danger
+                    } else {
+                        Weight::Primary
+                    };
+                    for (label, action, weight, answer) in [
+                        (button, Action::OverlayChoose, yes, true),
+                        ("Cancel", Action::OverlayClose, Weight::Plain, false),
+                    ] {
+                        let key = view.chrome.keymap.keys_for(Context::Confirm, &action);
+                        if parts::button_with_key(ui, theme, weight, label, key.as_deref()) {
+                            out.push(Msg::ConfirmAnswer(answer));
+                        }
+                    }
+                });
             });
-        }
-        ui.add_space(space::XL);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let yes = if ask.destroys() {
-                Weight::Danger
-            } else {
-                Weight::Primary
-            };
-            for (label, action, weight, answer) in [
-                (button, Action::OverlayChoose, yes, true),
-                ("Cancel", Action::OverlayClose, Weight::Plain, false),
-            ] {
-                let key = view.chrome.keymap.keys_for(Context::Confirm, &action);
-                if parts::button_with_key(ui, theme, weight, label, key.as_deref()) {
-                    out.push(Msg::ConfirmAnswer(answer));
-                }
-            }
         });
-    });
     crate::a11y::alert_dialog(&response.response, &title);
     if response.should_close() {
         out.push(Msg::ConfirmAnswer(false));
