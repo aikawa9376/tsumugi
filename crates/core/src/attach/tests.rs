@@ -127,11 +127,12 @@ fn a_screenshot_for_a_form_needs_no_worktree_and_is_kept_for_the_form() {
     let run = perform(new_task(), Action::AttachScreenshot);
     assert!(matches!(
         asks(&run)[..],
-        [Effect::CaptureScreen { delay }] if delay == Duration::ZERO
+        [Effect::CaptureScreen { delay, .. }] if delay == Duration::ZERO
     ));
     let choosing = run.send(Msg::CaptureTaken(vec![[800, 600]]));
     // The stills hold the keys over the form.
     assert_eq!(holder(choosing.state()), Some(Holder::Capture));
+    let tab = choosing.state().content.active().cloned();
     let kept = choosing.send(Msg::CaptureDrag {
         from: [10.0, 10.0],
         to: [110.0, 60.0],
@@ -141,6 +142,7 @@ fn a_screenshot_for_a_form_needs_no_worktree_and_is_kept_for_the_form() {
         asks(&kept),
         [Effect::KeepCapture {
             keeping: Keeping::Attachment(Input::NewTask),
+            tab,
             screen: 0,
             part: [10, 10, 100, 50],
         }]
@@ -152,7 +154,7 @@ fn a_screenshot_later_for_the_prompt_waits_the_seconds_the_settings_give() {
     let run = perform(prompt(), Action::AttachScreenshotLater);
     assert!(matches!(
         asks(&run)[..],
-        [Effect::CaptureScreen { delay }] if delay == Duration::from_secs(5)
+        [Effect::CaptureScreen { delay, .. }] if delay == Duration::from_secs(5)
     ));
     let kept = run
         .send(Msg::CaptureTaken(vec![[800, 600]]))

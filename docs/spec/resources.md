@@ -31,17 +31,27 @@ You keep a resource from the details panel as well as by asking an agent:
   what the screen shows, Tsumugi's window and other applications alike.
   **Capture the screen later** (`resource.capture_later`) waits a few seconds
   first, to bring forward what the picture should show
-  ([reference](reference/settings.md#details)). Once it is taken, Tsumugi's
-  window comes forward with a still of the screen: drag over the part to keep
-  and let go, press Enter to keep the whole screen, or Escape to keep nothing.
-  Where the system captures each screen apart, Tab shows the next one. The
-  picture is a file on the work machine, which nothing removes, and the
+  ([reference](reference/settings.md#details)).
+  - Where the system lets a part be selected on the desktop itself (macOS,
+    and a Wayland compositor with slurp and grim), drag over the part and let
+    go, and it is kept at once; Escape keeps nothing. Tsumugi's window does not
+    come forward. Capturing later on Wayland selects the part first and then
+    counts down, so that menus and hovers opened meanwhile are in the picture;
+    the header shows the seconds left and a button that cancels, and no key is
+    taken.
+  - Elsewhere, and for capturing later on macOS, the screen is taken whole
+    and Tsumugi's window comes forward with a still of it: drag over the part
+    to keep and let go, press Enter to keep the whole screen, or Escape to
+    keep nothing. Where the system captures each screen apart, Tab shows the
+    next one. Capturing later counts down in the header here too.
+
+  The picture is a file on the work machine, which nothing removes, and the
   resource points at it. It needs the system to let Tsumugi capture the
   screen: on macOS, the screen recording permission; on Wayland, a desktop
   portal that takes screenshots, or grim. The same capture attaches a
   screenshot to what is written
-  ([prompt](prompt.md#attaching-screenshots-files-and-links)); its still holds
-  the keys over a form open.
+  ([prompt](prompt.md#attaching-screenshots-files-and-links)), to the place
+  it was asked for; a still holds the keys over a form open.
 - **Edit label and note…** and **Remove from resources** are on a pinned row's
   right-click menu. Removing leaves what the resource points at as it is.
 

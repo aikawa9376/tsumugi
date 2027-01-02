@@ -5,6 +5,7 @@ mod screen;
 
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui;
+use std::time::Instant;
 use tsumugi_core::{
     effect::Effect,
     msg::Msg,
@@ -13,6 +14,19 @@ use tsumugi_core::{
 };
 
 pub use annotate::request as open_annotation;
+
+fn deadline_id() -> egui::Id {
+    egui::Id::unique("capture-deadline")
+}
+
+fn set_deadline(ctx: &egui::Context, deadline: Instant) {
+    ctx.data_mut(|data| data.insert_temp(deadline_id(), deadline));
+}
+
+/// When the countdown under way ends, as the capture that runs it told.
+pub(crate) fn deadline(ctx: &egui::Context) -> Option<Instant> {
+    ctx.data(|data| data.get_temp(deadline_id()))
+}
 
 #[derive(Default)]
 struct Stage {
@@ -27,12 +41,13 @@ pub fn part() -> Box<dyn Part> {
 impl Part for Stage {
     fn effect(&mut self, state: &State, effect: Effect, out: &mut Vec<Msg>) -> Option<Effect> {
         match effect {
-            Effect::CaptureScreen { delay } => self.screen.take(state, delay),
+            Effect::CaptureScreen { id, delay } => self.screen.take(state, id, delay),
             Effect::KeepCapture {
                 keeping,
+                tab,
                 screen,
                 part,
-            } => self.screen.keep(state, keeping, screen, part, out),
+            } => self.screen.keep(state, keeping, tab, screen, part, out),
             Effect::DropCapture => self.screen.drop_stills(),
             Effect::Annotation(action) => self.annotate.action(state, action, out),
             other => return Some(other),

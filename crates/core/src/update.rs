@@ -787,6 +787,11 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
             state.overlays.linking = None;
             Vec::new()
         }
+        Msg::CaptureCounting { id, length, region } => {
+            crate::capture::counting(state, id, length, region)
+        }
+        Msg::CaptureCounted { id } => crate::capture::counted(state, id),
+        Msg::CaptureShot { id, size } => crate::capture::shot(state, id, size),
         Msg::CaptureTaken(screens) => crate::capture::taken(state, screens),
         Msg::CaptureFailed(text) => crate::capture::failed(state, text),
         Msg::CaptureCancel => {

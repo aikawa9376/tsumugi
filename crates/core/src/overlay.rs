@@ -87,6 +87,8 @@ pub struct Overlays {
     pub annotation: bool,
     /// The screen being captured for a project's resources.
     pub capture: Option<crate::capture::Capture>,
+    /// How many captures were asked for, the last one's id.
+    pub captures: u64,
     pub pane_hints: Option<pane_hints::PaneHints>,
     /// The tabs listed while the keys that opened the switcher are held.
     pub switcher: Option<Switcher>,

@@ -66,17 +66,22 @@ pub enum Effect {
         target: String,
         label: Option<String>,
     },
-    /// Capture every screen of the window's machine once `delay` has gone
-    /// by, keeping a still of each, and tell what was taken with
-    /// [`crate::msg::Msg::CaptureTaken`], or why nothing was with
-    /// [`crate::msg::Msg::CaptureFailed`].
+    /// Capture a part of the window's machine's desktop, selected on it where
+    /// the system lets it before `delay` goes by, and tell what came of it:
+    /// [`crate::msg::Msg::CaptureShot`] for the part, or
+    /// [`crate::msg::Msg::CaptureTaken`] for a still of each screen taken
+    /// whole, or [`crate::msg::Msg::CaptureFailed`]. A countdown is told with
+    /// [`crate::msg::Msg::CaptureCounting`] and
+    /// [`crate::msg::Msg::CaptureCounted`].
     CaptureScreen {
+        id: u64,
         delay: std::time::Duration,
     },
     /// Keep `part` of the still of screen `screen`, its left, top, width and
     /// height in pixels, as `keeping` says, and let the stills go.
     KeepCapture {
         keeping: crate::capture::Keeping,
+        tab: Option<Tab>,
         screen: usize,
         part: [u32; 4],
     },
