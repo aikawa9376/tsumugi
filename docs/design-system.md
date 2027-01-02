@@ -40,6 +40,7 @@ Every UI change follows this document. When a better pattern replaces a rule her
 - Every PC color derives automatically from the user's Ghostty terminal palette (Dark or Light).
 - `crates/window-egui` must read colors exclusively via `theme.var("--...")` or `theme.tone(...)`. Hardcoded `Color32::from_rgb` / `from_black_alpha` literals are forbidden in UI code.
 - Key structural tokens: `--panel`, `--side`, `--ground`, `--raised`, `--select`, `--track`, `--divider`, `--line`, `--line-strong`, `--shadow`, `--accent`, `--text` .. `--text-4`, `--run`, `--wait`, `--done`, `--fail`, `--dropped`, `--coord`.
+- In a two-column diff `--done` is what was only added, `--fail` what was only removed and `--run` what took others' place, for the lines, the marked words and the band that joins them; a one-column diff keeps `--fail` and `--done`.
 - **Surface steps, the same way in Dark and Light:** `--ground` → `--panel` → `--side` → `--raised` → `--divider` → `--select` → `--line` → `--line-strong` → `--focus-line` → `--focus-border` → `--text-3`, each nearer the text than the one before. `--panel` is the theme's background unchanged and the ground of the whole window, side panels, header and status bar included, parted by `1px --divider`. The lighter steps are accents: they mark what is chosen, written in or lifted.
   - `--ground`: sunk in or behind a panel (code blocks, Settings and browser background, `--veil`).
   - `--side`: a part set off within a panel: Board lanes, Review's file list, a viewer's line numbers. Never a whole side panel.
