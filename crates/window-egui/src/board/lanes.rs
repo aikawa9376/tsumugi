@@ -1,6 +1,7 @@
 //! The agent board: a column for each lane, a card for each session or task.
 //! A card is quiet: a bar at its side and its glyph say how it stands.
 use super::{open, search};
+use crate::theme::ScrollExt;
 use crate::{review::Actions, sidebar::Draw, theme, theme::Theme};
 use eframe::egui::{
     self, Align2, Color32, FontId, Rect, Response, Role, ScrollArea, Sense, StrokeKind, Ui,
@@ -224,7 +225,7 @@ fn column(
     let font = FontId::proportional(12.);
     let count = cards.len().to_string();
     painter.text(right, Align2::RIGHT_CENTER, count, font, theme.quiet);
-    let inner = Rect::from_min_max(rect.min + vec2(8., 37.), rect.max - vec2(8., 8.));
+    let inner = Rect::from_min_max(rect.min + vec2(0., 37.), rect.max);
     let mut ui = ui.new_child(
         egui::UiBuilder::new()
             .id_salt(lane.label())
@@ -232,15 +233,24 @@ fn column(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     ui.spacing_mut().item_spacing.y = 8.;
+    let margin = egui::Margin {
+        left: 8,
+        right: 12,
+        top: 0,
+        bottom: 8,
+    };
     if cards.is_empty() {
-        ui.label(egui::RichText::new("None").size(12.).color(theme.quiet));
+        egui::Frame::NONE.inner_margin(margin).show(&mut ui, |ui| {
+            ui.label(egui::RichText::new("None").size(12.).color(theme.quiet));
+        });
         return;
     }
     let selected = draw.state.view.board.selected();
     ScrollArea::vertical()
         .id_salt(lane.label())
         .auto_shrink([false, false])
-        .show(&mut ui, |ui| {
+        .content_margin(margin)
+        .show_scroll(&mut ui, theme, |ui| {
             for c in cards {
                 let on = selected == Some(&c.key());
                 let r = card(ui, id, c, on, draw);
