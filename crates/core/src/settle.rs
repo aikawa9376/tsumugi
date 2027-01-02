@@ -53,6 +53,7 @@ const RULES: &[Rule] = &[
     details_about,
     details_refreshed,
     details_gone,
+    details_tabs,
     picker_offered,
     picker_kept,
     picker_listed,
@@ -562,6 +563,14 @@ fn details_gone(state: &mut ViewState, _: &mut Vec<Effect>) {
         .work(&state.details.shown.environment)
         .map(|w| &w.details);
     details::forget_gone(&mut state.details, work);
+}
+
+fn details_tabs(state: &mut ViewState, _: &mut Vec<Effect>) {
+    let work = state
+        .hosts
+        .get(&state.details.shown.environment)
+        .and_then(|host| host.versioned_work());
+    details::settle_tabs(&mut state.details, work);
 }
 
 /// What the host offered the picker is taken into its list and its tree.
@@ -1202,7 +1211,7 @@ mod tests {
                     .iter()
                     .map(|t| t.title.as_str())
                     .collect::<Vec<_>>(),
-                ["Overview", "Code", "Resources", "Status"]
+                ["Overview", "Code", "Status"]
             );
             let facts = details::worktree_facts(d, state.hosts.own_work(), None);
             for pair in [("Repository", "r"), ("Folder", "/r"), ("Branch", "main")] {

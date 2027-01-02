@@ -91,7 +91,7 @@ struct Cursor {
 /// selected in what is shown.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drill {
-    tab: usize,
+    pub(super) tab: usize,
     opened: Vec<Opened>,
     cursor: Option<Cursor>,
 }

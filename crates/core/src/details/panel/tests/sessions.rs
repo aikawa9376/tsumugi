@@ -54,7 +54,7 @@ fn resources_list_drawn_images_of_the_session_shown_after_its_artifacts() {
         .event(work(read("s1", with_links(links))))
         .send_all([
             shown(Some("s1"), None),
-            Msg::DetailsTab(RESOURCES),
+            Msg::DetailsShowComponent(Component::Files),
             told(Told {
                 drawn: vec![Shot::console(1, 1, 1, 5, None)],
             }),
@@ -141,7 +141,8 @@ fn resources_list_links_only_for_the_session_they_were_read_for() {
         urls: vec![link(LinkKind::Url, "https://a.dev")],
         ..Default::default()
     };
-    let resources = |id: Option<&str>| [shown(id, None), Msg::DetailsTab(RESOURCES)];
+    let resources =
+        |id: Option<&str>| [shown(id, None), Msg::DetailsShowComponent(Component::Files)];
     let run = scenario().event(work(read("s1", with_links(links))));
     assert!(entries_of(&run.send_all(resources(Some("s1")))).is_some());
     let run = scenario().event(work(read(

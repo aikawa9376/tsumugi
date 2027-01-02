@@ -32,7 +32,7 @@ for each thing the panel describes: what a window shows, a project, a bot, a mac
 pull request or issue. Tsumugi comes with an arrangement of its own, and you
 can make your own ([below](#arranging-the-panel)). Each subject comes
 back to the tab it was last left on. Clicking a tab shows it; `1` to `9`, in
-the panel, show the tab of that number ([keys](keys.md)). A tab drawn by its
+the panel, count only visible tabs ([keys](keys.md)). A tab drawn by its
 icon alone names itself, with those keys, under the pointer, and tabs wider
 than the panel scroll, the one shown kept in sight. With a single tab, no
 tabs are drawn.
@@ -50,7 +50,16 @@ links, artifacts and images) and History (the conversations kept in the
 worktree), over a foot of the machine's load, the conversation's context and
 the account's limits. Status shows the connection, waiting changes, ports and
 profiles over the machine meters. A GitHub pull request or issue has the tabs Overview (it and
-its buttons), Conversation and Files, over a foot of its checks.
+its buttons) and Conversation, with Files for pull requests only, over a
+foot of its checks.
+
+Tabs hide when all their components are known to be empty or inapplicable
+and return as soon as they have something to show. This keeps Code out of
+view outside Git, Timeline until the first entry, and Conversation and
+Resources while empty. The first tab (normally Overview) and Status stay
+available, as does History for a session in a worktree. The open tab stays in place as
+others come and go. If it disappears, the panel returns to the first tab.
+Settings always lists the full arrangement.
 
 The Overview of a bot or its Home Chat previews the last reply before
 [a switch](bots.md#switching-a-home-chat), with its time and whether a tidy
@@ -99,7 +108,7 @@ window or such a row is described.
 - **timeline** — the task trees the session's agent recorded of its work
   ([below](#the-timeline)). Each tree folds on its own; `shown` is how many
   of the newest it shows before a row that shows them all. Without a tree it
-  says so only in a tab of its own; beside other components it takes no room.
+  takes no room beside other components.
 - **running** — what works for the session right now: the subagents still at
   work, its live work processes, and the sessions tied to it that still run.
 - **processes** — its live work processes alone.

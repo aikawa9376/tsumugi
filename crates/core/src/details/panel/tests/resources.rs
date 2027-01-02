@@ -535,7 +535,10 @@ fn only_an_image_opens_in_a_split_or_a_tab() {
     for (key, want) in cases {
         let run = scenario()
             .event(work(read("a", with_links(links.clone()))))
-            .send_all([shown(Some("a"), None), Msg::DetailsTab(RESOURCES)])
+            .send_all([
+                shown(Some("a"), None),
+                Msg::DetailsShowComponent(Component::Files),
+            ])
             .send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(key)]);
         assert_eq!(local(&run), want, "{key:?}");
     }

@@ -185,7 +185,7 @@ fn a_new_worktree_takes_the_panel_back_to_its_sheet_s_top() {
         revision: None,
     };
     let opened = scenario()
-        .event(work(DetailsWork::default()))
+        .event(snapshot().listed(listing().worktree(crate::testing::worktree("/v", "/w", "other"))))
         .send_all([
             shown(Some("a"), Some("/w")),
             shown(None, Some("/w")),
@@ -278,7 +278,10 @@ fn the_keys_on_the_entries_use_the_row_selected() {
     for (keys, want) in cases {
         let run = scenario()
             .event(work(read("a", with_links(links.clone()))))
-            .send_all([shown(Some("a"), None), Msg::DetailsTab(RESOURCES)])
+            .send_all([
+                shown(Some("a"), None),
+                Msg::DetailsShowComponent(Component::Files),
+            ])
             .send_all(keys.iter().copied().map(Msg::DetailsKey));
         assert_eq!(local(&run), want, "{keys:?}");
     }
@@ -319,7 +322,10 @@ fn a_heading_folds_its_group_and_stays_selected() {
     };
     let run = scenario()
         .event(work(read("a", with_links(links))))
-        .send_all([shown(Some("a"), None), Msg::DetailsTab(RESOURCES)])
+        .send_all([
+            shown(Some("a"), None),
+            Msg::DetailsShowComponent(Component::Files),
+        ])
         .send_all([Msg::DetailsKey(Key::Down), Msg::DetailsKey(Key::Fold)]);
     let d = &run.state().details;
     assert!(is_folded(d, Group::Links));
@@ -359,7 +365,10 @@ fn a_group_folded_shows_its_first_few_again_once_unfolded() {
             "[details]\nlinks_shown = 2\n",
         ))
         .event(work(read("a", with_links(links))))
-        .send_all([shown(Some("a"), None), Msg::DetailsTab(RESOURCES)]);
+        .send_all([
+            shown(Some("a"), None),
+            Msg::DetailsShowComponent(Component::Files),
+        ]);
     // Rows: heading, two files, the row to show all.
     let all = run.send(Msg::DetailsClick(3));
     assert_eq!(all.state().details.opened, HashSet::from([Group::Files]));
