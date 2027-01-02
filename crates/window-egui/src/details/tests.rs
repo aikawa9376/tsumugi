@@ -185,6 +185,7 @@ fn long_revision_stays_inside_the_right_panel() {
 
 #[test]
 fn details_rows_reserve_their_full_height() {
+    use crate::tokens::space;
     let state = State::default();
     let ctx = egui::Context::default();
     let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
@@ -197,6 +198,27 @@ fn details_rows_reserve_their_full_height() {
             pictures: &mut pictures,
             out: &mut Vec::new(),
         };
+        ui.spacing_mut().item_spacing.y = space::SM;
+        let part = d::Part {
+            placed: d::Placed::new(Component::Profiles),
+            place: 0,
+            at: 0,
+            rows: vec![Entry::Heading {
+                group: d::Group::Changed,
+                folded: false,
+                count: 1,
+            }],
+            foot: false,
+            said: None,
+        };
+        let start = ui.next_widget_position().y;
+        rows::part(ui, &mut draw, &part, None, false, 0);
+        assert_eq!(ui.spacing().item_spacing.y, space::SM);
+        assert!(ui.next_widget_position().y > start);
+        assert_eq!(
+            ui.next_widget_position().y - ui.min_rect().bottom(),
+            space::SM
+        );
         let fact = ui.scope(|ui| rows::fact(ui, &draw, "Name", "main"));
         assert!(fact.response.rect.height() >= 24.);
         let meter = rows::gauge(
