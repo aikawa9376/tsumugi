@@ -9,6 +9,7 @@ use crate::{
     diagrams::{self, Kind as DiagramKind, Picture as DiagramPicture, State as DiagramState, math},
     emoji,
     sidebar::Draw,
+    syntax::{self, Role},
     theme,
     tokens::radius,
 };
@@ -18,10 +19,11 @@ use eframe::egui::{
     text_selection::LabelSelectionState, vec2,
 };
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Tag, TagEnd};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use tsumugi_core::{icons::Icon, msg::Msg};
-use tsumugi_model::highlight::{Token, TokenKind, highlight};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// How wide a line of prose gets.
 const MEASURE: f32 = 860.;
@@ -62,32 +64,54 @@ pub(crate) fn language(info: &str) -> Option<String> {
     info.split_whitespace().next().map(str::to_ascii_lowercase)
 }
 
+/// How the code blocks of a document get their colours.
+#[derive(Clone, Copy)]
+pub(crate) enum Colouring<'a> {
+    /// On the UI thread, which never waits for a parser.
+    AtOnce(&'a egui::Context),
+    /// On a thread that may load one.
+    Waiting,
+}
+
+impl Colouring<'_> {
+    fn lines(self, code: &str, language: &str) -> syntax::Lines {
+        match self {
+            Self::AtOnce(ctx) => syntax::at_once(code, language, ctx),
+            Self::Waiting => syntax::highlight(code, language),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Syntax {
     language: Option<String>,
-    tokens: Vec<Token>,
-    bands: Vec<TokenKind>,
+    lines: syntax::Lines,
+    bands: Vec<Role>,
 }
 
 impl Syntax {
-    /// Keep token boundaries independent of the palette and wrap width.
-    pub(crate) fn new(code: &str, language: Option<String>) -> Self {
-        let tokens = if language.is_some() && code.lines().take(2001).count() <= 2000 {
-            highlight(code.to_owned(), language.clone())
-        } else {
-            vec![]
+    /// Keep the colours independent of the palette and wrap width.
+    pub(crate) fn new(code: &str, language: Option<String>, colouring: Colouring<'_>) -> Self {
+        let within = code.lines().take(2001).count() <= 2000;
+        let lines = match &language {
+            Some(language) if within => colouring.lines(code, language),
+            _ => vec![],
         };
-        let bands = if matches!(language.as_deref(), Some("diff" | "patch")) {
-            tokens
-                .iter()
-                .flat_map(|t| t.text.lines().map(move |_| t.kind))
+        let bands = if within && matches!(language.as_deref(), Some("diff" | "patch")) {
+            (0..code.lines().count())
+                .map(|at| {
+                    (lines.get(at).into_iter().flatten())
+                        .map(|span| span.role)
+                        .find(|role| matches!(role, Role::Added | Role::Removed))
+                        .unwrap_or_default()
+                })
                 .collect()
         } else {
             vec![]
         };
         Self {
             language,
-            tokens,
+            lines,
             bands,
         }
     }
@@ -99,25 +123,63 @@ impl Syntax {
         code: &str,
         size: f32,
         width: f32,
-        colors: &[Color32; 8],
+        colors: &syntax::Palette,
     ) -> Arc<Galley> {
         let mut job = LayoutJob::default();
         job.wrap.max_width = width.max(1.);
-        let mut append = |text: &str, kind: TokenKind| {
+        for (text, role) in pieces(code, &self.lines) {
             let mut format =
-                TextFormat::simple(FontId::monospace(size * 0.88), colors[kind as usize]);
-            format.italics = kind == TokenKind::Comment;
+                TextFormat::simple(FontId::monospace(size * 0.88), colors[role as usize]);
+            format.italics = role == Role::Comment;
             format.line_height = Some(size * 0.88 * 1.45);
             job.append(&emoji::gapped(text).0, 0., format);
-        };
-        if self.tokens.is_empty() {
-            append(code, TokenKind::Plain);
-        }
-        for token in &self.tokens {
-            append(&token.text, token.kind);
         }
         ui.painter().layout_job(job)
     }
+}
+
+/// `code` again, cut where its colour changes, and only between graphemes, so
+/// that each piece gets the emoji gaps the whole would.
+fn pieces<'a>(code: &'a str, lines: &[Vec<syntax::Span>]) -> Vec<(&'a str, Role)> {
+    fn push(runs: &mut Vec<(Range<usize>, Role)>, range: Range<usize>, role: Role) {
+        match runs.last_mut() {
+            _ if range.is_empty() => {}
+            Some((last, same)) if *same == role => last.end = range.end,
+            _ => runs.push((range, role)),
+        }
+    }
+    let bounds: Vec<usize> = if code.is_ascii() {
+        vec![]
+    } else {
+        code.grapheme_indices(true).map(|(at, _)| at).collect()
+    };
+    let snap = |at: usize| {
+        if bounds.is_empty() {
+            at.min(code.len())
+        } else {
+            let next = bounds.partition_point(|bound| *bound < at);
+            bounds.get(next).copied().unwrap_or(code.len())
+        }
+    };
+    let mut runs = Vec::new();
+    let (mut at, mut start) = (0, 0);
+    for (line, spans) in code.split_inclusive('\n').zip(lines) {
+        for span in spans {
+            let a = snap(start + span.range.start).max(at);
+            let b = snap(start + span.range.end).max(a);
+            push(&mut runs, at..a, Role::Plain);
+            push(&mut runs, a..b, span.role);
+            at = b;
+        }
+        start += line.len();
+    }
+    push(&mut runs, at..code.len(), Role::Plain);
+    if runs.is_empty() {
+        return vec![(code, Role::Plain)];
+    }
+    runs.into_iter()
+        .map(|(range, role)| (&code[range], role))
+        .collect()
 }
 
 /// Paint a persistent copy control separately from the selectable source.
@@ -193,8 +255,8 @@ pub(crate) fn code_frame(
         let mut kind = lines.next();
         for row in &galley.rows {
             let fill = match kind {
-                Some(TokenKind::Added) => Some(theme.var("--done-tint")),
-                Some(TokenKind::Removed) => Some(theme.var("--fail-tint")),
+                Some(Role::Added) => Some(theme.var("--done-tint")),
+                Some(Role::Removed) => Some(theme.var("--fail-tint")),
                 _ => None,
             };
             if let Some(fill) = fill {
@@ -371,13 +433,43 @@ type Heights = ((u32, u32, u32, u64), Vec<Option<f32>>);
 pub(crate) struct Doc {
     blocks: Vec<Block>,
     heights: Mutex<Heights>,
+    /// The `syntax::rev()` its code was coloured with.
+    rev: u64,
+}
+
+impl Doc {
+    /// Colours its code anew where that was done with another `rev`.
+    pub(crate) fn recolour(&mut self, rev: u64, colouring: Colouring<'_>) {
+        if self.rev == rev {
+            return;
+        }
+        self.rev = rev;
+        for block in &mut self.blocks {
+            if let Kind::Code(code, syntax) = &mut block.kind {
+                *syntax = Syntax::new(code, syntax.language.take(), colouring);
+            }
+        }
+    }
+}
+
+/// What a kept document was coloured with; only `rev` is part of its key.
+#[derive(Clone, Copy)]
+struct Coloured<'a> {
+    rev: u64,
+    by: Colouring<'a>,
+}
+
+impl Hash for Coloured<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.rev.hash(state);
+    }
 }
 
 #[derive(Default)]
 struct Read;
-impl ComputerMut<(&str, &[u64]), Arc<Doc>> for Read {
-    fn compute(&mut self, (source, numbers): (&str, &[u64])) -> Arc<Doc> {
-        let mut blocks = parse(source);
+impl ComputerMut<(&str, &[u64], Coloured<'_>), Arc<Doc>> for Read {
+    fn compute(&mut self, (source, numbers, coloured): (&str, &[u64], Coloured<'_>)) -> Arc<Doc> {
+        let mut blocks = parse_with(source, |_| None, coloured.by);
         if !numbers.is_empty() {
             let known = numbers.iter().copied().collect();
             let link = |line: &mut Line| {
@@ -400,13 +492,15 @@ impl ComputerMut<(&str, &[u64]), Arc<Doc>> for Read {
         }
         Arc::new(Doc {
             blocks,
+            rev: coloured.rev,
             ..Doc::default()
         })
     }
 }
 
+#[cfg(test)]
 fn parse(source: &str) -> Vec<Block> {
-    parse_with(source, |_| None)
+    parse_with(source, |_| None, Colouring::Waiting)
 }
 
 type LocalImage = (egui::TextureHandle, egui::Vec2);
@@ -574,9 +668,12 @@ fn properties(
     rect.height()
 }
 
+/// A Markdown file, read away from the UI thread.
 pub(crate) fn file(source: &str, load: impl FnMut(&str) -> Option<LocalImage>) -> Doc {
+    let rev = syntax::rev();
     let (properties, body) = frontmatter(source).unwrap_or_default();
-    let mut blocks = parse_with(if properties.is_empty() { source } else { body }, load);
+    let body = if properties.is_empty() { source } else { body };
+    let mut blocks = parse_with(body, load, Colouring::Waiting);
     if !properties.is_empty() {
         blocks.insert(
             0,
@@ -592,11 +689,16 @@ pub(crate) fn file(source: &str, load: impl FnMut(&str) -> Option<LocalImage>) -
     }
     Doc {
         blocks,
+        rev,
         ..Default::default()
     }
 }
 
-fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) -> Vec<Block> {
+fn parse_with(
+    source: &str,
+    mut load: impl FnMut(&str) -> Option<LocalImage>,
+    colouring: Colouring<'_>,
+) -> Vec<Block> {
     let prepared = math::prepare(source);
     let options = Options::ENABLE_GFM
         | Options::ENABLE_TABLES
@@ -657,7 +759,7 @@ fn parse_with(source: &str, mut load: impl FnMut(&str) -> Option<LocalImage>) ->
                     Some(DiagramKind::Mermaid) => Kind::Mermaid(trimmed),
                     Some(DiagramKind::DisplayMath) => Kind::Math(trimmed),
                     _ => {
-                        let syntax = Syntax::new(&trimmed, language);
+                        let syntax = Syntax::new(&trimmed, language, colouring);
                         Kind::Code(trimmed, syntax)
                     }
                 });
@@ -840,10 +942,16 @@ fn render(
     env: Option<&tsumugi_model::EnvironmentId>,
     draw: &mut Draw<'_>,
 ) {
-    let doc = ui.memory_mut(|m| {
-        let cache = m.caches.cache::<FrameCache<Arc<Doc>, Read>>();
-        cache.get((source, numbers)).clone()
-    });
+    // Taken out while it reads: colouring needs the context, which `memory_mut`
+    // holds locked.
+    let mut cache =
+        ui.memory_mut(|m| std::mem::take(m.caches.cache::<FrameCache<Arc<Doc>, Read>>()));
+    let coloured = Coloured {
+        rev: syntax::rev(),
+        by: Colouring::AtOnce(ui.ctx()),
+    };
+    let doc = cache.get((source, numbers, coloured)).clone();
+    ui.memory_mut(|m| *m.caches.cache::<FrameCache<Arc<Doc>, Read>>() = cache);
     display(ui, &doc, size, env, draw)
 }
 
@@ -1583,7 +1691,11 @@ mod tests {
     #[test]
     fn issue_links_keep_formatting_and_leave_unknown_numbers_and_web_links_alone() {
         let source = "## **see #7**\n\n次 #8 `#7` [#7](https://example.org)\n\n|issue|\n|---|\n|#7|\n\n```\n#7\n```";
-        let doc = Read.compute((source, &[7][..]));
+        let coloured = Coloured {
+            rev: 0,
+            by: Colouring::Waiting,
+        };
+        let doc = Read.compute((source, &[7][..], coloured));
         let Kind::Heading(2, heading) = &doc.blocks[0].kind else {
             panic!()
         };
@@ -1603,7 +1715,7 @@ mod tests {
         };
         assert_eq!(rows[1][0].spans[0].url.as_deref(), Some("issue:7"));
         assert!(matches!(&doc.blocks[3].kind,Kind::Code(text,_) if text == "#7"));
-        let ordinary = Read.compute((source, &[][..]));
+        let ordinary = Read.compute((source, &[][..], coloured));
         let Kind::Heading(_, heading) = &ordinary.blocks[0].kind else {
             panic!()
         };
@@ -1720,26 +1832,21 @@ mod markdown_rendering {
             panic!()
         };
         assert_eq!(syntax.language.as_deref(), Some("diff"));
-        assert_eq!(syntax.tokens[0].kind, TokenKind::Added);
-        assert_eq!(syntax.tokens[1].kind, TokenKind::Removed);
+        assert_eq!(syntax.bands, [Role::Added, Role::Removed]);
         let doc = document::parse(source);
         assert!(doc.spans[0].italic && doc.spans[1].strike);
         assert_eq!(doc.languages[&1], "diff");
     }
 
     #[test]
-    fn merged_diff_tokens_keep_one_band_per_source_line() {
-        let syntax = Syntax::new("+a\n+b\n context\n-old", Some("diff".into()));
+    fn diff_blocks_keep_one_band_per_source_line() {
+        let diff = || Some("diff".into());
+        let syntax = Syntax::new("+a\n+b\n context\n-old", diff(), Colouring::Waiting);
         assert_eq!(
             syntax.bands,
-            [
-                TokenKind::Added,
-                TokenKind::Added,
-                TokenKind::Plain,
-                TokenKind::Removed
-            ]
+            [Role::Added, Role::Added, Role::Plain, Role::Removed]
         );
-        let limit = Syntax::new(&"+a\n".repeat(2000), Some("diff".into()));
+        let limit = Syntax::new(&"+a\n".repeat(2000), diff(), Colouring::Waiting);
         assert_eq!(limit.bands.len(), 2000);
     }
 
@@ -1754,8 +1861,56 @@ mod markdown_rendering {
 
     #[test]
     fn long_blocks_skip_the_lexer() {
-        let syntax = Syntax::new(&"+a\n".repeat(2001), Some("diff".into()));
-        assert!(syntax.tokens.is_empty());
+        let code = "+a\n".repeat(2001);
+        let syntax = Syntax::new(&code, Some("diff".into()), Colouring::Waiting);
+        assert!(syntax.lines.is_empty() && syntax.bands.is_empty());
+    }
+
+    #[test]
+    fn a_laid_out_block_is_its_code_again_however_it_is_coloured() {
+        let code = "let a = \"👩\u{200d}💻\"; // é\r\n\n\tx\n";
+        let span = |range, role| syntax::Span { range, role };
+        // The second cut falls inside an emoji of several characters.
+        let syntax = Syntax {
+            lines: vec![vec![
+                span(0..3, Role::Keyword),
+                span(8..13, Role::String),
+                span(23..28, Role::Comment),
+            ]],
+            ..Default::default()
+        };
+        let cut = pieces(code, &syntax.lines);
+        assert_eq!(cut.iter().map(|(text, _)| *text).collect::<String>(), code);
+        let gapped: String = cut.iter().map(|(text, _)| emoji::gapped(text).0).collect();
+        assert_eq!(gapped, emoji::gapped(code).0);
+        let mut colors = [Color32::BLACK; Role::COUNT];
+        colors[Role::Keyword as usize] = Color32::RED;
+        let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
+            let galley = syntax.layout(ui, code, 14., 800., &colors);
+            assert_eq!(galley.text(), emoji::gapped(code).0);
+            assert_eq!(galley.job.sections[0].format.color, Color32::RED);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn another_rev_makes_the_colours_of_a_document_anew() {
+        let mut doc = file("```rs\nlet a = 1;\n```", |_| None);
+        let rev = doc.rev;
+        let bare = |doc: &Doc| match &doc.blocks[0].kind {
+            Kind::Code(_, syntax) => syntax.lines.is_empty(),
+            _ => panic!(),
+        };
+        let forget = |doc: &mut Doc| {
+            if let Kind::Code(_, syntax) = &mut doc.blocks[0].kind {
+                syntax.lines.clear();
+            }
+        };
+        forget(&mut doc);
+        doc.recolour(rev, Colouring::Waiting);
+        assert!(bare(&doc));
+        doc.recolour(rev.wrapping_add(1), Colouring::Waiting);
+        assert!(!bare(&doc));
     }
 
     #[test]
