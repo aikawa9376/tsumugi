@@ -994,18 +994,10 @@ private fun ComposerMenuButton(
                 onHistory()
             })
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("Choose photo") }, enabled = canAttach, onClick = {
+            AttachMenuItems(canTakeImage = canAttach, canChoose = canChoose) {
                 expanded = false
-                onPickImage(ImageSource.Photos)
-            })
-            DropdownMenuItem(text = { Text("Take photo") }, enabled = canAttach, onClick = {
-                expanded = false
-                onPickImage(ImageSource.Camera)
-            })
-            DropdownMenuItem(text = { Text("Choose file") }, enabled = canChoose, onClick = {
-                expanded = false
-                onPickImage(ImageSource.Files)
-            })
+                onPickImage(it)
+            }
         }
     }
 }

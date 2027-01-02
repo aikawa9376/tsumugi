@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.ContentResolver
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -116,6 +117,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -215,9 +217,15 @@ internal fun Screen.attachedFile(target: ImageTarget, file: DraftFile): Screen =
     is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.attachFile(target.key, file))
 }
 
-internal fun Screen.preparingImage(target: ImageTarget): Screen = when (target) {
-    is ImageTarget.Prompt -> copy(drafts = drafts.preparingImage(target.session))
-    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.preparingImage(target.key))
+internal fun Screen.preparingImage(target: ImageTarget, video: Boolean = false): Screen = when (target) {
+    is ImageTarget.Prompt -> copy(drafts = drafts.preparingImage(target.session, video))
+    is ImageTarget.Issue -> copy(issueDrafts = issueDrafts.preparingImage(target.key, video))
+}
+
+/** What is attached where `target` points; null once the issue being written there is gone. */
+internal fun Screen.attachments(target: ImageTarget): Attachments? = when (target) {
+    is ImageTarget.Prompt -> drafts[target.session].attachments
+    is ImageTarget.Issue -> issueDrafts[target.key]?.attachments
 }
 
 internal fun Screen.attached(target: ImageTarget, image: DraftImage): Screen = when (target) {
@@ -1729,20 +1737,56 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         draftWrites.trySend(keptDrafts(state.value, draftFields.words()))
     }
 
-    /** Every picture picked at once is taken in together, and one that cannot be read leaves the others. */
-    internal fun importImages(target: ImageTarget, sources: List<ImageDecoder.Source>, temporary: File? = null) {
+    /**
+     * Every photo and video picked at once is taken in together, in the order picked; a video as the
+     * contact sheet of its frames. One that cannot be read leaves the others.
+     */
+    internal fun importMedia(target: ImageTarget, sources: List<PickedMedia>, temporary: File? = null) {
         if (!state.value.canAttach(target)) {
             temporary?.delete()
             return
         }
-        state.update { it.preparingImage(target) }
+        state.update { it.preparingImage(target, video = sources.firstOrNull() is PickedMedia.Recording) }
+        val resolver = getApplication<Application>().contentResolver
         viewModelScope.launch {
             val images = mutableListOf<DraftImage>()
             var problem: String? = null
+            val room = MaxPromptImages - (state.value.attachments(target)?.images?.size ?: 0)
             try {
                 for (source in sources) {
                     try {
-                        images += withContext(Dispatchers.IO) { preparePromptImage(source, maxPromptImageBytes().toInt()) }
+                        val video = when (source) {
+                            is PickedMedia.Recording -> true
+                            is PickedMedia.Photo -> false
+                            is PickedMedia.Content -> withContext(Dispatchers.IO) { isVideo(resolver.getType(source.uri), null) }
+                        }
+                        // Nothing is prepared for a draft that has been discarded.
+                        if (state.value.attachments(target)?.preparing != true) return@launch
+                        if (video && images.size >= room) {
+                            problem = problem ?: TooManyImages
+                            continue
+                        }
+                        state.update { it.preparingImage(target, video) }
+                        images += if (video) {
+                            videoSheet(target) {
+                                when (source) {
+                                    is PickedMedia.Content -> setDataSource(getApplication<Application>(), source.uri)
+                                    is PickedMedia.Recording -> setDataSource(source.file.absolutePath)
+                                    is PickedMedia.Photo -> error("not a video")
+                                }
+                            }
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                val still = when (source) {
+                                    is PickedMedia.Content -> ImageDecoder.createSource(resolver, source.uri)
+                                    is PickedMedia.Photo -> ImageDecoder.createSource(source.file)
+                                    is PickedMedia.Recording -> error("not a photo")
+                                }
+                                preparePromptImage(still, maxPromptImageBytes().toInt())
+                            }
+                        }
+                    } catch (error: VideoUnreadable) {
+                        problem = error.message
                     } catch (_: IOException) {
                         problem = if (sources.size == 1) "Could not prepare this image" else "Could not prepare every image"
                     } catch (_: SecurityException) {
@@ -1755,6 +1799,16 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /** A video read off the main thread, given up between frames once its draft no longer waits for it. */
+    private suspend fun videoSheet(target: ImageTarget, open: MediaMetadataRetriever.() -> Unit): DraftImage =
+        withContext(Dispatchers.IO) {
+            val check = {
+                ensureActive()
+                if (state.value.attachments(target)?.preparing != true) throw CancellationException()
+            }
+            videoContactSheet(maxPromptImageBytes().toInt(), check, open)
+        }
 
     /**
      * What the system's document picker chose: an image goes the way a photo does, any other file is read
@@ -1777,10 +1831,19 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                                     ?.let { size = cursor.getLong(it) }
                             }
                         }
-                    if (isPromptImageMime(resolver.getType(uri))) {
+                    val mime = resolver.getType(uri)
+                    if (isPromptImageMime(mime)) {
                         PickedDocument.Picture(
                             preparePromptImage(ImageDecoder.createSource(resolver, uri), maxPromptImageBytes().toInt()),
                         )
+                    } else if (isVideo(mime, name)) {
+                        // Reading a video takes a while, so a full draft is told before it.
+                        if ((state.value.attachments(target)?.images?.size ?: 0) >= MaxPromptImages) {
+                            throw VideoUnreadable(TooManyImages)
+                        }
+                        state.update { it.preparingImage(target, video = true) }
+                        val context = getApplication<Application>()
+                        PickedDocument.Picture(videoSheet(target) { setDataSource(context, uri) })
                     } else {
                         PickedDocument.Other(
                             readPickedFile(name, size, maxPromptFileBytes().toInt()) { resolver.openInputStream(uri) },
@@ -1793,6 +1856,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                         is PickedDocument.Other -> it.attachedFile(target, picked.file)
                     }
                 }
+            } catch (error: VideoUnreadable) {
+                imageFailed(target, error.message ?: "Could not read frames from this video")
             } catch (error: PickedFileTooLarge) {
                 imageFailed(target, error.message ?: "This file is too large to attach")
             } catch (_: IOException) {

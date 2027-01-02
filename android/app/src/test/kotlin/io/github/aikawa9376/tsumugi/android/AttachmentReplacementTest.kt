@@ -66,4 +66,16 @@ class AttachmentReplacementTest {
         assertSame(old, issueSaved.drafts[session].images.single())
         assertSame(annotated, issueSaved.issueDrafts[issue]?.attachments?.images?.single())
     }
+
+    @Test
+    fun the_draft_says_what_it_is_preparing_until_it_is_done_or_fails() {
+        val empty = Attachments()
+        assertEquals(null, empty.preparingNote)
+        assertEquals("Preparing attachment…", empty.prepare().preparingNote)
+        val video = empty.prepare(video = true)
+        assertEquals("Extracting frames from video…", video.preparingNote)
+        assertEquals(Attachments(listOf(old)), video.attach(old, locked = false))
+        assertEquals(Attachments(problem = "Could not read frames from this video"), video.failed("Could not read frames from this video"))
+        assertEquals(Attachments(), video.attach(old, locked = true))
+    }
 }

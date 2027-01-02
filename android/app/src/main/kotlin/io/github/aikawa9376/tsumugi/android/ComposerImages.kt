@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -45,23 +46,33 @@ internal fun AttachImageButton(
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         IconButton(onClick = { expanded = true }, enabled = enabled) {
-            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(20.dp), description = "Attach image or file")
+            WorkspaceIcon(R.drawable.ic_plus, Modifier.size(20.dp), description = "Attach media or file")
         }
         DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Choose photo") }, enabled = canTakeImage, onClick = {
+            AttachMenuItems(canTakeImage = canTakeImage, canChoose = true) {
                 expanded = false
-                onPick(ImageSource.Photos)
-            })
-            DropdownMenuItem(text = { Text("Take photo") }, enabled = canTakeImage, onClick = {
-                expanded = false
-                onPick(ImageSource.Camera)
-            })
-            DropdownMenuItem(text = { Text("Choose file") }, onClick = {
-                expanded = false
-                onPick(ImageSource.Files)
-            })
+                onPick(it)
+            }
         }
     }
+}
+
+/** The rows of a menu that attach something, the same wherever attaching is offered. */
+@Composable
+internal fun AttachMenuItems(canTakeImage: Boolean, canChoose: Boolean, onPick: (ImageSource) -> Unit) {
+    @Composable
+    fun item(label: String, icon: Int, enabled: Boolean, source: ImageSource) {
+        DropdownMenuItem(
+            text = { Text(label) },
+            leadingIcon = { WorkspaceIcon(icon, Modifier.size(20.dp), description = null) },
+            enabled = enabled,
+            onClick = { onPick(source) },
+        )
+    }
+    item("Choose photo or video", R.drawable.ic_photo, canTakeImage, ImageSource.Photos)
+    item("Take photo", R.drawable.ic_camera, canTakeImage, ImageSource.Camera)
+    item("Record video", R.drawable.ic_video, canTakeImage, ImageSource.Video)
+    item("Choose file", R.drawable.ic_file, canChoose, ImageSource.Files)
 }
 
 /** The longer side, in pixels, a draft's thumbnail is decoded near: a 64dp box on a dense screen, with room to spare. */
@@ -145,7 +156,18 @@ internal fun ComposerImages(
             }
         }
     }
-    if (attachments.preparing) Text("Preparing attachment…", style = MaterialTheme.typography.bodySmall)
+    attachments.preparingNote?.let {
+        Row(
+            Modifier.padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(
+                Modifier.size(14.dp), color = LocalStatusColors.current.working.content, strokeWidth = 2.dp,
+            )
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
+    }
     attachments.problem?.let {
         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }

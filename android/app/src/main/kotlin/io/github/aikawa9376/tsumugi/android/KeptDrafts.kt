@@ -25,12 +25,12 @@ internal data class KeptDrafts(
                 if (!draft.sending) draft
                 else if (target == null) draft.copy(sending = false, delivery = Delivery.Unknown(Interrupted))
                 else Drafts(mapOf(key to draft)).settled(target, Delivery.Unknown(Interrupted))[key]
-            }.copy(preparingImage = false, imageProblem = null)
+            }.copy(preparingImage = false, preparingVideo = false, imageProblem = null)
             val length = draft.text.length
             KeptMessage(draft, kept.selectionStart.coerceIn(0, length), kept.selectionEnd.coerceIn(0, length))
         },
         issues.mapValues { (_, issue) ->
-            val attachments = issue.attachments.copy(preparing = false, problem = null)
+            val attachments = issue.attachments.copy(preparing = false, preparingVideo = false, problem = null)
             if (issue.sending) issue.copy(sending = false, note = IssueNote.Unknown(Interrupted), attachments = attachments)
             else issue.copy(attachments = attachments)
         },

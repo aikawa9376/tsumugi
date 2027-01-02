@@ -32,22 +32,32 @@ data class Attachments(
     val preparing: Boolean = false,
     val problem: String? = null,
     val files: List<DraftFile> = emptyList(),
+    /** Whether what is being prepared is a video. */
+    val preparingVideo: Boolean = false,
 ) {
+    /** What is said while something is being prepared; null while nothing is. */
+    val preparingNote: String?
+        get() = when {
+            !preparing -> null
+            preparingVideo -> "Extracting frames from video…"
+            else -> "Preparing attachment…"
+        }
+
     fun canAttach(locked: Boolean): Boolean = !locked && !preparing && images.size < MaxPromptImages
 
     /** Whether the file chooser may open: a picked image or a picked file has room. */
     fun canChoose(locked: Boolean): Boolean =
         !locked && !preparing && (images.size < MaxPromptImages || files.size < MaxPromptFiles)
 
-    fun prepare() = copy(preparing = true, problem = null)
+    fun prepare(video: Boolean = false) = copy(preparing = true, preparingVideo = video, problem = null)
 
     /** `image` taken in, unless what it is attached to is already on its way, is full or holds it. */
     fun attach(image: DraftImage, locked: Boolean): Attachments = when {
-        locked -> copy(preparing = false)
-        images.size >= MaxPromptImages -> copy(preparing = false, problem = "Up to $MaxPromptImages images can be attached")
+        locked -> copy(preparing = false, preparingVideo = false)
+        images.size >= MaxPromptImages -> copy(preparing = false, preparingVideo = false, problem = TooManyImages)
         images.any { it.duplicates(image) } ->
-            copy(preparing = false, problem = "This image is already attached")
-        else -> copy(images = images + image, preparing = false, problem = null)
+            copy(preparing = false, preparingVideo = false, problem = "This image is already attached")
+        else -> copy(images = images + image, preparing = false, preparingVideo = false, problem = null)
     }
 
     /** `picked` taken in together, one after the other; what is said is the first reason one was left out. */
@@ -58,7 +68,7 @@ data class Attachments(
             taken = taken.attach(image, locked)
             left = left ?: taken.problem
         }
-        return taken.copy(preparing = false, problem = left.takeUnless { locked })
+        return taken.copy(preparing = false, preparingVideo = false, problem = left.takeUnless { locked })
     }
 
     fun replace(old: DraftImage, new: DraftImage, locked: Boolean): Attachments = when {
@@ -69,14 +79,14 @@ data class Attachments(
 
     /** `file` taken in, under the same conditions as an image. */
     fun attachFile(file: DraftFile, locked: Boolean): Attachments = when {
-        locked -> copy(preparing = false)
-        files.size >= MaxPromptFiles -> copy(preparing = false, problem = "Up to $MaxPromptFiles files can be attached")
+        locked -> copy(preparing = false, preparingVideo = false)
+        files.size >= MaxPromptFiles -> copy(preparing = false, preparingVideo = false, problem = "Up to $MaxPromptFiles files can be attached")
         files.any { kept -> kept.name == file.name && kept.bytes.contentEquals(file.bytes) } ->
-            copy(preparing = false, problem = "${file.name} is already attached")
-        else -> copy(files = files + file, preparing = false, problem = null)
+            copy(preparing = false, preparingVideo = false, problem = "${file.name} is already attached")
+        else -> copy(files = files + file, preparing = false, preparingVideo = false, problem = null)
     }
 
-    fun failed(message: String) = copy(preparing = false, problem = message)
+    fun failed(message: String) = copy(preparing = false, preparingVideo = false, problem = message)
 
     fun remove(attachment: DraftAttachment, locked: Boolean): Attachments = when {
         locked -> this
@@ -108,18 +118,20 @@ data class Draft(
     val followingText: String = "",
     /** Incremented only when the app replaces or clears [text], never for user typing. */
     val externalRevision: Long = 0L,
+    val preparingVideo: Boolean = false,
 ) {
     val canAllowAnotherSend: Boolean
         get() = deliveryTarget?.wait == null && delivery is Delivery.Unknown
 
     val attachments: Attachments
-        get() = Attachments(images, preparingImage, imageProblem, files)
+        get() = Attachments(images, preparingImage, imageProblem, files, preparingVideo)
 
     fun with(attachments: Attachments) = copy(
         images = attachments.images,
         files = attachments.files,
         preparingImage = attachments.preparing,
         imageProblem = attachments.problem,
+        preparingVideo = attachments.preparingVideo,
     )
 }
 
@@ -166,7 +178,8 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 
     fun canChoose(session: SessionKey): Boolean = get(session).let { it.attachments.canChoose(it.sending) }
 
-    fun preparingImage(session: SessionKey) = change(session) { it.with(it.attachments.prepare()) }
+    fun preparingImage(session: SessionKey, video: Boolean = false) =
+        change(session) { it.with(it.attachments.prepare(video)) }
 
     fun attach(session: SessionKey, image: DraftImage) = change(session) {
         it.with(it.attachments.attach(image, locked = it.sending))
@@ -246,4 +259,5 @@ class Drafts(private val bySession: Map<SessionKey, Draft> = emptyMap()) {
 private fun joined(before: String, after: String): String = if (before.isEmpty()) after else "$before\n\n$after"
 
 internal const val MaxPromptImages = 4
+internal const val TooManyImages = "Up to $MaxPromptImages images can be attached"
 private const val MaxPromptFiles = 4

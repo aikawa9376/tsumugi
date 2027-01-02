@@ -10,6 +10,15 @@ private val PromptImageMimes = setOf("image/png", "image/jpeg", "image/gif", "im
 internal fun isPromptImageMime(mime: String?): Boolean =
     mime != null && mime.substringBefore(';').trim().lowercase() in PromptImageMimes
 
+private val VideoExtensions = setOf("mp4", "mov", "webm", "mkv", "3gp", "m4v")
+
+/** Whether a picked file is a video: by its type, or by its name where the type says nothing. */
+internal fun isVideo(mime: String?, name: String?): Boolean {
+    val kind = mime?.substringBefore(';')?.trim()?.lowercase()
+    if (!kind.isNullOrEmpty() && kind != "application/octet-stream") return kind.startsWith("video/")
+    return name?.substringAfterLast('.', "")?.lowercase() in VideoExtensions
+}
+
 /** A picked file larger than the work machine takes in one upload. */
 internal class PickedFileTooLarge(name: String, limit: Int) : IOException(fileTooLarge(name, limit))
 

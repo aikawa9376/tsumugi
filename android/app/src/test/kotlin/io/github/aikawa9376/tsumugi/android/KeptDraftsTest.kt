@@ -214,6 +214,16 @@ class KeptDraftsTest {
     }
 
     @Test
+    fun at_start_a_recording_left_behind_is_removed_and_the_awaited_one_stays() {
+        dir.resolve("capture-1.mp4").writeBytes(byteArrayOf(1))
+        dir.resolve("capture-2.mp4").writeBytes(byteArrayOf(2))
+
+        removeLeftCaptures(dir, "capture-2.mp4")
+
+        assertEquals(listOf("capture-2.mp4"), dir.listFiles().orEmpty().map { it.name })
+    }
+
+    @Test
     fun a_damaged_index_restores_nothing_instead_of_failing() {
         dir.resolve(DraftStore.Index).writeBytes(byteArrayOf(0, 1, 2))
         assertTrue(DraftStore(dir).read().messages.isEmpty())

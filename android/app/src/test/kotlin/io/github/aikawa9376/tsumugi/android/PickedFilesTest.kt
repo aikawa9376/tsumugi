@@ -24,6 +24,21 @@ class PickedFilesTest {
     }
 
     @Test
+    fun a_video_is_told_by_its_mime_or_by_its_name_when_the_mime_says_nothing() {
+        for (mime in listOf("video/mp4", "VIDEO/quicktime", "video/webm; codecs=vp9")) {
+            assertTrue(mime, isVideo(mime, null))
+        }
+        for (name in listOf("a.mp4", "b.MOV", "c.webm", "d.mkv", "e.3gp", "f.m4v")) {
+            assertTrue(name, isVideo(null, name))
+            assertTrue(name, isVideo("application/octet-stream", name))
+        }
+        assertFalse(isVideo(null, "notes.md"))
+        assertFalse(isVideo(null, null))
+        assertFalse(isVideo("image/png", "a.mp4"))
+        assertFalse(isVideo("application/pdf", "a.mp4"))
+    }
+
+    @Test
     fun a_file_is_read_whole_under_the_name_it_was_picked_with() {
         val file = readPickedFile("notes.md", 5, limit) { ByteArrayInputStream("hello".toByteArray()) }
         assertEquals("notes.md", file.name)

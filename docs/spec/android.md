@@ -401,10 +401,11 @@ Choose **Issue** from **+** to search the issues already on the phone by
 number or title. Picking one inserts its reference at the cursor or replaces
 the selected words, keeping the rest of the draft.
 
-The **+** menu also opens the photo picker or camera, and **Choose file**,
-which opens the system's document picker for any file. The photo picker takes
-several photos at once, up to the four a draft holds. A picked image goes
-the way a photo does; another file becomes a chip with an icon, its name and
+The **+** menu also opens the photo and video picker or the camera, for a
+photo or a recording, and **Choose file**,
+which opens the system's document picker for any file. The picker takes
+several photos and videos at once, up to the four a draft holds. A picked image goes
+the way a photo does, and a video becomes a contact sheet; another file becomes a chip with an icon, its name and
 a ×. A file larger than the work machine's upload limit is refused right
 after it is picked, with its name and the limit; a work machine too old to
 take files says so. Files are uploaded when the message is sent, and the paths
@@ -416,6 +417,18 @@ You can send images with text or on their own. The app fits images to the
 upload limit on the device and sends a fresh copy without the original image
 metadata, including location. The work host passes them to the agent as it
 passes images attached in the window.
+
+A video is not sent as a video: agents read pictures. The phone turns it
+into one picture, a contact sheet of up to nine of its frames in the order
+they were taken, each under its time from the start, with the length and size
+of the video above them. Frames that show a change are preferred, and frames
+that look the same appear once. The time is where the frame was asked for; in
+a video longer than ten seconds the frame shown may be the nearest one the
+video can be opened at. The sheet counts as one of the draft's images, fits
+the upload limit and can be annotated like any other, and the video stays on
+the phone however large it is. A video the phone cannot read is said so and
+nothing is attached. A recording made from the menu is deleted once its sheet
+is made.
 
 When messages you sent wait for the agent to take them in (see
 [queued messages](queued-messages.md)), a line above the input field tells how
@@ -706,8 +719,8 @@ says why and keeps the draft. When the app cannot tell whether it was saved,
 the sheet says so and offers to ask again, which saves it once, or to save it
 as a new issue.
 
-The sheet takes images as a message does: **Attach image** chooses a photo or
-takes one, **Choose file** takes any other file as the composer does, and each
+The sheet takes images as a message does: **Attach media or file** chooses a
+photo or video or takes one, **Choose file** takes any other file as the composer does, and each
 attachment can be removed before saving. The images are
 uploaded to the work machine first, and the issue is saved only once every
 upload is confirmed; its request then names each image's and file's path on a
@@ -1508,6 +1521,11 @@ calls out requests for your reply without pulsing.
 - the draft allows up to four images and locks them during a send
 - pictures picked together are all taken in, and the reason one is left out is told
 - images fit within 2048 pixels on the longer edge without enlargement
+- a contact sheet takes the grid that shows its frames largest within 2048 pixels, without enlarging a frame
+- the frames of a contact sheet are the first, the last and those that change most between them, at most nine
+- a contact sheet that is too large is encoded smaller until it fits the upload limit
+- a file is a video by its type, or by its name when the type says nothing
+- the draft says it is extracting frames while a video is prepared
 - a draft thumbnail is decoded near 256 pixels on its longer side and a smaller picture is not shrunk
 - the same picture is not attached twice to a draft, and a draft cannot be sent while an image is being prepared
 - a saved annotation replaces only its image in place, including in a full draft
