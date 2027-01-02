@@ -6,6 +6,7 @@ use std::{
 
 use eframe::egui::{
     self, Color32, FontFamily, FontId, Galley, Painter,
+    containers::scroll_area::ScrollAreaOutput,
     text::{LayoutJob, TextWrapping},
 };
 use fontdb::{Database, Family, Query};
@@ -87,7 +88,18 @@ pub fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(c.r, c.g, c.b)
 }
 
-use egui::containers::scroll_area::ScrollAreaOutput;
+pub(crate) fn compact_scroll_margin(width: f32) -> egui::Margin {
+    use crate::tokens::space;
+    let right = if width <= 180. {
+        space::BASE + space::XS
+    } else {
+        space::LG
+    };
+    egui::Margin {
+        right: right as i8,
+        ..Default::default()
+    }
+}
 
 pub(crate) trait ScrollExt: Sized {
     fn show_scroll<R>(
@@ -433,6 +445,25 @@ pub fn hint(ui: &mut egui::Ui, keys: &str, does: &str, theme: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_scroll_margin_spares_two_pixels_in_narrow_lists() {
+        assert_eq!(compact_scroll_margin(180.).right, 10);
+        assert_eq!(compact_scroll_margin(181.).right, 12);
+    }
+
+    #[test]
+    fn scroll_colours_leave_controls_inside_and_after_the_list_unchanged() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &Palette::default());
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let before = ui.visuals().widgets.clone();
+            egui::ScrollArea::vertical().show_scroll(ui, &theme, |ui| {
+                assert_eq!(ui.visuals().widgets, before);
+            });
+            assert_eq!(ui.visuals().widgets, before);
+        });
+    }
 
     #[test]
     fn floating_scrollbars_leave_the_content_width_unchanged() {

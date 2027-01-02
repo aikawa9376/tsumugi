@@ -621,8 +621,7 @@ pub(super) fn tray(
             ScrollArea::vertical()
                 .content_margin(egui::Margin {
                     left: 10,
-                    right: 12,
-                    ..Default::default()
+                    ..crate::theme::compact_scroll_margin(ui.available_width())
                 })
                 .show_scroll(ui, draw.theme, |ui| {
                     for (at, note) in feedback.items.iter_mut().enumerate() {

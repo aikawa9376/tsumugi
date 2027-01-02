@@ -120,10 +120,7 @@ fn body(
     egui::ScrollArea::vertical()
         .id_salt("composer-starts")
         .max_height(220.)
-        .content_margin(egui::Margin {
-            right: 12,
-            ..Default::default()
-        })
+        .content_margin(crate::theme::compact_scroll_margin(ui.available_width()))
         .show_scroll(ui, theme, |ui| {
             match &composer.starts {
                 Starts::Failed(why) => {

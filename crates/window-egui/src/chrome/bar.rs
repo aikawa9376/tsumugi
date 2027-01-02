@@ -188,10 +188,7 @@ pub fn show(ui: &mut Ui, draw: &mut Draw<'_>) {
                     let room = ui.ctx().content_rect().height() - 90.;
                     egui::ScrollArea::vertical()
                         .max_height(room)
-                        .content_margin(egui::Margin {
-                            right: 12,
-                            ..Default::default()
-                        })
+                        .content_margin(crate::theme::compact_scroll_margin(ui.available_width()))
                         .show_scroll(ui, draw.theme, |ui| {
                             for (at, part) in parts.iter().enumerate() {
                                 if at > 0 {

@@ -766,10 +766,7 @@ impl Editor {
             egui::ScrollArea::vertical()
                 .id_salt("queued")
                 .max_height(90.)
-                .content_margin(egui::Margin {
-                    right: space::LG as i8,
-                    ..Default::default()
-                })
+                .content_margin(crate::theme::compact_scroll_margin(ui.available_width()))
                 .show_scroll(ui, theme, |ui| {
                     ui.spacing_mut().item_spacing.y = space::SM;
                     for (at, line) in queue.queued.iter().enumerate() {
@@ -1210,163 +1207,161 @@ impl Card {
             let list = egui::ScrollArea::vertical()
                 .id_salt("question-list")
                 .max_height((most - 92.).max(40.));
-            list.content_margin(egui::Margin {
-                right: space::LG as i8,
-                ..Default::default()
-            })
-            .show_scroll(ui, theme, |ui| {
-                ui.spacing_mut().item_spacing.y = space::BASE;
-                const PAD: f32 = space::BASE + space::XS;
-                for (at, q) in read.questions.iter().enumerate() {
-                    if !q.header.is_empty() {
-                        ui.label(
-                            RichText::new(q.header.to_uppercase())
-                                .size(11.)
-                                .color(theme.var("--text-3")),
-                        );
-                    }
-                    if !q.text.is_empty() {
-                        ui.add(egui::Label::new(RichText::new(&q.text).size(13.)).wrap());
-                    }
-                    if secrets {
-                        if !self.sent {
-                            for (i, (name, value)) in
-                                read.secrets.iter().zip(&mut self.secrets).enumerate()
-                            {
-                                ui.label(
-                                    RichText::new(name).size(11.5).color(theme.var("--text-2")),
-                                );
-                                let id = secret_field_id(&self.session, read.wait, i);
+            list.content_margin(crate::theme::compact_scroll_margin(ui.available_width()))
+                .show_scroll(ui, theme, |ui| {
+                    ui.spacing_mut().item_spacing.y = space::BASE;
+                    const PAD: f32 = space::BASE + space::XS;
+                    for (at, q) in read.questions.iter().enumerate() {
+                        if !q.header.is_empty() {
+                            ui.label(
+                                RichText::new(q.header.to_uppercase())
+                                    .size(11.)
+                                    .color(theme.var("--text-3")),
+                            );
+                        }
+                        if !q.text.is_empty() {
+                            ui.add(egui::Label::new(RichText::new(&q.text).size(13.)).wrap());
+                        }
+                        if secrets {
+                            if !self.sent {
+                                for (i, (name, value)) in
+                                    read.secrets.iter().zip(&mut self.secrets).enumerate()
+                                {
+                                    ui.label(
+                                        RichText::new(name).size(11.5).color(theme.var("--text-2")),
+                                    );
+                                    let id = secret_field_id(&self.session, read.wait, i);
+                                    let r = ui.add_enabled(
+                                        !busy,
+                                        TextEdit::singleline(value)
+                                            .id(id)
+                                            .frame(parts::boxed(theme).fill(theme.var("--ground")))
+                                            .password(true)
+                                            .desired_width(f32::INFINITY)
+                                            .hint_text(name.clone()),
+                                    );
+                                    crate::a11y::field(&r, name);
+                                    track(ui, &r);
+                                    if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter))
+                                    {
+                                        enter_submit = true;
+                                    }
+                                }
+                            }
+                        } else {
+                            for (i, opt) in q.options.iter().enumerate() {
+                                let Ok(n) = u8::try_from(i + 1) else { continue };
+                                let picked = self
+                                    .draft
+                                    .choices
+                                    .get(at)
+                                    .is_some_and(|c| c.picked.contains(&n));
+                                let r = ui
+                                    .add_enabled_ui(!busy, |ui| {
+                                        let width = ui.available_width();
+                                        let ink = theme.var("--text");
+                                        let muted = theme.var("--text-2");
+                                        let label = ui.painter().layout(
+                                            opt.label.clone(),
+                                            egui::FontId::proportional(13.),
+                                            ink,
+                                            (width - 62.).max(1.),
+                                        );
+                                        let note = (!opt.about.is_empty()).then(|| {
+                                            ui.painter().layout(
+                                                opt.about.clone(),
+                                                egui::FontId::proportional(12.),
+                                                muted,
+                                                (width - 62.).max(1.),
+                                            )
+                                        });
+                                        let height = label.size().y
+                                            + note.as_ref().map_or(0., |g| g.size().y + space::SM)
+                                            + 2. * PAD;
+                                        let (rect, r) = ui.allocate_exact_size(
+                                            vec2(width, height),
+                                            egui::Sense::click(),
+                                        );
+                                        let painter = ui.painter();
+                                        if picked || r.hovered() || r.has_focus() {
+                                            painter.rect_filled(
+                                                rect,
+                                                radius::MD,
+                                                theme.var(if picked {
+                                                    "--wait-tint"
+                                                } else {
+                                                    "--select"
+                                                }),
+                                            );
+                                        }
+                                        let mark = egui::Rect::from_min_size(
+                                            rect.min + vec2(8., PAD + space::SM),
+                                            vec2(12., 12.),
+                                        );
+                                        let radius = if q.multiple { 2 } else { 6 };
+                                        painter.rect_stroke(
+                                            mark,
+                                            radius,
+                                            (1., theme.var("--wait")),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        if picked {
+                                            painter.rect_filled(
+                                                mark.shrink(3.),
+                                                radius,
+                                                theme.var("--wait"),
+                                            );
+                                        }
+                                        painter.text(
+                                            rect.min + vec2(28., PAD),
+                                            egui::Align2::LEFT_TOP,
+                                            n,
+                                            egui::FontId::monospace(12.),
+                                            theme.var("--text-3"),
+                                        );
+                                        let at = rect.min + vec2(54., PAD);
+                                        if let Some(note) = note {
+                                            painter.galley(
+                                                at + vec2(0., label.size().y + space::SM),
+                                                note,
+                                                muted,
+                                            );
+                                        }
+                                        painter.galley(at, label, ink);
+                                        r
+                                    })
+                                    .inner;
+                                crate::a11y::toggle(&r, picked, &opt.label);
+                                if r.clicked() {
+                                    self.draft.pick(read, at, n);
+                                }
+                            }
+                            if q.allows_own {
+                                let mut own = self
+                                    .draft
+                                    .choices
+                                    .get(at)
+                                    .map(|c| c.own.clone())
+                                    .unwrap_or_default();
                                 let r = ui.add_enabled(
                                     !busy,
-                                    TextEdit::singleline(value)
-                                        .id(id)
+                                    TextEdit::singleline(&mut own)
                                         .frame(parts::boxed(theme).fill(theme.var("--ground")))
-                                        .password(true)
                                         .desired_width(f32::INFINITY)
-                                        .hint_text(name.clone()),
+                                        .hint_text("Or write your own answer…"),
                                 );
-                                crate::a11y::field(&r, name);
+                                crate::a11y::field(&r, "Your own answer");
                                 track(ui, &r);
+                                if r.changed() {
+                                    self.draft.write(read, at, &own);
+                                }
                                 if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
                                     enter_submit = true;
                                 }
                             }
                         }
-                    } else {
-                        for (i, opt) in q.options.iter().enumerate() {
-                            let Ok(n) = u8::try_from(i + 1) else { continue };
-                            let picked = self
-                                .draft
-                                .choices
-                                .get(at)
-                                .is_some_and(|c| c.picked.contains(&n));
-                            let r = ui
-                                .add_enabled_ui(!busy, |ui| {
-                                    let width = ui.available_width();
-                                    let ink = theme.var("--text");
-                                    let muted = theme.var("--text-2");
-                                    let label = ui.painter().layout(
-                                        opt.label.clone(),
-                                        egui::FontId::proportional(13.),
-                                        ink,
-                                        (width - 62.).max(1.),
-                                    );
-                                    let note = (!opt.about.is_empty()).then(|| {
-                                        ui.painter().layout(
-                                            opt.about.clone(),
-                                            egui::FontId::proportional(12.),
-                                            muted,
-                                            (width - 62.).max(1.),
-                                        )
-                                    });
-                                    let height = label.size().y
-                                        + note.as_ref().map_or(0., |g| g.size().y + space::SM)
-                                        + 2. * PAD;
-                                    let (rect, r) = ui.allocate_exact_size(
-                                        vec2(width, height),
-                                        egui::Sense::click(),
-                                    );
-                                    let painter = ui.painter();
-                                    if picked || r.hovered() || r.has_focus() {
-                                        painter.rect_filled(
-                                            rect,
-                                            radius::MD,
-                                            theme.var(if picked {
-                                                "--wait-tint"
-                                            } else {
-                                                "--select"
-                                            }),
-                                        );
-                                    }
-                                    let mark = egui::Rect::from_min_size(
-                                        rect.min + vec2(8., PAD + space::SM),
-                                        vec2(12., 12.),
-                                    );
-                                    let radius = if q.multiple { 2 } else { 6 };
-                                    painter.rect_stroke(
-                                        mark,
-                                        radius,
-                                        (1., theme.var("--wait")),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    if picked {
-                                        painter.rect_filled(
-                                            mark.shrink(3.),
-                                            radius,
-                                            theme.var("--wait"),
-                                        );
-                                    }
-                                    painter.text(
-                                        rect.min + vec2(28., PAD),
-                                        egui::Align2::LEFT_TOP,
-                                        n,
-                                        egui::FontId::monospace(12.),
-                                        theme.var("--text-3"),
-                                    );
-                                    let at = rect.min + vec2(54., PAD);
-                                    if let Some(note) = note {
-                                        painter.galley(
-                                            at + vec2(0., label.size().y + space::SM),
-                                            note,
-                                            muted,
-                                        );
-                                    }
-                                    painter.galley(at, label, ink);
-                                    r
-                                })
-                                .inner;
-                            crate::a11y::toggle(&r, picked, &opt.label);
-                            if r.clicked() {
-                                self.draft.pick(read, at, n);
-                            }
-                        }
-                        if q.allows_own {
-                            let mut own = self
-                                .draft
-                                .choices
-                                .get(at)
-                                .map(|c| c.own.clone())
-                                .unwrap_or_default();
-                            let r = ui.add_enabled(
-                                !busy,
-                                TextEdit::singleline(&mut own)
-                                    .frame(parts::boxed(theme).fill(theme.var("--ground")))
-                                    .desired_width(f32::INFINITY)
-                                    .hint_text("Or write your own answer…"),
-                            );
-                            crate::a11y::field(&r, "Your own answer");
-                            track(ui, &r);
-                            if r.changed() {
-                                self.draft.write(read, at, &own);
-                            }
-                            if r.has_focus() && ui.input(|inp| inp.key_pressed(Key::Enter)) {
-                                enter_submit = true;
-                            }
-                        }
                     }
-                }
-            });
+                });
 
             if let Some(why) = &self.refusal {
                 parts::failed(ui, theme, why);
