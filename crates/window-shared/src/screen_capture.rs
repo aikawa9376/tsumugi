@@ -3,9 +3,194 @@
 
 use std::time::Duration;
 
+pub use tsumugi_core::capture::CaptureRegion;
+
 /// Waited at least before capturing, so the menu that asked for the capture
 /// is drawn away first.
 pub const SETTLE: Duration = Duration::from_millis(300);
+
+/// What selecting a part of the desktop itself came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Selection {
+    Selected(CaptureRegion),
+    Cancelled,
+    /// This system offers no selection on the desktop; take the screens whole.
+    Unavailable,
+}
+
+/// A part of the desktop selected and captured at once.
+pub enum Shot {
+    Taken(image::RgbaImage),
+    Cancelled,
+    /// As [`Selection::Unavailable`].
+    Unavailable,
+}
+
+/// The region in slurp's `x,y WxH`; the corner may be negative, a screen to
+/// the left of or above the first.
+pub fn parse_region(text: &str) -> Option<CaptureRegion> {
+    let (corner, size) = text.trim().split_once(' ')?;
+    let (x, y) = corner.split_once(',')?;
+    let (width, height) = size.split_once('x')?;
+    Some(CaptureRegion {
+        x: x.parse().ok()?,
+        y: y.parse().ok()?,
+        width: width.parse().ok()?,
+        height: height.parse().ok()?,
+    })
+}
+
+/// slurp exits non-zero both when it is cancelled and when it cannot work,
+/// and only what it says tells the two apart.
+#[cfg(any(target_os = "linux", test))]
+fn selection(success: bool, stdout: &str, stderr: &str) -> Selection {
+    if !success {
+        return if stderr.contains("selection cancelled") {
+            Selection::Cancelled
+        } else {
+            Selection::Unavailable
+        };
+    }
+    if stdout.trim().is_empty() {
+        return Selection::Cancelled;
+    }
+    match parse_region(stdout) {
+        // A click without a drag.
+        Some(region) if region.width.min(region.height) < tsumugi_core::capture::LEAST_DRAG => {
+            Selection::Cancelled
+        }
+        Some(region) => Selection::Selected(region),
+        None => Selection::Unavailable,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn installed(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+}
+
+/// A part of the desktop selected on it with slurp, on a Wayland compositor
+/// that has both slurp and grim. Dropping the future ends slurp.
+#[cfg(target_os = "linux")]
+pub async fn select_region() -> Result<Selection, String> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() || !installed("grim") {
+        return Ok(Selection::Unavailable);
+    }
+    let out = match tokio::process::Command::new("slurp")
+        .args(["-f", "%x,%y %wx%h"])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await
+    {
+        Ok(out) => out,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Selection::Unavailable),
+        Err(e) => return Err(format!("slurp: {e}")),
+    };
+    Ok(selection(
+        out.status.success(),
+        &String::from_utf8_lossy(&out.stdout),
+        &String::from_utf8_lossy(&out.stderr),
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn select_region() -> Result<Selection, String> {
+    Ok(Selection::Unavailable)
+}
+
+/// What the desktop shows in `region` now.
+#[cfg(target_os = "linux")]
+pub async fn capture_region(region: CaptureRegion) -> Result<image::RgbaImage, String> {
+    let CaptureRegion {
+        x,
+        y,
+        width,
+        height,
+    } = region;
+    let geometry = format!("{x},{y} {width}x{height}");
+    grim_with(&["-g", &geometry])
+        .await?
+        .ok_or_else(|| "grim is not installed".into())
+}
+
+#[cfg(target_os = "macos")]
+pub async fn capture_region(region: CaptureRegion) -> Result<image::RgbaImage, String> {
+    let CaptureRegion {
+        x,
+        y,
+        width,
+        height,
+    } = region;
+    let area = format!("{x},{y},{width},{height}");
+    screencapture(&["-R", &area])
+        .await?
+        .ok_or_else(|| "screencapture wrote nothing".into())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub async fn capture_region(_region: CaptureRegion) -> Result<image::RgbaImage, String> {
+    Err("Capturing the screen is not available on this system".into())
+}
+
+/// Select a part of the desktop and capture it. Dropping the future ends the
+/// selection.
+#[cfg(target_os = "linux")]
+pub async fn capture_interactive() -> Result<Shot, String> {
+    Ok(match select_region().await? {
+        Selection::Selected(region) => {
+            // The compositor fades slurp's dim layer out.
+            tokio::time::sleep(SETTLE).await;
+            match capture_region(region).await {
+                Ok(image) => Shot::Taken(image),
+                // A compositor grim cannot capture may still have a portal.
+                Err(error) => {
+                    tracing::warn!("{error}");
+                    Shot::Unavailable
+                }
+            }
+        }
+        Selection::Cancelled => Shot::Cancelled,
+        Selection::Unavailable => Shot::Unavailable,
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub async fn capture_interactive() -> Result<Shot, String> {
+    Ok(match screencapture(&["-i"]).await? {
+        Some(image) => Shot::Taken(image),
+        None => Shot::Cancelled,
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub async fn capture_interactive() -> Result<Shot, String> {
+    Ok(Shot::Unavailable)
+}
+
+/// One picture by `screencapture` under `args`, none where it wrote no file,
+/// as when its selection is cancelled.
+#[cfg(target_os = "macos")]
+async fn screencapture(args: &[&str]) -> Result<Option<image::RgbaImage>, String> {
+    let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let file = dir.path().join("region.png");
+    tokio::process::Command::new("/usr/sbin/screencapture")
+        .args(args)
+        .args(["-x", "-tpng"])
+        .arg(&file)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .status()
+        .await
+        .map_err(|e| format!("screencapture: {e}"))?;
+    if !file.exists() {
+        return Ok(None);
+    }
+    image::open(&file)
+        .map(|i| Some(i.into_rgba8()))
+        .map_err(|e| e.to_string())
+}
 
 /// `part` of `image`, its left, top, width and height, as a PNG; what lies
 /// outside the image is left out.
@@ -361,8 +546,16 @@ async fn portal() -> Result<Option<image::RgbaImage>, String> {
 /// The screens through grim, none where it is not installed.
 #[cfg(target_os = "linux")]
 async fn grim() -> Result<Option<image::RgbaImage>, String> {
+    grim_with(&[]).await
+}
+
+#[cfg(target_os = "linux")]
+async fn grim_with(args: &[&str]) -> Result<Option<image::RgbaImage>, String> {
     let out = match tokio::process::Command::new("grim")
+        .args(args)
         .args(["-t", "png", "-l", "0", "-"])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
         .output()
         .await
     {
@@ -411,6 +604,62 @@ mod tests {
     #[test]
     fn a_part_off_the_screen_keeps_nothing() {
         assert!(crop(&screen(), [40, 0, 5, 5]).is_err());
+    }
+
+    fn region(x: i32, y: i32, width: u32, height: u32) -> CaptureRegion {
+        CaptureRegion {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn slurp_output_is_read_as_a_region_with_a_corner_possibly_negative() {
+        assert_eq!(
+            parse_region("10,20 300x40\n"),
+            Some(region(10, 20, 300, 40))
+        );
+        assert_eq!(
+            parse_region("-1920,-5 300x40"),
+            Some(region(-1920, -5, 300, 40))
+        );
+    }
+
+    #[test]
+    fn output_that_is_no_region_is_not_read_as_one() {
+        for text in ["", "10,20", "10 20 30x40", "a,b 3x4", "1,2 -3x4", "1,2 3*4"] {
+            assert_eq!(parse_region(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_selection_is_cancelled_only_when_slurp_says_so() {
+        assert_eq!(
+            selection(false, "", "selection cancelled\n"),
+            Selection::Cancelled
+        );
+        assert_eq!(
+            selection(
+                false,
+                "",
+                "compositor doesn't support zwlr_layer_shell_v1\n"
+            ),
+            Selection::Unavailable
+        );
+    }
+
+    #[test]
+    fn a_click_and_an_empty_answer_select_nothing_and_cancel() {
+        assert_eq!(selection(true, "5,5 1x1\n", ""), Selection::Cancelled);
+        assert_eq!(selection(true, "5,5 0x300\n", ""), Selection::Cancelled);
+        assert_eq!(selection(true, "", ""), Selection::Cancelled);
+        assert_eq!(selection(true, "nonsense", ""), Selection::Unavailable);
+        assert_eq!(
+            selection(true, "5,5 20x30\n", ""),
+            Selection::Selected(region(5, 5, 20, 30))
+        );
     }
 
     #[test]
