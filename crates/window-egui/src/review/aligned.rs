@@ -10,7 +10,10 @@ use std::collections::HashMap;
 use tsumugi_core::{
     diff_view::{
         Row,
-        aligned::{AlignedLayout, Connector, ConnectorKind, Heights, Pane, Row as Placed, Split},
+        aligned::{
+            AlignedLayout, Connector, ConnectorKind, Heights, Pane, Row as Placed, Split, Stand,
+            stand,
+        },
     },
     review::Mode,
 };
@@ -24,12 +27,12 @@ pub(super) fn panes(width: f32) -> (f32, f32) {
     (left, (width - GUTTER_W - left).max(0.))
 }
 
-/// The pane the comments of a line of this kind stand in.
-pub(super) fn side_of(kind: DiffKind) -> Pane {
-    match kind {
-        DiffKind::Removed => Pane::Left,
-        DiffKind::Added | DiffKind::Context => Pane::Right,
-        _ => Pane::Banner,
+/// The pane the comments of the line `i` stand in.
+pub(super) fn side_of(lines: &[DiffLine], i: usize) -> Pane {
+    match stand(lines, i) {
+        Stand::Left => Pane::Left,
+        Stand::Right | Stand::Both => Pane::Right,
+        Stand::Whole => Pane::Banner,
     }
 }
 
@@ -216,7 +219,7 @@ fn pane(
         };
         let mut laid = sheet.laid(i);
         // A context line stands on both sides; the right one speaks for it.
-        if side == Pane::Left && sheet.lines[i].kind == DiffKind::Context {
+        if side == Pane::Left && stand(sheet.lines, i) == Stand::Both {
             laid.focus = None;
             laid.by = None;
         }
@@ -489,11 +492,12 @@ mod tests {
 
     #[test]
     fn comments_stand_on_the_side_of_their_line() {
-        assert_eq!(side_of(Removed), Pane::Left);
-        assert_eq!(side_of(Added), Pane::Right);
-        assert_eq!(side_of(Context), Pane::Right);
-        assert_eq!(side_of(File), Pane::Banner);
-        let cards = [cards::Card::writing(0, side_of(Context))];
+        let of = |kind| side_of(&lines(&[kind]), 0);
+        assert_eq!(of(Removed), Pane::Left);
+        assert_eq!(of(Added), Pane::Right);
+        assert_eq!(of(Context), Pane::Right);
+        assert_eq!(of(File), Pane::Banner);
+        let cards = [cards::Card::writing(0, of(Context))];
         let heights = measured(&lines(&[Context]), &[], &HashMap::new(), &cards);
         assert_eq!(heights[0].left_comment, 0.);
         assert_eq!(heights[0].right_comment, cards[0].height);

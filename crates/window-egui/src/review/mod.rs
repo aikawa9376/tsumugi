@@ -1348,9 +1348,10 @@ impl pane_router::Pane for Pane {
 
         // Where the card under a row stands, and how wide that is.
         let stands = |row: usize| {
-            let pane = match lines.get(row) {
-                Some(line) if aligned => aligned::side_of(line.kind),
-                _ => Side::Banner,
+            let pane = if aligned && row < lines.len() {
+                aligned::side_of(lines, row)
+            } else {
+                Side::Banner
             };
             let (left, right) = aligned::panes(width);
             let wide = match pane {

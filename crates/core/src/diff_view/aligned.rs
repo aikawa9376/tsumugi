@@ -92,6 +92,33 @@ pub struct Visible<'a> {
     pub right_y: f32,
 }
 
+/// What a line of a diff takes up of two columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    /// The whole width: a heading, or a note about the file.
+    Whole,
+    Left,
+    Right,
+    Both,
+}
+
+pub fn stand(lines: &[DiffLine], i: usize) -> Stand {
+    match lines[i].kind {
+        DiffKind::Removed => Stand::Left,
+        DiffKind::Added => Stand::Right,
+        // `\ No newline at end of file` is about the line before it.
+        DiffKind::Context if i > 0 && lines[i].text.starts_with('\\') => match lines[i - 1].kind {
+            DiffKind::Removed => Stand::Left,
+            DiffKind::Added => Stand::Right,
+            _ => Stand::Both,
+        },
+        // A line of the file keeps its sign; "Binary files differ" has none.
+        DiffKind::Context if lines[i].text.starts_with(char::is_alphabetic) => Stand::Whole,
+        DiffKind::Context => Stand::Both,
+        _ => Stand::Whole,
+    }
+}
+
 impl Section {
     pub fn top(&self) -> f32 {
         match self {
@@ -132,10 +159,7 @@ impl AlignedLayout {
             }
             let start = i;
             while i < lines.len()
-                && matches!(
-                    lines[i].kind,
-                    DiffKind::Context | DiffKind::Added | DiffKind::Removed
-                )
+                && stand(lines, i) != Stand::Whole
                 && folds.peek().is_none_or(|&(at, _)| at != i)
             {
                 i += 1;
@@ -255,10 +279,10 @@ impl Split {
         while i < range.end {
             let start = i;
             let (x0, y0) = (x, y);
-            let context = lines[i].kind == DiffKind::Context;
+            let context = stand(lines, i) == Stand::Both;
             let mut middle = i;
             if !context {
-                while middle < range.end && lines[middle].kind == DiffKind::Removed {
+                while middle < range.end && stand(lines, middle) == Stand::Left {
                     middle += 1;
                 }
             }
@@ -266,7 +290,7 @@ impl Split {
             if context {
                 end += 1;
             } else {
-                while end < range.end && lines[end].kind == DiffKind::Added {
+                while end < range.end && stand(lines, end) == Stand::Right {
                     end += 1;
                 }
             }
@@ -434,6 +458,42 @@ mod tests {
         assert_eq!(model.locate_line(2).unwrap().pane, Pane::Left);
         assert_eq!(model.locate_line(1).unwrap().local_y, 0.);
         assert_eq!(model.locate_line(7), None);
+    }
+
+    #[test]
+    fn notes_stand_where_what_they_are_about_stands() {
+        let line = |kind, text: &str| DiffLine {
+            kind,
+            text: text.into(),
+        };
+        let none = "\\ No newline at end of file";
+        let lines = [
+            line(File, "a.png"),
+            line(Context, "Binary files differ"),
+            line(File, "b"),
+            line(Hunk, "@@ -1,2 +1,2 @@"),
+            line(Context, " same"),
+            line(Removed, "-old"),
+            line(Context, none),
+            line(Added, "+new"),
+            line(Context, none),
+        ];
+        let model = AlignedLayout::new(&lines, &[size(1., 1.); 9], &[], 0.);
+        assert_eq!(model.locate_line(1).unwrap().pane, Pane::Banner);
+        let Some(Section::Split(s)) = model.sections.last() else {
+            panic!()
+        };
+        // The note between them does not part the old line from the new one.
+        let [change] = &s.connectors[..] else {
+            panic!()
+        };
+        assert_eq!(change.kind, ConnectorKind::Changed);
+        assert_eq!((&change.old_lines, &change.new_lines), (&(5..7), &(7..9)));
+        assert_eq!((s.left.len(), s.right.len()), (3, 3));
+        assert_eq!(
+            stand(&[line(Context, " a"), line(Context, none)], 1),
+            Stand::Both
+        );
     }
 
     #[test]
