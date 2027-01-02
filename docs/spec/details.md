@@ -878,7 +878,11 @@ shorter one follows so that what did not change stands level, never moving back
 nor more than twice as fast. One that is taller than the tab begins and ends
 with the longer one: it leaves no space above its first line, nor below its last
 while it has lines to fill the tab. One that fits the tab stands level instead,
-with space above and below it where the longer one has more. Moving to a line of either side brings it into view.
+with space above and below it where the longer one has more, but it leaves none
+between the top of the tab and its first line: it waits there for what it is
+level with next. The sides are level a fifth of the way down the tab, and at
+most seven lines, which is also where a line of either side is brought when you
+move to it.
 With it off, and in Guide and difftastic's view, the shorter side of a change is
 padded with empty rows. The lines stop at their first and last without
 springing past them.
@@ -1049,7 +1053,10 @@ startup. Closing Details stops sampling without interrupting the counts.
 - the longer side of an aligned diff scrolls line for line and the shorter,
   where it fills the tab, leaves no room at its ends
 - a shorter side that fits the tab is level with what did not change, also where
-  lines were added above it
+  lines were added above it, and what several changes near each other leave
+  between them is level in turn
+- a shorter side that fits the tab leaves no space between the top of the tab and
+  its first line, also beside a long addition
 - what did not change is level between changes that even out
 - scrolling an aligned diff moves no side back nor more than twice as fast
 - a long shorter side ends with the longer one at the end of the tab

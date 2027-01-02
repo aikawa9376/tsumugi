@@ -1469,7 +1469,7 @@ impl pane_router::Pane for Pane {
                 None => (row_top(target.unwrap_or(count).min(count)), total_h),
             };
             // An offset past the end is drawn as it is, and sprung back from.
-            let offset = (y - tall * diff_view::aligned::REFERENCE)
+            let offset = (y - diff_view::aligned::reference_y(tall))
                 .min(content - tall)
                 .max(0.);
             area = area.vertical_scroll_offset(offset);
