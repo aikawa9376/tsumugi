@@ -2,8 +2,12 @@
 //! comment, reply, react, review, resolve, reviewers, draft/ready, close/reopen,
 //! merge / auto-merge, fix checks / fix threads, file viewed toggles, and check logs.
 use crate::forms::parts;
+use crate::tokens::{height, radius, space};
 use crate::{a11y, client::State, review::Actions, sidebar::Draw, theme};
-use eframe::egui::{self, Color32, FontId, RichText, ScrollArea, Sense, Ui, vec2};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, ScrollArea, Sense,
+    StrokeKind, Ui, vec2,
+};
 use std::{
     sync::mpsc,
     time::{Duration, Instant},
@@ -24,6 +28,9 @@ use tsumugi_model::{
 };
 use tsumugi_protocol::{Answer, Ask};
 
+mod files;
+mod toolbar;
+
 const READ_EVERY: Duration = Duration::from_secs(60);
 
 pub(super) fn reviewers_id(id: WindowId) -> egui::Id {
@@ -32,6 +39,8 @@ pub(super) fn reviewers_id(id: WindowId) -> egui::Id {
 
 #[derive(Default)]
 pub(super) struct Page {
+    expanded_files: std::collections::BTreeSet<String>,
+    patches: std::collections::HashMap<String, files::Patch>,
     pending: Option<mpsc::Receiver<Result<Box<Thread>, String>>>,
     read: Option<Result<Box<Thread>, String>>,
     next_read: Option<Instant>,
@@ -134,6 +143,9 @@ impl Page {
                     // Keep the previous good read if a background refresh fails.
                     let keep_prev = answer.is_err() && matches!(self.read, Some(Ok(_)));
                     if !keep_prev {
+                        if let Ok(next) = &answer {
+                            self.refresh_files(next);
+                        }
                         self.read = Some(answer);
                     }
                 }
@@ -150,26 +162,24 @@ impl Page {
             .map(|r| r.slug.as_str())
             .unwrap_or_default();
 
+        ui.spacing_mut().item_spacing.y = 0.;
+        let theme = draw.theme;
+        let identity = format!("{slug}#{number}");
         let Some(read) = self.read.take() else {
-            ui.horizontal(|ui| {
-                ui.strong(format!("{slug}#{number}"));
+            band(ui, theme, "--panel", |ui| {
+                identifier(ui, theme, &identity);
                 ui.spinner();
             });
             return;
         };
 
-        let mut viewed_toggle: Option<(String, String, bool)> = None;
-        let mut card_action: Option<(usize, Github)> = None;
-
         match &read {
             Err(e) => {
-                ui.horizontal(|ui| {
-                    ui.strong(format!("{slug}#{number}"));
-                    let r = parts::compact(ui, draw.theme, "Refresh", true);
-                    a11y::button(&r, "Refresh thread");
+                band(ui, theme, "--panel", |ui| {
+                    identifier(ui, theme, &identity);
+                    let r = toolbar::icon_button(ui, draw, Icon::Refresh, "Refresh thread");
                     if r.clicked() {
-                        self.read = None;
-                        self.pending = None;
+                        self.fetch(state, environment, repository, *listing, *number);
                     }
                 });
                 ui.label(RichText::new(e).color(draw.theme.var("--fail")));
@@ -188,27 +198,35 @@ impl Page {
                     && is_open
                     && stage != Some(PullStage::Draft)
                     && thread.merge.as_ref().is_none_or(|m| m.may_merge());
-                let failing_checks = has_failing_checks(thread);
-                let unresolved_threads = has_unresolved_threads(thread);
-
-                // Top action toolbar.
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(if slug.is_empty() {
-                        format!("#{number}")
+                let menu = toolbar::Menu {
+                    thread,
+                    is_pull,
+                    can_merge,
+                    selected: self.selected,
+                    reviewers: reviewers_supported && is_open && stage != Some(PullStage::Draft),
+                    feedback: if is_pull {
+                        tsumugi_window_shared::pull_comments::label(
+                            &state.hosts,
+                            environment,
+                            slug,
+                            *number,
+                        )
                     } else {
-                        format!("{slug}#{number}")
-                    });
+                        None
+                    },
+                };
+                band(ui, theme, "--panel", |ui| {
+                    identifier(ui, theme, &identity);
                     if self.pending.is_some() {
                         ui.spinner();
                     }
-                    let refresh_r = parts::compact(ui, draw.theme, "Refresh", true);
-                    a11y::button(&refresh_r, "Refresh thread");
+                    let refresh_r = toolbar::icon_button(ui, draw, Icon::Refresh, "Refresh thread");
                     if refresh_r.clicked() {
                         actions.push(V::Reload);
                     }
                     if !thread.item.url.is_empty() {
-                        let open_r = parts::compact(ui, draw.theme, "Open on GitHub", true);
-                        a11y::button(&open_r, "Open on GitHub");
+                        let open_r =
+                            toolbar::icon_button(ui, draw, Icon::ArrowUpRight, "Open on GitHub");
                         if open_r.clicked() {
                             draw.out.push(Msg::OpenLink {
                                 environment: environment.clone(),
@@ -217,114 +235,17 @@ impl Page {
                             });
                         }
                     }
-                    if is_pull
-                        && let Some(label) = tsumugi_window_shared::pull_comments::label(
-                            &state.hosts,
+                    if menu.show(ui, draw, &mut actions) {
+                        draw.out.push(Msg::WindowFocus(id));
+                        self.feedback = Some(crate::review::Feedback::open(
+                            state,
                             environment,
                             slug,
                             *number,
-                        )
-                    {
-                        let button = parts::compact(ui, draw.theme, &label, true);
-                        a11y::button(&button, &label);
-                        if button.clicked() {
-                            draw.out.push(Msg::WindowFocus(id));
-                            self.feedback = Some(crate::review::Feedback::open(
-                                state,
-                                environment,
-                                slug,
-                                *number,
-                            ));
-                            ui.ctx().request_repaint();
-                        }
-                    }
-                    for (label, key) in [
-                        ("Comment", Github::Comment),
-                        ("Reply", Github::Reply),
-                        ("React", Github::React),
-                    ] {
-                        let r = parts::compact(ui, draw.theme, label, true);
-                        a11y::button(&r, label);
-                        if r.clicked() {
-                            actions.push(V::Github(key));
-                        }
-                    }
-                    if is_pull {
-                        for (label, key) in
-                            [("Review", Github::Review), ("Resolve", Github::Resolve)]
-                        {
-                            let r = parts::compact(ui, draw.theme, label, true);
-                            a11y::button(&r, label);
-                            if r.clicked() {
-                                actions.push(V::Github(key));
-                            }
-                        }
-                        if let Some(label) = draft_ready_label(stage) {
-                            let r = parts::compact(ui, draw.theme, label, true);
-                            a11y::button(&r, label);
-                            if r.clicked() {
-                                actions.push(V::Github(Github::Ready));
-                            }
-                        }
-                        if reviewers_supported && is_open && stage != Some(PullStage::Draft) {
-                            let r = parts::compact(ui, draw.theme, "Request reviewers", true);
-                            a11y::button(&r, "Request reviewers");
-                            if r.clicked() {
-                                actions.push(V::Github(Github::Reviewers));
-                            }
-                        }
-                        if can_merge {
-                            let methods = merge_methods(thread);
-                            let merge = parts::compact(ui, draw.theme, "Merge ▾", true);
-                            egui::Popup::from_toggle_button_response(&merge).show(|ui| {
-                                for m in &methods {
-                                    let label = m.label();
-                                    let r = parts::compact(ui, draw.theme, label, true);
-                                    a11y::button(&r, label);
-                                    if r.clicked() {
-                                        actions.push(V::Github(Github::Merge(Some(*m))));
-                                        ui.close();
-                                    }
-                                }
-                                ui.separator();
-                                let auto_label =
-                                    if thread.merge.as_ref().and_then(|m| m.auto).is_some() {
-                                        "Cancel auto-merge"
-                                    } else {
-                                        "Enable auto-merge"
-                                    };
-                                let ar = parts::compact(ui, draw.theme, auto_label, true);
-                                a11y::button(&ar, auto_label);
-                                if ar.clicked() {
-                                    actions.push(V::Github(Github::AutoMerge));
-                                    ui.close();
-                                }
-                            });
-                        }
-                        if failing_checks {
-                            let r = parts::compact(ui, draw.theme, "Fix checks", true);
-                            a11y::button(&r, "Ask agent to fix failing checks");
-                            if r.clicked() {
-                                actions.push(V::Github(Github::FixChecks));
-                            }
-                        }
-                        if unresolved_threads {
-                            let r = parts::compact(ui, draw.theme, "Fix threads", true);
-                            a11y::button(&r, "Ask agent to address review threads");
-                            if r.clicked() {
-                                actions.push(V::Github(Github::FixThreads));
-                            }
-                        }
-                    }
-                    if let Some(label) = close_reopen_label(is_pull, &thread.state, stage) {
-                        let r = parts::compact(ui, draw.theme, label, true);
-                        a11y::button(&r, label);
-                        if r.clicked() {
-                            actions.push(V::Github(Github::Close));
-                        }
+                        ));
+                        ui.ctx().request_repaint();
                     }
                 });
-
                 let mut delta = 0.;
                 let mut area = ScrollArea::vertical().auto_shrink([false, false]);
                 let mut clicked_reload = false;
@@ -360,7 +281,7 @@ impl Page {
                 if let Some(text) = &mut self.entering {
                     let mut submit = false;
                     let mut cancel = false;
-                    ui.horizontal(|ui| {
+                    band(ui, theme, "--surface-faint", |ui| {
                         ui.label(
                             RichText::new("Reviewers:")
                                 .size(12.)
@@ -411,330 +332,100 @@ impl Page {
                     }
                 }
 
-                ui.separator();
+                let mut card_action = None;
+                let mut viewed_toggle = None;
                 let now = now_ms();
-                let theme = draw.theme;
-
                 area.show(ui, |ui| {
                     if delta != 0. {
                         ui.scroll_with_delta(egui::vec2(0., delta))
                     }
-                    // Thread header: title, state badge, branch, changes, labels.
-                    ui.label(RichText::new(&thread.item.title).font(theme::bold(1.6 * 16.)));
-                    ui.horizontal_wrapped(|ui| {
-                        state_pill(ui, theme, &thread.state, stage);
-                        if let Some(pull) = &thread.item.pull {
-                            ui.label(
-                                RichText::new(format!("{} → {}", pull.head, pull.base))
-                                    .monospace()
-                                    .size(12.)
-                                    .color(theme.var("--text-2")),
-                            );
-                            ui.label(
-                                RichText::new(format!("+{}", pull.additions))
-                                    .monospace()
-                                    .size(12.)
-                                    .color(theme.var("--done")),
-                            );
-                            ui.label(
-                                RichText::new(format!("−{}", pull.deletions))
-                                    .monospace()
-                                    .size(12.)
-                                    .color(theme.var("--fail")),
-                            );
-                            if let Some(m) = &thread.merge {
-                                if m.conflicting {
-                                    ui.label(
-                                        RichText::new("Conflicts")
-                                            .size(12.)
-                                            .color(theme.var("--fail")),
-                                    );
+                    let side = gutter(ui.available_width());
+                    let width = (ui.available_width() - 2. * side).max(0.);
+                    ui.add_space(space::XL);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(side);
+                        ui.vertical(|ui| {
+                            ui.set_width(width);
+                            heading(ui, theme, thread, stage);
+                            ui.add_space(space::XL);
+                            // Conversation posts.
+                            for (i, p) in thread.posts().enumerate() {
+                                if i > 0 {
+                                    ui.add_space(space::LG);
                                 }
-                                if let Some(method) = m.auto {
-                                    ui.label(
-                                        RichText::new(format!("Auto-merge ({})", method.label()))
-                                            .size(12.)
-                                            .color(theme.var("--coord")),
-                                    );
-                                }
-                            }
-                        }
-                        for label in &thread.item.labels {
-                            egui::Frame::NONE
-                                .stroke((1., theme.var("--line-strong")))
-                                .corner_radius(8.)
-                                .inner_margin(egui::Margin::symmetric(6, 1))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(&label.name)
-                                            .size(11.)
-                                            .color(theme.var("--text-2")),
-                                    );
-                                });
-                        }
-                    });
-                    ui.add_space(6.);
-
-                    // Conversation posts.
-                    for (i, p) in thread.posts().enumerate() {
-                        let is_selected = self.selected == Some(i);
-                        let border = if is_selected {
-                            theme.accent
-                        } else {
-                            theme.var("--line")
-                        };
-                        let frame = egui::Frame::NONE
-                            .fill(theme.var("--ground"))
-                            .stroke((if is_selected { 2. } else { 1. }, border))
-                            .corner_radius(6.);
-                        let card_r = frame.show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 0.;
-                            egui::Frame::NONE
-                                .fill(theme.var("--raised"))
-                                .inner_margin(egui::Margin::symmetric(16, 8))
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    ui.horizontal_wrapped(|ui| {
-                                        let head_r = parts::option(
-                                            ui,
-                                            theme,
-                                            false,
-                                            RichText::new(format!("@{}", p.author))
-                                                .font(theme::bold(13.)),
-                                        );
-                                        if head_r.clicked() {
+                                let is_selected = self.selected == Some(i);
+                                let card_r = Frame::NONE
+                                    .fill(theme.var("--panel"))
+                                    .corner_radius(radius::MD)
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        let (select, action) = post_header(ui, theme, p, now);
+                                        if select {
                                             self.selected = Some(i);
                                             draw.out.push(Msg::WindowFocus(id));
                                         }
-                                        ui.label(
-                                            RichText::new(p.did.words())
-                                                .size(12.)
-                                                .color(theme.var("--text-3")),
-                                        );
-                                        if let Some(at) = parse_utc(&p.at) {
-                                            ui.label(
-                                                RichText::new(ago(now.saturating_sub(at)))
-                                                    .size(12.)
-                                                    .color(theme.var("--text-3")),
-                                            );
+                                        if let Some(action) = action {
+                                            card_action = Some((i, action));
                                         }
-                                        if let Some(t) = &p.thread {
-                                            ui.label(
-                                                RichText::new(&t.path)
-                                                    .monospace()
-                                                    .size(12.)
-                                                    .color(theme.var("--coord")),
-                                            );
-                                            let (word, ink) = if t.resolved {
-                                                ("Resolved", theme.var("--done"))
-                                            } else {
-                                                ("Open", theme.var("--wait"))
-                                            };
-                                            ui.label(RichText::new(word).size(12.).color(ink));
-                                        }
-                                        ui.with_layout(
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if let Some(t) = &p.thread {
-                                                    let lbl = if t.resolved {
-                                                        "Unresolve"
-                                                    } else {
-                                                        "Resolve"
-                                                    };
-                                                    let r =
-                                                        parts::compact(ui, draw.theme, lbl, true);
-                                                    a11y::button(&r, lbl);
-                                                    if r.clicked() {
-                                                        card_action = Some((i, Github::Resolve));
-                                                    }
-                                                }
-                                                if !p.id.is_empty() {
-                                                    let r = parts::compact(
-                                                        ui, draw.theme, "React", true,
-                                                    );
-                                                    a11y::button(&r, "React to post");
-                                                    if r.clicked() {
-                                                        card_action = Some((i, Github::React));
-                                                    }
-                                                }
-                                                let r =
-                                                    parts::compact(ui, draw.theme, "Reply", true);
-                                                a11y::button(&r, "Reply to post");
-                                                if r.clicked() {
-                                                    card_action = Some((i, Github::Reply));
-                                                }
-                                            },
-                                        );
-                                    });
-                                });
-                            if !p.body.trim().is_empty() {
-                                egui::Frame::NONE.inner_margin(16.).show(ui, |ui| {
-                                    crate::details::markdown(ui, &p.body, draw);
-                                });
-                            }
-                            if !p.reactions.is_empty() {
-                                let margin = egui::Margin {
-                                    left: 16,
-                                    right: 16,
-                                    top: if p.body.trim().is_empty() { 8 } else { 0 },
-                                    bottom: 12,
-                                };
-                                egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
-                                    ui.horizontal_wrapped(|ui| {
-                                        for rx in &p.reactions {
-                                            egui::Frame::NONE
-                                                .stroke((1., theme.var("--line-strong")))
-                                                .corner_radius(8.)
-                                                .inner_margin(egui::Margin::symmetric(6, 1))
+                                        divider(ui, theme);
+                                        if !p.body.trim().is_empty() {
+                                            Frame::NONE
+                                                .inner_margin(Margin::symmetric(16, 12))
                                                 .show(ui, |ui| {
-                                                    ui.label(
-                                                        RichText::new(format!(
-                                                            "{} {}",
-                                                            reaction_emoji(&rx.content),
-                                                            rx.count
-                                                        ))
-                                                        .size(12.),
-                                                    );
+                                                    crate::details::markdown(ui, &p.body, draw);
+                                                });
+                                        }
+                                        if !p.reactions.is_empty() {
+                                            Frame::NONE
+                                                .inner_margin(Margin {
+                                                    left: 16,
+                                                    right: 16,
+                                                    top: if p.body.trim().is_empty() {
+                                                        8
+                                                    } else {
+                                                        0
+                                                    },
+                                                    bottom: 12,
+                                                })
+                                                .show(ui, |ui| {
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        for rx in &p.reactions {
+                                                            pill(
+                                                                ui,
+                                                                &format!(
+                                                                    "{} {}",
+                                                                    reaction_emoji(&rx.content),
+                                                                    rx.count
+                                                                ),
+                                                                FontId::proportional(12.),
+                                                                theme.var("--text"),
+                                                                Color32::TRANSPARENT,
+                                                                theme.var("--line"),
+                                                            );
+                                                        }
+                                                    });
                                                 });
                                         }
                                     });
-                                });
-                            }
-                        });
-                        if self.follow && is_selected {
-                            card_r.response.scroll_to_me(Some(egui::Align::Min));
-                            self.follow = false;
-                        }
-                        ui.add_space(16.);
-                    }
-
-                    // Pull request files with viewed toggle and coloured diff patches.
-                    if !thread.files.is_empty() {
-                        ui.add_space(8.);
-                        let viewed_n = thread.files.iter().filter(|f| f.viewed).count();
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("Files ({})", thread.files.len()))
-                                    .font(theme::bold(13.)),
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "{viewed_n} of {} viewed",
-                                    thread.files.len()
-                                ))
-                                .size(12.)
-                                .color(theme.var("--text-3")),
-                            );
-                        });
-                        ui.add_space(4.);
-                        for f in &thread.files {
-                            ui.horizontal(|ui| {
-                                if !thread.pull_id.is_empty() {
-                                    let mut v = f.viewed;
-                                    let cb = parts::check(ui, &mut v, "");
-                                    a11y::toggle(&cb, f.viewed, &format!("Mark {} viewed", f.path));
-                                    if cb.changed() {
-                                        viewed_toggle =
-                                            Some((thread.pull_id.clone(), f.path.clone(), v));
-                                    }
+                                let stroke = if is_selected {
+                                    (2., theme.accent)
+                                } else {
+                                    (1., theme.var("--line"))
+                                };
+                                ui.painter().rect_stroke(
+                                    card_r.response.rect,
+                                    radius::MD,
+                                    stroke,
+                                    StrokeKind::Inside,
+                                );
+                                if self.follow && is_selected {
+                                    card_r.response.scroll_to_me(Some(egui::Align::Min));
+                                    self.follow = false;
                                 }
-                                ui.collapsing(
-                                    format!("{}  +{} −{}", f.path, f.additions, f.deletions),
-                                    |ui| {
-                                        if let Some(patch) = &f.patch {
-                                            for line in patch.lines() {
-                                                let ink = if line.starts_with('+')
-                                                    && !line.starts_with("+++")
-                                                {
-                                                    theme.var("--done")
-                                                } else if line.starts_with('-')
-                                                    && !line.starts_with("---")
-                                                {
-                                                    theme.var("--fail")
-                                                } else if line.starts_with("@@") {
-                                                    theme.var("--coord")
-                                                } else {
-                                                    theme.var("--text-2")
-                                                };
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        RichText::new(line)
-                                                            .monospace()
-                                                            .size(12.)
-                                                            .color(ink),
-                                                    )
-                                                    .extend()
-                                                    .selectable(true),
-                                                );
-                                            }
-                                        } else {
-                                            ui.label(
-                                                RichText::new("(patch unavailable)")
-                                                    .size(12.)
-                                                    .color(theme.var("--text-3")),
-                                            );
-                                        }
-                                    },
-                                );
-                            });
-                        }
-                    }
+                            }
 
-                    // Pull request checks with outcome icons and log links.
-                    if !thread.checks.is_empty() {
-                        ui.add_space(8.);
-                        ui.label(
-                            RichText::new(format!("Checks ({})", thread.checks.len()))
-                                .font(theme::bold(13.)),
-                        );
-                        ui.add_space(4.);
-                        for check in &thread.checks {
-                            let (icon, ink_var) = match check.outcome {
-                                Outcome::Failed => (Icon::X, "--fail"),
-                                Outcome::Pending => (Icon::Loader, "--run"),
-                                Outcome::Passed => (Icon::Check, "--done"),
-                                Outcome::Skipped => (Icon::SquareMinus, "--text-3"),
-                            };
-                            let (rect, r) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), 24.),
-                                Sense::click(),
-                            );
-                            a11y::button_for(&r, "Open check", &check.name);
-                            if r.hovered() {
-                                ui.painter().rect_filled(rect, 4., theme.var("--select"));
-                            }
-                            let icon_rect = egui::Rect::from_center_size(
-                                egui::pos2(rect.left() + 12., rect.center().y),
-                                vec2(13., 13.),
-                            );
-                            draw.pictures.icon(ui, icon, icon_rect, theme.var(ink_var));
-                            let name_ink = if check.outcome == Outcome::Failed {
-                                theme.var("--fail")
-                            } else {
-                                theme.var("--text")
-                            };
-                            ui.painter().text(
-                                egui::pos2(rect.left() + 26., rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                &check.name,
-                                FontId::proportional(12.5),
-                                name_ink,
-                            );
-                            if !check.by.is_empty() {
-                                ui.painter().text(
-                                    egui::pos2(rect.right() - 8., rect.center().y),
-                                    egui::Align2::RIGHT_CENTER,
-                                    &check.by,
-                                    FontId::proportional(12.),
-                                    theme.var("--text-3"),
-                                );
-                            }
-                            let r = if check.said.is_empty() {
-                                r
-                            } else {
-                                r.on_hover_text(&check.said)
-                            };
-                            if r.clicked() {
+                            viewed_toggle = self.files(ui, draw, thread);
+                            if let Some(check) = checks(ui, draw, thread) {
                                 if let Some(thing) = Tab::check_log(
                                     environment.clone(),
                                     repository.clone(),
@@ -754,10 +445,10 @@ impl Page {
                                     });
                                 }
                             }
-                        }
-                    }
+                            ui.add_space(space::XXL);
+                        });
+                    });
                 });
-
                 if let Some((idx, key)) = card_action {
                     self.selected = Some(idx);
                     draw.out.push(Msg::WindowFocus(id));
@@ -836,6 +527,382 @@ pub(super) fn reaction_emoji(content: &str) -> &str {
     }
 }
 
+fn checks<'a>(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    thread: &'a Thread,
+) -> Option<&'a tsumugi_model::github::Check> {
+    if thread.checks.is_empty() {
+        return None;
+    }
+    let theme = draw.theme;
+    ui.add_space(space::XL);
+    ui.label(RichText::new(format!("Checks ({})", thread.checks.len())).font(theme::bold(13.)));
+    ui.add_space(space::BASE);
+    let mut clicked = None;
+    let list = Frame::NONE
+        .fill(theme.var("--panel"))
+        .corner_radius(radius::MD)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (i, check) in thread.checks.iter().enumerate() {
+                if i > 0 {
+                    divider(ui, theme);
+                }
+                let (rect, r) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), height::COMPACT),
+                    Sense::click(),
+                );
+                a11y::button_for(&r, "Open check", &check.name);
+                if r.clicked() {
+                    clicked = Some(check);
+                }
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                if r.hovered() {
+                    ui.painter()
+                        .rect_filled(rect, radius::MD, theme.var("--raised"));
+                }
+                let (icon, color) = match check.outcome {
+                    Outcome::Failed => (Icon::X, "--fail"),
+                    Outcome::Pending => (Icon::Loader, "--run"),
+                    Outcome::Passed => (Icon::Check, "--done"),
+                    Outcome::Skipped => (Icon::SquareMinus, "--text-3"),
+                };
+                let icon_rect = Rect::from_center_size(
+                    rect.left_center() + vec2(space::LG + 6.5, 0.),
+                    vec2(13., 13.),
+                );
+                draw.pictures.icon(ui, icon, icon_rect, theme.var(color));
+                let left = icon_rect.right() + space::BASE;
+                let mut right = rect.right() - space::LG;
+                let y = rect.center().y;
+                if !check.by.is_empty() && right - left > 12. {
+                    let ink = theme.var("--text-3");
+                    let max = (rect.width() * 0.35).max(60.).min(right - left);
+                    let by = theme::line(
+                        ui.painter(),
+                        &check.by,
+                        FontId::proportional(11.5),
+                        ink,
+                        max,
+                    );
+                    right -= by.size().x;
+                    ui.painter()
+                        .galley(egui::pos2(right, y - by.size().y / 2.), by, ink);
+                }
+                let width = label_width(left, right);
+                if width > 12. {
+                    let ink = theme.var(if check.outcome == Outcome::Failed {
+                        "--fail"
+                    } else {
+                        "--text"
+                    });
+                    let name = theme::line(
+                        ui.painter(),
+                        &check.name,
+                        FontId::proportional(12.5),
+                        ink,
+                        width,
+                    );
+                    let clip = Rect::from_min_size(
+                        egui::pos2(left, rect.top()),
+                        vec2(width, rect.height()),
+                    );
+                    ui.painter_at(clip)
+                        .galley(egui::pos2(left, y - name.size().y / 2.), name, ink);
+                }
+                r.on_hover_ui(|ui| {
+                    for text in [&check.name, &check.by, &check.said] {
+                        if !text.is_empty() {
+                            ui.label(text);
+                        }
+                    }
+                });
+            }
+        });
+    ui.painter().rect_stroke(
+        list.response.rect,
+        radius::MD,
+        (1., theme.var("--line")),
+        StrokeKind::Inside,
+    );
+    clicked
+}
+
+fn gutter(width: f32) -> f32 {
+    ((width - 860.) / 2.).max(space::XL)
+}
+fn metadata_width(available: f32, actions: f32) -> Option<f32> {
+    (available >= actions + 180.).then_some(available - actions - space::BASE)
+}
+fn label_width(left: f32, right: f32) -> f32 {
+    (right - left - space::BASE).max(0.)
+}
+
+const TOP: CornerRadius = CornerRadius {
+    nw: radius::MD as u8,
+    ne: radius::MD as u8,
+    sw: 0,
+    se: 0,
+};
+
+fn divider(ui: &mut Ui, theme: &theme::Theme) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.), Sense::hover());
+    ui.painter().rect_filled(rect, 0., theme.var("--divider"));
+}
+
+fn band(ui: &mut Ui, theme: &theme::Theme, fill: &str, add: impl FnOnce(&mut Ui)) {
+    Frame::NONE
+        .fill(theme.var(fill))
+        .inner_margin(Margin::symmetric(16, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = vec2(space::MD, space::MD);
+            ui.horizontal_wrapped(add);
+        });
+    divider(ui, theme);
+}
+
+fn identifier(ui: &mut Ui, theme: &theme::Theme, id: &str) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(id)
+                .font(FontId::monospace(12.5))
+                .color(theme.var("--text-2")),
+        )
+        .truncate(),
+    )
+    .on_hover_text(id);
+}
+
+fn pill(ui: &mut Ui, label: &str, font: FontId, ink: Color32, fill: Color32, line: Color32) {
+    let text = theme::line(ui.painter(), label, font, ink, ui.max_rect().width() - 12.);
+    let (rect, r) = ui.allocate_exact_size(text.size() + vec2(12., 4.), Sense::hover());
+    ui.painter()
+        .rect(rect, radius::SM, fill, (1., line), StrokeKind::Inside);
+    if text.elided {
+        r.on_hover_text(label);
+    }
+    ui.painter().galley(rect.min + vec2(6., 2.), text, ink);
+}
+
+fn heading(ui: &mut Ui, theme: &theme::Theme, thread: &Thread, stage: Option<PullStage>) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(&thread.item.title)
+                .font(theme::bold(22.))
+                .line_height(Some(28.))
+                .color(theme.var("--text")),
+        )
+        .wrap(),
+    );
+    ui.add_space(space::BASE);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(space::BASE, space::MD);
+        state_pill(ui, theme, &thread.state, stage);
+        if let Some(pull) = &thread.item.pull {
+            pill(
+                ui,
+                &format!("{} → {}", pull.head, pull.base),
+                FontId::monospace(12.),
+                theme.var("--text-2"),
+                theme.var("--raised"),
+                theme.var("--line"),
+            );
+            for (label, color) in [
+                (format!("+{}", pull.additions), "--done"),
+                (format!("−{}", pull.deletions), "--fail"),
+            ] {
+                ui.label(
+                    RichText::new(label)
+                        .font(FontId::monospace(12.))
+                        .color(theme.var(color)),
+                );
+            }
+            if let Some(m) = &thread.merge {
+                if m.conflicting {
+                    pill(
+                        ui,
+                        "Conflicts",
+                        FontId::proportional(11.5),
+                        theme.var("--fail"),
+                        theme.var("--fail-tint"),
+                        Color32::TRANSPARENT,
+                    );
+                }
+                if let Some(method) = m.auto {
+                    pill(
+                        ui,
+                        &format!("Auto-merge ({})", method.label()),
+                        FontId::proportional(11.5),
+                        theme.var("--coord"),
+                        theme.var("--coord-tint"),
+                        Color32::TRANSPARENT,
+                    );
+                }
+            }
+        }
+        for label in &thread.item.labels {
+            pill(
+                ui,
+                &label.name,
+                FontId::proportional(11.5),
+                theme.var("--text-2"),
+                Color32::TRANSPARENT,
+                theme.var("--line-strong"),
+            );
+        }
+    });
+}
+
+fn post_header(
+    ui: &mut Ui,
+    theme: &theme::Theme,
+    p: &tsumugi_model::github::Post,
+    now: u64,
+) -> (bool, Option<Github>) {
+    let mut buttons = vec![("Reply", "Reply to post", Github::Reply)];
+    if !p.id.is_empty() {
+        buttons.push(("React", "React to post", Github::React));
+    }
+    if let Some(t) = &p.thread {
+        let label = if t.resolved { "Unresolve" } else { "Resolve" };
+        buttons.push((label, label, Github::Resolve));
+    }
+    let buttons = buttons
+        .into_iter()
+        .map(|(word, name, key)| {
+            let g = ui.painter().layout_no_wrap(
+                word.into(),
+                FontId::proportional(11.5),
+                theme.var("--text-2"),
+            );
+            (g, name, key)
+        })
+        .collect::<Vec<_>>();
+    let total = buttons
+        .iter()
+        .map(|(g, ..)| g.size().x + 12. + space::SM)
+        .sum::<f32>()
+        - space::SM;
+    let width = ui.available_width();
+    let available = (width - 28.).max(0.);
+    let meta = metadata_width(available, total);
+    let h = height::BAND_BUTTON;
+    let (rect, row) = ui.allocate_exact_size(
+        vec2(
+            width,
+            16. + h + if meta.is_none() { h + space::SM } else { 0. },
+        ),
+        Sense::click(),
+    );
+    ui.painter().rect_filled(rect, TOP, theme.var("--raised"));
+    let mut action = None;
+    let scale = (available / total).min(1.);
+    let mut x = rect.right() - 14. - total * scale;
+    for (g, name, key) in buttons {
+        let w = (g.size().x + 12.) * scale;
+        let slot = Rect::from_min_size(egui::pos2(x, rect.bottom() - 8. - h), vec2(w, h));
+        let r = ui.interact(slot, row.id.with(key), Sense::click());
+        a11y::button(&r, name);
+        if r.clicked() {
+            action = Some(key);
+        }
+        if r.hovered() || r.has_focus() {
+            ui.painter()
+                .rect_filled(slot, radius::SM, theme.var("--select"));
+        }
+        ui.painter_at(slot)
+            .galley(slot.center() - g.size() / 2., g, theme.var("--text-2"));
+        if scale < 1. {
+            r.on_hover_text(name);
+        }
+        x += w + space::SM * scale;
+    }
+    let left = rect.left() + 14.;
+    let y = rect.top() + 8. + h / 2.;
+    let mut right = left + meta.unwrap_or(available);
+    let author = format!("@{}", p.author);
+    let mut info = p.did.words().to_owned();
+    if let Some(at) = parse_utc(&p.at) {
+        info.push_str(&format!(" · {}", ago(now.saturating_sub(at))));
+    }
+    let mut hint = format!("{author} {info}");
+    if let Some(t) = &p.thread {
+        let (word, color) = if t.resolved {
+            ("Resolved", "--done")
+        } else {
+            ("Open", "--wait")
+        };
+        hint.push_str(&format!(" {} {word}", t.path));
+        let ink = theme.var(color);
+        let g = ui
+            .painter()
+            .layout_no_wrap(word.into(), FontId::proportional(11.5), ink);
+        let size = g.size() + vec2(12., 4.);
+        if right - left > size.x + 80. {
+            let badge = Rect::from_center_size(egui::pos2(right - size.x / 2., y), size);
+            ui.painter()
+                .rect_filled(badge, radius::SM, ink.gamma_multiply(0.12));
+            ui.painter().galley(badge.center() - g.size() / 2., g, ink);
+            right = badge.left() - space::MD;
+        }
+    }
+    let g = theme::line(
+        ui.painter(),
+        &author,
+        theme::bold(13.),
+        theme.var("--text"),
+        (right - left) * 0.5,
+    );
+    let slot = Rect::from_min_size(egui::pos2(left, y - g.size().y / 2.), g.size());
+    let r = ui.interact(slot, row.id.with("author"), Sense::click());
+    a11y::button(&r, &author);
+    ui.painter().galley_with_override_text_color(
+        slot.min,
+        g,
+        if r.hovered() {
+            theme.accent
+        } else {
+            theme.var("--text")
+        },
+    );
+    let mut x = slot.right() + space::MD;
+    let room = (right - x).max(0.);
+    let max = if p.thread.is_some() {
+        room * 0.65
+    } else {
+        room
+    };
+    if max >= 12. {
+        let ink = theme.var("--text-3");
+        let g = theme::line(ui.painter(), &info, FontId::proportional(12.), ink, max);
+        let at = egui::pos2(x, y - g.size().y / 2.);
+        x += g.size().x + space::MD;
+        ui.painter().galley(at, g, ink);
+    }
+    if let Some(t) = &p.thread
+        && right - x >= 12.
+    {
+        let ink = theme.var("--coord");
+        let g = theme::line(
+            ui.painter(),
+            &t.path,
+            FontId::monospace(12.),
+            ink,
+            right - x,
+        );
+        ui.painter()
+            .galley(egui::pos2(x, y - g.size().y / 2.), g, ink);
+    }
+    let selected = action.is_none() && (row.clicked() || r.clicked());
+    row.on_hover_text(hint);
+    r.on_hover_text(author);
+    (selected, action)
+}
+
 fn state_pill(ui: &mut Ui, theme: &theme::Theme, state: &str, stage: Option<PullStage>) {
     let (label, ink_var, tint_var) = match stage {
         Some(PullStage::Draft) => ("Draft", "--text-2", "--raised"),
@@ -853,10 +920,42 @@ fn state_pill(ui: &mut Ui, theme: &theme::Theme, state: &str, stage: Option<Pull
     let fill = theme.var(tint_var);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), FontId::proportional(13.), ink);
-    let size = galley.size() + vec2(24., 6.);
+        .layout_no_wrap(label.to_owned(), theme::bold(12.), ink);
+    let size = vec2(galley.size().x + 16., 20.);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, rect.height() / 2., fill);
+    ui.painter().rect(
+        rect,
+        radius::LG,
+        fill,
+        (1., ink.gamma_multiply(0.35)),
+        StrokeKind::Inside,
+    );
     ui.painter()
-        .galley(rect.min + vec2(12., 3.), galley, Color32::WHITE);
+        .galley(rect.center() - galley.size() / 2., galley, ink);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_column_keeps_a_gutter_at_every_width() {
+        assert_eq!(gutter(320.), 16.);
+        assert_eq!(gutter(892.), 16.);
+        assert_eq!(gutter(1400.), 270.);
+    }
+
+    #[test]
+    fn post_actions_move_below_metadata_only_under_the_threshold() {
+        assert_eq!(metadata_width(360., 180.), Some(172.));
+        assert_eq!(metadata_width(359., 180.), None);
+        assert_eq!(metadata_width(800., 100.), Some(692.));
+    }
+
+    #[test]
+    fn a_long_check_cannot_take_the_byline_or_its_gap() {
+        assert_eq!(label_width(30., 130.), 92.);
+        assert_eq!(label_width(30., 35.), 0.);
+        assert_eq!(label_width(30., 20.), 0.);
+    }
 }
