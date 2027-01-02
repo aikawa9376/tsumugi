@@ -5,8 +5,9 @@
 //! The taller side moves with the scroll. The shorter one follows a map from
 //! the taller side's heights to its own through the anchors, with the slope
 //! held to `FASTEST`: a run that only the shorter side has would otherwise be
-//! passed in one jump. It stays within its split, so it leaves nothing above
-//! its first line and is never drawn over another section.
+//! passed in one jump. Whatever the lengths, both sides begin and end
+//! together: neither leaves room above its first line, nor below its last
+//! while it has lines to fill the viewport with.
 
 use super::{DiffKind, DiffLine};
 use std::ops::Range;
@@ -398,12 +399,20 @@ impl Split {
         let (l, r) = self.heights();
         let (taller, shorter) = (l.max(r), l.min(r));
         let focus = (h * ratio - top).clamp(0., taller);
-        // Level with the taller side at the reference, but neither out of the
-        // split, nor below the top of the viewport, nor ending above its
-        // bottom while there are lines to fill it with.
-        let max = top.max(0.).min(top + taller - shorter);
-        let min = max.min(top.max(h.min(top + taller) - shorter));
-        let follows = (top + focus - self.shorter_at(focus)).clamp(min, max);
+        let level = top + focus - self.shorter_at(focus);
+        let left = top + taller - h;
+        let follows = if top >= 0. {
+            top
+        } else if shorter < h || left <= 0. {
+            // All of it fits: it stays at the top until its split ends.
+            (top + taller - shorter).min(0.)
+        } else {
+            // It may run ahead of the taller side or behind it, and is back
+            // with it at both ends without moving faster than `FASTEST`.
+            let min = (FASTEST * top).max(h - shorter);
+            let max = (h - shorter + FASTEST * left).min(0.);
+            level.clamp(min, max.max(min))
+        };
         if l >= r {
             (top, follows)
         } else {
@@ -707,7 +716,7 @@ mod tests {
     const NEAR: f32 = 0.01;
 
     #[test]
-    fn the_taller_side_moves_with_the_scroll_and_the_shorter_stays_within_its_split() {
+    fn the_taller_side_moves_with_the_scroll_and_the_shorter_leaves_no_room_at_its_ends() {
         for model in streams() {
             for h in [37., 100., 240.] {
                 for scroll in scrolls(&model, h) {
@@ -721,11 +730,16 @@ mod tests {
                         let (left, right) = s.origins(top, h, REFERENCE);
                         let (with, follows) = if l >= r { (left, right) } else { (right, left) };
                         assert_eq!(with, top);
-                        assert!(follows >= top - NEAR && follows <= top + taller - shorter + NEAR);
+                        let (end, bottom) = (follows + shorter, top + taller);
                         if top >= 0. {
-                            assert!((follows - top).abs() < NEAR);
+                            assert_eq!(follows, top);
                         } else {
                             assert!(follows <= NEAR);
+                        }
+                        if bottom <= h {
+                            assert!(end <= bottom + NEAR);
+                        } else if top < 0. {
+                            assert!(end >= h.min(shorter) - NEAR);
                         }
                     }
                 }
@@ -807,6 +821,24 @@ mod tests {
             let level = s.shorter_at(taller);
             assert!((level - shorter).abs() < NEAR, "{taller}: {level}");
         }
+    }
+
+    #[test]
+    fn what_did_not_change_is_level_between_changes_that_even_out() {
+        let model = runs(&[(Removed, 20), (Context, 60), (Added, 20)]);
+        let Section::Split(s) = &model.sections[0] else {
+            panic!()
+        };
+        assert_eq!(s.heights(), (800., 800.));
+        let h = 100.;
+        let level = |scroll: f32| {
+            let (left, right) = s.origins(-scroll, h, REFERENCE);
+            // The first line in common stands at 200 on the left, 0 on the right.
+            left + 200. - right
+        };
+        assert_eq!(level(0.), 200.);
+        assert!(level(365.).abs() < NEAR, "{}", level(365.));
+        assert_eq!(level(700.), 200.);
     }
 
     #[test]
