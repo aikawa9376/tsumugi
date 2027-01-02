@@ -168,6 +168,8 @@ pub struct Preferences {
     smooth_selection: bool,
     #[serde(default = "on", skip_serializing_if = "is_enabled")]
     focus_trail: bool,
+    #[serde(default = "on", skip_serializing_if = "is_enabled")]
+    syntax_highlighting: bool,
     pub console: ConsoleSettings,
     #[serde(default)]
     browser: BrowserSettings,
@@ -234,6 +236,7 @@ impl Preferences {
             tab_switch_order: settings.tab_switch_order,
             smooth_selection: settings.smooth_selection,
             focus_trail: settings.focus_trail,
+            syntax_highlighting: settings.syntax_highlighting,
             console: settings.console.clone(),
             browser: settings.browser.clone(),
             appearance: settings.appearance,
@@ -259,6 +262,7 @@ impl Preferences {
         settings.tab_switch_order = self.tab_switch_order;
         settings.smooth_selection = self.smooth_selection;
         settings.focus_trail = self.focus_trail;
+        settings.syntax_highlighting = self.syntax_highlighting;
         settings.console = self.console.clone();
         settings.browser = self.browser.clone();
         settings.panel = self.panel.clone();
@@ -779,6 +783,20 @@ mod tests {
             .unwrap()
             .apply(&mut work);
         assert!(!work.focus_trail);
+    }
+
+    #[test]
+    fn syntax_highlighting_is_a_window_preference() {
+        let mut work = Settings::default();
+        let mut prefs = Preferences::of(&work);
+        let saved = toml::to_string(&prefs).unwrap();
+        assert!(!saved.contains("syntax_highlighting"));
+        prefs.syntax_highlighting = false;
+        let saved = toml::to_string(&prefs).unwrap();
+        toml::from_str::<Preferences>(&saved)
+            .unwrap()
+            .apply(&mut work);
+        assert!(!work.syntax_highlighting);
     }
 
     #[test]

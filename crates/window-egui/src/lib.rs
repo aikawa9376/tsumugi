@@ -327,6 +327,7 @@ impl eframe::App for App {
         }
         self.state.metrics.update(ctx);
         self.state.receive();
+        syntax::set_enabled(self.state.view.config.settings.syntax_highlighting);
         // What waits unread, a pair of Escapes and the input context go by it.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
         if self.state.view.chrome.focused != focused {

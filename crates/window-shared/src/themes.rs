@@ -326,7 +326,7 @@ fn contrast(a: Rgb, b: Rgb) -> f64 {
 /// `colour`, drawn toward `text` by as few steps as make it stand out from
 /// `ground` as WCAG asks of an icon, 3:1. A light theme's yellow, made for
 /// text on its own background in a terminal, is often fainter than that.
-fn legible(colour: Rgb, ground: Rgb, text: Rgb) -> Rgb {
+pub fn legible(colour: Rgb, ground: Rgb, text: Rgb) -> Rgb {
     (0..=20)
         .map(|step| mix(colour, text, step as f64 / 20.0))
         .find(|c| contrast(*c, ground) >= 3.0)

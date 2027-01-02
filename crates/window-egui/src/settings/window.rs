@@ -106,6 +106,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         now.diff_aligned,
         |s, on| s.diff_aligned = on,
     );
+    cx.toggle(
+        ui,
+        "Syntax highlighting",
+        "Color code in file viewers and Markdown code blocks using local Neovim Tree-sitter parsers when available.",
+        now.syntax_highlighting,
+        |s, on| s.syntax_highlighting = on,
+    );
     #[cfg(target_os = "linux")]
     if let Some(reason) = crate::browser::failure() {
         crate::forms::parts::note(

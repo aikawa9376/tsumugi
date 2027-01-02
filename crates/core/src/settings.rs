@@ -420,6 +420,10 @@ pub struct Settings {
     /// Default to independent line heights in two-column file diffs.
     #[serde(skip_serializing_if = "is_enabled")]
     pub diff_aligned: bool,
+    /// Colour the code of files and of Markdown's code blocks, with the
+    /// Tree-sitter parsers of this computer's Neovim where it has them.
+    #[serde(skip_serializing_if = "is_enabled")]
+    pub syntax_highlighting: bool,
     /// Close a command's tabs and splits when it finishes successfully; its
     /// output stays available from the tree. Off, its windows stay open too.
     pub close_successful_commands: bool,
@@ -605,6 +609,7 @@ impl Default for Settings {
             smooth_selection: true,
             focus_trail: true,
             diff_aligned: true,
+            syntax_highlighting: true,
             close_successful_commands: true,
             shell: ShellLaunch::default(),
             neovim: Launch::default(),
