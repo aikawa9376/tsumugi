@@ -597,7 +597,12 @@ impl pane_router::Pane for Pane {
         // The lines stand beside the list, as wide as they last were.
         let room = page.wide.unwrap_or_else(|| ui.available_width());
         let two = view.columns.two_at(room as f64) && structural.is_none();
-        let aligned = two && view.uses_aligned(f64::from(room));
+        // Difftastic's view is of one opened file; chosen there, it leaves the others alone.
+        let lined = diff_view::DiffView {
+            structural: false,
+            ..view
+        };
+        let aligned = two && lined.uses_aligned(f64::from(room));
         // The rows that pair an old line with a new one, padded where one has none.
         let paired = two && !aligned;
         let two_changed = cache.two_cols != two || cache.aligned_on != aligned;

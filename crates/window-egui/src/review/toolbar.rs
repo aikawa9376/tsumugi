@@ -166,7 +166,7 @@ impl Shown<'_> {
                 let tip = "Align two-column code without empty padding rows and connect hunks across the middle gutter (A)";
                 if self.two_columns
                     && !guided
-                    && !view.structural
+                    && !(self.opened && view.structural)
                     && tool(ui, theme, view.aligned, "Aligned", tip)
                 {
                     self.choose(Choice::Aligned, draw);
