@@ -60,11 +60,16 @@ pub struct Shown {
     pub selected: Option<Item>,
     /// What the panel is made of.
     pub layout: DetailsLayout,
+    /// Components known to have nothing to show for this target.
+    pub absent: std::collections::BTreeSet<Component>,
     /// Whether the middle is at a worktree or shows a session, which the
     /// window is described by; with neither, the environment is.
     pub described: bool,
 }
 
+mod absent;
+pub(crate) use absent::settle_tabs;
+use absent::{Inputs, TabId};
 mod agents;
 pub use agents::{IssueAgent, IssueAgents};
 
@@ -149,8 +154,28 @@ impl Shown {
         base
     }
     fn base(&self) -> Surface {
-        let mut surface = self.layout.surface(self.subject());
-        if self.checkout_row() && self.layout.session.is_none() {
+        let mut surface = self.arrangement(self.tab_key());
+        let mut index = 0;
+        surface.tabs.retain(|tab| {
+            let keep = self.visible(index, tab);
+            index += 1;
+            keep
+        });
+        surface
+    }
+
+    fn visible(&self, index: usize, tab: &DetailsTab) -> bool {
+        index == 0
+            || tab.components.is_empty()
+            || tab
+                .components
+                .iter()
+                .any(|p| !self.absent.contains(&p.component))
+    }
+
+    fn arrangement(&self, (subject, checkout): (Subject, bool)) -> Surface {
+        let mut surface = self.layout.surface(subject);
+        if checkout {
             use Component as C;
             surface.tabs.retain_mut(|tab| {
                 tab.components.retain_mut(|p| {
@@ -166,7 +191,6 @@ impl Shown {
                             | C::Messages
                             | C::Subagents
                             | C::Sessions
-                            | C::History
                     )
                 });
                 !tab.components.is_empty()
@@ -215,7 +239,8 @@ pub struct Details {
     pub nodes: HashSet<(String, String)>,
     pub shown: Shown,
     /// The tab last shown of each subject.
-    tabs: HashMap<(Subject, bool), usize>,
+    tabs: HashMap<(Subject, bool), TabId>,
+    tab_inputs: Option<Inputs>,
     /// The work and the spot the selection was last brought in line with.
     refreshed: Option<(Seq, Option<Spot>)>,
 }
@@ -495,15 +520,17 @@ pub(crate) fn retarget(details: &mut Details, change: impl FnOnce(&mut Shown)) {
     change(&mut details.shown);
     let now = details.shown.tab_key();
     if was != now {
-        details.tabs.insert(was, details.drill.tab());
-        details.drill = Drill::new(
-            details
-                .tabs
-                .get(&now)
-                .copied()
-                .filter(|&i| i < details.shown.surface().tabs.len())
-                .unwrap_or(0),
-        );
+        if let Some(id) = details.shown.tab_id(was, details.drill.tab()) {
+            details.tabs.insert(was, id);
+        }
+        // Restore against the complete arrangement until the new target is settled.
+        details.shown.absent.clear();
+        details.tab_inputs = None;
+        let at = details
+            .tabs
+            .get(&now)
+            .and_then(|id| details.shown.index_of(id));
+        details.drill = Drill::new(at.unwrap_or_default());
     }
 }
 

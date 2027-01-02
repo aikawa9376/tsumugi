@@ -185,7 +185,7 @@ fn a_new_worktree_takes_the_panel_back_to_its_sheet_s_top() {
         revision: None,
     };
     let opened = scenario()
-        .event(snapshot().listed(listing().worktree(crate::testing::worktree("/v", "/v", "main"))))
+        .event(snapshot().listed(listing().worktree(crate::testing::worktree("/v", "/w", "other"))))
         .send_all([
             shown(Some("a"), Some("/w")),
             shown(None, Some("/w")),

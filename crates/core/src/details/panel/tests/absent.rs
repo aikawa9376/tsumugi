@@ -129,7 +129,7 @@ components=['files']",
     retarget(&mut d, |s| s.described = true);
     assert_eq!(d.drill.tab(), 2);
     assert!(shows(&d, Component::Files));
-    settle_tabs(&mut d, run.state().hosts.own_work());
+    settle_tabs(&mut d, run.state().hosts.own().versioned_work());
     assert_eq!(d.drill.tab(), 1);
 }
 
@@ -163,4 +163,65 @@ fn a_rollup_alone_keeps_the_timeline() {
         )))
         .send(shown(Some("a"), None));
     assert_eq!(titles(&run.state().details)[2], "Timeline");
+}
+
+#[test]
+fn a_custom_layout_keeps_the_first_tab_empty_slots_and_the_foot() {
+    let run = Scenario::new()
+        .event(crate::config::testing::configured(
+            "[panel.session]
+foot=['timeline']
+[[panel.session.tabs]]
+title='First'
+components=['timeline']
+[[panel.session.tabs]]
+title='Empty'
+components=[]
+[[panel.session.tabs]]
+title='Maybe'
+components=['prompts']
+[[panel.session.tabs]]
+title='Mixed'
+components=['timeline','history']",
+        ))
+        .event(work(DetailsWork::default()))
+        .send(shown(Some("a"), None));
+    assert_eq!(
+        titles(&run.state().details),
+        ["First", "Empty", "Maybe", "Mixed", "Status"]
+    );
+    let run = run.event(patch(2).change(DetailsChange::Links {
+        session: "a".into(),
+        links: Links::default(),
+    }));
+    let d = &run.state().details;
+    assert_eq!(titles(d), ["First", "Empty", "Mixed", "Status"]);
+    assert_eq!(d.shown.surface().foot[0].component, Component::Timeline);
+    assert_eq!(d.shown.layout.surface(Subject::Session).tabs.len(), 4);
+}
+
+#[test]
+fn pins_and_prompts_independently_restore_their_tabs() {
+    let run = Scenario::new()
+        .event(
+            work(read("a", with_links(Links::default())))
+                .with(|w| w.tree.resources = vec![resource("/w", "/w/file")]),
+        )
+        .send(shown(Some("a"), None));
+    assert_eq!(
+        titles(&run.state().details),
+        ["Overview", "Code", "Resources", "History", "Status"]
+    );
+    let run = run.event(patch(2).change(DetailsChange::Links {
+        session: "a".into(),
+        links: Links {
+            prompts: vec![tsumugi_model::links::Prompt {
+                turn: 1,
+                text: "look".into(),
+                at_ms: None,
+            }],
+            ..Default::default()
+        },
+    }));
+    assert_eq!(titles(&run.state().details)[2], "Conversation");
 }
