@@ -24,14 +24,7 @@ impl Default for About {
         Self {
             answers: mpsc::channel(),
             neovim: None,
-            version: format!(
-                "Version {}",
-                crate::DESKTOP
-                    .get()
-                    .map_or(concat!("tsumugi ", env!("CARGO_PKG_VERSION")), |d| d
-                        .build
-                        .as_str())
-            ),
+            version: format!("Version {}", crate::build()),
             asked: false,
             failed: None,
         }

@@ -230,7 +230,7 @@ impl AgentContext {
             profile_name: profile.label().to_string(),
             home: profile.home.clone(),
             shell: shell.into(),
-            tsumugi: tsumugi_sys::process::executable().unwrap_or_else(|_| "tsumugi".into()),
+            tsumugi: tsumugi_sys::process::itself().unwrap_or_else(|_| "tsumugi".into()),
             launch: profile.launch.clone(),
             options: profile.options.clone(),
         }

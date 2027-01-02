@@ -4,7 +4,6 @@ use std::time::Instant;
 
 use eframe::egui;
 use tsumugi_core::msg::Msg;
-use tsumugi_model::paths;
 use tsumugi_term::Palette;
 use tsumugi_window_shared::themes::palette_of;
 
@@ -44,7 +43,7 @@ mod settings;
 mod shell;
 mod sidebar;
 mod socket;
-use options::Options;
+pub use options::Options;
 mod input;
 #[cfg(target_os = "linux")]
 mod input_context;
@@ -423,16 +422,21 @@ static DESKTOP: std::sync::OnceLock<Desktop> = std::sync::OnceLock::new();
 pub fn launch(
     build: String,
     described: Option<&'static str>,
+    options: Options,
 ) -> Result<(), Box<dyn std::error::Error>> {
     DESKTOP
         .set(Desktop { build, described })
         .map_err(|_| "Window already started")?;
     std::fs::create_dir_all(tsumugi_window_shared::window_socket::kept_path(""))?;
-    run(Options::default())
+    run(options)
 }
 
-pub fn preview() -> Result<(), Box<dyn std::error::Error>> {
-    run(Options::read()?)
+/// The build that runs; the package's version where no window was launched,
+/// as in tests.
+fn build() -> String {
+    DESKTOP
+        .get()
+        .map_or_else(|| env!("CARGO_PKG_VERSION").into(), |d| d.build.clone())
 }
 
 fn title(unread: usize) -> String {
@@ -443,29 +447,15 @@ fn title(unread: usize) -> String {
     tsumugi_core::chrome::title(described, unread)
 }
 
-fn kept(name: &str, preview: &str) -> std::path::PathBuf {
-    if DESKTOP.get().is_some() {
-        tsumugi_window_shared::window_socket::kept_path(name)
-    } else {
-        paths::instance_state().join(preview)
-    }
-}
-
 /// What the desktop knows every window of this program by.
-fn app_id(desktop: bool) -> &'static str {
-    if desktop { "tsumugi" } else { "tsumugi-egui" }
-}
+const APP_ID: &str = "tsumugi";
 
-fn viewport(desktop: bool) -> egui::ViewportBuilder {
+fn viewport() -> egui::ViewportBuilder {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_app_id(app_id(desktop))
-        .with_decorations(!desktop || !cfg!(target_os = "linux"))
+        .with_app_id(APP_ID)
+        .with_decorations(!cfg!(target_os = "linux"))
         .with_title(title(0))
-        .with_inner_size(if desktop {
-            [1440., 900.]
-        } else {
-            [1200., 800.]
-        });
+        .with_inner_size([1440., 900.]);
     if let Some(icon) = chrome::header::logo(128) {
         viewport = viewport.with_icon(egui::IconData {
             rgba: icon.take_demultiplied(),
@@ -478,16 +468,17 @@ fn viewport(desktop: bool) -> egui::ViewportBuilder {
 
 fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let start = Instant::now();
-    let desktop = DESKTOP.get().is_some();
     let native = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         clipboard_shortcuts: false,
-        viewport: viewport(desktop),
-        persistence_path: Some(kept("egui-window.ron", "egui-window.ron")),
+        viewport: viewport(),
+        persistence_path: Some(tsumugi_window_shared::window_socket::kept_path(
+            "egui-window.ron",
+        )),
         ..Default::default()
     };
     eframe::run_native(
-        app_id(desktop),
+        APP_ID,
         native,
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;

@@ -128,28 +128,13 @@ fn claim_with(
     if open_numbers(windows).is_empty() {
         before_first()?;
     }
-    free(windows, 1).map(Some)
+    free(windows).map(Some)
 }
 
-/// The first number a window of the new program holds while the old one is
-/// what opens by default: every old window comes before it, for what the
-/// first alone does.
-pub const BESIDE: u32 = 1001;
-
-/// Claim a number from [`BESIDE`] up in `windows`.
+/// Bind the lowest number no window answers on; the folder is locked meanwhile.
 #[cfg(unix)]
-pub fn claim_beside(windows: &Path) -> std::io::Result<Claimed> {
-    std::fs::create_dir_all(windows)?;
-    let turn = std::fs::File::open(windows)?;
-    turn.lock()?;
-    free(windows, BESIDE)
-}
-
-/// Bind the lowest number from `first` no window answers on; the folder is
-/// locked meanwhile.
-#[cfg(unix)]
-fn free(windows: &Path, first: u32) -> std::io::Result<Claimed> {
-    for number in first.. {
+fn free(windows: &Path) -> std::io::Result<Claimed> {
+    for number in 1.. {
         let socket = window_socket(windows, number);
         if UnixStream::connect(&socket).is_ok() {
             continue;
@@ -414,17 +399,6 @@ mod tests {
             claim(&windows, true)
         });
         assert_eq!(replacement.unwrap().unwrap().number, 1);
-    }
-
-    #[test]
-    fn a_window_beside_the_old_ones_leaves_them_the_first_numbers() {
-        let (_dir, windows) = temp_windows();
-        let beside = claim_beside(&windows).unwrap();
-        assert_eq!(beside.number, BESIDE);
-        let old = claim(&windows, true).unwrap().unwrap();
-        assert_eq!(old.number, 1);
-        assert_eq!(claim_beside(&windows).unwrap().number, BESIDE + 1);
-        assert!(first_open(&windows, old.number));
     }
 
     #[tokio::test]

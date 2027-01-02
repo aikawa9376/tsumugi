@@ -33,7 +33,7 @@ pub fn cli(args: &[String]) -> i32 {
         profiles: settings.profiles,
         home: tsumugi_model::paths::home(),
         backups: tsumugi_model::paths::state_dir().join("skill-backups"),
-        program: tsumugi_sys::process::executable().unwrap_or_else(|_| "tsumugi".into()),
+        program: tsumugi_sys::process::itself().unwrap_or_else(|_| "tsumugi".into()),
     };
     run(args, &env, &mut std::io::stdout(), &mut std::io::stderr())
 }

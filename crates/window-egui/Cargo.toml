@@ -6,10 +6,6 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-[[bin]]
-name = "tsumugi-egui"
-path = "src/main.rs"
-
 [dependencies]
 arto-frontend = "0.46.0"
 base64.workspace = true

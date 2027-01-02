@@ -419,7 +419,7 @@ async fn asked_inner(socket: &Path, ask: Ask) -> std::result::Result<Answer, Str
 
 /// This program, as the work host is started with.
 pub fn tsumugi_program() -> PathBuf {
-    tsumugi_sys::process::executable().unwrap_or_else(|_| "tsumugi".into())
+    tsumugi_sys::process::itself().unwrap_or_else(|_| "tsumugi".into())
 }
 
 /// How long the work host waits before trying again to take delegation over

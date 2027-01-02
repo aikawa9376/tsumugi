@@ -86,13 +86,9 @@ impl State {
                 terminal,
                 work,
             }) => {
-                if crate::DESKTOP.get().is_some() {
-                    let to = crate::machines::work_host(host, &terminal, &work);
-                    let (link, events, _) = Link::open(to, terminal, route.scope);
-                    (link, events)
-                } else {
-                    Link::observe(host, terminal, route.scope)
-                }
+                let to = crate::machines::work_host(host, &terminal, &work);
+                let (link, events, _) = Link::open(to, terminal, route.scope);
+                (link, events)
             }
             Ok(Toward::Remote(target)) => {
                 let route = Route {
@@ -136,7 +132,7 @@ impl State {
         if remote {
             state.dispatch(Msg::OnWorkMachine(own_env));
         }
-        let file = crate::kept("content.json", "egui-content.json");
+        let file = tsumugi_window_shared::window_socket::kept_path("content.json");
         let kept = std::fs::read_to_string(&file)
             .map(|s| content::read_kept(&s))
             .unwrap_or_default();

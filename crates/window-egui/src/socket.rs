@@ -6,7 +6,7 @@ use std::{path::Path, sync::mpsc};
 use tsumugi_core::{effect::Effect, msg::Msg};
 use tsumugi_window_shared::{
     editor,
-    window_socket::{Asked, Request, Response, claim_beside, serve, windows},
+    window_socket::{Asked, Request, Response, serve, take_listener, windows},
 };
 
 #[derive(Default)]
@@ -46,13 +46,10 @@ impl Part for Socket {
                 Ok((Request::Editor { path }, reply)) => {
                     let _ = reply.send(take(&path, draw));
                 }
-                Ok((Request::Show, reply)) if crate::DESKTOP.get().is_some() => {
+                Ok((Request::Show, reply)) => {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     let _ = reply.send(Response::Shown);
-                }
-                Ok((Request::Show, reply)) => {
-                    let _ = reply.send(Response::Declined);
                 }
                 Err(e) => draw.out.push(Msg::Status(Some(e))),
             }
@@ -67,16 +64,11 @@ fn listen(
     let runtime = draw.state.runtime.as_ref()?;
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
-    let listener = if crate::DESKTOP.get().is_some() {
-        tsumugi_window_shared::window_socket::take_listener()
-            .ok_or_else(|| std::io::Error::other("No window socket claimed"))
-    } else {
-        claim_beside(&windows()).map(|c| c.listener)
-    };
+    let listener = take_listener().ok_or_else(|| std::io::Error::other("No window socket claimed"));
     match listener {
         Ok(listener) => {
             // A missing editor script must not prevent bringing the window forward.
-            match tsumugi_sys::process::executable().and_then(|p| editor::install(&p, &windows())) {
+            match tsumugi_sys::process::itself().and_then(|p| editor::install(&p, &windows())) {
                 Ok(_) => draw.out.push(Msg::EditorAnswers),
                 Err(e) => draw
                     .out

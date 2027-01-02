@@ -536,7 +536,7 @@ pub fn cli(operation: crate::cli::RemoteCommand) -> i32 {
             _ => (None, true),
         };
         let plan = Plan {
-            program: tsumugi_sys::process::executable()?,
+            program: tsumugi_sys::process::itself()?,
             instance: crate::paths::instance(),
             path,
             listen,

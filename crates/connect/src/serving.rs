@@ -406,7 +406,7 @@ async fn service_notes(args: &[&str]) -> Result<Vec<String>, String> {
 /// Runs this very program, so the services start the executable inside the
 /// app, which macOS lets onto the local network.
 async fn tsumugi(args: &[&str]) -> Result<String, String> {
-    let program = tsumugi_sys::process::executable().map_err(|e| e.to_string())?;
+    let program = tsumugi_sys::process::itself().map_err(|e| e.to_string())?;
     let output = tokio::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())

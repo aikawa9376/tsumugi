@@ -111,7 +111,7 @@ impl Machines {
 /// window's own; paired machines use `Toward::Remote`, so this is only passed
 /// to [`Link::selected`].
 pub(crate) fn work_host(socket: PathBuf, terminal: &Path, work: &str) -> To {
-    let program = tsumugi_sys::process::executable().unwrap_or_else(|_| PathBuf::from("tsumugi"));
+    let program = tsumugi_sys::process::itself().unwrap_or_else(|_| PathBuf::from("tsumugi"));
     let env = vec![
         ("TSUMUGI_ENVIRONMENT".into(), None),
         ("TSUMUGI_REMOTE".into(), None),
@@ -128,9 +128,7 @@ pub(crate) fn work_host(socket: PathBuf, terminal: &Path, work: &str) -> To {
         program,
         args: vec!["host".into()],
         env,
-        build: crate::DESKTOP
-            .get()
-            .map_or_else(|| env!("CARGO_PKG_VERSION").into(), |d| d.build.clone()),
+        build: crate::build(),
     }
 }
 
@@ -406,7 +404,7 @@ impl State {
             .targets
             .insert(id.clone(), environment.target.clone());
         self.spawn_listener(id.clone(), generation, events, &link);
-        if let Ok(program) = tsumugi_sys::process::executable()
+        if let Ok(program) = tsumugi_sys::process::itself()
             && let Err(e) = editor::install_shown(&program, &window_socket::windows(), environment)
         {
             self.dispatch(Msg::Status(Some(format!(

@@ -165,7 +165,7 @@ impl Local {
     pub fn this(version: String) -> Self {
         Self {
             version,
-            binary: tsumugi_sys::process::executable().unwrap_or_default(),
+            binary: tsumugi_sys::process::itself().unwrap_or_default(),
             system: system_of(std::env::consts::OS, std::env::consts::ARCH),
         }
     }

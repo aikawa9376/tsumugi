@@ -265,20 +265,6 @@ impl Link {
         terminal: PathBuf,
         scope: Option<String>,
     ) -> (Link, Events, std::sync::mpsc::Receiver<()>) {
-        Self::local(Endpoint::Managed(to), terminal, scope)
-    }
-
-    /// A preview may reconnect, but must never start or replace a host.
-    pub fn observe(socket: PathBuf, terminal: PathBuf, scope: Option<String>) -> (Link, Events) {
-        let (link, events, _) = Self::local(Endpoint::Existing(socket), terminal, scope);
-        (link, events)
-    }
-
-    fn local(
-        to: Endpoint,
-        terminal: PathBuf,
-        scope: Option<String>,
-    ) -> (Link, Events, std::sync::mpsc::Receiver<()>) {
         let (requests, asked) = mpsc::unbounded_channel();
         let (told, events) = mpsc::unbounded_channel();
         let (greeted, first) = std::sync::mpsc::channel();
@@ -514,14 +500,9 @@ impl Shown {
     }
 }
 
-enum Endpoint {
-    Managed(To),
-    Existing(PathBuf),
-}
-
 /// The link's own thread.
 struct Keep {
-    to: Endpoint,
+    to: To,
     scope: Option<String>,
     asked: mpsc::UnboundedReceiver<Outgoing>,
     epoch: Arc<ConnectionEpoch>,
@@ -551,16 +532,10 @@ impl Keep {
     }
 
     async fn connect(&self) -> Result<Connection, String> {
-        let socket = match &self.to {
-            Endpoint::Existing(socket) => socket,
-            Endpoint::Managed(to) => {
-                ensure(to)
-                    .await
-                    .map_err(|e| format!("cannot start the work host: {e}"))?;
-                &to.socket
-            }
-        };
-        Connection::open_in(socket, self.scope.as_deref())
+        ensure(&self.to)
+            .await
+            .map_err(|e| format!("cannot start the work host: {e}"))?;
+        Connection::open_in(&self.to.socket, self.scope.as_deref())
             .await
             .map_err(|e| format!("cannot reach the work host: {e}"))
     }

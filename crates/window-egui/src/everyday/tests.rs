@@ -13,13 +13,6 @@ fn a_kept_tree_returns_with_the_same_order() {
 }
 
 #[test]
-fn the_legacy_window_or_a_focused_window_keeps_the_preview_quiet() {
-    assert!(alerts::eligible(false, 0));
-    assert!(!alerts::eligible(false, 1));
-    assert!(!alerts::eligible(true, 0));
-}
-
-#[test]
 fn keeping_panels_preserves_the_width_while_hidden() {
     let mut stage = Stage::default();
     let layout = Layout {

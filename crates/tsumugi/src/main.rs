@@ -80,7 +80,10 @@ fn main() {
         Some(Command::Host(_) | Command::Daemon(_)) => std::env::var("TSUMUGI_WORK_INSTANCE").ok(),
         _ => None,
     };
-    let new = matches!(asked, Some(Command::Window { new: true, .. }));
+    let (new, measure) = match &asked {
+        Some(Command::Window { new, measure, .. }) => (*new, measure.clone()),
+        _ => (false, Vec::new()),
+    };
     let work_route = std::env::var_os("TSUMUGI_WORK_INSTANCE").is_some();
     // Every process started from here belongs to the instance it settles on.
     if let Err(e) = settle_instance(given) {
@@ -336,7 +339,7 @@ fn main() {
             unreachable!("run before the instance is settled")
         }
     }
-    window(new);
+    window(new, &measure);
 }
 
 #[cfg(feature = "desktop")]
@@ -351,13 +354,20 @@ fn editor(_: &[String]) -> i32 {
 }
 
 #[cfg(not(feature = "desktop"))]
-fn window(_: bool) {
+fn window(_: bool, _: &[String]) {
     eprintln!("tsumugi: this build has no window; use `tsumugi host` to serve the work");
     std::process::exit(2);
 }
 
 #[cfg(feature = "desktop")]
-fn window(new: bool) {
+fn window(new: bool, measure: &[String]) {
+    let options = match tsumugi_window_egui::Options::read(measure) {
+        Ok(options) => options,
+        Err(e) => {
+            eprintln!("tsumugi: {e}");
+            std::process::exit(2);
+        }
+    };
     match tsumugi_window_shared::window_socket::open_window(new) {
         // An open window came to the front.
         Ok(false) => return,
@@ -385,6 +395,7 @@ fn window(new: bool) {
     if let Err(error) = tsumugi_window_egui::launch(
         tsumugi_host::standing::build(),
         tsumugi_host::standing::DESCRIBED,
+        options,
     ) {
         eprintln!("tsumugi: cannot launch the desktop: {error}");
         std::process::exit(1);

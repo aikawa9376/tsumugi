@@ -14,6 +14,8 @@ pub enum Command {
     Window {
         instance: Option<String>,
         new: bool,
+        /// How a developer measures it; it then opens beside those open.
+        measure: Vec<String>,
     },
     Version,
     Connect,
@@ -250,7 +252,7 @@ pub enum DaemonCommand {
 
 /// A window opened as `args`, its options in any order, each once.
 fn window(args: &[String]) -> Option<Command> {
-    let (mut instance, mut new) = (None, false);
+    let (mut instance, mut new, mut measure) = (None, false, Vec::new());
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -259,10 +261,18 @@ fn window(args: &[String]) -> Option<Command> {
                 instance = Some(name.clone());
             }
             "--new-window" if !new => new = true,
+            "--measure" => {
+                new = true;
+                measure = words.by_ref().cloned().collect();
+            }
             _ => return None,
         }
     }
-    Some(Command::Window { instance, new })
+    Some(Command::Window {
+        instance,
+        new,
+        measure,
+    })
 }
 
 /// What `tsumugi host` is asked to do with the work host of the instance.
@@ -423,13 +433,15 @@ pub fn command(args: &[String]) -> Option<Command> {
         None => Some(Command::Window {
             instance: None,
             new: false,
+            measure: vec![],
         }),
         // What macOS once added when it launched an app from the Finder.
         Some(a) if a.starts_with("-psn_") && args.len() == 1 => Some(Command::Window {
             instance: None,
             new: false,
+            measure: vec![],
         }),
-        Some("--instance" | "--new-window") => window(args),
+        Some("--instance" | "--new-window" | "--measure") => window(args),
         Some("--version") if args.len() == 1 => Some(Command::Version),
         Some("connect") if args.len() == 1 || args == ["connect", "--check"] => {
             Some(Command::Connect)
@@ -544,7 +556,20 @@ mod tests {
         Some(Command::Window {
             instance: instance.map(String::from),
             new,
+            measure: vec![],
         })
+    }
+
+    #[test]
+    fn a_measured_window_opens_beside_the_others_and_takes_the_rest_of_the_line() {
+        assert_eq!(
+            asked(&["--instance", "check", "--measure", "--seconds", "30"]),
+            Some(Command::Window {
+                instance: Some("check".into()),
+                new: true,
+                measure: vec!["--seconds".into(), "30".into()],
+            })
+        );
     }
 
     #[test]
