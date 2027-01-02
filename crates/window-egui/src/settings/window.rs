@@ -99,6 +99,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         now.focus_trail,
         |s, on| s.focus_trail = on,
     );
+    cx.toggle(
+        ui,
+        "Aligned two-column diff",
+        "In two-column diffs, keep each side's lines together and join changes across a middle gutter; off, pad the shorter side with empty rows.",
+        now.diff_aligned,
+        |s, on| s.diff_aligned = on,
+    );
     #[cfg(target_os = "linux")]
     if let Some(reason) = crate::browser::failure() {
         crate::forms::parts::note(

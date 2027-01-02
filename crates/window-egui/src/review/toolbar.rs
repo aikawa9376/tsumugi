@@ -30,6 +30,8 @@ pub(super) struct Shown<'a> {
     pub files: Option<&'a [Change]>,
     /// One file of the change was opened, not all of it.
     pub opened: bool,
+    /// The tab is wide enough, or told, to draw two columns.
+    pub two_columns: bool,
 }
 
 pub(super) fn field_id(id: WindowId) -> egui::Id {
@@ -160,6 +162,14 @@ impl Shown<'_> {
                     "Draw the lines in two columns where there is room, in one, or in two (|)";
                 if tool(ui, theme, false, columns, tip) {
                     self.choose(Choice::Columns, draw);
+                }
+                let tip = "Align two-column code without empty padding rows and connect hunks across the middle gutter (A)";
+                if self.two_columns
+                    && !guided
+                    && !view.structural
+                    && tool(ui, theme, view.aligned, "Aligned", tip)
+                {
+                    self.choose(Choice::Aligned, draw);
                 }
                 let tip = "Show this file as difftastic reads it (D)";
                 if self.opened && !guided && tool(ui, theme, view.structural, "Difftastic", tip) {

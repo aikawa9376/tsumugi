@@ -9,7 +9,7 @@ use std::{
 };
 use tsumugi_core::{
     content::{Tab, WindowId},
-    diff_view::{self, DiffMode, GuideLayout, Row, Way},
+    diff_view::{self, DiffMode, GuideLayout, Row, Way, aligned::Pane as Side},
     msg::Msg,
     review::{self, Go, Mode, Reading},
     viewers::{Diff, Review, ViewerAction as V},
@@ -21,6 +21,7 @@ use tsumugi_model::{
 use tsumugi_protocol::{Answer, Ask, GitOp};
 use tsumugi_window_shared::unsettled;
 
+mod aligned;
 mod cards;
 mod effects;
 mod feedback;
@@ -28,6 +29,8 @@ pub(crate) use feedback::Feedback;
 mod long;
 mod pictures;
 mod render;
+mod ribbons;
+mod sheet;
 mod toolbar;
 pub(crate) use effects::Actions;
 #[cfg(test)]
@@ -93,6 +96,9 @@ struct Prepared {
     addresses: Vec<usize>,
     files: Vec<(String, std::ops::Range<usize>)>,
     two_cols: bool,
+    aligned_on: bool,
+    /// The aligned arrangement of the lines, until something it measured changes.
+    laid_out: Option<aligned::Cached>,
     prefix_y: Vec<f32>,
     /// Where each line breaks, when they are wrapped to `wrap` pixels.
     breaks: Vec<Vec<usize>>,
@@ -364,7 +370,9 @@ impl pane_router::Pane for Pane {
             _ => None,
         };
         let page = self.0.entry((id, tab.clone())).or_default();
+        let drawn = page.wide.unwrap_or_else(|| ui.available_width());
         toolbar::Shown {
+            two_columns: view.columns.two_at(f64::from(drawn)),
             id,
             environment,
             worktree,
@@ -589,7 +597,10 @@ impl pane_router::Pane for Pane {
         // The lines stand beside the list, as wide as they last were.
         let room = page.wide.unwrap_or_else(|| ui.available_width());
         let two = view.columns.two_at(room as f64) && structural.is_none();
-        let two_changed = cache.two_cols != two;
+        let aligned = two && view.uses_aligned(f64::from(room));
+        // The rows that pair an old line with a new one, padded where one has none.
+        let paired = two && !aligned;
+        let two_changed = cache.two_cols != two || cache.aligned_on != aligned;
 
         if layout_changed {
             cache.draft = draft.cloned();
@@ -641,14 +652,20 @@ impl pane_router::Pane for Pane {
         }
         if layout_changed || two_changed {
             cache.two_cols = two;
+            cache.aligned_on = aligned;
             cache.wrap = None;
             cache.prefix_y.clear();
+            cache.laid_out = None;
+        }
+        if two_changed {
+            // Another arrangement: the old scroll offset points elsewhere.
+            page.last = None;
         }
         if layout_changed || threads_changed {
             cache.github = review::github_threads(&cache.layout.lines, "", rev, &page.threads);
         }
         if layout_changed || comments_changed || threads_changed || two_changed {
-            rebuild_comment_index(cache, &page.comments, rev, two);
+            rebuild_comment_index(cache, &page.comments, rev, paired);
         }
 
         let lines = &cache.layout.lines;
@@ -908,7 +925,6 @@ impl pane_router::Pane for Pane {
         }
 
         let mut toggle_viewed_path: Option<String> = None;
-        let mut toggle_fold_path: Option<String> = None;
         let mut unfold_path: Option<String> = None;
 
         let tree = tsumugi_core::tree::listed(Some(work.work()));
@@ -1237,8 +1253,12 @@ impl pane_router::Pane for Pane {
 
         let cursor = pane.cursor(&reading);
         let span = pane.span(&reading);
-        let count = if two { cache.rows.len() } else { lines.len() };
-        let target = if two {
+        let count = if paired {
+            cache.rows.len()
+        } else {
+            lines.len()
+        };
+        let target = if paired {
             cache.addresses.get(cursor).copied()
         } else {
             Some(cursor)
@@ -1250,7 +1270,9 @@ impl pane_router::Pane for Pane {
             ui.ctx().request_repaint();
         }
         let half = (width * 0.5).floor();
-        let room = if two {
+        let room = if aligned {
+            aligned::panes(width).0 - render::GUTTER_ONE
+        } else if two {
             half - render::GUTTER_ONE
         } else {
             width - render::GUTTER_BOTH
@@ -1301,11 +1323,12 @@ impl pane_router::Pane for Pane {
             };
         }
         if rewrap || resized {
+            cache.laid_out = None;
             cache.prefix_y = build_prefix_y(
                 lines,
                 &cache.rows,
                 &cache.folds,
-                two,
+                paired,
                 &cache.breaks,
                 &cache.picture_heights,
             );
@@ -1313,16 +1336,24 @@ impl pane_router::Pane for Pane {
         let across = page.across;
         let stream = ui.available_rect_before_wrap();
         let focus = state.focus_for(tsumugi_core::content::Area::Console, Some(id));
-        let laid = |i: usize| render::Laid {
-            focus,
-            by: cache.by.get(i).and_then(Option::as_deref),
-            marks: cache.word_marks.get(i).map_or(&[][..], Vec::as_slice),
-            breaks: cache.breaks.get(i).map_or(&[][..], Vec::as_slice),
-            across,
-        };
-        let place = |i: usize| match two {
+        let place = |i: usize| match paired {
             true => cache.addresses.get(i).copied().unwrap_or(count),
             false => i,
+        };
+
+        // Where the card under a row stands, and how wide that is.
+        let stands = |row: usize| {
+            let pane = match lines.get(row) {
+                Some(line) if aligned => aligned::side_of(line.kind),
+                _ => Side::Banner,
+            };
+            let (left, right) = aligned::panes(width);
+            let wide = match pane {
+                Side::Left => left,
+                Side::Right => right,
+                Side::Banner => width,
+            };
+            (pane, wide)
         };
 
         // Build cards only for existing comments (O(comments), never O(lines)).
@@ -1335,19 +1366,45 @@ impl pane_router::Pane for Pane {
             if let Some(note) = cache.all_comments.get(k)
                 && !(page.hide_notes && note.comment.is_note())
             {
-                cards.push(cards::Card::of(ui, note, row, false, width, draw.theme));
+                cards.push(cards::Card::of(
+                    ui,
+                    note,
+                    row,
+                    false,
+                    stands(row),
+                    draw.theme,
+                ));
             }
         }
         for (at, &k) in cache.outdated.iter().enumerate() {
             if let Some(note) = cache.all_comments.get(k) {
                 let on = cursor == lines.len() + at;
-                cards.push(cards::Card::of(ui, note, count, on, width, draw.theme));
+                cards.push(cards::Card::of(
+                    ui,
+                    note,
+                    count,
+                    on,
+                    stands(count),
+                    draw.theme,
+                ));
             }
         }
         if let Mode::Writing { .. } = pane.mode {
-            cards.push(cards::Card::writing(place(span.1).min(count)));
+            let row = place(span.1).min(count);
+            cards.push(cards::Card::writing(row, stands(row).0));
         }
         cards.sort_by_key(|card| card.row);
+        if aligned {
+            aligned::sync(
+                &mut cache.laid_out,
+                lines,
+                &cache.folds,
+                &cache.breaks,
+                &cache.picture_heights,
+                &cards,
+            );
+        }
+        let laid_out = cache.laid_out.as_ref().filter(|_| aligned);
 
         let mut card_prefix = Vec::with_capacity(cards.len() + 1);
         card_prefix.push(0.0f32);
@@ -1369,15 +1426,61 @@ impl pane_router::Pane for Pane {
 
         let mut area = ScrollArea::vertical().auto_shrink([false, false]);
         if page.last != Some(cursor) {
-            let at = target.unwrap_or(count).min(count);
-            let offset = (row_top(at) - ui.available_height() * 0.35).max(0.);
+            let y = match laid_out {
+                Some(cached) => aligned::scroll_to(&cached.layout, cursor, lines.len(), &cards),
+                None => row_top(target.unwrap_or(count).min(count)),
+            };
+            let offset = (y - ui.available_height() * 0.35).max(0.);
             area = area.vertical_scroll_offset(offset);
         }
         page.last = Some(cursor);
 
-        let mut clicked = None;
+        let sheet = sheet::Sheet {
+            reading: &reading,
+            lines,
+            numbers: &cache.numbers,
+            breaks: &cache.breaks,
+            marks: &cache.word_marks,
+            by: &cache.by,
+            standing: &cache.standing,
+            stats: &cache.stats,
+            pictured: &cache.picture_heights,
+            images: &images,
+            seen: &seen,
+            collapsed: &collapsed,
+            focus,
+            cursor,
+            span,
+            across,
+            view,
+            state,
+            environment,
+            worktree,
+            rev,
+        };
+        let mut pressed = sheet::Pressed::default();
         let mut said = cards::Said::default();
         area.show_viewport(ui, |ui, viewport| {
+            if let Some(cached) = laid_out {
+                let mut out = aligned::Out {
+                    mode: &mut pane.mode,
+                    edit: edit_id(id),
+                    draw: &mut *draw,
+                    gallery: &mut pictures,
+                    pressed: &mut pressed,
+                    said: &mut said,
+                };
+                aligned::show(
+                    ui,
+                    viewport,
+                    width,
+                    &cached.layout,
+                    &sheet,
+                    &cards,
+                    &mut out,
+                );
+                return;
+            }
             ui.set_height(total_h.max(1.));
             let origin = ui.min_rect().min;
             let first = first_visible(count, viewport.top(), slot_bottom);
@@ -1388,84 +1491,32 @@ impl pane_router::Pane for Pane {
                 }
                 let mut row_h = 0.;
                 if at < count {
-                    let row = if two { cache.rows[at] } else { Row::Whole(at) };
+                    let row = if paired {
+                        cache.rows[at]
+                    } else {
+                        Row::Whole(at)
+                    };
                     let mut line_y = y;
                     if let Row::Whole(i) = row
                         && let Some(&hidden) = cache.folds.get(&i)
                     {
-                        let fold_size = egui::vec2(width, FOLD_H);
-                        let fold_rect =
-                            egui::Rect::from_min_size(origin + egui::vec2(0., line_y), fold_size);
-                        let mut fold_ui = ui.new_child(egui::UiBuilder::new().max_rect(fold_rect));
-                        let path = reading.path_at(i);
-                        if render::fold_bar(&mut fold_ui, fold_size, hidden, path, draw.theme) {
-                            unfold_path = Some(path.to_owned());
-                        }
+                        let rect = egui::Rect::from_min_size(
+                            origin + egui::vec2(0., line_y),
+                            egui::vec2(width, FOLD_H),
+                        );
+                        sheet.fold_bar(ui, rect, hidden, i, draw.theme, &mut pressed);
                         line_y += FOLD_H;
                         row_h += FOLD_H;
                     }
-                    let make_look = |i: usize| Look {
-                        lead: i == cursor,
-                        marked: span.0 != span.1 && (span.0..=span.1).contains(&i),
-                        noted: cache.standing.get(i).copied().unwrap_or(false),
-                    };
                     match row {
                         Row::Whole(i) if lines[i].kind == DiffKind::File => {
                             let gap = file_gap(i);
                             line_y += gap;
                             row_h += gap;
-                            let h = FILE_H;
-                            let size = egui::vec2(width, h);
-                            let rect =
-                                egui::Rect::from_min_size(origin + egui::vec2(0., line_y), size);
-                            let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                            let path = &lines[i].text;
-                            let counts = cache.stats.get(path).copied().unwrap_or((0, 0));
-                            let is_viewed = seen.contains(path);
-                            let is_collapsed = collapsed.contains(path);
-                            if i == cursor
-                                && let Some(focus) = focus
-                            {
-                                focus.row(ui, egui::pos2(rect.left() + 16., rect.center().y));
-                            }
-                            let hc = render::file_header(
-                                &mut row_ui,
-                                size,
-                                path,
-                                counts,
-                                is_collapsed,
-                                is_viewed,
-                                make_look(i),
-                                draw,
-                            );
-                            if hc.fold {
-                                toggle_fold_path = Some(path.clone());
-                            }
-                            if hc.viewed {
-                                toggle_viewed_path = Some(path.clone());
-                            }
-                            if hc.select {
-                                clicked = Some(i);
-                            }
-                            row_h += h;
-                            if let Some(&height) = cache.picture_heights.get(&i) {
-                                let pair = pictures.entry(path.clone()).or_insert_with(|| {
-                                    pictures::Pair::read(
-                                        state,
-                                        environment,
-                                        worktree,
-                                        rev,
-                                        images[path.as_str()],
-                                        ui.input(|input| input.max_texture_side as u32),
-                                    )
-                                });
-                                let rect = egui::Rect::from_min_size(
-                                    rect.left_bottom(),
-                                    egui::vec2(width, height),
-                                );
-                                pair.show(ui, rect, view.pictures, draw.theme);
-                                row_h += height;
-                            }
+                            let from = origin + egui::vec2(0., line_y);
+                            sheet.file(ui, from, width, i, draw, &mut pictures, &mut pressed);
+                            row_h += FILE_H;
+                            row_h += cache.picture_heights.get(&i).copied().unwrap_or_default();
                         }
                         Row::Whole(i) => {
                             let h = row_height(row, &cache.breaks);
@@ -1473,72 +1524,41 @@ impl pane_router::Pane for Pane {
                             let rect =
                                 egui::Rect::from_min_size(origin + egui::vec2(0., line_y), size);
                             let mut row_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                            let r = render::diff_line(
+                            sheet.line(
                                 &mut row_ui,
                                 size,
-                                &lines[i],
-                                cache.numbers[i],
+                                i,
                                 None,
-                                laid(i),
-                                make_look(i),
+                                sheet.laid(i),
                                 draw.theme,
+                                &mut pressed,
                             );
-                            if r.clicked() {
-                                clicked = Some(i);
-                            }
                             row_h += h;
                         }
                         Row::Pair(a, b) => {
                             let h = row_height(row, &cache.breaks);
                             let right_w = (width - half).max(0.);
-                            let left_rect = egui::Rect::from_min_size(
-                                origin + egui::vec2(0., line_y),
-                                egui::vec2(half, h),
-                            );
-                            let mut left_ui =
-                                ui.new_child(egui::UiBuilder::new().max_rect(left_rect));
-                            if let Some(i) = a {
-                                let r = render::diff_line(
-                                    &mut left_ui,
-                                    egui::vec2(half, h),
-                                    &lines[i],
-                                    cache.numbers[i],
-                                    Some(cache.numbers[i].old),
-                                    laid(i),
-                                    make_look(i),
+                            for (line, x, wide, old) in
+                                [(a, 0., half, true), (b, half, right_w, false)]
+                            {
+                                let size = egui::vec2(wide, h);
+                                let rect =
+                                    egui::Rect::from_min_size(origin + egui::vec2(x, line_y), size);
+                                let mut side = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                                let Some(i) = line else {
+                                    render::empty_cell(&mut side, size, draw.theme);
+                                    continue;
+                                };
+                                let number = cache.numbers[i];
+                                let number = if old { number.old } else { number.new };
+                                sheet.line(
+                                    &mut side,
+                                    size,
+                                    i,
+                                    Some(number),
+                                    sheet.laid(i),
                                     draw.theme,
-                                );
-                                if r.clicked() {
-                                    clicked = Some(i);
-                                }
-                            } else {
-                                render::empty_cell(&mut left_ui, egui::vec2(half, h), draw.theme);
-                            }
-                            let right_rect = egui::Rect::from_min_size(
-                                origin + egui::vec2(half, line_y),
-                                egui::vec2(right_w, h),
-                            );
-                            let mut right_ui =
-                                ui.new_child(egui::UiBuilder::new().max_rect(right_rect));
-                            if let Some(i) = b {
-                                let r = render::diff_line(
-                                    &mut right_ui,
-                                    egui::vec2(right_w, h),
-                                    &lines[i],
-                                    cache.numbers[i],
-                                    Some(cache.numbers[i].new),
-                                    laid(i),
-                                    make_look(i),
-                                    draw.theme,
-                                );
-                                if r.clicked() {
-                                    clicked = Some(i);
-                                }
-                            } else {
-                                render::empty_cell(
-                                    &mut right_ui,
-                                    egui::vec2(right_w, h),
-                                    draw.theme,
+                                    &mut pressed,
                                 );
                             }
                             ui.painter().vline(
@@ -1558,13 +1578,23 @@ impl pane_router::Pane for Pane {
                     }
                     let from = origin + egui::vec2(0., card_y);
                     let rect = egui::Rect::from_min_size(from, egui::vec2(width, card.height));
-                    if ui.clip_rect().intersects(rect) || card.note.is_none() {
-                        card.show(ui, rect, &mut pane.mode, edit_id(id), draw.theme, &mut said);
-                    }
+                    sheet::card(
+                        ui,
+                        card,
+                        rect,
+                        &mut pane.mode,
+                        edit_id(id),
+                        draw.theme,
+                        &mut said,
+                    );
                     card_y += card.height;
                 }
             }
         });
+        let toggle_fold_path = pressed.fold;
+        toggle_viewed_path = pressed.viewed.or(toggle_viewed_path);
+        unfold_path = pressed.unfold.or(unfold_path);
+        let clicked = pressed.line;
 
         page.across = long::across(ui, stream, across, cache.widest - room, draw.theme);
         if let Some(path) = toggle_fold_path {
