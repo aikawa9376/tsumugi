@@ -1132,18 +1132,19 @@ impl pane_router::Pane for Pane {
                         .desired_width(220.),
                 );
                 a11y::field(&edit, "Search diff");
+                // Asked first: taking the focus back hides that Enter gave it up.
+                let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if !edit.has_focus() {
                     edit.request_focus();
                 }
                 if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                     keep = false;
-                } else if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                } else if entered {
                     jump_way = Some(if ui.input(|i| i.modifiers.shift) {
                         Way::Prev
                     } else {
                         Way::Next
                     });
-                    edit.request_focus();
                 }
                 let prev_r = parts::compact(ui, draw.theme, "Prev", true);
                 a11y::button(&prev_r, "Previous match");
