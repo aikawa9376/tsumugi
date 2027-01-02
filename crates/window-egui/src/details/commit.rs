@@ -101,6 +101,7 @@ pub(super) fn show(
         });
     let mut copy = false;
     rows::fact_row(ui, draw, "Commit", |ui| {
+        let background = ui.painter().add(egui::Shape::Noop);
         let ink = theme.var("--run");
         let r = ui
             .add(
@@ -116,6 +117,14 @@ pub(super) fn show(
             .on_hover_text(format!("Click to copy {}", c.id));
         a11y::button(&r, "Copy SHA");
         if r.hovered() {
+            ui.painter().set(
+                background,
+                egui::Shape::rect_filled(
+                    r.rect.expand2(vec2(3., 0.)),
+                    radius::SM,
+                    theme.var("--raised"),
+                ),
+            );
             ui.painter()
                 .hline(r.rect.x_range(), r.rect.bottom() - 3., (1., ink));
         }
@@ -232,6 +241,7 @@ fn more(ui: &mut Ui, draw: &mut Draw<'_>, c: &Commit, work: Option<Work<'_>>) {
         .stroke((1., theme.var("--line-strong")))
         .corner_radius(radius::LG);
     egui::Popup::from_toggle_button_response(&r)
+        .id(r.id.with(&c.id))
         .frame(frame)
         .width(208.)
         .show(|ui| {

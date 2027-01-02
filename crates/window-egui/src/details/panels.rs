@@ -1531,8 +1531,7 @@ fn github_card(
             }
         }
         if pull.checks.standing().is_some() {
-            let mut icons = Vec::new();
-            rows::fact_row(ui, draw, "Checks", |ui| {
+            rows::row_from(ui, theme, crate::tokens::space::BASE, "Checks", |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.;
                     for (icon, tone, count) in [
@@ -1541,7 +1540,7 @@ fn github_card(
                         (Icon::Loader, "--run", pull.checks.pending),
                     ] {
                         let (rect, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
-                        icons.push((icon, rect, theme.var(tone)));
+                        draw.pictures.icon(ui, icon, rect, theme.var(tone));
                         ui.label(
                             RichText::new(count.to_string())
                                 .size(13.)
@@ -1550,9 +1549,6 @@ fn github_card(
                     }
                 });
             });
-            for (icon, rect, ink) in icons {
-                draw.pictures.icon(ui, icon, rect, ink);
-            }
             if !pull.checks.failing.is_empty() {
                 let checks_url = format!("{}/checks", item.url.trim_end_matches('/'));
                 for name in &pull.checks.failing {

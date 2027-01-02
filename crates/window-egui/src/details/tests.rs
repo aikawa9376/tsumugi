@@ -205,7 +205,7 @@ fn details_rows_reserve_their_full_height() {
             place: 0,
             at: 0,
             rows: vec![Entry::Heading {
-                group: d::Group::Changed,
+                group: d::Group::Profiles,
                 folded: false,
                 count: 1,
             }],
