@@ -1570,7 +1570,53 @@ fn gh_review(review: Option<Review>) -> (&'static str, &'static str) {
     (word, tone.class())
 }
 
-fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
+pub(super) fn divider(ui: &mut Ui, theme: &theme::Theme, inset: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.), Sense::hover());
+    ui.painter().hline(
+        rect.left() + inset..=rect.right() - inset,
+        rect.center().y,
+        (1., theme.var("--divider")),
+    );
+}
+
+pub(super) fn toggle(ui: &mut Ui, draw: &mut Draw<'_>, open: &mut bool, more: &str) {
+    let label = if *open { "Show less" } else { more };
+    let font = FontId::proportional(12.);
+    let width = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), draw.theme.quiet)
+        .size()
+        .x;
+    let (rect, r) = ui.allocate_exact_size(vec2(width + 16., 24.), Sense::click());
+    a11y::button(&r, label);
+    a11y::expanded(&r, || Some(*open));
+    let ink = draw
+        .theme
+        .var(if r.hovered() { "--text" } else { "--text-3" });
+    let icon = if *open {
+        Icon::ChevronUp
+    } else {
+        Icon::ChevronDown
+    };
+    draw.pictures.icon(
+        ui,
+        icon,
+        egui::Rect::from_center_size(rect.left_center() + vec2(6., 0.), vec2(12., 12.)),
+        ink,
+    );
+    ui.painter().text(
+        rect.left_center() + vec2(16., 0.),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        ink,
+    );
+    if r.clicked() {
+        *open = !*open;
+    }
+}
+
+pub(super) fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
     ui.add_space(crate::tokens::space::LG);
     ui.horizontal(|ui| {
         ui.add_space(8.);
