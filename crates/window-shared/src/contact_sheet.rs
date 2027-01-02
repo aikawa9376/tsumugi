@@ -130,21 +130,21 @@ fn thumbnail(image: &RgbaImage) -> RgbaImage {
     imageops::thumbnail(image, edge(width), edge(height))
 }
 
-/// The mean difference of the colour channels of two thumbnails, 0 to 255.
+/// The mean difference of the colour channels of two thumbnails, 0 to 255,
+/// over the sixteenth of their pixels that changed most: over all of them a
+/// menu or a panel that changes on a dark screen is lost.
 fn difference(a: &RgbaImage, b: &RgbaImage) -> f64 {
     if a.dimensions() != b.dimensions() || a.is_empty() {
         return 255.0;
     }
-    let sum: u64 = a
+    let mut changes: Vec<u32> = a
         .pixels()
         .zip(b.pixels())
-        .map(|(a, b)| {
-            (0..3)
-                .map(|c| u64::from(a.0[c].abs_diff(b.0[c])))
-                .sum::<u64>()
-        })
-        .sum();
-    sum as f64 / (u64::from(a.width()) * u64::from(a.height()) * 3) as f64
+        .map(|(a, b)| (0..3).map(|c| u32::from(a.0[c].abs_diff(b.0[c]))).sum())
+        .collect();
+    changes.sort_unstable_by(|a, b| b.cmp(a));
+    changes.truncate((changes.len() / 16).max(1));
+    f64::from(changes.iter().sum::<u32>()) / (changes.len() * 3) as f64
 }
 
 /// Which of the thumbnails, in time order, go on the sheet: each that looks

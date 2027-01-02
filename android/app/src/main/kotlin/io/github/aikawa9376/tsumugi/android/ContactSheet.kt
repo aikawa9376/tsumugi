@@ -82,14 +82,18 @@ internal fun mostFrames(durationMillis: Long): Int = when {
     else -> 9
 }
 
-/** The mean difference of the colour channels of two ARGB thumbnails, 0 to 255. */
+/**
+ * The mean difference of the colour channels of two ARGB thumbnails, 0 to 255, over the sixteenth of their
+ * pixels that changed most: over all of them a menu or a panel that changes on a dark screen is lost.
+ */
 internal fun frameDifference(a: IntArray, b: IntArray): Double {
     if (a.size != b.size || a.isEmpty()) return 255.0
-    var sum = 0L
-    for (i in a.indices) {
-        for (shift in 0..16 step 8) sum += abs((a[i] shr shift and 0xFF) - (b[i] shr shift and 0xFF))
+    val changes = IntArray(a.size) { i ->
+        (0..16 step 8).sumOf { shift -> abs((a[i] shr shift and 0xFF) - (b[i] shr shift and 0xFF)) }
     }
-    return sum.toDouble() / (a.size * 3)
+    changes.sortDescending()
+    val most = (changes.size / 16).coerceAtLeast(1)
+    return changes.take(most).sum().toDouble() / (most * 3)
 }
 
 /** Frames that differ by less than this look the same. */

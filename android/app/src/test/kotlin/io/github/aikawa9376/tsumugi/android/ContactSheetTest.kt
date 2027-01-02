@@ -86,6 +86,16 @@ class ContactSheetTest {
     private fun shade(value: Int) = IntArray(16) { (0xFF shl 24) or (value shl 16) or (value shl 8) or value }
 
     @Test
+    fun a_change_of_a_part_of_the_screen_counts_and_a_blinking_cursor_does_not() {
+        val still = IntArray(32 * 32) { 0x141414 }
+        val menu = still.copyOf().also { it.fill(0x202020, 0, 64) }
+        val cursor = still.copyOf().also { it[0] = 0x3C3C3C }
+
+        assertEquals(12.0, frameDifference(still, menu), 0.0)
+        assertEquals(listOf(0), chooseFrames(listOf(still, cursor, still), 9))
+    }
+
+    @Test
     fun frames_differ_by_the_mean_of_their_channels() {
         assertEquals(0.0, frameDifference(shade(10), shade(10)), 0.0)
         assertEquals(20.0, frameDifference(shade(10), shade(30)), 0.0)

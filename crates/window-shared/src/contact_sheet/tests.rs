@@ -88,6 +88,18 @@ fn chosen(values: &[u8], most: usize) -> Vec<usize> {
 }
 
 #[test]
+fn a_change_of_a_part_of_the_screen_counts_and_a_blinking_cursor_does_not() {
+    let still = RgbaImage::from_pixel(32, 32, Rgba([20, 20, 20, 255]));
+    let mut menu = still.clone();
+    fill(&mut menu, 4, 4, 8, 8, Rgba([32, 32, 32, 255]));
+    let mut cursor = still.clone();
+    fill(&mut cursor, 4, 4, 1, 1, Rgba([60, 60, 60, 255]));
+
+    assert_eq!(difference(&still, &menu), 12.0);
+    assert!(difference(&still, &cursor) < SAME_FRAME);
+}
+
+#[test]
 fn frames_differ_by_the_mean_of_their_channels() {
     assert_eq!(difference(&shade(10), &shade(10)), 0.0);
     assert_eq!(difference(&shade(10), &shade(30)), 20.0);
