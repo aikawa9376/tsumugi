@@ -10,6 +10,7 @@ pub mod client_settings;
 pub mod connection;
 pub mod connector_callback;
 pub mod console_read;
+pub mod contact_sheet;
 pub mod dialog;
 pub mod editor;
 pub mod environments;
