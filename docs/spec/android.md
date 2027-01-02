@@ -867,7 +867,14 @@ Open a project heading to see its description and status, live sessions,
 unfinished tasks, repositories, bots and pinned resources; a project without
 repositories shows no section for them. Fold a section
 to keep its summary in view. A session, task or bot opens its conversation,
-task details or Home Chat. Task counts still lead to Issues.
+task details or Home Chat. Task counts still lead to Issues. A session stands
+beside its bot's picture, or else its agent's mark.
+
+A pinned [resource](resources.md) opens to read: a memo, Markdown or any other
+text file in the app, a picture over the whole screen, and an address in the
+app the phone has for it. Of a long file only the start is shown, and the page
+says so. A folder or a file that is not text says that it cannot be shown. You
+add, edit and remove resources on the PC.
 Where available, **Terminals** opens the same screens as Overview for
 terminals in the project or started by its sessions. A terminal shared by
 several projects appears in each.
@@ -879,7 +886,8 @@ show their values. Leave an existing Secret's value empty to keep it.
 A project that keeps [reports](schedules.md#reports) of its scheduled runs has
 a **Reports** section, the newest first; one without has none. Catch Up lists
 the unread ones above the other activity of their project. Both open the same
-page, which shows the report as Markdown under its title, bot and time, and
+page, which shows the report as Markdown under its title, its bot with its
+picture and the time, and
 leads to the session or the issue it came from. A report that cannot be read
 says why and offers to try again. A work machine that does not offer reports
 shows none.
@@ -1761,6 +1769,10 @@ calls out requests for your reply without pulsing.
 - a turn that ended with a report is idle and never done in Catch Up
 - a Catch Up event says its states in title case with their tones, and a pull's stages as Issues says them
 - a project's reports are its own, newest first, and say whether they are unread
+- a report is drawn as the one bot of its name in its project, and as a page when there is none or more than one
+- a pinned resource is told by its target: a web page, another address, a memo, a picture or any other file
+- a pinned text file is read by its path; a long one is cut between characters and says so
+- a pinned folder, a file that is gone and one that is not text each say why nothing is shown
 - a report leads to its listed session, and else to its issue
 - a project without reports has no reports section
 - a report in Catch Up opens its page by its id, and leaves once acknowledged
