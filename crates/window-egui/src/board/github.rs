@@ -446,80 +446,24 @@ impl Page {
                             }
 
                             viewed_toggle = self.files(ui, draw, thread);
-                            // Pull request checks with outcome icons and log links.
-                            if !thread.checks.is_empty() {
-                                ui.add_space(8.);
-                                ui.label(
-                                    RichText::new(format!("Checks ({})", thread.checks.len()))
-                                        .font(theme::bold(13.)),
-                                );
-                                ui.add_space(4.);
-                                for check in &thread.checks {
-                                    let (icon, ink_var) = match check.outcome {
-                                        Outcome::Failed => (Icon::X, "--fail"),
-                                        Outcome::Pending => (Icon::Loader, "--run"),
-                                        Outcome::Passed => (Icon::Check, "--done"),
-                                        Outcome::Skipped => (Icon::SquareMinus, "--text-3"),
-                                    };
-                                    let (rect, r) = ui.allocate_exact_size(
-                                        vec2(ui.available_width(), 24.),
-                                        Sense::click(),
-                                    );
-                                    a11y::button_for(&r, "Open check", &check.name);
-                                    if r.hovered() {
-                                        ui.painter().rect_filled(rect, 4., theme.var("--select"));
-                                    }
-                                    let icon_rect = egui::Rect::from_center_size(
-                                        egui::pos2(rect.left() + 12., rect.center().y),
-                                        vec2(13., 13.),
-                                    );
-                                    draw.pictures.icon(ui, icon, icon_rect, theme.var(ink_var));
-                                    let name_ink = if check.outcome == Outcome::Failed {
-                                        theme.var("--fail")
-                                    } else {
-                                        theme.var("--text")
-                                    };
-                                    ui.painter().text(
-                                        egui::pos2(rect.left() + 26., rect.center().y),
-                                        egui::Align2::LEFT_CENTER,
-                                        &check.name,
-                                        FontId::proportional(12.5),
-                                        name_ink,
-                                    );
-                                    if !check.by.is_empty() {
-                                        ui.painter().text(
-                                            egui::pos2(rect.right() - 8., rect.center().y),
-                                            egui::Align2::RIGHT_CENTER,
-                                            &check.by,
-                                            FontId::proportional(12.),
-                                            theme.var("--text-3"),
-                                        );
-                                    }
-                                    let r = if check.said.is_empty() {
-                                        r
-                                    } else {
-                                        r.on_hover_text(&check.said)
-                                    };
-                                    if r.clicked() {
-                                        if let Some(thing) = Tab::check_log(
-                                            environment.clone(),
-                                            repository.clone(),
-                                            *number,
-                                            check,
-                                        ) {
-                                            draw.out.push(Msg::Show {
-                                                thing,
-                                                place: None,
-                                                how: Some(Opening::Existing),
-                                            });
-                                        } else if !check.link.is_empty() {
-                                            draw.out.push(Msg::OpenLink {
-                                                environment: environment.clone(),
-                                                url: check.link.clone(),
-                                                modifier: false,
-                                            });
-                                        }
-                                    }
+                            if let Some(check) = checks(ui, draw, thread) {
+                                if let Some(thing) = Tab::check_log(
+                                    environment.clone(),
+                                    repository.clone(),
+                                    *number,
+                                    check,
+                                ) {
+                                    draw.out.push(Msg::Show {
+                                        thing,
+                                        place: None,
+                                        how: Some(Opening::Existing),
+                                    });
+                                } else if !check.link.is_empty() {
+                                    draw.out.push(Msg::OpenLink {
+                                        environment: environment.clone(),
+                                        url: check.link.clone(),
+                                        modifier: false,
+                                    });
                                 }
                             }
                             ui.add_space(space::XXL);
@@ -602,6 +546,110 @@ pub(super) fn reaction_emoji(content: &str) -> &str {
         "eyes" => "👀",
         other => other,
     }
+}
+
+fn checks<'a>(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    thread: &'a Thread,
+) -> Option<&'a tsumugi_model::github::Check> {
+    if thread.checks.is_empty() {
+        return None;
+    }
+    let theme = draw.theme;
+    ui.add_space(space::XL);
+    ui.label(RichText::new(format!("Checks ({})", thread.checks.len())).font(theme::bold(13.)));
+    ui.add_space(space::BASE);
+    let mut clicked = None;
+    let list = Frame::NONE
+        .fill(theme.var("--panel"))
+        .corner_radius(radius::MD)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (i, check) in thread.checks.iter().enumerate() {
+                if i > 0 {
+                    divider(ui, theme);
+                }
+                let (rect, r) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), height::COMPACT),
+                    Sense::click(),
+                );
+                a11y::button_for(&r, "Open check", &check.name);
+                if r.clicked() {
+                    clicked = Some(check);
+                }
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                if r.hovered() {
+                    ui.painter()
+                        .rect_filled(rect, radius::MD, theme.var("--raised"));
+                }
+                let (icon, color) = match check.outcome {
+                    Outcome::Failed => (Icon::X, "--fail"),
+                    Outcome::Pending => (Icon::Loader, "--run"),
+                    Outcome::Passed => (Icon::Check, "--done"),
+                    Outcome::Skipped => (Icon::SquareMinus, "--text-3"),
+                };
+                let icon_rect = Rect::from_center_size(
+                    rect.left_center() + vec2(space::LG + 6.5, 0.),
+                    vec2(13., 13.),
+                );
+                draw.pictures.icon(ui, icon, icon_rect, theme.var(color));
+                let left = icon_rect.right() + space::BASE;
+                let mut right = rect.right() - space::LG;
+                let y = rect.center().y;
+                if !check.by.is_empty() && right - left > 12. {
+                    let ink = theme.var("--text-3");
+                    let max = (rect.width() * 0.35).max(60.).min(right - left);
+                    let by = theme::line(
+                        ui.painter(),
+                        &check.by,
+                        FontId::proportional(11.5),
+                        ink,
+                        max,
+                    );
+                    right -= by.size().x;
+                    ui.painter()
+                        .galley(egui::pos2(right, y - by.size().y / 2.), by, ink);
+                }
+                let width = label_width(left, right);
+                if width > 12. {
+                    let ink = theme.var(if check.outcome == Outcome::Failed {
+                        "--fail"
+                    } else {
+                        "--text"
+                    });
+                    let name = theme::line(
+                        ui.painter(),
+                        &check.name,
+                        FontId::proportional(12.5),
+                        ink,
+                        width,
+                    );
+                    let clip = Rect::from_min_size(
+                        egui::pos2(left, rect.top()),
+                        vec2(width, rect.height()),
+                    );
+                    ui.painter_at(clip)
+                        .galley(egui::pos2(left, y - name.size().y / 2.), name, ink);
+                }
+                r.on_hover_ui(|ui| {
+                    for text in [&check.name, &check.by, &check.said] {
+                        if !text.is_empty() {
+                            ui.label(text);
+                        }
+                    }
+                });
+            }
+        });
+    ui.painter().rect_stroke(
+        list.response.rect,
+        radius::MD,
+        (1., theme.var("--line")),
+        StrokeKind::Inside,
+    );
+    clicked
 }
 
 fn gutter(width: f32) -> f32 {
