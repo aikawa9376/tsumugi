@@ -240,6 +240,7 @@ mod tests {
 
     #[test]
     fn a_picture_sent_as_jpeg_bytes_is_named_as_one() {
+        use base64::Engine;
         let dir = tempfile::tempdir().unwrap();
         let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
         let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
