@@ -1,7 +1,8 @@
 //! Capturing the screen for a project's resources or for what is written.
 //! The window selects a part on the desktop itself where the system lets it,
 //! and otherwise takes the screens whole, a part of one then chosen on a
-//! still of it; either waits the delay asked for.
+//! still of it; either waits the delay asked for. A clip is recorded of a
+//! part for a while and kept as one sheet of its frames.
 
 use std::time::Duration;
 
@@ -15,6 +16,9 @@ use crate::tree::Place;
 /// A drag shorter than this, in pixels of the screen, is a click: it marks
 /// no part.
 pub const LEAST_DRAG: u32 = 2;
+
+/// The longest a clip records.
+pub const MOST_RECORDING: Duration = Duration::from_secs(15);
 
 /// A part of the desktop, in its logical coordinates over every screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +39,8 @@ pub struct Capture {
     /// of however long the capture takes.
     pub tab: Option<Tab>,
     pub keeping: Keeping,
+    /// Whether the part chosen is recorded rather than captured once.
+    pub clip: bool,
     pub stage: Stage,
 }
 
@@ -57,6 +63,10 @@ pub enum Stage {
         length: Duration,
         region: Option<CaptureRegion>,
     },
+    /// A clip is recording, for at most `length`.
+    Recording { length: Duration },
+    /// The sheet of a recording is being built.
+    Composing,
     /// A still of each screen taken, by its size in pixels, the one `shown`
     /// chosen from, and the part of it marked: left, top, width and height.
     Choosing {
@@ -76,18 +86,54 @@ impl Capture {
 /// Take the screens after `delay`, for the project of the worktree the
 /// details panel shows.
 pub(crate) fn start(state: &mut ViewState, delay: Duration) -> Vec<Effect> {
+    match shown_resource(state) {
+        Ok(keeping) => start_for(state, delay, keeping),
+        Err(effects) => effects,
+    }
+}
+
+/// Record a clip for the project of the worktree the details panel shows, or
+/// stop the one recording.
+pub(crate) fn record(state: &mut ViewState) -> Vec<Effect> {
+    if recording(state) {
+        return stop(state);
+    }
+    match shown_resource(state) {
+        Ok(keeping) => record_for(state, keeping),
+        Err(effects) => effects,
+    }
+}
+
+fn shown_resource(state: &ViewState) -> Result<Keeping, Vec<Effect>> {
     let shown = &state.details.shown;
     let Some(worktree) = shown.resource_dir() else {
-        return vec![Effect::Notice(
+        return Err(vec![Effect::Notice(
             "Show a worktree to keep a capture in its project".into(),
-        )];
+        )]);
     };
     let place = Place::at(&shown.environment, worktree);
-    start_for(state, delay, Keeping::Resource(place))
+    Ok(Keeping::Resource(place))
 }
 
 /// Take the screens after `delay`, the part chosen kept as `keeping` says.
 pub(crate) fn start_for(state: &mut ViewState, delay: Duration, keeping: Keeping) -> Vec<Effect> {
+    begin(state, keeping, false, |id| Effect::CaptureScreen {
+        id,
+        delay,
+    })
+}
+
+/// Record a clip, its sheet kept as `keeping` says.
+pub(crate) fn record_for(state: &mut ViewState, keeping: Keeping) -> Vec<Effect> {
+    begin(state, keeping, true, |id| Effect::RecordScreen { id })
+}
+
+fn begin(
+    state: &mut ViewState,
+    keeping: Keeping,
+    clip: bool,
+    ask: impl FnOnce(u64) -> Effect,
+) -> Vec<Effect> {
     if state.overlays.capture.is_some() {
         return vec![Effect::Notice(
             "A capture of the screen is being taken already".into(),
@@ -100,9 +146,61 @@ pub(crate) fn start_for(state: &mut ViewState, delay: Duration, keeping: Keeping
         id,
         tab: state.content.active().cloned(),
         keeping,
+        clip,
         stage: Stage::Taking,
     });
-    vec![Effect::CaptureScreen { id, delay }]
+    vec![ask(id)]
+}
+
+pub(crate) fn recording(state: &ViewState) -> bool {
+    matches!(
+        state.overlays.capture,
+        Some(Capture {
+            stage: Stage::Recording { .. },
+            ..
+        })
+    )
+}
+
+/// End the recording under way, keeping what it holds.
+pub(crate) fn stop(state: &mut ViewState) -> Vec<Effect> {
+    match state.overlays.capture.as_mut() {
+        Some(capture) if matches!(capture.stage, Stage::Recording { .. }) => {
+            capture.stage = Stage::Composing;
+            vec![Effect::StopRecording { id: capture.id }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The part of capture `id` is recording, for at most `length`.
+pub(crate) fn began(state: &mut ViewState, id: u64, length: Duration) -> Vec<Effect> {
+    if let Some(capture) = pending(state, id) {
+        capture.stage = Stage::Recording { length };
+    }
+    Vec::new()
+}
+
+/// The recording of capture `id` is over and its sheet is being built.
+pub(crate) fn composing(state: &mut ViewState, id: u64) -> Vec<Effect> {
+    if let Some(capture) = pending(state, id) {
+        capture.stage = Stage::Composing;
+    }
+    Vec::new()
+}
+
+/// The sheet of capture `id` is built and is kept.
+pub(crate) fn composed(state: &mut ViewState, id: u64) -> Vec<Effect> {
+    if pending(state, id).is_none() {
+        return Vec::new();
+    }
+    let Some(capture) = state.overlays.capture.take() else {
+        return Vec::new();
+    };
+    vec![Effect::KeepClip {
+        keeping: capture.keeping,
+        tab: capture.tab,
+    }]
 }
 
 /// The window is counting down to capture `id`.
@@ -246,8 +344,27 @@ fn next(state: &mut ViewState, delta: isize) -> Vec<Effect> {
     Vec::new()
 }
 
-/// Keep the part marked of the screen shown, or the whole of it.
+/// Keep the part marked of the screen shown, or the whole of it; for a clip,
+/// record that part.
 fn keep(state: &mut ViewState) -> Vec<Effect> {
+    if let Some(capture) = state.overlays.capture.as_mut()
+        && capture.clip
+        && let Stage::Choosing {
+            screens,
+            shown,
+            part,
+        } = &capture.stage
+    {
+        let screen = *shown;
+        let [width, height] = screens[screen];
+        let part = part.unwrap_or([0, 0, width, height]);
+        capture.stage = Stage::Taking;
+        return vec![Effect::RecordRegion {
+            id: capture.id,
+            screen,
+            part,
+        }];
+    }
     let Some(Capture {
         keeping,
         tab,

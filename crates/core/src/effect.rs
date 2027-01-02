@@ -77,6 +77,30 @@ pub enum Effect {
         id: u64,
         delay: std::time::Duration,
     },
+    /// Select a part of the window's machine's desktop and record it, telling
+    /// how it goes with [`crate::msg::Msg::CaptureRecording`],
+    /// [`crate::msg::Msg::CaptureComposing`] and
+    /// [`crate::msg::Msg::CaptureComposed`]; where the part is chosen on a
+    /// still, with [`crate::msg::Msg::CaptureTaken`] first.
+    RecordScreen {
+        id: u64,
+    },
+    /// Record `part` of screen `screen`, chosen on its still, and let the
+    /// stills go.
+    RecordRegion {
+        id: u64,
+        screen: usize,
+        part: [u32; 4],
+    },
+    /// End the recording of capture `id` and build its sheet.
+    StopRecording {
+        id: u64,
+    },
+    /// Keep the sheet built of a recording as `keeping` says.
+    KeepClip {
+        keeping: crate::capture::Keeping,
+        tab: Option<Tab>,
+    },
     /// Keep `part` of the still of screen `screen`, its left, top, width and
     /// height in pixels, as `keeping` says, and let the stills go.
     KeepCapture {

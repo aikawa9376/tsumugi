@@ -348,3 +348,110 @@ fn screens_taken_after_a_countdown_are_shown_to_choose_from() {
 
     assert!(matches!(stage(&run), Some(Stage::Choosing { .. })));
 }
+
+const LENGTH: Duration = Duration::from_secs(15);
+
+/// A clip asked for, its part selected and recording.
+fn recording() -> (Scenario, u64) {
+    let run = perform(shown(), Action::ResourceRecordClip);
+    let id = asked_id(&run);
+    let run = run.send(Msg::CaptureRecording { id, length: LENGTH });
+    (run, id)
+}
+
+#[test]
+fn recording_a_clip_asks_the_window_to_select_a_part_and_record_it() {
+    let run = perform(shown(), Action::ResourceRecordClip);
+    let id = asked_id(&run);
+
+    assert_eq!(asks(&run), [Effect::RecordScreen { id }]);
+    assert_eq!(stage(&run), Some(&Stage::Taking));
+}
+
+#[test]
+fn a_recording_takes_no_key() {
+    let (run, _) = recording();
+
+    assert_eq!(holder(run.state()), None);
+    let run = run.send(key("Escape")).send(key("Enter"));
+    assert_eq!(stage(&run), Some(&Stage::Recording { length: LENGTH }));
+}
+
+#[test]
+fn stop_ends_the_recording_and_composes_its_sheet() {
+    let (run, id) = recording();
+    let run = run.send(Msg::CaptureStop);
+
+    assert_eq!(asks(&run), [Effect::StopRecording { id }]);
+    assert_eq!(stage(&run), Some(&Stage::Composing));
+}
+
+#[test]
+fn asking_for_a_clip_again_while_recording_stops_it() {
+    for action in [Action::ResourceRecordClip, Action::AttachScreenClip] {
+        let (run, id) = recording();
+        let run = perform(run, action);
+
+        assert_eq!(asks(&run), [Effect::StopRecording { id }]);
+        assert_eq!(stage(&run), Some(&Stage::Composing));
+    }
+}
+
+#[test]
+fn another_capture_is_refused_while_recording() {
+    let (run, _) = recording();
+    let run = perform(run, Action::ResourceCapture);
+
+    assert!(matches!(asks(&run)[..], [Effect::Notice(_)]));
+    assert_eq!(stage(&run), Some(&Stage::Recording { length: LENGTH }));
+}
+
+#[test]
+fn a_recording_that_ran_out_is_composed_then_kept_where_it_was_asked() {
+    let (run, id) = recording();
+    let tab = run.state().content.active().cloned();
+    let run = run.send(Msg::CaptureComposing { id });
+    assert_eq!(stage(&run), Some(&Stage::Composing));
+
+    let run = run.send(Msg::CaptureComposed { id });
+
+    assert!(stage(&run).is_none());
+    assert!(matches!(
+        &asks(&run)[..],
+        [Effect::KeepClip { keeping: Keeping::Resource(_), tab: kept }] if *kept == tab
+    ));
+}
+
+#[test]
+fn cancelling_a_recording_lets_its_frames_go_and_ignores_what_comes_late() {
+    let (run, id) = recording();
+    let run = run.send(Msg::CaptureCancel);
+    assert!(stage(&run).is_none());
+    assert!(matches!(asks(&run)[..], [Effect::DropCapture]));
+
+    let run = run
+        .send(Msg::CaptureComposing { id })
+        .send(Msg::CaptureComposed { id });
+
+    assert!(stage(&run).is_none());
+    assert!(asks(&run).is_empty());
+}
+
+#[test]
+fn a_part_of_a_still_chosen_for_a_clip_is_recorded_not_kept() {
+    let run =
+        perform(shown(), Action::ResourceRecordClip).send(Msg::CaptureTaken(vec![[1920, 1080]]));
+    let id = asked_id(&run);
+
+    let run = run.send(drag([10.0, 20.0], [110.0, 70.0], true));
+
+    assert_eq!(
+        asks(&run),
+        [Effect::RecordRegion {
+            id,
+            screen: 0,
+            part: [10, 20, 100, 50],
+        }]
+    );
+    assert_eq!(stage(&run), Some(&Stage::Taking));
+}

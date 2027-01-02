@@ -149,6 +149,7 @@ pub fn entries(
         Action::MemoAdd,
         Action::ResourceCapture,
         Action::ResourceCaptureLater,
+        Action::ResourceRecordClip,
     ]
     .map(offer);
     match target {
@@ -398,6 +399,7 @@ pub fn entries(
         Target::Attach(_) => [
             Action::AttachScreenshot,
             Action::AttachScreenshotLater,
+            Action::AttachScreenClip,
             Action::AttachFile,
             Action::AttachBrowse,
             Action::AttachLink,

@@ -826,6 +826,21 @@ pub enum Msg {
         id: u64,
         size: [u32; 2],
     },
+    /// The part of capture `id` is recording, for at most `length`.
+    CaptureRecording {
+        id: u64,
+        length: std::time::Duration,
+    },
+    /// The recording of capture `id` is over and its sheet is being built.
+    CaptureComposing {
+        id: u64,
+    },
+    /// The sheet of the recording of capture `id` is built.
+    CaptureComposed {
+        id: u64,
+    },
+    /// The recording under way is over, what it holds kept.
+    CaptureStop,
     /// The screens asked for were captured, each a still of this size in
     /// pixels.
     CaptureTaken(Vec<[u32; 2]>),

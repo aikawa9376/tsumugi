@@ -84,6 +84,7 @@ fn the_attach_menu_offers_screenshots_a_file_from_the_work_machine_one_from_the_
         [
             Action::AttachScreenshot,
             Action::AttachScreenshotLater,
+            Action::AttachScreenClip,
             Action::AttachFile,
             Action::AttachBrowse,
             Action::AttachLink,
@@ -163,6 +164,22 @@ fn a_screenshot_later_for_the_prompt_waits_the_seconds_the_settings_give() {
         asks(&kept)[..],
         [Effect::KeepCapture {
             keeping: Keeping::Attachment(Input::Prompt),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_clip_for_a_form_is_recorded_and_kept_for_it() {
+    let run = perform(new_task(), Action::AttachScreenClip);
+    let id = run.state().overlays.capture.as_ref().unwrap().id;
+    assert_eq!(asks(&run), [Effect::RecordScreen { id }]);
+
+    let kept = run.send(Msg::CaptureComposed { id });
+    assert!(matches!(
+        asks(&kept)[..],
+        [Effect::KeepClip {
+            keeping: Keeping::Attachment(Input::NewTask),
             ..
         }]
     ));

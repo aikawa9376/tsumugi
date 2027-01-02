@@ -130,6 +130,7 @@ pub enum Action {
     ResourceKeep,
     ResourceCapture,
     ResourceCaptureLater,
+    ResourceRecordClip,
     WorkspaceRemove,
     WorktreeClose,
     WorktreeNew,
@@ -205,6 +206,7 @@ pub enum Action {
     AttachMenu,
     AttachScreenshot,
     AttachScreenshotLater,
+    AttachScreenClip,
     AttachFile,
     AttachBrowse,
     AttachLink,
@@ -670,6 +672,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::ResourceCaptureLater, "resource.capture_later", "capture the screen as `resource.capture` does, once the seconds of the `details.capture_delay_seconds` setting have gone by ([details](resources.md#keeping-and-opening-them))")
         .icon(Icon::Clock)
         .row("Capture the screen later", Start),
+    S::new(A::ResourceRecordClip, "resource.record_clip", "record a part of the screen for up to fifteen seconds and keep a sheet of its frames among the project's resources; again while recording, stop it ([details](resources.md#keeping-and-opening-them))")
+        .icon(Icon::Video)
+        .row("Record screen clip", Start),
     S::new(A::WorkspaceRemove, "workspace.remove", "take the workspace selected in the tree out of it, which lists it while nothing runs there too; where something runs, ask first and end every session and terminal running there. Starting anything there lists it again ([details](tree.md#workspaces-and-worktrees))")
         .icon(Icon::SquareMinus)
         .row("Remove from tree…", End),
@@ -832,6 +837,9 @@ pub static ACTIONS: &[ActionSpec] = &[
     S::new(A::AttachScreenshotLater, "attach.screenshot_later", "capture the screen as `attach.screenshot` does, once the seconds of the `details.capture_delay_seconds` setting have gone by ([prompt](prompt.md#attaching-screenshots-files-and-links))")
         .icon(Icon::Clock)
         .row("Screenshot after delay", Go),
+    S::new(A::AttachScreenClip, "attach.screen_clip", "record a clip as `resource.record_clip` does and attach its sheet to the form open or else to the prompt; again while recording, stop it ([prompt](prompt.md#attaching-screenshots-files-and-links))")
+        .icon(Icon::Video)
+        .row("Record screen clip", Go),
     S::new(A::AttachFile, "attach.file", "open the picker on the files of the worktree shown and the project's resources, and attach the one chosen to the form open or else to the prompt ([prompt](prompt.md#attaching-screenshots-files-and-links))")
         .icon(Icon::FileText)
         .row("File…", Start),
@@ -1261,6 +1269,7 @@ mod tests {
             ResourceKeep,
             ResourceCapture,
             ResourceCaptureLater,
+            ResourceRecordClip,
             WorkspaceRemove,
             WorktreeClose,
             WorktreeNew,
@@ -1336,6 +1345,7 @@ mod tests {
             AttachMenu,
             AttachScreenshot,
             AttachScreenshotLater,
+            AttachScreenClip,
             AttachFile,
             AttachBrowse,
             AttachLink,

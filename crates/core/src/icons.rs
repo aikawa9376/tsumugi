@@ -163,6 +163,7 @@ icons! {
     TransferIn => "transfer-in",
     Typography => "typography",
     UsersGroup => "users-group",
+    Video => "video",
     World => "world",
     X => "x",
     ZoomIn => "zoom-in",

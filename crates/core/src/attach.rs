@@ -136,6 +136,20 @@ pub(crate) fn screenshot(state: &mut ViewState, delay: Duration) -> Vec<Effect> 
     }
 }
 
+/// Record a clip whose sheet is attached to the input asking, or stop the
+/// one recording, whatever asks by now.
+pub(crate) fn screen_clip(state: &mut ViewState) -> Vec<Effect> {
+    if crate::capture::recording(state) {
+        return crate::capture::stop(state);
+    }
+    match asking(state) {
+        Some(input) => {
+            crate::capture::record_for(state, crate::capture::Keeping::Attachment(input))
+        }
+        None => nothing_takes(),
+    }
+}
+
 /// Open the picker on the files to attach to the input asking.
 pub(crate) fn file(state: &mut ViewState) -> Vec<Effect> {
     match asking(state) {

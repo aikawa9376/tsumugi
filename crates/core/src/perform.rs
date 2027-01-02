@@ -421,6 +421,7 @@ pub(crate) fn perform(
             let delay = state.details.shown.settings.capture_delay();
             crate::attach::screenshot(state, delay)
         }
+        Action::AttachScreenClip => crate::attach::screen_clip(state),
         Action::AttachFile => crate::attach::file(state),
         Action::AttachBrowse => crate::attach::browse(state),
         Action::AttachLink => crate::attach::link(state),
@@ -856,6 +857,7 @@ pub(crate) fn perform(
             let delay = state.details.shown.settings.capture_delay();
             crate::capture::start(state, delay)
         }
+        Action::ResourceRecordClip => crate::capture::record(state),
         // A project holds no directory to start in: where the shell or the
         // Neovim works is picked among its repositories. Its new session is
         // a task instead, which the content asks.

@@ -802,6 +802,10 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         }
         Msg::CaptureCounted { id } => crate::capture::counted(state, id),
         Msg::CaptureShot { id, size } => crate::capture::shot(state, id, size),
+        Msg::CaptureRecording { id, length } => crate::capture::began(state, id, length),
+        Msg::CaptureComposing { id } => crate::capture::composing(state, id),
+        Msg::CaptureComposed { id } => crate::capture::composed(state, id),
+        Msg::CaptureStop => crate::capture::stop(state),
         Msg::CaptureTaken(screens) => crate::capture::taken(state, screens),
         Msg::CaptureFailed(text) => crate::capture::failed(state, text),
         Msg::CaptureCancel => {

@@ -91,7 +91,8 @@ fn the_panel_itself_offers_to_keep_a_resource() {
             Action::ResourceAdd,
             Action::MemoAdd,
             Action::ResourceCapture,
-            Action::ResourceCaptureLater
+            Action::ResourceCaptureLater,
+            Action::ResourceRecordClip
         ]
     );
 }
@@ -628,7 +629,8 @@ fn the_panel_on_a_repository_opens_the_diff_where_the_cursor_is_and_keeps_resour
             Action::ResourceAdd,
             Action::MemoAdd,
             Action::ResourceCapture,
-            Action::ResourceCaptureLater
+            Action::ResourceCaptureLater,
+            Action::ResourceRecordClip
         ]
     );
 }
