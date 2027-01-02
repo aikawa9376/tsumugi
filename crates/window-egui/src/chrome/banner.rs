@@ -1,3 +1,4 @@
+use crate::theme::ScrollExt;
 use crate::{
     forms::parts::{self, Weight},
     sidebar::Draw,
@@ -183,12 +184,13 @@ fn settings(ui: &mut egui::Ui, draw: &Draw<'_>) {
         egui::Panel::top(id)
             .resizable(false)
             .exact_size(height)
-            .frame(egui::Frame::NONE.inner_margin(12))
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 12)))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .min_scrolled_height(0.)
                     .max_height((height - 24.).max(1.))
-                    .show(ui, |ui| {
+                    .content_margin(egui::Margin::symmetric(12, 0))
+                    .show_scroll(ui, draw.theme, |ui| {
                         ui.add(egui::Label::new(label).selectable(true));
                     });
             });

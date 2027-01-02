@@ -1,22 +1,25 @@
 //! The page while nothing is open: how to start, and the tree's keys.
 use crate::sidebar::Draw;
+use crate::theme::ScrollExt;
 use eframe::egui::{self, Rect, RichText, vec2};
 use tsumugi_core::{actions::Action, keymap::Context, msg::Msg};
 
 pub fn show(ui: &mut egui::Ui, draw: &mut Draw<'_>) {
     let area = ui.available_rect_before_wrap();
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        let size = vec2(ui.available_width().min(460.), 520.);
-        let center =
-            ui.min_rect().min + vec2(ui.available_width(), area.height().max(size.y)) * 0.5;
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .id_salt("empty")
-                .max_rect(Rect::from_center_size(center, size))
-                .layout(egui::Layout::top_down(egui::Align::Center)),
-            |ui| page(ui, draw, size.x),
-        );
-    });
+    egui::ScrollArea::vertical()
+        .content_margin(egui::Margin::symmetric(12, 0))
+        .show_scroll(ui, draw.theme, |ui| {
+            let size = vec2(ui.available_width().min(460.), 520.);
+            let center =
+                ui.min_rect().min + vec2(ui.available_width(), area.height().max(size.y)) * 0.5;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .id_salt("empty")
+                    .max_rect(Rect::from_center_size(center, size))
+                    .layout(egui::Layout::top_down(egui::Align::Center)),
+                |ui| page(ui, draw, size.x),
+            );
+        });
 }
 
 fn page(ui: &mut egui::Ui, draw: &mut Draw<'_>, width: f32) {

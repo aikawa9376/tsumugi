@@ -1,4 +1,5 @@
 //! What an ended session was, did and said.
+use crate::theme::ScrollExt;
 use crate::{emoji::plain, sidebar::Draw, theme};
 use eframe::egui::{self, Color32, Label, RichText, Ui};
 use tsumugi_core::{
@@ -23,16 +24,22 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     };
     let room = ctx.content_rect().size();
     let modal = crate::forms::parts::modal(draw.theme, "ended")
-        .frame(crate::forms::parts::modal_frame(draw.theme).inner_margin(16))
+        .frame(
+            crate::forms::parts::modal_frame(draw.theme)
+                .inner_margin(egui::Margin::symmetric(0, 16)),
+        )
         .show(ctx, |ui| {
-            ui.set_width((room.x - 80.).min(820.));
-            ui.label(RichText::new(&title).font(theme::bold(16.)));
-            ui.separator();
+            ui.set_width((room.x - 80.).min(820.) + 32.);
+            super::sheets::inset(ui, |ui| {
+                ui.label(RichText::new(&title).font(theme::bold(16.)));
+                ui.separator();
+            });
             state
                 .moved
                 .area((room.y - 240.).max(120.))
                 .auto_shrink([false, true])
-                .show(ui, |ui| {
+                .content_margin(egui::Margin::symmetric(16, 0))
+                .show_scroll(ui, draw.theme, |ui| {
                     state.moved.go(ui);
                     match &sheet.read {
                         Read::Asked => {
@@ -53,8 +60,10 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
                     }
                 });
             if let Some(session) = sheet.told() {
-                ui.separator();
-                actions(ui, sheet, session, draw);
+                super::sheets::inset(ui, |ui| {
+                    ui.separator();
+                    actions(ui, sheet, session, draw);
+                });
             }
         });
     crate::a11y::dialog(&modal.response, &title);

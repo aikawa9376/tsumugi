@@ -1,5 +1,6 @@
 //! The menu behind the window's name: every action that is not only a key,
 //! grouped as the menu bar of a Mac has them, each with its keys.
+use crate::theme::ScrollExt;
 use crate::{sidebar::Draw, theme};
 use eframe::egui::{self, Align2, FontId, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use tsumugi_core::{
@@ -187,7 +188,11 @@ pub fn show(ui: &mut Ui, draw: &mut Draw<'_>) {
                     let room = ui.ctx().content_rect().height() - 90.;
                     egui::ScrollArea::vertical()
                         .max_height(room)
-                        .show(ui, |ui| {
+                        .content_margin(egui::Margin {
+                            right: 12,
+                            ..Default::default()
+                        })
+                        .show_scroll(ui, draw.theme, |ui| {
                             for (at, part) in parts.iter().enumerate() {
                                 if at > 0 {
                                     rule(ui, draw)

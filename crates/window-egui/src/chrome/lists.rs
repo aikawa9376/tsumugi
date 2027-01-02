@@ -1,6 +1,7 @@
 //! The other lists of the picker: conversations to resume, what waits to be
 //! brought back, and what needed the user. What a key does is the core's.
-use super::picker::{PAD, field, line_response};
+use super::picker::{PAD, field, inset, line_response};
+use crate::theme::ScrollExt;
 use crate::{sidebar::Draw, theme::Theme};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, pos2, text::LayoutJob, vec2};
 use std::{
@@ -84,7 +85,8 @@ impl Glimpse {
             .max_height(height)
             .min_scrolled_height(height)
             .auto_shrink([false, false])
-            .show(ui, |ui| match &self.said {
+            .content_margin(super::picker::LIST_MARGIN)
+            .show_scroll(ui, draw.theme, |ui| match &self.said {
                 None => {}
                 Some(None) => {
                     ui.colored_label(quiet, "Nothing to show of this conversation");
@@ -128,32 +130,36 @@ pub fn resume(ui: &mut egui::Ui, list: &resume::Resume, draw: &mut Draw<'_>) {
     let quiet = draw.theme.quiet;
     super::picker::title(ui, "Resume a conversation");
     field(ui, &list.list, draw);
-    ui.horizontal(|ui| {
-        if crate::forms::parts::compact(ui, draw.theme, list.group.label(), true)
-            .on_hover_text("Ctrl+g")
-            .clicked()
-        {
-            draw.out.push(Msg::PickerKey(Key {
-                ctrl: true,
-                ..Key::new("g")
-            }));
-        }
-        if let Some(dir) = &list.dir {
-            let scope = if list.every {
-                "Every directory".into()
-            } else {
-                short(dir, home)
-            };
-            if crate::forms::parts::compact(ui, draw.theme, &scope, true).clicked() {
-                draw.out.push(Msg::PickerEvery);
+    inset(ui, |ui| {
+        ui.horizontal(|ui| {
+            if crate::forms::parts::compact(ui, draw.theme, list.group.label(), true)
+                .on_hover_text("Ctrl+g")
+                .clicked()
+            {
+                draw.out.push(Msg::PickerKey(Key {
+                    ctrl: true,
+                    ..Key::new("g")
+                }));
             }
-        }
+            if let Some(dir) = &list.dir {
+                let scope = if list.every {
+                    "Every directory".into()
+                } else {
+                    short(dir, home)
+                };
+                if crate::forms::parts::compact(ui, draw.theme, &scope, true).clicked() {
+                    draw.out.push(Msg::PickerEvery);
+                }
+            }
+        });
     });
     let settings = &view.config.settings;
     let now = now_ms();
     let rows = resume::rows(list, home, view.hosts.work(&list.environment));
     let Some(rows) = rows else {
-        ui.weak("Reading the conversations…");
+        inset(ui, |ui| {
+            ui.weak("Reading the conversations…");
+        });
         return;
     };
     let under = rows.get(list.list.cursor).map(|row| row.past.clone());
@@ -287,19 +293,21 @@ pub fn notices(ui: &mut egui::Ui, list: &notices::Listing, draw: &mut Draw<'_>) 
 
 fn confirm(ui: &mut egui::Ui, does: &str, draw: &mut Draw<'_>) {
     ui.add_space(10.);
-    ui.horizontal(|ui| {
-        if crate::forms::parts::compact(ui, draw.theme, does, true)
-            .on_hover_text("Enter")
-            .clicked()
-        {
-            draw.out.push(Msg::PickerKey(Key::new("Enter")));
-        }
-        if crate::forms::parts::compact(ui, draw.theme, "Back", true)
-            .on_hover_text("Esc")
-            .clicked()
-        {
-            draw.out.push(Msg::PickerKey(Key::new("Escape")));
-        }
+    inset(ui, |ui| {
+        ui.horizontal(|ui| {
+            if crate::forms::parts::compact(ui, draw.theme, does, true)
+                .on_hover_text("Enter")
+                .clicked()
+            {
+                draw.out.push(Msg::PickerKey(Key::new("Enter")));
+            }
+            if crate::forms::parts::compact(ui, draw.theme, "Back", true)
+                .on_hover_text("Esc")
+                .clicked()
+            {
+                draw.out.push(Msg::PickerKey(Key::new("Escape")));
+            }
+        });
     });
 }
 
@@ -312,10 +320,12 @@ pub fn layouts(ui: &mut egui::Ui, list: &layouts::Layouts, draw: &mut Draw<'_>) 
         layouts::Stage::List => {
             field(ui, &list.list, draw);
             let place = short(&list.place.worktree, &view.picker.home);
-            ui.colored_label(
-                quiet,
-                format!("Open in {place} · Choosing a layout runs its commands"),
-            );
+            inset(ui, |ui| {
+                ui.colored_label(
+                    quiet,
+                    format!("Open in {place} · Choosing a layout runs its commands"),
+                );
+            });
             let layouts = layouts::rows(list, &view.hosts);
             let rows = layouts
                 .iter()
@@ -357,36 +367,41 @@ pub fn layouts(ui: &mut egui::Ui, list: &layouts::Layouts, draw: &mut Draw<'_>) 
                 egui::ScrollArea::vertical()
                     .id_salt("layout-preview")
                     .max_height(super::picker::list_room(ui.ctx().content_rect().height()) * 0.4)
-                    .show(ui, |ui| {
+                    .content_margin(super::picker::LIST_MARGIN)
+                    .show_scroll(ui, draw.theme, |ui| {
                         ui.strong(&layout.label);
                         ui.monospace(layouts::preview(layout));
                     });
             }
         }
         layouts::Stage::Name { layout, error, .. } => {
-            ui.colored_label(quiet, "Layout name");
-            let mut name = layout.label.clone();
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut name)
-                    .id(egui::Id::unique("layout-name"))
-                    .margin(8.)
-                    .desired_width(f32::INFINITY),
-            );
-            crate::a11y::field(&response, "Layout name");
-            if !response.has_focus() {
-                response.request_focus();
-            }
-            if name != layout.label {
-                draw.out.push(Msg::LayoutName(name));
-            }
-            if let Some(error) = error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            code(ui, &layouts::preview(layout));
+            inset(ui, |ui| {
+                ui.colored_label(quiet, "Layout name");
+                let mut name = layout.label.clone();
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut name)
+                        .id(egui::Id::unique("layout-name"))
+                        .margin(8.)
+                        .desired_width(f32::INFINITY),
+                );
+                crate::a11y::field(&response, "Layout name");
+                if !response.has_focus() {
+                    response.request_focus();
+                }
+                if name != layout.label {
+                    draw.out.push(Msg::LayoutName(name));
+                }
+                if let Some(error) = error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            });
+            code(ui, draw.theme, &layouts::preview(layout));
         }
         layouts::Stage::Delete(layout) => {
-            ui.strong(format!("Delete “{}”?", layout.label));
-            code(ui, &layouts::preview(layout));
+            inset(ui, |ui| {
+                ui.strong(format!("Delete “{}”?", layout.label));
+            });
+            code(ui, draw.theme, &layouts::preview(layout));
             confirm(ui, "Delete", draw);
         }
     }
@@ -402,12 +417,14 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
         Stage::List => {
             field(ui, &list.list, draw);
             let place = short(&list.place.worktree, &view.picker.home);
-            ui.colored_label(
+            inset(ui, |ui| {
+                ui.colored_label(
                 quiet,
                 format!(
                     "Runs in {place} · Ctrl+Shift+N adds, Ctrl+Shift+E edits, Ctrl+Shift+D deletes"
                 ),
             );
+            });
             let rows: Vec<Row> = commands::rows(list, &view.hosts)
                 .into_iter()
                 .map(|command| Row {
@@ -436,27 +453,34 @@ pub fn commands(ui: &mut egui::Ui, list: &commands::Commands, draw: &mut Draw<'_
         }
         Stage::Run(command) => {
             let shown = commands::preview(list, command, &view.hosts);
-            ui.strong(&shown.label);
-            code(ui, &shown.command);
-            ui.colored_label(quiet, format!("Directory  {}", shown.directory.display()));
-            ui.colored_label(quiet, format!("Runs on  {machine}"));
+            inset(ui, |ui| {
+                ui.strong(&shown.label);
+            });
+            code(ui, draw.theme, &shown.command);
+            inset(ui, |ui| {
+                ui.colored_label(quiet, format!("Directory  {}", shown.directory.display()));
+                ui.colored_label(quiet, format!("Runs on  {machine}"));
+            });
             confirm(ui, "Run", draw);
         }
         Stage::Delete(command) => {
-            ui.strong(format!("Delete “{}”?", command.label));
-            code(ui, &command.command);
+            inset(ui, |ui| {
+                ui.strong(format!("Delete “{}”?", command.label));
+            });
+            code(ui, draw.theme, &command.command);
             confirm(ui, "Delete", draw);
         }
-        Stage::Edit(editing) => write(ui, editing, draw),
+        Stage::Edit(editing) => inset(ui, |ui| write(ui, editing, draw)),
     }
 }
 
-fn code(ui: &mut egui::Ui, text: &str) {
+fn code(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.add_space(6.);
     egui::ScrollArea::vertical()
         .id_salt("command")
         .max_height(240.)
-        .show(ui, |ui| ui.monospace(text));
+        .content_margin(super::picker::LIST_MARGIN)
+        .show_scroll(ui, theme, |ui| ui.monospace(text));
     ui.add_space(6.);
 }
 
@@ -524,7 +548,8 @@ fn table(
         .max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .content_margin(super::picker::LIST_MARGIN)
+        .show_scroll(ui, draw.theme, |ui| {
             ui.spacing_mut().item_spacing.y = 0.;
             let _selection = crate::motion::Selection::new(
                 ui,
