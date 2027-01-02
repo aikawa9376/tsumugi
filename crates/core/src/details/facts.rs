@@ -34,29 +34,27 @@ pub fn overview_facts(
     now_ms: u64,
     replies: Replies,
 ) -> Vec<Fact> {
-    let mut out = current_facts(s, stats, replies);
+    let mut out = vec![state_fact(s, replies)];
     out.extend(times(s, stats, last_input_ms, now_ms));
     out
 }
 
-fn current_facts(
-    s: &Session,
-    stats: &tsumugi_model::ConversationStats,
-    replies: Replies,
-) -> Vec<Fact> {
-    let mut out = Vec::new();
+/// The model the session `s` runs and its reasoning effort, each as last
+/// observed and else as it was started; `None` for what is not known.
+pub fn running_model<'a>(
+    s: &'a Session,
+    stats: &'a tsumugi_model::ConversationStats,
+) -> (Option<&'a str>, Option<&'a str>) {
     let model = stats.model.as_deref().unwrap_or(&s.model);
-    if !model.trim().is_empty() {
-        out.push(Fact::plain("Model", model.into()));
-    }
-    if let Some(effort) = stats
+    let effort = stats
         .effort
         .as_deref()
         .filter(|e| !e.trim().is_empty())
-        .or_else(|| s.launch_effort(Some(stats)))
-    {
-        out.push(Fact::plain("Effort", effort.into()));
-    }
+        .or_else(|| s.launch_effort(Some(stats)));
+    (Some(model).filter(|m| !m.trim().is_empty()), effort)
+}
+
+fn state_fact(s: &Session, replies: Replies) -> Fact {
     let standing = standing::of(s, replies);
     // What a program says while it works or once it is done tends to be its
     // session's name, which the details already lead with.
@@ -66,13 +64,12 @@ fn current_facts(
         (State::Failed, Some(said)) => Some(said.clone()),
         _ => None,
     };
-    out.push(Fact {
+    Fact {
         label: "State",
         value: standing.word.to_owned(),
         tone: Some(standing.tone.class()),
         note,
-    });
-    out
+    }
 }
 
 fn times(
@@ -133,25 +130,22 @@ pub enum Checkout {
     Scratch,
 }
 
-/// The facts kept visible even when About is closed.
+/// The facts kept visible even when About is closed, beside the line of
+/// [`running_model`].
 pub fn head_facts(
     s: &Session,
     stats: &tsumugi_model::ConversationStats,
     replies: Replies,
     operation: Option<Operation>,
 ) -> Vec<Fact> {
-    let mut out = current_facts(s, stats, replies);
-    out.rotate_right(1);
+    let mut out = vec![state_fact(s, replies)];
     if let Some(operation) = operation {
-        out.insert(
-            1,
-            Fact {
-                label: "Git",
-                value: format!("{} in progress", operation.name()),
-                tone: Some("wait"),
-                note: None,
-            },
-        );
+        out.push(Fact {
+            label: "Git",
+            value: format!("{} in progress", operation.name()),
+            tone: Some("wait"),
+            note: None,
+        });
     }
     if let Some(value) = windowless_context(stats) {
         let mut fact = Fact::plain("Context", value);

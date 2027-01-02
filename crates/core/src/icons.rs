@@ -104,6 +104,7 @@ icons! {
     FolderPlus => "folder-plus",
     FolderSearch => "folder-search",
     FolderUp => "folder-up",
+    Gauge => "gauge",
     GitBranch => "git-branch",
     GitCommit => "git-commit",
     Gpu => "gpu",

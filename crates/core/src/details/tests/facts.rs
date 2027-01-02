@@ -4,24 +4,17 @@ use super::*;
 fn effort_follows_model_and_prefers_the_latest_observation() {
     let mut s = session("a").model("m").effort("low").build();
     let mut stats = tsumugi_model::ConversationStats::default();
-    let facts = |s: &Session, stats: &tsumugi_model::ConversationStats| {
-        overview_facts(s, stats, None, 0, None)
-    };
-    assert_eq!(
-        &facts(&s, &stats)[..2],
-        &[
-            Fact::plain("Model", "m".into()),
-            Fact::plain("Effort", "low".into())
-        ]
-    );
+    assert_eq!(running_model(&s, &stats), (Some("m"), Some("low")));
     stats.effort = Some("high".into());
-    assert_eq!(facts(&s, &stats)[1].value, "high");
+    assert_eq!(running_model(&s, &stats), (Some("m"), Some("high")));
     stats.effort = None;
     stats.note_model("first", Some("high"));
     stats.note_model("second", None);
-    assert!(facts(&s, &stats).iter().all(|f| f.label != "Effort"));
+    assert_eq!(running_model(&s, &stats), (Some("second"), None));
     s.effort = None;
-    assert!(facts(&s, &stats).iter().all(|f| f.label != "Effort"));
+    assert_eq!(running_model(&s, &stats), (Some("second"), None));
+    s.model.clear();
+    assert_eq!(running_model(&s, &Default::default()), (None, None));
 }
 
 #[test]
@@ -291,7 +284,7 @@ fn a_token_count_reads_in_thousands_or_millions() {
 }
 
 #[test]
-fn the_overview_leads_with_the_model_then_the_state_as_a_badge() {
+fn the_overview_leads_with_the_state_as_a_badge() {
     let s = session("s")
         .name("demo/fix-x")
         .working()
@@ -299,12 +292,10 @@ fn the_overview_leads_with_the_model_then_the_state_as_a_badge() {
         .build();
     let now = 1_000_000 + 12 * 60_000 + 5_000;
     let got = overview_facts(&s, &stats(), Some(now - 12_000), now, None);
-    assert_eq!(labels(&got), ["Model", "State", "Started", "Last input"]);
-    assert_eq!(got[0].value, "model-name");
-    assert_eq!(got[0].tone, None);
-    assert_eq!(got[1].value, "working");
-    assert_eq!(got[1].tone, Some("run"));
-    assert_eq!(got[2].value, "12 min ago");
+    assert_eq!(labels(&got), ["State", "Started", "Last input"]);
+    assert_eq!(got[0].value, "working");
+    assert_eq!(got[0].tone, Some("run"));
+    assert_eq!(got[1].value, "12 min ago");
 }
 
 #[test]
@@ -883,10 +874,10 @@ fn session_details_keep_distinct_roots_and_only_a_different_bot_name() {
 }
 
 #[test]
-fn the_compact_head_keeps_effort_immediately_below_model() {
+fn the_compact_head_leaves_model_and_effort_to_their_own_line() {
     let s = session("s").started_ms(100).build();
     let mut observed = stats();
     observed.effort = Some("high".into());
     let head = head_facts(&s, &observed, None, Some(Operation::Rebase));
-    assert_eq!(labels(&head), ["State", "Git", "Model", "Effort"]);
+    assert_eq!(labels(&head), ["State", "Git"]);
 }
