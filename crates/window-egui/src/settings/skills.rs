@@ -138,11 +138,11 @@ impl Skills {
         let host = cx.draw.state.view.hosts.get(cx.env);
         if !values::writable(cx.draw.state, cx.env) {
             self.drawn = None;
-            note(ui, theme, "The work machine cannot be reached.");
+            parts::card_note(ui, theme, "The work machine cannot be reached.");
             return;
         }
         if !page::supported(host.map(|host| &host.link)) {
-            note(
+            parts::card_note(
                 ui,
                 theme,
                 "This work host is too old to manage skills from here. Update the work host, then open this page again.",
@@ -155,8 +155,8 @@ impl Skills {
         }
         self.receive(cx);
         match &self.notice {
-            Some(Notice::Done(text)) => note(ui, theme, text),
-            Some(Notice::Failed(text)) => failed(ui, theme, text),
+            Some(Notice::Done(text)) => parts::card_note(ui, theme, text),
+            Some(Notice::Failed(text)) => parts::card_failed(ui, theme, text),
             None => {}
         }
         if self.updating {
@@ -300,35 +300,39 @@ impl Skills {
         let theme = cx.theme();
         section(ui, theme, "Installed skills");
         let found = match &self.inventory {
-            None => return note(ui, theme, "Reading the skills on this machine…"),
+            None => return parts::card_note(ui, theme, "Reading the skills on this machine…"),
             Some(Err(text)) => {
-                failed(ui, theme, &format!("Could not list the skills: {text}"));
-                if button(ui, theme, Weight::Plain, "Try again", true) {
-                    self.reload(cx);
-                }
+                parts::card_item(ui, theme, |ui| {
+                    failed(ui, theme, &format!("Could not list the skills: {text}"));
+                    if button(ui, theme, Weight::Plain, "Try again", true) {
+                        self.reload(cx);
+                    }
+                });
                 return;
             }
             Some(Ok(found)) => found,
         };
         let filter = &mut self.filter;
         let mut refresh = false;
-        ui.horizontal_wrapped(|ui| {
-            let words = &mut filter.words;
-            field(
-                ui,
-                theme,
-                "Search skills",
-                "Search name or description",
-                words,
-            );
-            let origins = OriginFilter::EVERY.map(|o| (o, o.label().to_owned()));
-            parts::select(ui, theme, &mut false, "Origin", &mut filter.origin, origins);
-            let every = std::iter::once((None, "All places".to_owned()));
-            let places = found.places.iter();
-            let places = places.map(|p| (Some(p.id.clone()), page::place_label(p)));
-            let places = every.chain(places);
-            parts::select(ui, theme, &mut false, "Place", &mut filter.place, places);
-            refresh = button(ui, theme, Weight::Plain, "Refresh", true);
+        parts::unboxed(ui, theme, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let words = &mut filter.words;
+                field(
+                    ui,
+                    theme,
+                    "Search skills",
+                    "Search name or description",
+                    words,
+                );
+                let origins = OriginFilter::EVERY.map(|o| (o, o.label().to_owned()));
+                parts::select(ui, theme, &mut false, "Origin", &mut filter.origin, origins);
+                let every = std::iter::once((None, "All places".to_owned()));
+                let places = found.places.iter();
+                let places = places.map(|p| (Some(p.id.clone()), page::place_label(p)));
+                let places = every.chain(places);
+                parts::select(ui, theme, &mut false, "Place", &mut filter.place, places);
+                refresh = button(ui, theme, Weight::Plain, "Refresh", true);
+            });
         });
         let groups = page::grouped(found, filter);
         if groups.is_empty() {
@@ -337,73 +341,79 @@ impl Skills {
             } else {
                 "No skills yet."
             };
-            note(ui, theme, why);
+            parts::card_note(ui, theme, why);
         }
         let mut check = None;
         let mut pressed = None;
         let (mut ask_delete, mut confirm, mut keep) = (false, false, false);
         let (busy, deleting) = (self.busy, self.deleting);
         for group in groups {
-            ui.add_space(6.);
-            ui.label(RichText::new(&group.place.label).font(crate::theme::bold(13.)));
             let folder = group.place.folder.display();
             let unmade = if group.place.exists {
                 ""
             } else {
                 " · not made yet"
             };
-            note(ui, theme, &format!("{folder}{unmade}"));
+            parts::subsection(
+                ui,
+                theme,
+                &group.place.label,
+                Some(&format!("{folder}{unmade}")),
+            );
             for entry in group.entries {
-                let of = (entry.place.clone(), entry.name.clone());
-                let open = self.selected.as_ref() == Some(&of);
-                let head = format!("{} · {}", entry.name, page::origin_label(&entry.origin));
-                let row = crate::forms::parts::option(ui, theme, open, head);
-                let row = match page::origin_detail(&entry.origin) {
-                    Some(detail) => row.on_hover_text(detail),
-                    None => row,
-                };
-                note(ui, theme, &entry.description);
-                if row.clicked() {
-                    pressed = Some(of);
-                }
-                if open {
-                    Self::details(ui, theme, entry, self.preview.as_ref());
-                    if deleting {
-                        egui::Frame::new()
-                            .stroke((1., theme.var("--fail")))
-                            .corner_radius(8.)
-                            .inner_margin(12.)
-                            .show(ui, |ui| {
-                                let asks = format!("Delete {}?", entry.name);
-                                ui.label(RichText::new(asks).font(crate::theme::bold(13.)));
-                                note(ui, theme, &page::delete_consequence(entry));
-                                ui.horizontal(|ui| {
-                                    confirm = button(ui, theme, Weight::Danger, "Delete", !busy);
-                                    keep = button(ui, theme, Weight::Plain, "Keep", !busy);
-                                });
-                            });
-                    } else {
-                        if entry.updatable
-                            && matches!(
-                                entry.origin,
-                                tsumugi_model::skills::Origin::External { .. }
-                            )
-                            && page::updates_supported(
-                                cx.draw.state.view.hosts.get(cx.env).map(|h| &h.link),
-                            )
-                            && button(
-                                ui,
-                                theme,
-                                Weight::Plain,
-                                "Check for updates",
-                                !busy && self.adding.is_none(),
-                            )
-                        {
-                            check = Some((entry.place.clone(), entry.name.clone()));
-                        }
-                        ask_delete = button(ui, theme, Weight::Danger, "Delete…", !busy);
+                parts::card_item_compact(ui, theme, |ui| {
+                    let of = (entry.place.clone(), entry.name.clone());
+                    let open = self.selected.as_ref() == Some(&of);
+                    let head = format!("{} · {}", entry.name, page::origin_label(&entry.origin));
+                    let row = crate::forms::parts::option(ui, theme, open, head);
+                    let row = match page::origin_detail(&entry.origin) {
+                        Some(detail) => row.on_hover_text(detail),
+                        None => row,
+                    };
+                    note(ui, theme, &entry.description);
+                    if row.clicked() {
+                        pressed = Some(of);
                     }
-                }
+                    if open {
+                        Self::details(ui, theme, entry, self.preview.as_ref());
+                        if deleting {
+                            egui::Frame::new()
+                                .stroke((1., theme.var("--fail")))
+                                .corner_radius(8.)
+                                .inner_margin(12.)
+                                .show(ui, |ui| {
+                                    let asks = format!("Delete {}?", entry.name);
+                                    ui.label(RichText::new(asks).font(crate::theme::bold(13.)));
+                                    note(ui, theme, &page::delete_consequence(entry));
+                                    ui.horizontal(|ui| {
+                                        confirm =
+                                            button(ui, theme, Weight::Danger, "Delete", !busy);
+                                        keep = button(ui, theme, Weight::Plain, "Keep", !busy);
+                                    });
+                                });
+                        } else {
+                            if entry.updatable
+                                && matches!(
+                                    entry.origin,
+                                    tsumugi_model::skills::Origin::External { .. }
+                                )
+                                && page::updates_supported(
+                                    cx.draw.state.view.hosts.get(cx.env).map(|h| &h.link),
+                                )
+                                && button(
+                                    ui,
+                                    theme,
+                                    Weight::Plain,
+                                    "Check for updates",
+                                    !busy && self.adding.is_none(),
+                                )
+                            {
+                                check = Some((entry.place.clone(), entry.name.clone()));
+                            }
+                            ask_delete = button(ui, theme, Weight::Danger, "Delete…", !busy);
+                        }
+                    }
+                });
             }
         }
         if let Some((place, name)) = check {
@@ -488,88 +498,93 @@ impl Skills {
             return;
         };
         section(ui, theme, "Skills that come with tsumugi");
-        note(
+        parts::card_note(
             ui,
             theme,
             "Each is a short note telling an agent when to use it; the guide itself follows tsumugi. A copy you changed is never touched unless you ask.",
         );
         let busy = self.busy;
         let mut run = None;
-        if button(ui, theme, Weight::Plain, "Update all shipped skills", !busy) {
-            run = Some((vec![page::update_all_ask()], false));
-        }
+        parts::card_item(ui, theme, |ui| {
+            if button(ui, theme, Weight::Plain, "Update all shipped skills", !busy) {
+                run = Some((vec![page::update_all_ask()], false));
+            }
+        });
         for skill in &found.shipped {
-            ui.push_id(&skill.name, |ui| {
-                ui.add_space(6.);
-                ui.label(RichText::new(&skill.name).font(crate::theme::bold(13.)));
-                note(ui, theme, &skill.description);
-                for s in &skill.places {
-                    let place = page::place_of(found, &s.place);
-                    let place = place.map_or(s.place.clone(), page::place_label);
-                    let standing = page::standing_label(s.standing);
-                    note(ui, theme, &format!("{place}: {standing}"));
-                }
-                if self.installing.as_ref() != Some(&skill.name) {
-                    if button(ui, theme, Weight::Plain, "Install to…", !busy) {
-                        self.chosen.clear();
-                        self.installing = Some(skill.name.clone());
+            parts::card_item_compact(ui, theme, |ui| {
+                ui.push_id(&skill.name, |ui| {
+                    ui.label(RichText::new(&skill.name).font(crate::theme::bold(13.)));
+                    note(ui, theme, &skill.description);
+                    for s in &skill.places {
+                        let place = page::place_of(found, &s.place);
+                        let place = place.map_or(s.place.clone(), page::place_label);
+                        let standing = page::standing_label(s.standing);
+                        note(ui, theme, &format!("{place}: {standing}"));
                     }
-                    return;
-                }
-                for place in &found.places {
-                    let mut on = self.chosen.contains(&place.id);
-                    if parts::check(ui, &mut on, page::place_label(place)).changed() {
-                        self.chosen.retain(|id| *id != place.id);
-                        if on {
-                            self.chosen.push(place.id.clone());
+                    if self.installing.as_ref() != Some(&skill.name) {
+                        if button(ui, theme, Weight::Plain, "Install to…", !busy) {
+                            self.chosen.clear();
+                            self.installing = Some(skill.name.clone());
+                        }
+                        return;
+                    }
+                    for place in &found.places {
+                        let mut on = self.chosen.contains(&place.id);
+                        if parts::check(ui, &mut on, page::place_label(place)).changed() {
+                            self.chosen.retain(|id| *id != place.id);
+                            if on {
+                                self.chosen.push(place.id.clone());
+                            }
                         }
                     }
-                }
-                ui.horizontal(|ui| {
-                    let ready = !busy && !self.chosen.is_empty();
-                    if button(ui, theme, Weight::Primary, "Install", ready)
-                        && let Some(ask) = page::install_ask(&skill.name, &self.chosen)
-                    {
-                        run = Some((vec![ask], false));
-                    }
-                    if button(ui, theme, Weight::Plain, "Cancel", true) {
-                        self.installing = None;
-                    }
+                    ui.horizontal(|ui| {
+                        let ready = !busy && !self.chosen.is_empty();
+                        if button(ui, theme, Weight::Primary, "Install", ready)
+                            && let Some(ask) = page::install_ask(&skill.name, &self.chosen)
+                        {
+                            run = Some((vec![ask], false));
+                        }
+                        if button(ui, theme, Weight::Plain, "Cancel", true) {
+                            self.installing = None;
+                        }
+                    });
                 });
             });
         }
         for outcome in &self.report {
             let line = page::outcome_line(outcome, found);
             if page::outcome_failed(outcome) {
-                failed(ui, theme, &line);
+                parts::card_failed(ui, theme, &line);
             } else {
-                note(ui, theme, &line);
+                parts::card_note(ui, theme, &line);
             }
         }
         let left = page::force_asks(&self.report);
         if !left.is_empty() {
-            if !self.forcing {
-                let label = "Replace the copies left alone…";
-                self.forcing = button(ui, theme, Weight::Plain, label, !busy);
-            } else {
-                ui.label(
-                    RichText::new("Replace the copies that were left alone?")
-                        .font(crate::theme::bold(13.)),
-                );
-                note(
-                    ui,
-                    theme,
-                    "Each is moved whole to a backup first, and the result tells where, so what you changed is not lost.",
-                );
-                ui.horizontal(|ui| {
-                    if button(ui, theme, Weight::Danger, "Replace", !busy) {
-                        run = Some((left, true));
-                    }
-                    if button(ui, theme, Weight::Plain, "Keep", !busy) {
-                        self.forcing = false;
-                    }
-                });
-            }
+            parts::card_item(ui, theme, |ui| {
+                if !self.forcing {
+                    let label = "Replace the copies left alone…";
+                    self.forcing = button(ui, theme, Weight::Plain, label, !busy);
+                } else {
+                    ui.label(
+                        RichText::new("Replace the copies that were left alone?")
+                            .font(crate::theme::bold(13.)),
+                    );
+                    note(
+                        ui,
+                        theme,
+                        "Each is moved whole to a backup first, and the result tells where, so what you changed is not lost.",
+                    );
+                    ui.horizontal(|ui| {
+                        if button(ui, theme, Weight::Danger, "Replace", !busy) {
+                            run = Some((left, true));
+                        }
+                        if button(ui, theme, Weight::Plain, "Keep", !busy) {
+                            self.forcing = false;
+                        }
+                    });
+                }
+            });
         }
         if let Some((asks, replacing)) = run {
             self.change_shipped(cx, asks, replacing);
@@ -596,26 +611,30 @@ impl Skills {
         let (mut confirm, mut search, mut choose) = (false, false, None);
         match &mut self.adding {
             None => {
-                note(
-                    ui,
-                    theme,
-                    "Skills other people published on GitHub, found here or by name. Nothing is written until you have read what it would do and confirmed.",
-                );
-                let ready = !found.places.is_empty();
-                if button(ui, theme, Weight::Plain, "Add a skill…", ready) {
-                    let target = page::default_target(found).map(|p| p.id.clone());
-                    start = Some(target.unwrap_or_default());
-                }
+                parts::card_item(ui, theme, |ui| {
+                    note(
+                        ui,
+                        theme,
+                        "Skills other people published on GitHub, found here or by name. Nothing is written until you have read what it would do and confirmed.",
+                    );
+                    let ready = !found.places.is_empty();
+                    if button(ui, theme, Weight::Plain, "Add a skill…", ready) {
+                        let target = page::default_target(found).map(|p| p.id.clone());
+                        start = Some(target.unwrap_or_default());
+                    }
+                });
             }
             Some(Add::Naming { error, .. }) if self.updating => {
-                if let Some(text) = error {
-                    failed(ui, theme, text);
-                }
-                done = button(ui, theme, Weight::Plain, "Back", true);
+                parts::card_item(ui, theme, |ui| {
+                    if let Some(text) = error {
+                        failed(ui, theme, text);
+                    }
+                    done = button(ui, theme, Weight::Plain, "Back", true);
+                });
             }
             Some(Add::Naming { form, error }) => {
                 if let Some(text) = error {
-                    failed(ui, theme, text);
+                    parts::card_failed(ui, theme, text);
                 }
                 let before = form.clone();
                 (resolve, search, done) = Self::naming(ui, theme, found, form, &mut self.search);
@@ -624,7 +643,7 @@ impl Skills {
                 }
             }
             Some(Add::Resolving { form }) => {
-                note(ui, theme, &format!("Reading {}…", form.source.trim()));
+                parts::card_note(ui, theme, &format!("Reading {}…", form.source.trim()));
             }
             Some(Add::Choosing {
                 source,
@@ -632,43 +651,51 @@ impl Skills {
                 candidates,
                 ..
             }) => {
-                let asks = format!("{source} holds several skills at {commit}. Which one?");
-                note(ui, theme, &asks);
-                for candidate in candidates {
-                    if button(ui, theme, Weight::Plain, &candidate.name, true) {
-                        choose = Some(candidate.clone());
+                parts::card_item(ui, theme, |ui| {
+                    let asks = format!("{source} holds several skills at {commit}. Which one?");
+                    note(ui, theme, &asks);
+                    for candidate in candidates {
+                        if button(ui, theme, Weight::Plain, &candidate.name, true) {
+                            choose = Some(candidate.clone());
+                        }
+                        note(ui, theme, &candidate.path);
                     }
-                    note(ui, theme, &candidate.path);
-                }
-                back = button(ui, theme, Weight::Plain, "Back", true);
+                    back = button(ui, theme, Weight::Plain, "Back", true);
+                });
             }
             Some(Add::Reviewing {
                 proposal, error, ..
             }) => {
-                if let Some(text) = error {
-                    failed(ui, theme, text);
-                }
-                (confirm, back) = Self::review(ui, theme, proposal, false);
+                parts::card_item(ui, theme, |ui| {
+                    if let Some(text) = error {
+                        failed(ui, theme, text);
+                    }
+                    (confirm, back) = Self::review(ui, theme, proposal, false);
+                });
             }
             Some(Add::Installing { proposal, .. }) => {
-                Self::review(ui, theme, proposal, true);
+                parts::card_item(ui, theme, |ui| {
+                    Self::review(ui, theme, proposal, true);
+                });
             }
             Some(Add::Installed(installed)) => {
-                let said = format!(
-                    "Installed {}: {} files, {}.",
-                    installed.folder.display(),
-                    installed.files,
-                    page::size_label(installed.bytes)
-                );
-                note(ui, theme, &said);
-                if let Some(path) = &installed.backup {
-                    note(
-                        ui,
-                        theme,
-                        &format!("Previous copy saved at {}", path.display()),
+                parts::card_item(ui, theme, |ui| {
+                    let said = format!(
+                        "Installed {}: {} files, {}.",
+                        installed.folder.display(),
+                        installed.files,
+                        page::size_label(installed.bytes)
                     );
-                }
-                done = button(ui, theme, Weight::Plain, "Done", true);
+                    note(ui, theme, &said);
+                    if let Some(path) = &installed.backup {
+                        note(
+                            ui,
+                            theme,
+                            &format!("Previous copy saved at {}", path.display()),
+                        );
+                    }
+                    done = button(ui, theme, Weight::Plain, "Done", true);
+                });
             }
         }
         if let Some(target) = start {
@@ -717,7 +744,7 @@ impl Skills {
             resolve = entered(ui, &response);
         });
         if let Some(skill) = &form.skill {
-            note(ui, theme, &format!("Skill: {skill}"));
+            parts::card_note(ui, theme, &format!("Skill: {skill}"));
         }
         parts::row(ui, theme, "Or search skills.sh", "", |ui| {
             let ready = !search.searching && !search.query.trim().is_empty();
@@ -728,32 +755,34 @@ impl Skills {
         });
         match &search.results {
             None => {}
-            Some(Err(text)) => failed(ui, theme, &format!("Could not search: {text}")),
-            Some(Ok(list)) if list.is_empty() => note(ui, theme, "Nothing found."),
+            Some(Err(text)) => parts::card_failed(ui, theme, &format!("Could not search: {text}")),
+            Some(Ok(list)) if list.is_empty() => parts::card_note(ui, theme, "Nothing found."),
             Some(Ok(list)) => {
                 for result in list {
-                    let mut name = format!("{} · {}", result.name, result.source);
-                    if let Some(installs) = result.installs {
-                        name += &format!(" · {installs} installs");
-                    }
-                    if !result.fetchable {
-                        name += " · not on GitHub";
-                    }
-                    let picked = ui
-                        .add_enabled_ui(result.fetchable, |ui| {
-                            parts::option(ui, theme, false, name)
-                        })
-                        .inner
-                        .on_disabled_hover_text("Not on GitHub, so tsumugi cannot fetch it")
-                        .clicked();
-                    if picked {
-                        search.refused = form.pick(result).err();
-                    }
+                    parts::card_item_compact(ui, theme, |ui| {
+                        let mut name = format!("{} · {}", result.name, result.source);
+                        if let Some(installs) = result.installs {
+                            name += &format!(" · {installs} installs");
+                        }
+                        if !result.fetchable {
+                            name += " · not on GitHub";
+                        }
+                        let picked = ui
+                            .add_enabled_ui(result.fetchable, |ui| {
+                                parts::option(ui, theme, false, name)
+                            })
+                            .inner
+                            .on_disabled_hover_text("Not on GitHub, so tsumugi cannot fetch it")
+                            .clicked();
+                        if picked {
+                            search.refused = form.pick(result).err();
+                        }
+                    });
                 }
             }
         }
         if let Some(text) = &search.refused {
-            failed(ui, theme, text);
+            parts::card_failed(ui, theme, text);
         }
         parts::row(ui, theme, "Place", "", |ui| {
             let places = found.places.iter();
@@ -765,9 +794,11 @@ impl Skills {
             let hint = "the skill's own, unless another is needed";
             field(ui, theme, "Folder name", hint, &mut form.name);
         });
-        ui.horizontal(|ui| {
-            resolve |= button(ui, theme, Weight::Primary, "Read the repository", true);
-            cancel = button(ui, theme, Weight::Plain, "Cancel", true);
+        parts::card_item(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                resolve |= button(ui, theme, Weight::Primary, "Read the repository", true);
+                cancel = button(ui, theme, Weight::Plain, "Cancel", true);
+            });
         });
         (resolve, ask, cancel)
     }

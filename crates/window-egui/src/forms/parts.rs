@@ -220,7 +220,10 @@ pub fn settings_groups(ui: &mut Ui, theme: &Theme, rows: impl FnOnce(&mut Ui)) {
 
 /// Ends the card of settings drawn so far; what follows is on one of its own.
 pub fn next_card(ui: &mut Ui, theme: &Theme) {
-    if finish_group(ui, theme) {
+    if let Some(group) = ui.data(|data| data.get_temp::<Group>(ui.unique_id()))
+        && ui.min_rect().bottom() > group.area.top()
+    {
+        finish_group(ui, theme);
         ui.add_space(space::LG);
         start_group(ui);
     }
@@ -235,10 +238,92 @@ pub fn section(ui: &mut Ui, theme: &Theme, title: &str) {
             .font(theme::bold(13.))
             .color(theme.var("--text")),
     );
-    ui.add_space(space::XS);
+    ui.add_space(space::SM);
     if grouped {
         start_group(ui);
     }
+}
+
+pub fn unboxed<R>(ui: &mut Ui, theme: &Theme, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let grouped = finish_group(ui, theme);
+    let result = add(ui);
+    if grouped {
+        start_group(ui);
+    }
+    result
+}
+
+pub fn subsection(ui: &mut Ui, theme: &Theme, title: &str, subtitle: Option<&str>) {
+    unboxed(ui, theme, |ui| {
+        ui.add_space(space::MD);
+        ui.label(
+            RichText::new(title)
+                .font(theme::bold(12.))
+                .color(theme.var("--text-2")),
+        );
+        if let Some(text) = subtitle {
+            note(ui, theme, text);
+        }
+        ui.add_space(space::SM);
+    });
+}
+
+fn divider(ui: &Ui, theme: &Theme) -> bool {
+    let group = ui.ctx().data(|data| data.get_temp::<Group>(open_group()));
+    if let Some(group) = group
+        && ui.min_rect().bottom() > group.area.top()
+    {
+        let y = ui.cursor().top() - ui.spacing().item_spacing.y * 0.5;
+        ui.painter().hline(
+            group.area.shrink(space::XL).x_range(),
+            y,
+            (1., theme.var("--divider")),
+        );
+    }
+    group.is_some()
+}
+
+fn padded<R>(ui: &mut Ui, vertical: f32, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(space::XL as i8, vertical as i8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+}
+
+pub fn card_item<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    divider(ui, theme);
+    padded(ui, space::LG, add)
+}
+
+pub fn card_item_compact<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    divider(ui, theme);
+    padded(ui, space::BASE, add)
+}
+
+fn message(ui: &mut Ui, color: Color32, text: &str) {
+    padded(ui, space::BASE, |ui| {
+        ui.add(egui::Label::new(RichText::new(text).size(12.).color(color)).wrap());
+    });
+}
+
+pub fn card_note(ui: &mut Ui, theme: &Theme, text: &str) {
+    message(ui, theme.var("--text-3"), text);
+}
+pub fn card_failed(ui: &mut Ui, theme: &Theme, text: &str) {
+    message(ui, theme.var("--fail"), text);
+}
+pub fn card_warning(ui: &mut Ui, theme: &Theme, text: &str) {
+    message(ui, theme.var("--wait"), text);
 }
 
 /// Quiet words that explain what they stand under.
@@ -259,19 +344,9 @@ pub fn row<R>(
     says: &str,
     control: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let group = ui.ctx().data(|data| data.get_temp::<Group>(open_group()));
-    if let Some(group) = group
-        && ui.min_rect().bottom() > group.area.top()
-    {
-        let y = ui.cursor().top() - ui.spacing().item_spacing.y * 0.5;
-        ui.painter().hline(
-            group.area.shrink(space::XL).x_range(),
-            y,
-            (1., theme.var("--divider")),
-        );
-    }
+    let grouped = divider(ui, theme);
     egui::Frame::NONE
-        .fill(if group.is_some() {
+        .fill(if grouped {
             Color32::TRANSPARENT
         } else {
             theme.var("--panel")
@@ -1186,6 +1261,53 @@ impl Timing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_settings_groups_leave_no_panel_or_gap() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let drawn = ctx.run_ui(Default::default(), |ui| {
+            let top = ui.cursor().top();
+            settings_groups(ui, &theme, |ui| {
+                next_card(ui, &theme);
+                unboxed(ui, &theme, |ui| {
+                    assert_eq!(ui.cursor().top(), top);
+                    ui.label("Toolbar");
+                });
+                subsection(ui, &theme, "Category", Some("Folder"));
+            });
+            assert!(!finish_group(ui, &theme));
+        });
+        assert!(!drawn.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(rect) if rect.stroke.color == theme.var("--line")
+        )));
+    }
+
+    #[test]
+    fn settings_items_resume_after_unboxed_content() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            settings_groups(ui, &theme, |ui| {
+                unboxed(ui, &theme, |ui| {
+                    ui.label("Toolbar");
+                });
+                for padding in [space::LG, space::BASE] {
+                    let start = ui.available_rect_before_wrap().min;
+                    let content = |ui: &mut Ui| {
+                        assert_eq!(ui.cursor().min, start + egui::vec2(space::XL, padding));
+                        ui.label("Item");
+                    };
+                    if padding == space::LG {
+                        card_item(ui, &theme, content);
+                    } else {
+                        card_item_compact(ui, &theme, content);
+                    }
+                }
+                assert!(finish_group(ui, &theme));
+            });
+        });
+    }
 
     #[test]
     fn settings_card_uses_the_panel_and_a_thin_outline() {
