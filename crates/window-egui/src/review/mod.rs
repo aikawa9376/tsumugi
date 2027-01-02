@@ -1,5 +1,6 @@
 //! A review keeps line addresses even when the display pairs removals and additions.
 use crate::forms::parts;
+use crate::theme::ScrollExt;
 use crate::tokens::space;
 use crate::{a11y, client::State, pane_router, part::Part, sidebar::Draw, syntax};
 use eframe::egui::{self, ScrollArea, Ui};
@@ -248,7 +249,7 @@ pub(crate) fn plain_line(ui: &mut Ui, mut of: DiffLine, theme: &crate::theme::Th
     let breaks = long::wrapped(
         ui,
         std::iter::once((of.text.as_str(), true)),
-        (width - render::GUTTER_ONE).max(1.),
+        (width - render::GUTTER_ONE - space::LG).max(1.),
     );
     let size = egui::vec2(width, LINE_H * (1 + breaks[0].len()) as f32);
     let laid = render::Laid {
@@ -847,7 +848,11 @@ impl pane_router::Pane for Pane {
                 .show(ui, |ui| {
                     ScrollArea::vertical()
                         .auto_shrink([false, false])
-                        .show(ui, |ui| {
+                        .content_margin(egui::Margin {
+                            right: space::LG as i8,
+                            ..Default::default()
+                        })
+                        .show_scroll(ui, draw.theme, |ui| {
                             if let Some(d) = draft {
                                 if !d.summary.is_empty() {
                                     ui.add_space(6.);
@@ -926,7 +931,7 @@ impl pane_router::Pane for Pane {
             let rect = panel.response.rect;
             let edge = rect
                 .with_min_x(rect.right() - 3.)
-                .expand2(egui::vec2(3., 0.));
+                .with_max_x(rect.right() + 3.);
             let edge = ui
                 .interact(edge, ui.scope_id().with("list-edge"), egui::Sense::drag())
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
@@ -1209,7 +1214,11 @@ impl pane_router::Pane for Pane {
             Mode::Previewing(preview) => {
                 ScrollArea::vertical()
                     .max_height(ui.ctx().content_rect().height() * 0.5)
-                    .show(ui, |ui| {
+                    .content_margin(egui::Margin {
+                        right: space::LG as i8,
+                        ..Default::default()
+                    })
+                    .show_scroll(ui, draw.theme, |ui| {
                         ui.label(&preview.text);
                     });
                 if let Some(error) = &preview.error {
@@ -1295,7 +1304,7 @@ impl pane_router::Pane for Pane {
         } else {
             width - render::GUTTER_BOTH
         };
-        let room = (room - 8.).max(80.);
+        let room = (room - space::LG).max(1.);
         let wrap = view.wrap.then_some(room as u32);
         let pictures = pictures::for_tab(ui, id, tab);
         let mut pictures = pictures.lock().unwrap();
@@ -1496,7 +1505,7 @@ impl pane_router::Pane for Pane {
         };
         let mut pressed = sheet::Pressed::default();
         let mut said = cards::Said::default();
-        area.show_viewport(ui, |ui, viewport| {
+        area.show_scroll_viewport(ui, draw.theme, |ui, viewport| {
             if let Some(cached) = laid_out {
                 let mut out = aligned::Out {
                     mode: &mut pane.mode,

@@ -1,6 +1,7 @@
 //! The comments of a diff, each under the line it ends at, and the box one is
 //! written in.
 use crate::forms::parts;
+use crate::theme::ScrollExt;
 use crate::theme::{self, Theme};
 use crate::tokens::{radius, space};
 use eframe::egui::{self, Align2, FontId, Galley, Rect, StrokeKind, Ui, pos2, vec2};
@@ -43,10 +44,15 @@ pub struct Said {
 /// Where a card stands in a band `width` wide: its left inset and its width.
 fn span(width: f32, pane: Pane) -> (f32, f32) {
     if pane == Pane::Banner {
-        return (LEFT, (width - LEFT - 16.).clamp(120., WIDE));
+        let left = if width >= LEFT + 120. + space::XL {
+            LEFT
+        } else {
+            space::LG
+        };
+        return (left, (width - left - space::XL).clamp(0., WIDE));
     }
     let left = if width >= ROOMY { 52. } else { space::LG };
-    (left, (width - left - space::LG).clamp(200., WIDE))
+    (left, (width - left - space::LG).clamp(0., WIDE))
 }
 
 /// Who a comment is of, and how it stands.
@@ -85,7 +91,7 @@ impl<'a> Card<'a> {
             note.comment.text.clone(),
             FontId::proportional(13.),
             ink,
-            span(width, pane).1 - 2. * space::LG,
+            (span(width, pane).1 - 2. * space::LG).max(1.),
         );
         Self {
             row,
@@ -180,7 +186,11 @@ impl<'a> Card<'a> {
         egui::ScrollArea::vertical()
             .id_salt("comment")
             .max_height(66.)
-            .show(&mut ui, |ui| {
+            .content_margin(egui::Margin {
+                right: space::LG as i8,
+                ..Default::default()
+            })
+            .show_scroll(&mut ui, theme, |ui| {
                 ui.add(
                     egui::TextEdit::multiline(text)
                         .id(edit)
@@ -221,6 +231,14 @@ mod tests {
         repository::Rev,
         review::{Anchor, Comment, Side},
     };
+
+    #[test]
+    fn narrow_cards_still_clear_the_scrollbar() {
+        for pane in [Pane::Banner, Pane::Left, Pane::Right] {
+            let (left, width) = span(180., pane);
+            assert!(left + width <= 180. - space::LG);
+        }
+    }
 
     #[test]
     fn comment_height_reserves_both_margins_and_the_body_gap() {

@@ -188,7 +188,7 @@ pub(super) fn file_header(
     left_x = icon_rect.right() + 6.;
 
     // Right side: viewed toggle, then -M and +N counts.
-    let mut right_x = rect.right() - 10.;
+    let mut right_x = rect.right() - 14.;
     let viewed_label = if viewed { "viewed" } else { "Viewed" };
     let viewed_w = if viewed { 72. } else { 56. };
     let viewed_rect = Rect::from_min_max(
@@ -513,7 +513,7 @@ pub(super) fn diff_line(
     let y = rect.top() + (rect.height() - LINE_H * laid.breaks.len() as f32) / 2.;
     let mono = super::long::font();
     let quiet = theme.var("--text-3");
-    let mut right = rect.right();
+    let mut right = rect.right() - space::LG;
     let mut x = rect.left() + 8.;
     if !matches!(of.kind, DiffKind::File) {
         let agent = Color32::from_rgb(138, 99, 210);
@@ -541,7 +541,7 @@ pub(super) fn diff_line(
                     egui::FontId::proportional(12.),
                     agent,
                 );
-                let left = rect.right() - label.size().x - 8.;
+                let left = rect.right() - label.size().x - 14.;
                 if left > x + 20. {
                     right = left - 8.;
                     painter.galley(pos2(left, y - label.size().y / 2.), label, agent);
@@ -550,7 +550,11 @@ pub(super) fn diff_line(
         }
         x += 10.;
     }
-    let painter = painter.with_clip_rect(painter.clip_rect().with_min_x(x).with_max_x(right));
+    let painter = painter.with_clip_rect(
+        painter
+            .clip_rect()
+            .intersect(rect.with_min_x(x).with_max_x(right)),
+    );
     let x = x - laid.across;
 
     let font = if of.kind == DiffKind::File {
