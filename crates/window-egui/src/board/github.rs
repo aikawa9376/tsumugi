@@ -2,8 +2,12 @@
 //! comment, reply, react, review, resolve, reviewers, draft/ready, close/reopen,
 //! merge / auto-merge, fix checks / fix threads, file viewed toggles, and check logs.
 use crate::forms::parts;
+use crate::tokens::{height, radius, space};
 use crate::{a11y, client::State, review::Actions, sidebar::Draw, theme};
-use eframe::egui::{self, Color32, FontId, RichText, ScrollArea, Sense, Ui, vec2};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontId, Frame, Margin, Rect, RichText, ScrollArea, Sense,
+    StrokeKind, Ui, vec2,
+};
 use std::{
     sync::mpsc,
     time::{Duration, Instant},
@@ -26,8 +30,6 @@ use tsumugi_protocol::{Answer, Ask};
 
 mod files;
 mod toolbar;
-use crate::tokens::{height, radius, space};
-use egui::{CornerRadius, Frame, Margin, Rect, StrokeKind};
 
 const READ_EVERY: Duration = Duration::from_secs(60);
 
@@ -142,28 +144,7 @@ impl Page {
                     let keep_prev = answer.is_err() && matches!(self.read, Some(Ok(_)));
                     if !keep_prev {
                         if let Ok(next) = &answer {
-                            let paths = next
-                                .files
-                                .iter()
-                                .map(|f| f.path.as_str())
-                                .collect::<Vec<_>>();
-                            self.sync_files(&paths, !matches!(self.read, Some(Ok(_))));
-                            if let Some(Ok(previous)) = &self.read {
-                                let old = previous
-                                    .files
-                                    .iter()
-                                    .map(|f| (f.path.as_str(), &f.patch))
-                                    .collect::<std::collections::HashMap<_, _>>();
-                                let mut keep = std::collections::HashMap::new();
-                                for file in &next.files {
-                                    if old.get(file.path.as_str()).copied() == Some(&file.patch)
-                                        && let Some(entry) = self.patches.remove(&file.path)
-                                    {
-                                        keep.insert(file.path.clone(), entry);
-                                    }
-                                }
-                                self.patches = keep;
-                            }
+                            self.refresh_files(next);
                         }
                         self.read = Some(answer);
                     }
@@ -192,17 +173,13 @@ impl Page {
             return;
         };
 
-        let mut viewed_toggle: Option<(String, String, bool)> = None;
-        let mut card_action: Option<(usize, Github)> = None;
-
         match &read {
             Err(e) => {
                 band(ui, theme, "--panel", |ui| {
                     identifier(ui, theme, &identity);
                     let r = toolbar::icon_button(ui, draw, Icon::Refresh, "Refresh thread");
                     if r.clicked() {
-                        self.read = None;
-                        self.pending = None;
+                        self.fetch(state, environment, repository, *listing, *number);
                     }
                 });
                 ui.label(RichText::new(e).color(draw.theme.var("--fail")));
@@ -355,6 +332,8 @@ impl Page {
                     }
                 }
 
+                let mut card_action = None;
+                let mut viewed_toggle = None;
                 let now = now_ms();
                 area.show(ui, |ui| {
                     if delta != 0. {
@@ -363,7 +342,7 @@ impl Page {
                     let side = gutter(ui.available_width());
                     let width = (ui.available_width() - 2. * side).max(0.);
                     ui.add_space(space::XL);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_top(|ui| {
                         ui.add_space(side);
                         ui.vertical(|ui| {
                             ui.set_width(width);
@@ -380,7 +359,7 @@ impl Page {
                                     .corner_radius(radius::MD)
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
-                                        let (select, action) = post_header(ui, draw, p, now);
+                                        let (select, action) = post_header(ui, theme, p, now);
                                         if select {
                                             self.selected = Some(i);
                                             draw.out.push(Msg::WindowFocus(id));
@@ -780,11 +759,10 @@ fn heading(ui: &mut Ui, theme: &theme::Theme, thread: &Thread, stage: Option<Pul
 
 fn post_header(
     ui: &mut Ui,
-    draw: &Draw<'_>,
+    theme: &theme::Theme,
     p: &tsumugi_model::github::Post,
     now: u64,
 ) -> (bool, Option<Github>) {
-    let theme = draw.theme;
     let mut buttons = vec![("Reply", "Reply to post", Github::Reply)];
     if !p.id.is_empty() {
         buttons.push(("React", "React to post", Github::React));
@@ -919,7 +897,7 @@ fn post_header(
         ui.painter()
             .galley(egui::pos2(x, y - g.size().y / 2.), g, ink);
     }
-    let selected = row.clicked() || r.clicked();
+    let selected = action.is_none() && (row.clicked() || r.clicked());
     row.on_hover_text(hint);
     r.on_hover_text(author);
     (selected, action)

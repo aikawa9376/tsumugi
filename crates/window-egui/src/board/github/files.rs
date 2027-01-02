@@ -4,7 +4,32 @@ use std::{ops::Range, path::Path};
 use tsumugi_model::github::FileChange;
 
 impl Page {
-    pub(super) fn sync_files(&mut self, paths: &[&str], first: bool) {
+    pub(super) fn refresh_files(&mut self, next: &Thread) {
+        let paths = next
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>();
+        self.sync_files(&paths, !matches!(self.read, Some(Ok(_))));
+        if let Some(Ok(previous)) = &self.read {
+            let old = previous
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), &f.patch))
+                .collect::<std::collections::HashMap<_, _>>();
+            let mut keep = std::collections::HashMap::new();
+            for file in &next.files {
+                if let Some(entry) = self.patches.remove(&file.path)
+                    && old.get(file.path.as_str()).copied() == Some(&file.patch)
+                {
+                    keep.insert(file.path.clone(), entry);
+                }
+            }
+            self.patches = keep;
+        }
+    }
+
+    fn sync_files(&mut self, paths: &[&str], first: bool) {
         let present = paths
             .iter()
             .copied()
