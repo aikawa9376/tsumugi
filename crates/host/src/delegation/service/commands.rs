@@ -1122,13 +1122,7 @@ pub(super) async fn close(
     if let Some(terminal) = terminal {
         context.daemon.end(terminal).await.map_err(Error::storage)?;
         context
-            .call(move |store| {
-                // A note both sessions list, which is how the user sees who ended
-                // the session, beside the tree showing it ended.
-                let note = store.send(opener, id, &note)?;
-                store.delivered(note)?;
-                store.end(id)
-            })
+            .call(move |store| store.closed(opener, id, &note))
             .await?;
     }
     answer(protocol::Closed {

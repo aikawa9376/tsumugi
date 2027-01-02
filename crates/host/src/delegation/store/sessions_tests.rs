@@ -914,3 +914,41 @@ fn a_home_chat_consults_for_one_sender_per_delivered_turn() {
     follow_consults(&mut shown[1..]);
     assert_eq!(shown[2].consulting_for, None);
 }
+
+#[test]
+fn a_closing_is_noted_though_the_session_was_found_ended_or_exited_first() {
+    let (_dir, mut store) = store();
+    let opener = register(&mut store, None, "opener");
+    let runs = register(&mut store, Some(opener), "runs");
+    let ended = register(&mut store, Some(opener), "ended");
+    store.end(ended).unwrap();
+    let exited = register(&mut store, Some(opener), "exited");
+    store.exit(exited, None).unwrap();
+
+    for id in [runs, ended, exited] {
+        store.closed(opener, id, "[closed] by opener").unwrap();
+        let record = store.known(id).unwrap();
+        assert!(record.ended);
+        assert_eq!(record.rest, None, "its row is put away");
+        let noted = store.messages_of(id).unwrap();
+        assert_eq!(noted.len(), 1);
+        assert_eq!(noted[0].body, "[closed] by opener");
+        assert!(bodies(&mut store, id).is_empty(), "it is not handed over");
+    }
+}
+
+#[test]
+fn a_closing_is_noted_after_a_consult_has_used_up_its_exchange() {
+    let (_dir, mut store) = store();
+    let opener = register(&mut store, None, "opener");
+    let worker = register(&mut store, Some(opener), "worker");
+    store.consult(opener, worker, "how far?").unwrap();
+    for _ in 1..EXCHANGE_LIMIT {
+        store.send(opener, worker, "go on").unwrap();
+    }
+    assert!(store.send(opener, worker, "again").is_err());
+
+    store.closed(opener, worker, "[closed] by opener").unwrap();
+
+    assert!(store.known(worker).unwrap().ended);
+}

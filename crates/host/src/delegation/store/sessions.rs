@@ -44,6 +44,27 @@ pub struct NewSession {
     pub code: Option<SessionCode>,
 }
 
+/// A note both sessions list, which is how the user sees who ended `id`,
+/// beside the tree showing it ended. It is no message to answer, so neither
+/// that `id` has ended nor how much was exchanged refuses it.
+fn end_with_note(
+    connection: &Connection,
+    opener: SessionId,
+    id: SessionId,
+    note: &str,
+) -> Result<()> {
+    let message = insert_kind(connection, opener, id, "message", note)?;
+    connection.execute(
+        "UPDATE messages SET delivered = 1 WHERE id = ?1",
+        [message.to_string()],
+    )?;
+    connection.execute(
+        "UPDATE sessions SET ended = 1 WHERE id = ?1",
+        [id.to_string()],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Records a session and returns the identity and credential it acts with.
     pub fn register(&mut self, new: NewSession) -> Result<(SessionId, String)> {
@@ -342,17 +363,23 @@ impl Store {
         if current.terminal.is_some() || current.ended {
             return Ok(current.terminal);
         }
-        let message = insert_kind(&tx, opener, id, "message", note)?;
-        tx.execute(
-            "UPDATE messages SET delivered = 1 WHERE id = ?1",
-            [message.to_string()],
-        )?;
-        tx.execute(
-            "UPDATE sessions SET ended = 1 WHERE id = ?1",
-            [id.to_string()],
-        )?;
+        end_with_note(&tx, opener, id, note)?;
         tx.commit()?;
         Ok(None)
+    }
+
+    /// Records that `opener` closed `id`, whose terminal it has stopped. The
+    /// watcher may have found it ended already, even as one to be listed
+    /// still, which changes nothing of what the opener is told.
+    pub fn closed(&mut self, opener: SessionId, id: SessionId, note: &str) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        known(&tx, id)?;
+        end_with_note(&tx, opener, id, note)?;
+        tx.execute("DELETE FROM rests WHERE session = ?1", [id.to_string()])?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn end(&mut self, id: SessionId) -> Result<()> {
