@@ -776,7 +776,7 @@ mod tests {
             let mut out = Vec::new();
             let mut panel = Overview::default();
             let mut frame = |events| {
-                ctx.run_ui(
+                let mut output = ctx.run_ui(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -795,7 +795,9 @@ mod tests {
                         };
                         panel.show(ui, &mut draw, &EnvironmentId::default(), &overview);
                     },
-                )
+                );
+                output.textures_delta.clear();
+                output
             };
             let _ = frame(vec![]);
             let output = frame(vec![]);

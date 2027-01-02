@@ -1019,7 +1019,7 @@ pub fn click(
 #[test]
 fn issue_agent_portrait_follows_the_mark_and_the_chip_leaves_room_for_the_name() {
     let ctx = egui::Context::default();
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    let mut output = ctx.run_ui(Default::default(), |ui| {
         let mark = Rect::from_min_size(pos2(8., 7.5), vec2(13., 13.));
         let portrait = agent_portrait(mark);
         assert_eq!(portrait.size(), vec2(18., 18.));
@@ -1034,4 +1034,5 @@ fn issue_agent_portrait_follows_the_mark_and_the_chip_leaves_room_for_the_name()
         assert!(fits_code(room, width("2222")));
         assert!(!fits_code(room - 64., width("wwww")));
     });
+    output.textures_delta.clear();
 }
