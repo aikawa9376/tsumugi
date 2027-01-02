@@ -1,7 +1,7 @@
 //! A review keeps line addresses even when the display pairs removals and additions.
 use crate::forms::parts;
 use crate::tokens::space;
-use crate::{a11y, client::State, pane_router, part::Part, sidebar::Draw};
+use crate::{a11y, client::State, pane_router, part::Part, sidebar::Draw, syntax};
 use eframe::egui::{self, ScrollArea, Ui};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -23,6 +23,7 @@ use tsumugi_window_shared::unsettled;
 
 mod aligned;
 mod cards;
+mod code;
 mod effects;
 mod feedback;
 pub(crate) use feedback::Feedback;
@@ -49,6 +50,7 @@ pub struct Pane(HashMap<(WindowId, Tab), Page>);
 struct Page {
     pane: review::Pane,
     prepared: Prepared,
+    codes: code::Codes,
     comments: Vec<Judged>,
     written: Vec<notes::Written>,
     hide_notes: bool,
@@ -88,6 +90,8 @@ struct Prepared {
     toggled_sections: HashSet<usize>,
     digests: HashMap<String, String>,
     stats: HashMap<String, (usize, usize)>,
+    /// The files whose lines are code.
+    coded: HashSet<String>,
     layout: GuideLayout,
     word_marks: Vec<Vec<(usize, usize)>>,
     /// The lines that took others' place or were replaced.
@@ -438,6 +442,7 @@ impl pane_router::Pane for Pane {
         let reload = !page.started || actions.contains(&V::Reload);
         if reload {
             page.started = true;
+            page.codes.again();
             if review::shows_written(rev) {
                 page.pending.push(ask(
                     state,
@@ -577,6 +582,9 @@ impl pane_router::Pane for Pane {
             cache.full = splice_unfolded(base_lines, &unfolded_whole);
             cache.digests = diff_view::file_digests(&cache.full);
             cache.stats = render::file_stats(&cache.full);
+            let paths = cache.digests.keys().filter(|path| code::is(path));
+            cache.coded = paths.cloned().collect();
+            page.codes.keep(&cache.digests);
         }
 
         let seen = diff_view::viewed(&cache.digests, rev, &page.viewed_marks);
@@ -1456,6 +1464,9 @@ impl pane_router::Pane for Pane {
         }
         page.last = Some(cursor);
 
+        page.codes.receive();
+        let colours = structural.is_none() && syntax::enabled();
+        let palette = syntax::palette(draw.theme);
         let sheet = sheet::Sheet {
             reading: &reading,
             lines,
@@ -1470,6 +1481,9 @@ impl pane_router::Pane for Pane {
             images: &images,
             seen: &seen,
             collapsed: &collapsed,
+            codes: &page.codes,
+            palette: &palette,
+            coded: colours.then_some(&cache.coded),
             focus,
             cursor,
             span,
@@ -1613,6 +1627,18 @@ impl pane_router::Pane for Pane {
                 }
             }
         });
+        for path in &pressed.code {
+            let digest = cache.digests.get(path).map_or("", String::as_str);
+            let from = code::From {
+                ctx: ui.ctx(),
+                state,
+                environment,
+                worktree,
+                rev,
+                changes: listed_changes.unwrap_or_default(),
+            };
+            page.codes.want(path, digest, &from);
+        }
         let toggle_fold_path = pressed.fold;
         toggle_viewed_path = pressed.viewed.or(toggle_viewed_path);
         unfold_path = pressed.unfold.or(unfold_path);

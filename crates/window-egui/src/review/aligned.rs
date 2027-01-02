@@ -233,6 +233,7 @@ fn pane(
         if side == Pane::Left && stand(sheet.lines, i) == Stand::Both {
             laid.focus = None;
             laid.by = None;
+            laid.code = sheet.code(i, true);
         }
         sheet.line(
             &mut line,

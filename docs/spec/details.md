@@ -863,7 +863,15 @@ springing past them.
 The words that changed inside a line are marked. In two columns, aligned or not,
 added lines are green, removed ones red and lines that took others' place blue,
 as are their band and marked words; one column keeps red above green. The
-colours are the theme's. Long lines scroll across, or wrap to the width of the
+colours are the theme's. Lines of code are written in the
+[colours of code](egui-window.md), each side told by its whole file, so that a
+hunk that starts inside a comment is coloured as one: only the sign and the
+ground then say what was added, removed or replaced, under the cursor too, and
+the words that changed are bold on a darker ground. A file is read for this
+when it comes in sight. Until then, where the file changed meanwhile, is over
+256 KB or is not UTF-8, and where the work machine is too old to send it, its
+code is plain. With Syntax highlighting off, and in files that are not code,
+the whole line is in the colour of its change. Long lines scroll across, or wrap to the width of the
 tab on request.
 
 A picture that changed is not read as lines: its two versions, as the change

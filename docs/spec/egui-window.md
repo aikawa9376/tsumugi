@@ -102,7 +102,7 @@ sight, though nothing is drawn then: `App::logic` and `Part::work` carry it.
 Local CSV files open as tables and Jupyter notebooks show their cells and
 outputs. Both offer a source view.
 
-Code in files, Markdown and conversations is coloured alike, in the theme's
+Code in files, diffs, Markdown and conversations is coloured alike, in the theme's
 colours. Where the Neovim on this computer has a Tree-sitter parser and
 highlight query for the language, these tell the words apart; otherwise a
 simpler highlighter colours the languages it knows, and nothing is reported.

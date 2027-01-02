@@ -109,7 +109,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     cx.toggle(
         ui,
         "Syntax highlighting",
-        "Color code in file viewers and Markdown code blocks using local Neovim Tree-sitter parsers when available.",
+        "Color code in diffs, file viewers and Markdown code blocks using local Neovim Tree-sitter parsers when available.",
         now.syntax_highlighting,
         |s, on| s.syntax_highlighting = on,
     );

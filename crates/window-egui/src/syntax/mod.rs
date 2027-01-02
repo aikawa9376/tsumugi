@@ -95,6 +95,11 @@ pub(crate) fn rev() -> u64 {
     REV.load(Ordering::Relaxed)
 }
 
+/// Whether code is coloured at all.
+pub(crate) fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
 /// Follows the setting. Off, everything but a diff is left plain.
 pub(crate) fn set_enabled(on: bool) {
     if ENABLED.swap(on, Ordering::Relaxed) != on {

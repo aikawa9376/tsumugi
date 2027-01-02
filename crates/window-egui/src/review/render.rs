@@ -1,9 +1,9 @@
 //! Drawing helpers for the diff review: file headers, diff lines with
 //! word-level change marks, fold bars, and the files/guide sidebar.
 use crate::tokens::{height, radius, space};
-use crate::{a11y, sidebar::Draw, theme};
+use crate::{a11y, sidebar::Draw, syntax, theme};
 use eframe::egui::{
-    self, Align2, Color32, FontId, Rect, Sense, StrokeKind, Ui, pos2,
+    self, Align2, Color32, FontFamily, FontId, Rect, Sense, StrokeKind, Ui, pos2,
     text::{LayoutJob, TextFormat, TextWrapping},
     vec2,
 };
@@ -338,6 +338,77 @@ pub(super) struct Laid<'a> {
     pub breaks: &'a [usize],
     pub across: f32,
     pub by: Option<&'a str>,
+    /// Set for a line of code, drawn in the colours of its words.
+    pub code: Option<Code<'a>>,
+}
+
+/// The words of a line of code, in bytes of what follows its sign.
+#[derive(Clone, Copy)]
+pub(super) struct Code<'a> {
+    pub spans: &'a [syntax::Span],
+    pub palette: &'a syntax::Palette,
+}
+
+/// How a line of code is written: its sign in the change's `hue`, its words in
+/// their own colours, and those that changed bold on a chip.
+fn code_job(
+    text: &str,
+    code: Code<'_>,
+    hue: Option<Color32>,
+    marks: &[(usize, usize)],
+    breaks: &[usize],
+    ink: Color32,
+    dark: bool,
+) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = f32::INFINITY;
+    let fits = |range: &(usize, usize)| text.get(range.0..range.1).is_some_and(|s| !s.is_empty());
+    let sign = text.chars().next().map_or(0, char::len_utf8);
+    let spans: Vec<_> = code
+        .spans
+        .iter()
+        .map(|span| ((span.range.start + sign, span.range.end + sign), span.role))
+        .filter(|(range, _)| fits(range))
+        .collect();
+    let marks: Vec<_> = marks.iter().copied().filter(fits).collect();
+    let mut cuts = vec![0, sign, text.len()];
+    for &(start, end) in spans.iter().map(|(range, _)| range).chain(&marks) {
+        cuts.extend([start, end]);
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    let (mut span, mut mark) = (0, 0);
+    for piece in cuts.windows(2) {
+        let (start, end) = (piece[0], piece[1]);
+        while spans.get(span).is_some_and(|(range, _)| range.1 <= start) {
+            span += 1;
+        }
+        while marks.get(mark).is_some_and(|range| range.1 <= start) {
+            mark += 1;
+        }
+        let role = spans
+            .get(span)
+            .filter(|(range, _)| range.0 <= start)
+            .map_or(syntax::Role::Plain, |(_, role)| *role);
+        let mut format = TextFormat::simple(super::long::font(), code.palette[role as usize]);
+        format.line_height = Some(LINE_H);
+        format.italics = role == syntax::Role::Comment;
+        if let Some(hue) = hue {
+            if start < sign {
+                format.color = hue;
+            } else if marks.get(mark).is_some_and(|range| range.0 <= start) {
+                format.font_id.family = FontFamily::Name("Bold Code".into());
+                format.color = ink;
+                format.background = hue.gamma_multiply(if dark { 0.34 } else { 0.28 });
+            }
+        }
+        job.append(
+            &super::long::broken(&text[start..end], start, breaks),
+            0.,
+            format,
+        );
+    }
+    job
 }
 
 /// One line of the diff (unified or one side of two-column view): its line
@@ -375,8 +446,19 @@ pub(super) fn diff_line(
         DiffKind::Hunk => theme.var("--coord"),
         _ => theme.var("--text-2"),
     };
+    let dark = ui.visuals().dark_mode;
+    let coded = laid.code.is_some();
+    let under = (look.lead || r.hovered()) && !look.marked;
     let ground = match of.kind {
-        _ if replaced => hue.gamma_multiply(if ui.visuals().dark_mode { 0.10 } else { 0.09 }),
+        // The cursor's own grey would drown the hue at its usual strength.
+        _ if coded && signed => hue.gamma_multiply(
+            match (dark, of.kind) {
+                (false, _) => 0.11,
+                (true, DiffKind::Added) if !replaced => 0.12,
+                (true, _) => 0.13,
+            } * if under { 2. } else { 1. },
+        ),
+        _ if replaced => hue.gamma_multiply(if dark { 0.10 } else { 0.09 }),
         _ if signed => hue.gamma_multiply(0.08),
         DiffKind::File => theme.var("--raised"),
         _ => Color32::TRANSPARENT,
@@ -384,8 +466,15 @@ pub(super) fn diff_line(
     painter.rect_filled(rect, 0., ground);
     if look.marked {
         painter.rect_filled(rect, 0., theme.accent.gamma_multiply(0.18));
-    } else if look.lead || r.hovered() {
-        painter.rect_filled(rect, 0., theme.var("--select"));
+    } else if under {
+        let lift = if coded && signed {
+            theme
+                .var("--text")
+                .gamma_multiply(if dark { 0.08 } else { 0.06 })
+        } else {
+            theme.var("--select")
+        };
+        painter.rect_filled(rect, 0., lift);
     }
     if look.lead || look.noted {
         let edge = if look.lead {
@@ -447,7 +536,22 @@ pub(super) fn diff_line(
     };
 
     let marked = signed && !laid.marks.is_empty();
-    if marked || !laid.breaks.is_empty() {
+    if let Some(code) = laid.code {
+        let job = code_job(
+            &of.text,
+            code,
+            signed.then_some(hue),
+            laid.marks,
+            laid.breaks,
+            theme.var("--text"),
+            dark,
+        );
+        let galley = painter.layout_job(job);
+        painter.galley(pos2(x, (y - LINE_H * 0.5).round()), galley, Color32::WHITE);
+        r.widget_info(|| {
+            egui::WidgetInfo::selected(egui::Role::ListItem, true, look.lead, &of.text)
+        });
+    } else if marked || !laid.breaks.is_empty() {
         let mut job = LayoutJob {
             wrap: TextWrapping {
                 max_width: f32::INFINITY,
@@ -691,4 +795,114 @@ pub(super) fn guide_list(
         }
     }
     picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syntax::{Role, Span};
+
+    const HUE: Color32 = Color32::from_rgb(1, 2, 3);
+    const INK: Color32 = Color32::from_rgb(4, 5, 6);
+
+    /// Each piece of the job with its format.
+    fn job(
+        text: &str,
+        spans: &[(std::ops::Range<usize>, Role)],
+        marks: &[(usize, usize)],
+        breaks: &[usize],
+    ) -> Vec<(String, TextFormat)> {
+        let palette = std::array::from_fn(|role| Color32::from_gray(100 + role as u8));
+        let spans: Vec<_> = spans
+            .iter()
+            .map(|(range, role)| Span {
+                range: range.clone(),
+                role: *role,
+            })
+            .collect();
+        let code = Code {
+            spans: &spans,
+            palette: &palette,
+        };
+        let hue = (!text.starts_with(' ')).then_some(HUE);
+        let job = code_job(text, code, hue, marks, breaks, INK, true);
+        job.sections
+            .into_iter()
+            .map(|s| {
+                let text = job.text[s.byte_range.start.0..s.byte_range.end.0].to_owned();
+                (text, s.format)
+            })
+            .collect()
+    }
+
+    fn of(role: Role) -> Color32 {
+        Color32::from_gray(100 + role as u8)
+    }
+
+    #[test]
+    fn the_sign_is_in_the_hue_of_the_change_and_each_word_in_its_own_colour() {
+        let pieces = job(
+            "+let a // 変更",
+            &[(0..3, Role::Keyword), (6..15, Role::Comment)],
+            &[],
+            &[],
+        );
+        let seen: Vec<_> = pieces
+            .iter()
+            .map(|(text, f)| (text.as_str(), f.color, f.italics))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("+", HUE, false),
+                ("let", of(Role::Keyword), false),
+                (" a ", of(Role::Plain), false),
+                ("// 変更", of(Role::Comment), true),
+            ]
+        );
+        let shared = job(" x", &[], &[], &[]);
+        assert!(shared.iter().all(|(_, f)| f.color == of(Role::Plain)));
+    }
+
+    #[test]
+    fn a_changed_word_is_bold_text_on_a_chip_and_slanted_only_in_a_comment() {
+        let pieces = job("+a // bc", &[(2..7, Role::Comment)], &[(1, 2), (7, 8)], &[]);
+        for (text, format) in &pieces {
+            let changed = matches!(text.as_str(), "a" | "c");
+            let bold = format.font_id.family == FontFamily::Name("Bold Code".into());
+            assert_eq!(bold, changed, "{text}");
+            assert_eq!(format.color == INK, changed, "{text}");
+            let chip = if changed {
+                HUE.gamma_multiply(0.34)
+            } else {
+                Color32::TRANSPARENT
+            };
+            assert_eq!(format.background, chip, "{text}");
+            assert_eq!(format.underline, egui::Stroke::NONE);
+        }
+        let slanted: String = pieces
+            .iter()
+            .filter(|(_, f)| f.italics)
+            .map(|(text, _)| text.as_str())
+            .collect();
+        assert_eq!(slanted, "// bc");
+    }
+
+    #[test]
+    fn tabs_breaks_and_ranges_that_do_not_fit_keep_every_letter() {
+        let text = "+\t日本語 a";
+        let broken = job(text, &[(1..4, Role::String)], &[], &[5]);
+        let all: String = broken.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(all, "+    日\n本語 a");
+        // In the middle of a letter, and past the end.
+        let odd = job(
+            text,
+            &[(2..3, Role::String), (9..90, Role::Type)],
+            &[(3, 4), (8, 99)],
+            &[],
+        );
+        let all: String = odd.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(all, "+    日本語 a");
+        assert!(job("", &[(0..1, Role::Type)], &[(0, 1)], &[]).is_empty());
+    }
 }

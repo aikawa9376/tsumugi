@@ -420,7 +420,7 @@ pub struct Settings {
     /// Default to independent line heights in two-column file diffs.
     #[serde(skip_serializing_if = "is_enabled")]
     pub diff_aligned: bool,
-    /// Colour the code of files and of Markdown's code blocks, with the
+    /// Colour the code of diffs, files and Markdown's code blocks, with the
     /// Tree-sitter parsers of this computer's Neovim where it has them.
     #[serde(skip_serializing_if = "is_enabled")]
     pub syntax_highlighting: bool,

@@ -1,19 +1,19 @@
 //! What the lines of a diff are drawn from, and the pieces both the padded and
 //! the aligned arrangement draw.
 use super::{
-    FILE_H, Look, State, cards, pictures, render,
+    FILE_H, Look, State, cards, code, pictures, render,
     render::{FOLD_H, Laid},
 };
-use crate::{focus_trail, sidebar::Draw, theme::Theme};
+use crate::{focus_trail, sidebar::Draw, syntax, theme::Theme};
 use eframe::egui::{self, Pos2, Rect, Ui, vec2};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     path::Path,
 };
 use tsumugi_core::{diff_view::DiffView, review};
 use tsumugi_model::{
     EnvironmentId,
-    repository::{Change, DiffLine, Rev},
+    repository::{Change, DiffKind, DiffLine, Rev},
     review as notes,
 };
 
@@ -26,6 +26,8 @@ pub(super) struct Pressed {
     pub viewed: Option<String>,
     /// Put the cursor on this line.
     pub line: Option<usize>,
+    /// The files of code with lines in sight.
+    pub code: BTreeSet<String>,
 }
 
 pub(super) struct Sheet<'a> {
@@ -44,6 +46,10 @@ pub(super) struct Sheet<'a> {
     pub images: &'a HashMap<&'a str, &'a Change>,
     pub seen: &'a BTreeSet<String>,
     pub collapsed: &'a BTreeSet<String>,
+    pub codes: &'a code::Codes,
+    pub palette: &'a syntax::Palette,
+    /// The files drawn as code, where any is.
+    pub coded: Option<&'a HashSet<String>>,
     pub focus: Option<&'a focus_trail::Frame>,
     pub cursor: usize,
     pub span: (usize, usize),
@@ -63,7 +69,24 @@ impl<'a> Sheet<'a> {
             marks: self.marks.get(i).map_or(&[][..], Vec::as_slice),
             breaks: self.breaks.get(i).map_or(&[][..], Vec::as_slice),
             across: self.across,
+            code: self.code(i, false),
         }
+    }
+
+    /// The colours of the line `i`, as it stands in the `old` column or not;
+    /// none where it is not of a file of code.
+    pub fn code(&self, i: usize, old: bool) -> Option<render::Code<'a>> {
+        let line = &self.lines[i];
+        let written = match line.kind {
+            DiffKind::Added | DiffKind::Removed => true,
+            DiffKind::Context => line.text.starts_with(' '),
+            _ => false,
+        };
+        let path = self.reading.path_at(i);
+        (written && self.coded.is_some_and(|files| files.contains(path))).then(|| render::Code {
+            spans: self.codes.of(path, line, self.numbers[i], old),
+            palette: self.palette,
+        })
     }
 
     pub fn look(&self, i: usize) -> Look {
@@ -160,6 +183,12 @@ impl<'a> Sheet<'a> {
         theme: &Theme,
         pressed: &mut Pressed,
     ) {
+        if laid.code.is_some() {
+            let path = self.reading.path_at(i);
+            if !pressed.code.contains(path) {
+                pressed.code.insert(path.to_owned());
+            }
+        }
         let r = render::diff_line(
             ui,
             size,
