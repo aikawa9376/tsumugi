@@ -25,7 +25,7 @@ pub mod worktree;
 pub mod write;
 
 pub use discover::*;
-pub use picture::version as picture_version;
+pub use picture::{version as picture_version, version_upto as file_version};
 pub use review::worktree_line_counts;
 pub use tsumugi_model::repository::*;
 pub use view::*;

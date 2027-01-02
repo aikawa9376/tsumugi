@@ -950,6 +950,17 @@ async fn answer(watched: &Watched, judged: &watch::Sender<Judged>, ask: Ask) -> 
             rev,
             path,
         } => Ok(diff_picture(&worktree, rev.as_deref(), path).await),
+        Ask::DiffFile {
+            worktree,
+            rev,
+            path,
+        } => {
+            let bytes =
+                tsumugi_vcs::file_version(&worktree, rev.as_deref(), &path, DIFF_FILE_BYTES).await;
+            Ok(Answer::DiffFile {
+                text: bytes.and_then(|bytes| String::from_utf8(bytes).ok()),
+            })
+        }
         Ask::Compare { worktree, from, to } => {
             let id = |rev: String| {
                 let worktree = worktree.clone();
@@ -1649,6 +1660,10 @@ async fn picture(path: std::path::PathBuf, whole: bool) -> Answer {
         url: url.map(|u| u.to_string()),
     }
 }
+
+/// The most bytes of a file sent to colour a diff by, as many as a window
+/// gives a parser.
+const DIFF_FILE_BYTES: usize = 256 * 1024;
 
 /// One version of a picture a diff compares, or none when it is not there.
 async fn diff_picture(worktree: &std::path::Path, rev: Option<&str>, path: String) -> Answer {

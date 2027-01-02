@@ -1040,6 +1040,13 @@ pub enum Ask {
         rev: Option<String>,
         path: String,
     },
+    /// The text of one version of a file a diff compares, named as
+    /// `DiffPicture` names it, to colour its lines by.
+    DiffFile {
+        worktree: PathBuf,
+        rev: Option<String>,
+        path: String,
+    },
     /// The commits the revisions `from` and `to` name in `worktree`'s
     /// repository, to compare the later against the earlier; a name that is
     /// not of a commit is refused.
@@ -1724,6 +1731,11 @@ pub enum Answer {
     /// The image asked for, or none when it cannot be read or shown.
     Picture {
         url: Option<String>,
+    },
+    /// The file asked for, or none when it is not there, is not UTF-8 text or
+    /// is over 256 KB.
+    DiffFile {
+        text: Option<String>,
     },
     /// The review threads on lines of a branch's pull request.
     LineThreads {

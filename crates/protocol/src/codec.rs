@@ -636,6 +636,17 @@ mod tests {
         round_trips(Answer::Picture {
             url: Some("data:image/png;base64,AA==".into()),
         });
+        let ask = Ask::DiffFile {
+            worktree: "/project with spaces/日本語".into(),
+            rev: Some("abc^".into()),
+            path: "画像/a b.rs".into(),
+        };
+        assert!(!ask.mutates());
+        round_trips(ask);
+        round_trips(Answer::DiffFile {
+            text: Some("fn 名前() {}\n".into()),
+        });
+        round_trips(Answer::DiffFile { text: None });
     }
 
     #[test]

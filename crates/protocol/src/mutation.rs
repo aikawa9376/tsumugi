@@ -86,6 +86,7 @@ impl Ask {
                 | Self::ViewerChunk { .. }
                 | Self::Picture { .. }
                 | Self::DiffPicture { .. }
+                | Self::DiffFile { .. }
                 | Self::Compare { .. }
                 | Self::LoginStanding { .. }
                 | Self::UsageProfiles
