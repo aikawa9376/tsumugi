@@ -9,8 +9,10 @@ mod lua;
 mod parsers;
 mod query;
 mod role;
+mod scope;
 
 pub(crate) use role::Role;
+pub(crate) use scope::Scope;
 
 use crate::theme::{self, Theme};
 use eframe::egui::{self, Color32};
@@ -75,6 +77,15 @@ pub(crate) fn of_path(path: &Path) -> Option<String> {
 pub(crate) fn highlight(code: &str, language: &str) -> Lines {
     let on = ENABLED.load(Ordering::Relaxed);
     coloured(code, language, on, &IN_BACKGROUND, |name| {
+        Slot::of(name).load(name)
+    })
+}
+
+/// Like `highlight`, with the named parts of the file, each before those
+/// inside it; none where no parser reads it.
+pub(crate) fn highlight_with_scopes(code: &str, language: &str) -> (Lines, Vec<Scope>) {
+    let on = ENABLED.load(Ordering::Relaxed);
+    read(code, language, on, &IN_BACKGROUND, true, |name| {
         Slot::of(name).load(name)
     })
 }
@@ -159,23 +170,36 @@ fn coloured<'a>(
     word: &str,
     on: bool,
     limit: &Limit,
-    grammar: impl FnOnce(&str) -> Option<&'a Grammar>,
+    grammar: impl Fn(&str) -> Option<&'a Grammar>,
 ) -> Lines {
+    read(code, word, on, limit, false, grammar).0
+}
+
+fn read<'a>(
+    code: &str,
+    word: &str,
+    on: bool,
+    limit: &Limit,
+    scoped: bool,
+    grammar: impl Fn(&str) -> Option<&'a Grammar>,
+) -> (Lines, Vec<Scope>) {
     let Some(name) = language::named(word) else {
-        return vec![];
+        return Default::default();
     };
     // A diff is told by its lines whatever the setting.
     if name != "diff" {
         if !on {
-            return vec![];
+            return Default::default();
         }
         if code.len() <= limit.bytes
-            && let Some(pieces) = grammar(&name).and_then(|g| g.pieces(code, limit.time))
+            && let Some(read) =
+                grammar(&name).and_then(|g| g.read(code, limit.time, scoped, &grammar))
         {
-            return lines(code, pieces, MAX_LINE);
+            return (lines(code, read.pieces, MAX_LINE), read.scopes);
         }
     }
-    lines(code, lexed(code, language::for_lexer(&name)), usize::MAX)
+    let pieces = lexed(code, language::for_lexer(&name));
+    (lines(code, pieces, usize::MAX), vec![])
 }
 
 /// `code` as the simple lexer tells it apart.

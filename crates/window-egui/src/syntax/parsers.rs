@@ -87,8 +87,10 @@ pub(crate) fn load(roots: &[Root], name: &str) -> Option<Grammar> {
             .iter()
             .map(|ending| root.parsers.join(format!("{name}.{ending}")))
             .find(|file| file.is_file())?;
-        let source = query::source(&root.queries, name)?;
-        Grammar::new(language(&parser, name)?, &source)
+        let source = |file| query::source(&root.queries, name, file);
+        let highlights = source(query::HIGHLIGHTS)?;
+        let injections = source(query::INJECTIONS);
+        Grammar::new(language(&parser, name)?, &highlights, injections.as_deref())
     })
 }
 

@@ -47,7 +47,10 @@ impl Role {
             "module" | "namespace" | "operator" | "punctuation" | "tag.delimiter" => {
                 Self::Punctuation
             }
-            "markup.heading" => Self::Heading,
+            "markup.heading" | "markup.link.label" => Self::Heading,
+            "markup.raw" => Self::String,
+            "markup.raw.block" => Self::Plain,
+            "markup.link" => Self::Punctuation,
             _ => return None,
         })
     }
@@ -71,6 +74,9 @@ mod tests {
             ("tag.delimiter", Some(Role::Punctuation)),
             ("markup.heading.1", Some(Role::Heading)),
             ("markup.strong", None),
+            ("markup.raw", Some(Role::String)),
+            ("markup.raw.block", Some(Role::Plain)),
+            ("markup.link.url", Some(Role::Punctuation)),
             ("spell", None),
             ("nospell", None),
             ("_import", None),

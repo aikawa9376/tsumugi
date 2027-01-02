@@ -22,7 +22,7 @@ fn what_a_query_inherits_comes_before_it_and_once() {
         ("jsx", "(jsx)"),
         ("ecma", "; inherits: tsx,missing\n(ecma)"),
     ]);
-    let source = source(dir.path(), "tsx").unwrap();
+    let source = source(dir.path(), "tsx", HIGHLIGHTS).unwrap();
     let own: Vec<_> = source.lines().filter(|l| l.starts_with('(')).collect();
     assert_eq!(own, ["(ecma)", "(ts)", "(jsx)", "(tsx)"]);
 }
@@ -35,7 +35,7 @@ fn a_language_in_brackets_is_not_inherited_further() {
         ("c", "(c)"),
     ]);
     let holds = |name| {
-        source(dir.path(), name)
+        source(dir.path(), name, HIGHLIGHTS)
             .unwrap()
             .lines()
             .any(|l| l == "(c)")
@@ -47,9 +47,21 @@ fn a_language_in_brackets_is_not_inherited_further() {
 #[test]
 fn only_the_lines_at_the_top_say_what_is_inherited() {
     let dir = queries(&[("a", "; Inherits from C\n(a)\n; inherits: c"), ("c", "(c)")]);
-    let text = source(dir.path(), "a").unwrap();
+    let text = source(dir.path(), "a", HIGHLIGHTS).unwrap();
     assert!(!text.starts_with("(c)") && !text.contains("\n(c)"));
-    assert!(source(dir.path(), "none").is_none());
+    assert!(source(dir.path(), "none", HIGHLIGHTS).is_none());
+}
+
+#[test]
+fn injections_inherit_too_and_may_be_missing() {
+    let dir = queries(&[("a", "; inherits: b\n(a)"), ("b", "(b)")]);
+    assert!(source(dir.path(), "a", INJECTIONS).is_none());
+    for (name, text) in [("a", "; inherits: b\n(c)"), ("b", "(d)")] {
+        fs::write(dir.path().join(name).join(INJECTIONS), text).unwrap();
+    }
+    let source = source(dir.path(), "a", INJECTIONS).unwrap();
+    let own: Vec<_> = source.lines().filter(|l| l.starts_with('(')).collect();
+    assert_eq!(own, ["(d)", "(c)"]);
 }
 
 #[test]
@@ -85,8 +97,8 @@ fn language(name: &str) -> Option<Language> {
 
 /// What `query` makes of `code`, piece by piece.
 fn drawn(language: &Language, query: &str, code: &str) -> Vec<(String, Role)> {
-    let grammar = Grammar::new(language.clone(), query).expect("the query fits");
-    let pieces = grammar.pieces(code, LONG).unwrap();
+    let grammar = Grammar::new(language.clone(), query, None).expect("the query fits");
+    let pieces = grammar.read(code, LONG, false, &|_| None).unwrap().pieces;
     pieces
         .into_iter()
         .map(|(range, role)| (code[range].to_owned(), role))
@@ -189,7 +201,7 @@ fn setting_what_is_no_priority_is_no_error() {
 #[test]
 fn a_query_for_another_parser_is_refused() {
     let Some(c) = language("c") else { return };
-    assert!(Grammar::new(c, "(no_such_node) @type").is_none());
+    assert!(Grammar::new(c, "(no_such_node) @type", None).is_none());
 }
 
 #[test]
@@ -199,7 +211,7 @@ fn code_that_takes_too_long_is_given_up() {
         return;
     };
     let code = "int f(void) { return 1; }\n".repeat(5000);
-    assert!(c.pieces(&code, Duration::ZERO).is_none());
+    assert!(c.read(&code, Duration::ZERO, false, &|_| None).is_none());
 }
 
 /// Colours real code with the real parser and query of a language.
@@ -209,7 +221,7 @@ fn check(name: &str, code: &str, words: &[(&str, Role)]) {
     let Some(grammar) = parsers::load(&roots, name) else {
         return;
     };
-    let pieces = grammar.pieces(code, LONG).unwrap();
+    let pieces = grammar.read(code, LONG, false, &|_| None).unwrap().pieces;
     for (word, role) in words {
         let at = code.find(word).unwrap();
         let found = pieces.iter().find(|(range, _)| range.contains(&at));
@@ -255,4 +267,221 @@ fn typescript_is_coloured_by_what_it_inherits_too() {
             ],
         );
     }
+}
+
+/// What a C that colours its identifiers as types, with the injections
+/// `query`, makes of `code` where `others` are the other languages.
+fn injected(
+    c: &Language,
+    query: &str,
+    code: &str,
+    others: &[(&str, &Grammar)],
+) -> Vec<(String, Role)> {
+    let highlights = "(string_literal) @string (comment) @comment (identifier) @type";
+    let grammar = Grammar::new(c.clone(), highlights, Some(query)).expect("the query fits");
+    assert!(grammar.injections.is_some(), "{query}");
+    let read = grammar.read(code, LONG, false, &|name| {
+        let (_, other) = others.iter().find(|(n, _)| *n == name)?;
+        Some(*other)
+    });
+    let pieces = read.unwrap().pieces.into_iter();
+    pieces
+        .map(|(range, role)| (code[range].to_owned(), role))
+        .collect()
+}
+
+#[test]
+fn a_language_inside_another_is_coloured_by_its_own_grammar() {
+    let Some(c) = language("c") else { return };
+    let inner = Grammar::new(c.clone(), "(identifier) @function", None).unwrap();
+    let others = [("cpp", &inner)];
+    let code = "char *a = \"b;\"; // cpp\n";
+    let b = |pieces: Vec<(String, Role)>| {
+        let (_, role) = pieces.into_iter().find(|(word, _)| word.contains('b'))?;
+        Some(role)
+    };
+    let content = "((string_content) @injection.content";
+    for (query, role) in [
+        // By the word of the query, in any of its spellings.
+        (
+            format!(r#"{content} (#set! injection.language "c++"))"#),
+            Role::Function,
+        ),
+        // A language that is not there leaves the colours of this one.
+        (
+            format!(r#"{content} (#set! injection.language "go"))"#),
+            Role::String,
+        ),
+        (
+            format!(r#"{content} (#set! injection.language "../c"))"#),
+            Role::String,
+        ),
+        (format!("{content})"), Role::String),
+        (format!("{content} (#set! injection.self))"), Role::Type),
+        // Moved off its quotes.
+        (
+            r#"((string_literal) @injection.content
+                (#offset! @injection.content 0 1 0 -1)
+                (#set! injection.language "cpp"))"#
+                .to_owned(),
+            Role::Function,
+        ),
+        // A node inside is this language's own unless the query says so.
+        (
+            r#"((string_literal) @injection.content (#set! injection.language "cpp"))"#.to_owned(),
+            Role::String,
+        ),
+        // By a word of the code.
+        (
+            r#"((string_content) @injection.language @injection.content)"#.to_owned(),
+            Role::String,
+        ),
+    ] {
+        assert_eq!(
+            b(injected(&c, &query, code, &others)),
+            Some(role),
+            "{query}"
+        );
+    }
+    let named = "(declaration type: (_) @injection.language
+        declarator: (_ value: (string_literal (string_content) @injection.content)))";
+    let code = "cpp a = \"b;\";";
+    assert_eq!(b(injected(&c, named, code, &others)), Some(Role::Function));
+}
+
+#[test]
+fn a_language_inside_itself_ends() {
+    let Some(c) = language("c") else { return };
+    let query = "((translation_unit) @injection.content
+        (#set! injection.self) (#set! injection.include-children))";
+    let pieces = injected(&c, query, "int x;", &[]);
+    assert_eq!(pieces, [("x".to_owned(), Role::Type)]);
+}
+
+/// Colours real code with all the real parsers it takes, if they are there.
+#[track_caller]
+fn check_all(names: &[&str], code: &str, words: &[(&str, Role)]) {
+    let roots = parsers::roots(|v| std::env::var_os(v));
+    let all: Vec<_> = names
+        .iter()
+        .filter_map(|name| Some((*name, parsers::load(&roots, name)?)))
+        .collect();
+    if all.len() < names.len() {
+        return;
+    }
+    let other = |name: &str| all.iter().find(|(n, _)| *n == name).map(|(_, g)| g);
+    let pieces = all[0].1.read(code, LONG, false, &other).unwrap().pieces;
+    for (word, role) in words {
+        let at = code.find(word).unwrap();
+        let found = pieces.iter().find(|(range, _)| range.contains(&at));
+        assert_eq!(found.map(|(_, r)| *r), Some(*role), "{}: {word}", names[0]);
+    }
+}
+
+#[test]
+fn the_languages_of_a_page_are_coloured() {
+    check_all(
+        &["html", "javascript", "css"],
+        "<p id=\"a\">one</p>\n<script>\nfunction run() { return 42; }\n</script>\n\
+         <style>\n.card { margin: 7px; }\n</style>\n",
+        &[
+            ("function", Role::Keyword),
+            ("run", Role::Function),
+            ("42", Role::Number),
+            ("7", Role::Number),
+        ],
+    );
+}
+
+#[test]
+fn the_languages_of_markdown_are_coloured() {
+    check_all(
+        &["markdown", "markdown_inline", "rust"],
+        "# Title\n\nSee `code` here.\n\n```rs\nfn run() {}\n```\n",
+        &[
+            ("Title", Role::Heading),
+            ("`code", Role::String),
+            ("fn", Role::Keyword),
+            ("run", Role::Function),
+        ],
+    );
+}
+
+#[test]
+fn code_in_a_macro_of_rust_is_coloured() {
+    check_all(
+        &["rust"],
+        "fn a() {\n    assert_eq!(call(x), Some(vec![run(1)]));\n}\n",
+        &[
+            ("call", Role::Function),
+            ("run", Role::Function),
+            ("1", Role::Number),
+        ],
+    );
+}
+
+/// The labels of the scopes around each line of real code.
+#[track_caller]
+fn scopes(name: &str, code: &str, labels: &[(usize, usize, &str)]) {
+    let roots = parsers::roots(|v| std::env::var_os(v));
+    let Some(grammar) = parsers::load(&roots, name) else {
+        return;
+    };
+    let read = grammar.read(code, LONG, true, &|_| None).unwrap();
+    let found: Vec<_> = read
+        .scopes
+        .iter()
+        .map(|scope| (scope.lines.start, scope.lines.end, &*scope.label))
+        .collect();
+    assert_eq!(found, labels, "{name}");
+}
+
+#[test]
+fn the_named_parts_of_a_file_are_told() {
+    scopes(
+        "rust",
+        "pub struct A {\n    b: u8,\n}\nimpl<T> From<T> for\n    A\n{\n    pub async fn from(t: T) -> Self {\n        t\n    }\n}\nmacro_rules! m {\n    () => {};\n}\n",
+        &[
+            (0, 3, "struct A"),
+            (3, 10, "impl From<T> for A"),
+            (6, 9, "fn from"),
+            (10, 13, "macro_rules! m"),
+        ],
+    );
+    scopes(
+        "tsx",
+        "export class A {\n  run(): void {\n  }\n}\nconst B = () => {\n};\nconst n = 1;\nexport function c() {}\ninterface D {}\n",
+        &[
+            (0, 4, "class A"),
+            (1, 3, "run()"),
+            (4, 6, "B()"),
+            (7, 8, "function c"),
+            (8, 9, "interface D"),
+        ],
+    );
+    scopes(
+        "python",
+        "class A:\n    def run(self):\n        pass\n",
+        &[(0, 3, "class A"), (1, 3, "def run")],
+    );
+    scopes(
+        "c",
+        "struct a { int b; };\nstatic struct a *run(int x)\n{\n}\nenum keys { ONE };\n",
+        &[(0, 1, "struct a"), (1, 4, "run()"), (4, 5, "enum keys")],
+    );
+    scopes(
+        "kotlin",
+        "class A {\n    private fun run() {\n    }\n}\nobject B {\n}\n",
+        &[(0, 4, "class A"), (1, 3, "fun run"), (4, 6, "object B")],
+    );
+    scopes(
+        "go",
+        "package a\n\ntype A struct {\n}\n\nfunc (a *A) Run() {\n}\n",
+        &[(2, 4, "type A"), (5, 7, "func Run")],
+    );
+    scopes(
+        "markdown",
+        "# One\n\ntext\n\n## Two ##\n\ntext\n\n# Three\n",
+        &[(0, 8, "One"), (4, 8, "Two"), (8, 9, "Three")],
+    );
 }
