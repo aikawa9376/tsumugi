@@ -142,6 +142,7 @@ impl ViewerAction {
             Action::DiffGuide => V::Diff(Diff::Choose(Choice::Mode)),
             Action::DiffChange => V::Diff(Diff::Change),
             Action::DiffColumns => V::Diff(Diff::Choose(Choice::Columns)),
+            Action::DiffAligned => V::Diff(Diff::Choose(Choice::Aligned)),
             Action::DiffStage => V::Diff(Diff::Stage),
             Action::DiffSearch => V::Diff(Diff::Search),
             Action::DiffSearchNext => V::Diff(Diff::Found(Way::Next)),

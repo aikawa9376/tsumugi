@@ -398,6 +398,7 @@ fn a_diff_tab_moves_over_changes_and_files_and_chooses_how_it_is_drawn_by_keys_o
         ("w", Action::DiffWrap),
         ("f", Action::DiffFiles),
         ("m", Action::DiffPictures),
+        ("A", Action::DiffAligned),
     ] {
         assert_eq!(step(&map, &viewer, &[], key), Step::Run(action), "{key}");
     }

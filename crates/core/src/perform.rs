@@ -165,6 +165,7 @@ pub(crate) fn perform(
         | Action::DiffChange
         | Action::DiffCompare
         | Action::DiffColumns
+        | Action::DiffAligned
         | Action::DiffStructural
         | Action::DiffStage
         | Action::DiffUnstage
