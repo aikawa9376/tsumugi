@@ -266,3 +266,36 @@ fn expansion_is_local_to_the_current_target() {
     assert!(!*fold.for_target(Some("b")));
     assert!(!*fold.for_target(Some("a")));
 }
+
+#[test]
+fn merge_conflicts_take_priority_over_auto_merge_and_permission() {
+    use tsumugi_model::github::{Merge, Method};
+    let mut merge = Merge::default();
+    assert_eq!(panels::merge_badge(&merge), ("Ready", "done", None));
+    merge.permission = "READ".into();
+    assert_eq!(panels::merge_badge(&merge), ("Blocked", "wait", None));
+    merge.auto = Some(Method::Squash);
+    assert_eq!(
+        panels::merge_badge(&merge),
+        ("Auto-merge", "coord", Some(Method::Squash.label()))
+    );
+    merge.conflicting = true;
+    assert_eq!(panels::merge_badge(&merge), ("Conflicts", "fail", None));
+}
+
+#[test]
+fn review_replies_count_once_per_thread() {
+    use tsumugi_model::github::{Post, ReviewThread, Thread};
+    let post = |id: &str, resolved| Post {
+        thread: Some(ReviewThread {
+            id: id.to_owned(),
+            resolved,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut thread = Thread::default();
+    assert_eq!(panels::review_counts(&thread), (0, 0));
+    thread.said = vec![post("a", false), post("b", true), post("a", false)];
+    assert_eq!(panels::review_counts(&thread), (1, 2));
+}
