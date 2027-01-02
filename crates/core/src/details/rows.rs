@@ -88,8 +88,9 @@ pub struct LinkSection {
     pub more: Option<(usize, usize)>,
 }
 
-/// The `entries` as groups under their headings, paths shown
-/// from `worktree` or `home`, times told at `now_ms`.
+/// The `entries` as groups under their headings, or as one group without a
+/// heading where a tab lists nothing else, paths shown from `worktree` or
+/// `home`, times told at `now_ms`.
 pub fn link_sections(
     entries: &[Entry],
     worktree: &Path,
@@ -309,9 +310,26 @@ pub fn link_sections(
                 })
             }
         };
-        if let Some(row) = row
-            && let Some(section) = out.last_mut()
-        {
+        let Some(row) = row else { continue };
+        // A component alone in its tab lists its rows without a heading.
+        if out.is_empty() {
+            let group = entry.group();
+            out.push(LinkSection {
+                group,
+                at,
+                count: entries
+                    .iter()
+                    .map(|e| match e {
+                        Entry::More { hidden, .. } => *hidden,
+                        e => usize::from(e.group() == group),
+                    })
+                    .sum(),
+                folded: false,
+                rows: Vec::new(),
+                more: None,
+            });
+        }
+        if let Some(section) = out.last_mut() {
             section.rows.push(row);
         }
     }
@@ -402,6 +420,35 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn rows_listed_without_a_heading_are_drawn_too() {
+        let past = |id: &str| {
+            Entry::Past(crate::details::PastRow::new(
+                tsumugi_model::Past {
+                    id: id.into(),
+                    title: id.into(),
+                    ..Default::default()
+                },
+                None,
+            ))
+        };
+        let more = Entry::More {
+            group: Group::History,
+            hidden: 3,
+        };
+        let drawn = link_sections(
+            &[past("a"), past("b"), more],
+            Path::new("/w"),
+            Path::new("/h"),
+            0,
+        );
+        assert_eq!(drawn.len(), 1);
+        assert_eq!((drawn[0].group, drawn[0].count), (Group::History, 5));
+        let rows: Vec<_> = drawn[0].rows.iter().map(|r| (r.at, &*r.label)).collect();
+        assert_eq!(rows, [(0, "a"), (1, "b")]);
+        assert_eq!(drawn[0].more, Some((2, 3)));
     }
 
     #[test]
