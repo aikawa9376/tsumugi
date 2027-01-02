@@ -102,9 +102,18 @@ sight, though nothing is drawn then: `App::logic` and `Part::work` carry it.
 Local CSV files open as tables and Jupyter notebooks show their cells and
 outputs. Both offer a source view.
 
-Markdown uses the window palette throughout. Code blocks offer a copy button
-and highlight recognised languages. Only Markdown files show leading YAML
-properties as a card.
+Code in files, Markdown and conversations is coloured alike, in the theme's
+colours. Where the Neovim on this computer has a Tree-sitter parser and
+highlight query for the language, these tell the words apart; otherwise a
+simpler highlighter colours the languages it knows, and nothing is reported.
+Neovim is not started for this and its files are only read. Restart the window
+to take up a parser installed or updated meanwhile. Text, CSV and log files,
+files whose name tells no language, and very large files or lines stay plain.
+Turn off Syntax highlighting in Window settings to leave all code plain; a diff
+block keeps the colours of its added and removed lines.
+
+Markdown uses the window palette throughout. Code blocks offer a copy button.
+Only Markdown files show leading YAML properties as a card.
 
 A Mermaid block or a formula, in a conversation or a Markdown file, is drawn by
 one hidden Chromium page without network, which closes after a minute without
