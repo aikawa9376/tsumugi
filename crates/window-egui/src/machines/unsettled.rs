@@ -2,6 +2,7 @@
 //! drafts saved from them: their list, what its buttons do, and how a prompt
 //! is sent so that one can be listed.
 
+use crate::theme::ScrollExt;
 use std::sync::Arc;
 
 use eframe::egui::{self, RichText, Ui};
@@ -233,7 +234,11 @@ pub fn show(ui: &mut Ui, draw: &mut Draw<'_>, environment: &EnvironmentId) {
                             egui::ScrollArea::vertical()
                                 .max_height(120.)
                                 .auto_shrink([false, true])
-                                .show(ui, |ui| {
+                                .content_margin(egui::Margin {
+                                    right: 12,
+                                    ..Default::default()
+                                })
+                                .show_scroll(ui, theme, |ui| {
                                     let text = RichText::new(&prompt.text)
                                         .size(12.)
                                         .color(theme.var("--text-2"));

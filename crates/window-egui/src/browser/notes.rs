@@ -6,6 +6,7 @@ use super::{
     agent::{self, Hands},
     markup::{self, Markup},
 };
+use crate::theme::ScrollExt;
 use crate::{
     forms::parts::{self, Weight, button},
     sidebar::Draw,
@@ -532,156 +533,196 @@ pub(super) fn tray(
         .frame(
             egui::Frame::NONE
                 .fill(draw.theme.var("--panel"))
-                .inner_margin(egui::Margin::symmetric(10, 6)),
+                .inner_margin(egui::Margin::symmetric(0, 6)),
         )
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let count = feedback.items.len();
-                let fold = if feedback.folded {
-                    Icon::ChevronRight
-                } else {
-                    Icon::ChevronDown
-                };
-                if markup::icon_button(ui, draw, fold, "Show or hide the annotations", false, true)
-                {
-                    feedback.folded = !feedback.folded;
-                }
-                let many = if count == 1 { "" } else { "s" };
-                ui.label(RichText::new(format!("{count} annotation{many}")).font(theme::bold(13.)));
-                let named = choices
-                    .iter()
-                    .find(|(session, _)| Some(session) == target.as_ref())
-                    .map_or("No session in this environment", |(_, label)| {
-                        label.as_str()
-                    });
-                ui.add_enabled_ui(!feedback.busy, |ui| {
-                    ComboBox::from_id_salt(("browser-feedback", window))
-                        .selected_text(named)
-                        .show_ui(ui, |ui| {
-                            for (session, label) in &choices {
-                                let on = Some(session) == target.as_ref();
-                                if parts::option(ui, draw.theme, on, label).clicked() {
-                                    feedback.chosen.clone_from(session);
-                                }
-                            }
-                        })
-                        .response
-                        .widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::ComboBox,
-                                true,
-                                "Session to send the annotations to",
-                            )
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(10, 0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        let count = feedback.items.len();
+                        let fold = if feedback.folded {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        };
+                        if markup::icon_button(
+                            ui,
+                            draw,
+                            fold,
+                            "Show or hide the annotations",
+                            false,
+                            true,
+                        ) {
+                            feedback.folded = !feedback.folded;
+                        }
+                        let many = if count == 1 { "" } else { "s" };
+                        ui.label(
+                            RichText::new(format!("{count} annotation{many}"))
+                                .font(theme::bold(13.)),
+                        );
+                        let named = choices
+                            .iter()
+                            .find(|(session, _)| Some(session) == target.as_ref())
+                            .map_or("No session in this environment", |(_, label)| {
+                                label.as_str()
+                            });
+                        ui.add_enabled_ui(!feedback.busy, |ui| {
+                            ComboBox::from_id_salt(("browser-feedback", window))
+                                .selected_text(named)
+                                .show_ui(ui, |ui| {
+                                    for (session, label) in &choices {
+                                        let on = Some(session) == target.as_ref();
+                                        if parts::option(ui, draw.theme, on, label).clicked() {
+                                            feedback.chosen.clone_from(session);
+                                        }
+                                    }
+                                })
+                                .response
+                                .widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::ComboBox,
+                                        true,
+                                        "Session to send the annotations to",
+                                    )
+                                });
                         });
+                        let can = target.is_some() && !feedback.busy && text.is_ok();
+                        let label = if feedback.busy { "Adding…" } else { "Send" };
+                        go = button(ui, draw.theme, Weight::Primary, label, can);
+                        if button(ui, draw.theme, Weight::Plain, "Copy", text.is_ok())
+                            && let Ok(text) = &text
+                        {
+                            ui.ctx().copy_text(text.clone());
+                            draw.out.push(Msg::Notice("Annotations copied".into()));
+                        }
+                        clear = markup::icon_button(
+                            ui,
+                            draw,
+                            Icon::Trash,
+                            "Clear annotations",
+                            false,
+                            true,
+                        );
+                    });
+                    if !feedback.error.is_empty() {
+                        parts::failed(ui, draw.theme, &feedback.error);
+                    }
+                    if feedback.folded {
+                        return;
+                    }
+                    parts::check(ui, &mut feedback.details, "Include page details")
+                        .on_hover_text("Send each element's HTML and computed styles as well");
                 });
-                let can = target.is_some() && !feedback.busy && text.is_ok();
-                let label = if feedback.busy { "Adding…" } else { "Send" };
-                go = button(ui, draw.theme, Weight::Primary, label, can);
-                if button(ui, draw.theme, Weight::Plain, "Copy", text.is_ok())
-                    && let Ok(text) = &text
-                {
-                    ui.ctx().copy_text(text.clone());
-                    draw.out.push(Msg::Notice("Annotations copied".into()));
-                }
-                clear =
-                    markup::icon_button(ui, draw, Icon::Trash, "Clear annotations", false, true);
-            });
-            if !feedback.error.is_empty() {
-                parts::failed(ui, draw.theme, &feedback.error);
-            }
             if feedback.folded {
                 return;
             }
-            parts::check(ui, &mut feedback.details, "Include page details")
-                .on_hover_text("Send each element's HTML and computed styles as well");
-            ScrollArea::vertical().show(ui, |ui| {
-                for (at, note) in feedback.items.iter_mut().enumerate() {
-                    let number = at + 1;
-                    ui.horizontal_top(|ui| {
-                        ui.label(
-                            RichText::new(number.to_string())
-                                .size(12.)
-                                .color(draw.theme.accent),
-                        );
-                        if let Some(edit) = feedback.edit.as_mut().filter(|e| e.id == note.id) {
-                            ui.vertical(|ui| {
-                                let field = Id::unique(("browser-note", window));
-                                fields.push(field);
-                                let keys = ui.memory(|m| m.has_focus(field));
-                                let send = keys
-                                    && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
-                                ui.add(
-                                    TextEdit::multiline(&mut edit.text)
-                                        .id(field)
-                                        .desired_rows(3)
-                                        .desired_width(f32::INFINITY),
-                                );
-                                intent_choice(ui, draw, &mut edit.intent);
-                                let full = !edit.text.trim().is_empty();
-                                let escape = keys && ui.input(|i| i.key_pressed(Key::Escape));
-                                ui.horizontal(|ui| {
-                                    if button(ui, draw.theme, Weight::Plain, "Cancel", true)
-                                        || escape
-                                    {
-                                        edit.id = 0;
-                                    }
-                                    if button(ui, draw.theme, Weight::Primary, "Save", full)
-                                        || send && full
-                                    {
-                                        note.comment = edit.text.trim().into();
-                                        note.intent = edit.intent;
-                                        saved = true;
-                                    }
-                                });
-                            });
-                            return;
-                        }
-                        ui.vertical(|ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(note.name()).font(theme::bold(12.)))
-                                    .truncate(),
-                            )
-                            .on_hover_text(&note.element.selector);
-                            let said = if note.grab {
-                                "Selected element, added as it is"
-                            } else {
-                                &note.comment
-                            };
+            ScrollArea::vertical()
+                .content_margin(egui::Margin {
+                    left: 10,
+                    right: 12,
+                    ..Default::default()
+                })
+                .show_scroll(ui, draw.theme, |ui| {
+                    for (at, note) in feedback.items.iter_mut().enumerate() {
+                        let number = at + 1;
+                        ui.horizontal_top(|ui| {
                             ui.label(
-                                RichText::new(said)
+                                RichText::new(number.to_string())
                                     .size(12.)
-                                    .color(draw.theme.var("--text-2")),
+                                    .color(draw.theme.accent),
                             );
-                            let mut about = Vec::new();
-                            if !note.grab {
-                                about.push(note.intent.label());
-                            }
-                            about.push(if note.image.is_some() {
-                                "1 image"
-                            } else {
-                                "No image"
-                            });
-                            parts::note(ui, draw.theme, &about.join(" · "));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                            let name = format!("Delete annotation {number}");
-                            if markup::icon_button(ui, draw, Icon::Trash, &name, false, true) {
-                                remove = Some(note.id);
-                            }
-                            let name = format!("Edit annotation {number}");
-                            if !note.grab
-                                && markup::icon_button(ui, draw, Icon::Pencil, &name, false, true)
-                            {
-                                feedback.edit = Some(Edit {
-                                    id: note.id,
-                                    text: note.comment.clone(),
-                                    intent: note.intent,
+                            if let Some(edit) = feedback.edit.as_mut().filter(|e| e.id == note.id) {
+                                ui.vertical(|ui| {
+                                    let field = Id::unique(("browser-note", window));
+                                    fields.push(field);
+                                    let keys = ui.memory(|m| m.has_focus(field));
+                                    let send = keys
+                                        && ui.input_mut(|i| {
+                                            i.consume_key(Modifiers::CTRL, Key::Enter)
+                                        });
+                                    ui.add(
+                                        TextEdit::multiline(&mut edit.text)
+                                            .id(field)
+                                            .desired_rows(3)
+                                            .desired_width(f32::INFINITY),
+                                    );
+                                    intent_choice(ui, draw, &mut edit.intent);
+                                    let full = !edit.text.trim().is_empty();
+                                    let escape = keys && ui.input(|i| i.key_pressed(Key::Escape));
+                                    ui.horizontal(|ui| {
+                                        if button(ui, draw.theme, Weight::Plain, "Cancel", true)
+                                            || escape
+                                        {
+                                            edit.id = 0;
+                                        }
+                                        if button(ui, draw.theme, Weight::Primary, "Save", full)
+                                            || send && full
+                                        {
+                                            note.comment = edit.text.trim().into();
+                                            note.intent = edit.intent;
+                                            saved = true;
+                                        }
+                                    });
                                 });
+                                return;
                             }
+                            ui.vertical(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(note.name()).font(theme::bold(12.)),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&note.element.selector);
+                                let said = if note.grab {
+                                    "Selected element, added as it is"
+                                } else {
+                                    &note.comment
+                                };
+                                ui.label(
+                                    RichText::new(said)
+                                        .size(12.)
+                                        .color(draw.theme.var("--text-2")),
+                                );
+                                let mut about = Vec::new();
+                                if !note.grab {
+                                    about.push(note.intent.label());
+                                }
+                                about.push(if note.image.is_some() {
+                                    "1 image"
+                                } else {
+                                    "No image"
+                                });
+                                parts::note(ui, draw.theme, &about.join(" · "));
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                let name = format!("Delete annotation {number}");
+                                if markup::icon_button(ui, draw, Icon::Trash, &name, false, true) {
+                                    remove = Some(note.id);
+                                }
+                                let name = format!("Edit annotation {number}");
+                                if !note.grab
+                                    && markup::icon_button(
+                                        ui,
+                                        draw,
+                                        Icon::Pencil,
+                                        &name,
+                                        false,
+                                        true,
+                                    )
+                                {
+                                    feedback.edit = Some(Edit {
+                                        id: note.id,
+                                        text: note.comment.clone(),
+                                        intent: note.intent,
+                                    });
+                                }
+                            });
                         });
-                    });
-                }
-            });
+                    }
+                });
         });
     if saved || feedback.edit.as_ref().is_some_and(|e| e.id == 0) {
         feedback.edit = None;
