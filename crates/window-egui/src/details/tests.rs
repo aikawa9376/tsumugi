@@ -244,3 +244,24 @@ fn the_default_pull_footer_uses_the_github_renderer_for_checks() {
             .any(|p| p.component == Component::GithubChecks && github_part(p.component))
     );
 }
+
+#[test]
+fn a_commit_preview_counts_message_lines_before_wrapping() {
+    let six = "one\ntwo\nthree\nfour\nfive\nsix";
+    assert_eq!(panels::message_preview(six), (six, false));
+    assert_eq!(
+        panels::message_preview(&format!("{six}\nseven")),
+        (six, true)
+    );
+    assert_eq!(panels::message_preview("a\n\nb"), ("a\n\nb", false));
+}
+
+#[test]
+fn expansion_is_local_to_the_current_target() {
+    let mut fold = panels::Expansion::default();
+    assert!(!*fold.for_target(Some("a")));
+    *fold.for_target(Some("a")) = true;
+    assert!(*fold.for_target(Some("a")));
+    assert!(!*fold.for_target(Some("b")));
+    assert!(!*fold.for_target(Some("a")));
+}

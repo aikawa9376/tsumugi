@@ -704,6 +704,14 @@ mod tests {
     }
 
     #[test]
+    fn revision_author_precedes_the_complete_message() {
+        let revision = parse_revision("full\0short\0A Person\0subject\n\nbody\n").unwrap();
+        assert_eq!(revision.author, "A Person");
+        assert_eq!(revision.description, "subject\n\nbody");
+        assert_eq!(parse_revision("full\0short\0subject").unwrap().author, "");
+    }
+
+    #[test]
     fn revision_descriptions_keep_blank_lines_and_separator_characters() {
         let detail = parse_revision("full\0short\0subject\n\nbody\t日本語\u{1f}\u{1e}\n").unwrap();
         assert_eq!(detail.description, "subject\n\nbody\t日本語\u{1f}\u{1e}");

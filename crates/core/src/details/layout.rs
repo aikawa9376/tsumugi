@@ -1554,6 +1554,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn github_overview_actions_share_one_line() {
+        let surface = Surface::github();
+        assert_eq!(
+            &surface.tabs[0].components[1..],
+            &[
+                Placed::new(Component::GithubShow),
+                Placed::new(Component::GithubOpen).beside(),
+                Placed::new(Component::GithubStart).beside(),
+            ]
+        );
+    }
+
+    #[test]
     fn session_absorbs_about_only_when_present_and_restores_the_old_default() {
         let read = |components: &str| {
             parse(&format!(
