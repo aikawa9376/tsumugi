@@ -376,4 +376,26 @@ mod tests {
         page.sync_files(&["two"], false);
         assert!(!page.expanded_files.contains("one"));
     }
+
+    #[test]
+    fn only_the_same_patch_at_the_same_path_keeps_its_colours() {
+        let mut page = Page::default();
+        let mut old = Thread::default();
+        for path in ["keep", "change", "gone"] {
+            old.files.push(FileChange {
+                path: path.into(),
+                patch: Some("+old".into()),
+                ..Default::default()
+            });
+            page.patches.insert(path.into(), Patch::default());
+        }
+        let mut next = old.clone();
+        next.files[0].viewed = true;
+        next.files[1].patch = Some("+new".into());
+        next.files[2].path = "new".into();
+        page.read = Some(Ok(Box::new(old)));
+        page.refresh_files(&next);
+        assert_eq!(page.patches.len(), 1);
+        assert!(page.patches.contains_key("keep"));
+    }
 }
