@@ -1,3 +1,4 @@
+mod absent;
 mod changes;
 mod history;
 mod layout;
@@ -58,11 +59,11 @@ use crate::scenario::Scenario;
 use crate::testing::{ListedBuilder, SnapshotBuilder, listed, patch, snapshot};
 use crate::tree::Place;
 
-/// The sessions the host lists, every one these tests show, outside git
+/// The sessions the host lists, every one these tests show, in the repository
 /// in `/w`.
 fn listing() -> ListedBuilder {
     let ids = ["a", "b", "s1", "s2", "session-one", "session-two"];
-    listed().outside_git().sessions(ids.map(|id| {
+    listed().repo("/w").sessions(ids.map(|id| {
         session(id)
             .cwd("/w")
             .session_id(format!("{id}-conversation"))
@@ -191,7 +192,6 @@ fn journal(ops: serde_json::Value) -> Vec<tsumugi_model::timeline::Entry> {
 /// A tree `goal` whose task `a` is done, `b` in progress and `c` to do.
 fn working() -> SessionRead {
     SessionRead {
-        links: Some(Links::default()),
         timeline: Some(journal(serde_json::json!([
             {"op": "add", "id": "goal", "title": "Goal"},
             {"op": "add", "id": "a", "parent": "goal", "title": "A", "status": "completed"},
@@ -325,7 +325,7 @@ pub(crate) fn with_images() -> Scenario {
     };
     scenario().event(work(read("a", read_now))).send_all([
         shown(Some("a"), Some("/w")),
-        Msg::DetailsTab(RESOURCES),
+        Msg::DetailsShowComponent(Component::Files),
         told(Told {
             drawn: vec![Shot::console(7, 64, 32, 5, None)],
         }),
