@@ -446,6 +446,10 @@ mod tests {
             }
             assert!(ViewerAction::of(&action).is_some(), "{keys} = {name}");
         }
+        assert_eq!(
+            ViewerAction::of(&Action::DiffAligned),
+            Some(ViewerAction::Diff(Diff::Choose(Choice::Aligned)))
+        );
         assert_eq!(ViewerAction::of(&Action::Refresh), None);
     }
 
