@@ -34,6 +34,9 @@ tsumugi-term.workspace = true
 tsumugi-nvim.workspace = true
 tsumugi-sys.workspace = true
 tsumugi-window-shared = { path = "../window-shared" }
+tree-sitter = "0.27.3"
+libloading = "0.9.1"
+regex.workspace = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }

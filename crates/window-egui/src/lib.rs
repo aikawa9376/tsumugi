@@ -43,6 +43,7 @@ mod settings;
 mod shell;
 mod sidebar;
 mod socket;
+mod syntax;
 pub use options::Options;
 mod input;
 #[cfg(target_os = "linux")]
