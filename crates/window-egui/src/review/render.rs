@@ -1,5 +1,6 @@
 //! Drawing helpers for the diff review: file headers, diff lines with
 //! word-level change marks, fold bars, and the files/guide sidebar.
+use super::ribbons;
 use crate::tokens::{height, radius, space};
 use crate::{a11y, sidebar::Draw, syntax, theme};
 use eframe::egui::{
@@ -287,17 +288,22 @@ pub(super) fn file_header(
     out
 }
 
-/// Unchanged lines fold bar drawn above a hunk (`⋯ N unchanged lines`).
+/// The bar for the lines folded away above a hunk: how many they are, and the
+/// `place` in the file the hunk is at.
 pub(super) fn fold_bar(
     ui: &mut Ui,
     size: egui::Vec2,
     hidden: u32,
     path: &str,
+    place: Option<&str>,
     theme: &theme::Theme,
 ) -> bool {
     let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-    let label = format!("⋯ {hidden} unchanged lines");
-    a11y::button_for(&r, "Unfold", &format!("{path}: {hidden} unchanged lines"));
+    let count = format!(
+        "{hidden} unchanged line{}",
+        if hidden == 1 { "" } else { "s" }
+    );
+    a11y::button_for(&r, "Unfold", &format!("{path}: {count}"));
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if r.hovered() {
         painter.rect_filled(rect, 0., theme.var("--select"));
@@ -311,19 +317,41 @@ pub(super) fn fold_bar(
         (rect.bottom() - 0.5).round(),
         (1., line_col),
     );
-    painter.text(
-        pos2(rect.left() + 14., rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(12.),
-        if r.hovered() {
-            theme.var("--text")
-        } else {
-            theme.var("--text-3")
-        },
-    );
-    r.on_hover_text("Show the whole file (z a)").clicked()
+    let ink = |at_rest| theme.var(if r.hovered() { "--text" } else { at_rest });
+    let y = rect.center().y;
+    let said = |x, text: &str, ink| {
+        let font = FontId::proportional(12.);
+        painter.text(pos2(x, y), Align2::LEFT_CENTER, text, font, ink)
+    };
+    let end = said(
+        rect.left() + FOLD_PAD,
+        &format!("⋯ {count}"),
+        ink("--text-3"),
+    )
+    .right();
+    let Some(place) = place else {
+        return r.on_hover_text(UNFOLD).clicked();
+    };
+    let font = FontId::proportional(12.);
+    let dot = painter.layout_no_wrap("·".into(), font, theme.var("--text-3"));
+    let x = end + space::BASE * 2. + dot.size().x;
+    let room = rect.right() - FOLD_PAD - x;
+    if room >= 48. {
+        painter.galley(
+            pos2(end + space::BASE, (y - dot.size().y / 2.).round()),
+            dot,
+            Color32::WHITE,
+        );
+        let font = FontId::monospace(12.);
+        let galley = theme::line(&painter, place, font, ink("--text-2"), room);
+        let at = pos2(x, (y - galley.size().y / 2.).round());
+        painter.galley(at, galley, Color32::WHITE);
+    }
+    r.on_hover_text(format!("{place}\n{UNFOLD}")).clicked()
 }
+
+const FOLD_PAD: f32 = 14.;
+const UNFOLD: &str = "Show the whole file (z a)";
 
 /// Where a line's text starts, after both its numbers or the one of its side.
 pub(super) const GUTTER_BOTH: f32 = 86.;
@@ -338,6 +366,8 @@ pub(super) struct Laid<'a> {
     pub breaks: &'a [usize],
     pub across: f32,
     pub by: Option<&'a str>,
+    /// Of a change the cursor or the pointer is in.
+    pub strong: bool,
     /// Set for a line of code, drawn in the colours of its words.
     pub code: Option<Code<'a>>,
 }
@@ -447,19 +477,13 @@ pub(super) fn diff_line(
         _ => theme.var("--text-2"),
     };
     let dark = ui.visuals().dark_mode;
-    let coded = laid.code.is_some();
     let under = (look.lead || r.hovered()) && !look.marked;
     let ground = match of.kind {
-        // The cursor's own grey would drown the hue at its usual strength.
-        _ if coded && signed => hue.gamma_multiply(
-            match (dark, of.kind) {
-                (false, _) => 0.11,
-                (true, DiffKind::Added) if !replaced => 0.12,
-                (true, _) => 0.13,
-            } * if under { 2. } else { 1. },
-        ),
-        _ if replaced => hue.gamma_multiply(if dark { 0.10 } else { 0.09 }),
-        _ if signed => hue.gamma_multiply(0.08),
+        // The grey under the cursor would drown the hue at its usual strength.
+        _ if signed => {
+            let added = of.kind == DiffKind::Added && !replaced;
+            hue.gamma_multiply(ribbons::fill(dark, added, laid.strong || under))
+        }
         DiffKind::File => theme.var("--raised"),
         _ => Color32::TRANSPARENT,
     };
@@ -467,10 +491,10 @@ pub(super) fn diff_line(
     if look.marked {
         painter.rect_filled(rect, 0., theme.accent.gamma_multiply(0.18));
     } else if under {
-        let lift = if coded && signed {
+        let lift = if signed {
             theme
                 .var("--text")
-                .gamma_multiply(if dark { 0.08 } else { 0.06 })
+                .gamma_multiply(if dark { 0.06 } else { 0.05 })
         } else {
             theme.var("--select")
         };

@@ -30,6 +30,14 @@ pub(super) struct Pressed {
     pub code: BTreeSet<String>,
 }
 
+impl Pressed {
+    fn sees_code(&mut self, path: &str) {
+        if !self.code.contains(path) {
+            self.code.insert(path.to_owned());
+        }
+    }
+}
+
 pub(super) struct Sheet<'a> {
     pub reading: &'a review::Reading<'a>,
     pub lines: &'a [DiffLine],
@@ -69,6 +77,7 @@ impl<'a> Sheet<'a> {
             marks: self.marks.get(i).map_or(&[][..], Vec::as_slice),
             breaks: self.breaks.get(i).map_or(&[][..], Vec::as_slice),
             across: self.across,
+            strong: false,
             code: self.code(i, false),
         }
     }
@@ -109,7 +118,18 @@ impl<'a> Sheet<'a> {
     ) {
         let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(rect));
         let path = self.reading.path_at(i);
-        if render::fold_bar(&mut bar, vec2(rect.width(), FOLD_H), hidden, path, theme) {
+        let place = self
+            .coded
+            .is_some_and(|files| files.contains(path))
+            .then(|| {
+                pressed.sees_code(path);
+                let next = i + 1;
+                self.codes
+                    .place(path, &self.lines[next..], &self.numbers[next..], hidden)
+            })
+            .flatten();
+        let size = vec2(rect.width(), FOLD_H);
+        if render::fold_bar(&mut bar, size, hidden, path, place.as_deref(), theme) {
             pressed.unfold = Some(path.to_owned());
         }
     }
@@ -184,10 +204,7 @@ impl<'a> Sheet<'a> {
         pressed: &mut Pressed,
     ) {
         if laid.code.is_some() {
-            let path = self.reading.path_at(i);
-            if !pressed.code.contains(path) {
-                pressed.code.insert(path.to_owned());
-            }
+            pressed.sees_code(self.reading.path_at(i));
         }
         let r = render::diff_line(
             ui,

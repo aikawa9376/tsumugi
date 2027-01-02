@@ -24,6 +24,7 @@ struct Version {
     text: String,
     lines: Vec<Range<usize>>,
     spans: syntax::Lines,
+    scopes: Vec<syntax::Scope>,
 }
 
 impl Version {
@@ -37,8 +38,13 @@ impl Version {
                 start..start + line.trim_end_matches(['\r', '\n']).len()
             })
             .collect();
-        let spans = syntax::highlight(&text, language);
-        Self { text, lines, spans }
+        let (spans, scopes) = syntax::highlight_with_scopes(&text, language);
+        Self {
+            text,
+            lines,
+            spans,
+            scopes,
+        }
     }
 
     /// The colours of the line `number`, counted from one, if it still reads
@@ -47,6 +53,45 @@ impl Version {
         let at = (number as usize).checked_sub(1)?;
         let same = self.text[self.lines.get(at)?.clone()] == *text.trim_end_matches('\r');
         same.then(|| self.spans.get(at).map_or(&[][..], Vec::as_slice))
+    }
+}
+
+/// The most scopes named around a hunk, and among the lines hidden before it.
+const AROUND: usize = 3;
+const AMONG: usize = 2;
+
+/// Where in the file the line `at` is, by the innermost of `scopes` around
+/// it; outside all of them, what begins in the `hidden` lines before it.
+/// Lines are counted from zero.
+fn place(scopes: &[syntax::Scope], at: usize, hidden: usize) -> Option<String> {
+    let around: Vec<_> = scopes
+        .iter()
+        .filter(|scope| scope.lines.contains(&at))
+        .map(|scope| &*scope.label)
+        .collect();
+    if !around.is_empty() {
+        let over = around.len().saturating_sub(AROUND);
+        let more = if over > 0 { "… › " } else { "" };
+        return Some(format!("{more}{}", around[over..].join(" › ")));
+    }
+    let mut end = 0;
+    let mut among = vec![];
+    for scope in scopes {
+        // Each comes before those inside it.
+        if scope.lines.start < end {
+            continue;
+        }
+        end = scope.lines.end;
+        if (at.saturating_sub(hidden)..at).contains(&scope.lines.start) {
+            among.push(&*scope.label);
+        }
+    }
+    let named = among.iter().take(AMONG).copied().collect::<Vec<_>>();
+    let named = named.join(", ");
+    match among.len() {
+        0 => None,
+        n if n > AMONG => Some(format!("{named} (+{})", n - AMONG)),
+        _ => Some(named),
     }
 }
 
@@ -184,6 +229,30 @@ impl Codes {
             .find_map(|side| file.versions[side].as_ref()?.line(numbers[side]?, text))
             .unwrap_or_default()
     }
+
+    /// Where in `path` the hunk of `lines` is, whose heading stands before
+    /// them and which `hidden` lines come before, as the new version tells it
+    /// or else the old one.
+    pub fn place(
+        &self,
+        path: &str,
+        lines: &[DiffLine],
+        numbers: &[notes::Numbers],
+        hidden: u32,
+    ) -> Option<String> {
+        let file = self.0.get(path)?;
+        [1, 0].into_iter().find_map(|side| {
+            let version = file.versions[side].as_ref()?;
+            let (line, number) = lines
+                .iter()
+                .zip(numbers)
+                .take_while(|(line, _)| !matches!(line.kind, DiffKind::Hunk | DiffKind::File))
+                .find_map(|(line, number)| Some((line, [number.old, number.new][side]?)))?;
+            // Of a file that changed since, the scopes lie elsewhere.
+            version.line(number, line.text.get(1..)?)?;
+            place(&version.scopes, number as usize - 1, hidden as usize)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -228,6 +297,66 @@ mod tests {
         let shared = line(DiffKind::Context, " let a");
         assert_eq!(role(shared.clone(), at(2, 2), true), Some(Comment));
         assert_eq!(role(shared, at(2, 2), false), Some(Keyword));
+    }
+
+    fn scope(lines: Range<usize>, label: &str) -> syntax::Scope {
+        syntax::Scope {
+            lines,
+            label: label.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_hunk_is_placed_by_the_innermost_scopes_around_it() {
+        let scopes = [
+            scope(0..50, "mod a"),
+            scope(1..40, "impl B"),
+            scope(2..30, "fn c"),
+            scope(3..20, "fn d"),
+        ];
+        let place = |at| place(&scopes, at, 9);
+        assert_eq!(place(10).as_deref(), Some("… › impl B › fn c › fn d"));
+        assert_eq!(place(25).as_deref(), Some("mod a › impl B › fn c"));
+        assert_eq!(place(45).as_deref(), Some("mod a"));
+        assert_eq!(place(50), None);
+    }
+
+    #[test]
+    fn a_hunk_outside_all_scopes_is_placed_by_what_begins_before_it() {
+        let scopes = [
+            scope(0..3, "fn a"),
+            scope(4..20, "impl B"),
+            scope(5..9, "fn inner"),
+            scope(21..22, "fn c"),
+            scope(23..24, "fn d"),
+            scope(30..40, "fn after"),
+        ];
+        let place = |at, hidden| place(&scopes, at, hidden);
+        assert_eq!(place(25, 25).as_deref(), Some("fn a, impl B (+2)"));
+        assert_eq!(place(25, 4).as_deref(), Some("fn c, fn d"));
+        assert_eq!(place(25, 2).as_deref(), Some("fn d"));
+        assert_eq!(place(25, 1), None);
+    }
+
+    #[test]
+    fn a_place_is_told_by_the_new_version_while_it_still_reads_the_same() {
+        let mut codes = codes("old\n", "new\n");
+        let file = codes.0.get_mut("a.rs").unwrap();
+        for (version, label) in file.versions.iter_mut().flatten().zip(["fn old", "fn new"]) {
+            version.scopes = vec![scope(0..1, label)];
+        }
+        let removed = (line(DiffKind::Removed, "-old"), at(1, None));
+        let place = |rows: &[(DiffLine, notes::Numbers)]| {
+            let (lines, numbers): (Vec<_>, Vec<_>) = rows.iter().cloned().unzip();
+            codes.place("a.rs", &lines, &numbers, 1)
+        };
+        let added = |text| (line(DiffKind::Added, text), at(None, 1));
+        let both = [removed.clone(), added("+new")];
+        assert_eq!(place(&both).as_deref(), Some("fn new"));
+        let stale = [removed.clone(), added("+newer")];
+        assert_eq!(place(&stale).as_deref(), Some("fn old"));
+        let next = [(line(DiffKind::Hunk, "@@"), at(None, None)), removed];
+        assert_eq!(place(&next), None);
     }
 
     #[test]

@@ -211,6 +211,7 @@ fn pane(
     base: f32,
     clip: Rect,
     cards: &[cards::Card<'_>],
+    strong: &[std::ops::Range<usize>],
     out: &mut Out<'_, '_>,
 ) {
     if !clip.is_positive() {
@@ -229,6 +230,7 @@ fn pane(
             number.new
         };
         let mut laid = sheet.laid(i);
+        laid.strong = strong.iter().any(|lines| lines.contains(&i));
         // A context line stands on both sides; the right one speaks for it.
         if side == Pane::Left && stand(sheet.lines, i) == Stand::Both {
             laid.focus = None;
@@ -259,105 +261,190 @@ fn pane(
     }
 }
 
-/// The gutter of a split and the bands and hairlines of its changes.
-#[allow(clippy::too_many_arguments)]
+/// Where the two panes of a split and the gutter between them are.
+struct Place {
+    left: f32,
+    /// The gutter's sides.
+    gutter: (f32, f32),
+    right: f32,
+    /// Where the rows of each pane start.
+    bases: (f32, f32),
+    section: egui::Rangef,
+}
+
+impl Place {
+    /// The split in sight, from `left` to `right`.
+    fn column(&self, (left, right): (f32, f32), seen: Rect) -> Rect {
+        column(left, right - left, self.section, seen)
+    }
+
+    /// The changes of `split` in sight, each with its band.
+    fn bands<'s>(
+        &self,
+        split: &'s Split,
+        seen: Rect,
+    ) -> impl Iterator<Item = (&'s Connector, ribbons::Band)> {
+        let (left, right) = self.bases;
+        let clip = self.column(self.gutter, seen);
+        let connectors = reaching(&split.connectors, left, right, clip.top(), clip.bottom());
+        let (x0, x1) = self.gutter;
+        // As the grounds of lines do, a band ends on whole pixels.
+        let on = |base: f32, (from, to): (f32, f32)| ((base + from).round(), (base + to).round());
+        connectors.iter().map(move |c| {
+            let band = ribbons::Band::new(x0, x1, on(left, c.left_y), on(right, c.right_y));
+            (c, band)
+        })
+    }
+}
+
+/// The lines of the changes in sight that the cursor or the pointer is in.
+fn emphasised(ui: &Ui, cursor: usize, split: &Split, place: &Place) -> Vec<std::ops::Range<usize>> {
+    let seen = ui.clip_rect();
+    let whole = place.column((place.left, place.right), seen);
+    let pointer = ui
+        .input(|input| input.pointer.hover_pos())
+        .filter(|_| ui.rect_contains_pointer(whole));
+    let (x0, x1) = place.gutter;
+    place
+        .bands(split, seen)
+        .filter_map(|(c, band)| {
+            let over = pointer.is_some_and(|at| {
+                let (left, right) = (place.bases.0, place.bases.1);
+                (at.x < x0 && (left + c.left_y.0..left + c.left_y.1).contains(&at.y))
+                    || (at.x > x1 && (right + c.right_y.0..right + c.right_y.1).contains(&at.y))
+                    || band.hit(at)
+            });
+            let lines = c.old_lines.start..c.new_lines.end;
+            (over || lines.contains(&cursor)).then_some(lines)
+        })
+        .collect()
+}
+
+/// The gutter of a split, the bands across it, and the lines above and below
+/// each change from one end of the split to the other.
 fn gutter(
     ui: &mut Ui,
-    sheet: &Sheet<'_>,
     split: &Split,
-    origin: egui::Pos2,
-    (left_w, right_w): (f32, f32),
-    (left_base, right_base): (f32, f32),
-    section: egui::Rangef,
+    place: &Place,
+    strong: &[std::ops::Range<usize>],
     out: &mut Out<'_, '_>,
 ) {
     let theme = out.draw.theme;
+    let dark = ui.visuals().dark_mode;
     let seen = ui.clip_rect();
-    let x0 = (origin.x + left_w).round();
-    let x1 = (origin.x + left_w + GUTTER_W).round();
-    let clip = column(x0, x1 - x0, section, seen);
+    let (x0, x1) = place.gutter;
+    let clip = place.column(place.gutter, seen);
     if !clip.is_positive() {
         return;
     }
-    // The edges are centred on the gutter's sides, half a pixel out of it.
-    let painter = ui
-        .painter()
-        .with_clip_rect(clip.expand2(vec2(1., 0.)).intersect(seen));
-    painter.rect_filled(clip, 0., theme.var("--side"));
-    let divider = (1., theme.var("--divider"));
-    painter.vline(x0, clip.y_range(), divider);
-    painter.vline(x1, clip.y_range(), divider);
-
     let response = ui.interact(
         clip,
         ui.scope_id().with(("ribbons", split.top.to_bits())),
         Sense::CLICK,
     );
     a11y::button(&response, "Jump to change");
-    let whole = column(origin.x, left_w + GUTTER_W + right_w, section, seen);
     let pointer = ui
         .input(|input| input.pointer.hover_pos())
-        .filter(|_| ui.rect_contains_pointer(whole));
+        .filter(|_| response.hovered());
 
-    let connectors = reaching(
-        &split.connectors,
-        left_base,
-        right_base,
-        clip.top(),
-        clip.bottom(),
-    );
-    let banded = painter.with_clip_rect(clip);
-    for c in connectors {
-        let left = (left_base + c.left_y.0, left_base + c.left_y.1);
-        let right = (right_base + c.right_y.0, right_base + c.right_y.1);
-        let band = ribbons::Band::new(x0, x1, left, right);
-        let over_rows = pointer.is_some_and(|at| {
-            (at.x < x0 && (left.0..left.1).contains(&at.y))
-                || (at.x > x1 && (right.0..right.1).contains(&at.y))
-        });
-        let on_band = pointer.is_some_and(|at| band.hit(at));
-        let emphasised = c.old_lines.contains(&sheet.cursor)
-            || c.new_lines.contains(&sheet.cursor)
-            || over_rows
-            || on_band;
-        let strength = ribbons::strength(!ui.visuals().dark_mode, emphasised);
-        let color = theme.var(match c.kind {
-            ConnectorKind::Removed => "--fail",
-            ConnectorKind::Added => "--done",
-            ConnectorKind::Changed => "--run",
-        });
-        banded.add(egui::Shape::mesh(
-            band.mesh(color.gamma_multiply(strength.fill)),
-        ));
-        for edge in [band.top(), band.bottom()] {
-            banded.add(egui::Shape::line(
-                edge.to_vec(),
-                egui::Stroke::new(strength.edge_width, color.gamma_multiply(strength.edge)),
-            ));
-        }
-        // Where one side has no lines, mark in its pane where they stand.
-        let mark = match c.kind {
-            ConnectorKind::Removed => Some((x1, right_w, right_base + c.right_y.0)),
-            ConnectorKind::Added => Some((origin.x, x0 - origin.x, left_base + c.left_y.0)),
-            ConnectorKind::Changed => None,
-        };
-        if let Some((x, width, y)) = mark {
-            ui.painter()
-                .with_clip_rect(column(x, width, section, seen))
-                .hline(
-                    x..=x + width,
-                    y,
-                    (1.5, color.gamma_multiply(strength.hairline)),
-                );
-        }
-        if on_band && response.hovered() {
+    let painter = ui.painter().with_clip_rect(clip);
+    painter.rect_filled(clip, 0., theme.var("--panel"));
+    let bands: Vec<_> = place.bands(split, seen).collect();
+    for (c, band) in &bands {
+        let emphasised = strong
+            .iter()
+            .any(|lines| lines.contains(&c.old_lines.start));
+        let added = c.kind == ConnectorKind::Added;
+        let fill = hue(theme, c.kind).gamma_multiply(ribbons::fill(dark, added, emphasised));
+        painter.add(egui::Shape::mesh(band.mesh(fill)));
+        if pointer.is_some_and(|at| band.hit(at)) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if on_band && response.clicked() {
-            // The old lines begin where the change does, even when it has none.
-            out.pressed.line = Some(c.old_lines.start);
+            if response.clicked() {
+                // The old lines begin where the change does, even with none.
+                out.pressed.line = Some(c.old_lines.start);
+            }
         }
     }
+
+    // The rails are left out where a change goes through them. They are
+    // centred on the gutter's sides, half a pixel out of it.
+    let painter = ui
+        .painter()
+        .with_clip_rect(clip.expand2(vec2(1., 0.)).intersect(seen));
+    let divider = (1., theme.var("--divider"));
+    for (x, left) in [(x0, true), (x1, false)] {
+        let mut from = clip.top();
+        for (c, band) in &bands {
+            let ((y0, y1), (top, bottom)) = if left {
+                (c.left_y, band.left)
+            } else {
+                (c.right_y, band.right)
+            };
+            if y1 > y0 {
+                if top > from {
+                    painter.vline(x, from..=top, divider);
+                }
+                from = from.max(bottom);
+            }
+        }
+        if clip.bottom() > from {
+            painter.vline(x, from..=clip.bottom(), divider);
+        }
+    }
+
+    let painter = ui
+        .painter()
+        .with_clip_rect(place.column((place.left, place.right), seen));
+    // Those emphasised lie over the others where two changes meet.
+    for emphasised in [false, true] {
+        let (width, strength) = ribbons::edge(dark, emphasised);
+        for (c, band) in &bands {
+            if strong
+                .iter()
+                .any(|lines| lines.contains(&c.old_lines.start))
+                != emphasised
+            {
+                continue;
+            }
+            let stroke = egui::Stroke::new(width, hue(theme, c.kind).gamma_multiply(strength));
+            for points in edges(band, c, place.left, place.right) {
+                painter.add(egui::Shape::line(points, stroke));
+            }
+        }
+    }
+}
+
+fn hue(theme: &crate::theme::Theme, kind: ConnectorKind) -> egui::Color32 {
+    theme.var(match kind {
+        ConnectorKind::Removed => "--fail",
+        ConnectorKind::Added => "--done",
+        ConnectorKind::Changed => "--run",
+    })
+}
+
+/// The lines above and below a change from `left` to `right`, drawn inside its
+/// ground. Where a side has none of its lines one line marks the place.
+fn edges(band: &ribbons::Band, c: &Connector, left: f32, right: f32) -> Vec<Vec<egui::Pos2>> {
+    let has = |(from, to): (f32, f32)| to > from;
+    let mut above = band.top().map(|at| at + vec2(0., 0.5)).to_vec();
+    let mut below = band.bottom().map(|at| at - vec2(0., 0.5)).to_vec();
+    let mut lines = Vec::new();
+    if has(c.left_y) {
+        above.insert(0, pos2(left, above[0].y));
+        below.insert(0, pos2(left, below[0].y));
+    } else {
+        let y = (band.left.0 + band.left.1) / 2.;
+        lines.push(vec![pos2(left, y), pos2(band.x0, y)]);
+    }
+    if has(c.right_y) {
+        above.push(pos2(right, above[above.len() - 1].y));
+        below.push(pos2(right, below[below.len() - 1].y));
+    } else {
+        let y = (band.right.0 + band.right.1) / 2.;
+        lines.push(vec![pos2(band.x1, y), pos2(right, y)]);
+    }
+    lines.extend([above, below]);
+    lines
 }
 
 /// Draws what of `layout` is in sight, then the outdated comments under it.
@@ -417,51 +504,39 @@ pub(super) fn show(
                 let seen = ui.clip_rect();
                 let bases = (top + visible.left_y, top + visible.right_y);
                 let right_x = origin.x + left_w + GUTTER_W;
-                pane(
-                    ui,
-                    sheet,
-                    &split.left,
-                    Pane::Left,
-                    (origin.x, left_w),
-                    bases.0,
-                    column(origin.x, left_w, section, seen),
-                    cards,
-                    out,
-                );
-                pane(
-                    ui,
-                    sheet,
-                    &split.right,
-                    Pane::Right,
-                    (right_x, right_w),
-                    bases.1,
-                    column(right_x, right_w, section, seen),
-                    cards,
-                    out,
-                );
-                // Where the shorter side ends above its split, before the
-                // gutter's marks of a run it has none of.
+                let place = Place {
+                    left: origin.x,
+                    gutter: ((origin.x + left_w).round(), right_x.round()),
+                    right: right_x + right_w,
+                    bases,
+                    section,
+                };
+                let strong = emphasised(ui, sheet.cursor, split, &place);
+                for (rows, side, x, wide, base) in [
+                    (&split.left, Pane::Left, origin.x, left_w, bases.0),
+                    (&split.right, Pane::Right, right_x, right_w, bases.1),
+                ] {
+                    let clip = column(x, wide, section, seen);
+                    let at = (x, wide);
+                    pane(ui, sheet, rows, side, at, base, clip, cards, &strong, out);
+                }
+                // Where the shorter side begins and ends inside its split,
+                // under the lines of a change that does so too.
                 let (short, base, x, wide) = if l < r {
                     (l, bases.0, origin.x, left_w)
                 } else {
                     (r, bases.1, right_x, right_w)
                 };
-                let end = base + short;
-                if short > 0. && (l - r).abs() >= 0.5 && end < section.max - 0.5 {
-                    ui.painter()
-                        .with_clip_rect(column(x, wide, section, seen))
-                        .hline(x..=x + wide, end, (1., out.draw.theme.var("--divider")));
+                if short > 0. && (l - r).abs() >= 0.5 {
+                    let painter = ui.painter().with_clip_rect(column(x, wide, section, seen));
+                    let inside = section.min + 0.5..section.max - 0.5;
+                    for y in [base, base + short] {
+                        if inside.contains(&y) {
+                            painter.hline(x..=x + wide, y, (1., out.draw.theme.var("--divider")));
+                        }
+                    }
                 }
-                gutter(
-                    ui,
-                    sheet,
-                    split,
-                    origin,
-                    (left_w, right_w),
-                    bases,
-                    section,
-                    out,
-                );
+                gutter(ui, split, &place, &strong, out);
             }
         }
     }

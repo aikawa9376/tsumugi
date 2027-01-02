@@ -93,32 +93,24 @@ impl Band {
     }
 }
 
-/// How strongly a band is drawn.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Strength {
-    pub fill: f32,
-    pub edge: f32,
-    pub edge_width: f32,
-    /// The line into the pane that has no lines of the change.
-    pub hairline: f32,
+/// How strongly the ground of a change is filled, on its lines and the band
+/// between them alike.
+pub(super) fn fill(dark: bool, added: bool, emphasised: bool) -> f32 {
+    match (dark, emphasised) {
+        (true, false) => 0.13 - if added { 0.01 } else { 0. },
+        (true, true) => 0.23 - if added { 0.01 } else { 0. },
+        (false, false) => 0.11,
+        (false, true) => 0.20,
+    }
 }
 
-pub(super) fn strength(light: bool, emphasised: bool) -> Strength {
-    let pick = |dark: f32, bright: f32| if light { bright } else { dark };
-    if emphasised {
-        Strength {
-            fill: pick(0.26, 0.28),
-            edge: pick(0.80, 0.84),
-            edge_width: 1.5,
-            hairline: 0.78,
-        }
-    } else {
-        Strength {
-            fill: pick(0.15, 0.16),
-            edge: pick(0.42, 0.44),
-            edge_width: 1.,
-            hairline: 0.32,
-        }
+/// The width and strength of the lines above and below a change.
+pub(super) fn edge(dark: bool, emphasised: bool) -> (f32, f32) {
+    match (dark, emphasised) {
+        (true, false) => (1., 0.30),
+        (true, true) => (1.5, 0.72),
+        (false, false) => (1., 0.34),
+        (false, true) => (1.5, 0.76),
     }
 }
 
@@ -148,15 +140,14 @@ mod tests {
     }
 
     #[test]
-    fn a_band_is_drawn_stronger_when_emphasised() {
-        let of = |light, emphasised| {
-            let s = strength(light, emphasised);
-            (s.fill, s.edge, s.edge_width, s.hairline)
-        };
-        assert_eq!(of(false, false), (0.15, 0.42, 1., 0.32));
-        assert_eq!(of(true, false), (0.16, 0.44, 1., 0.32));
-        assert_eq!(of(false, true), (0.26, 0.80, 1.5, 0.78));
-        assert_eq!(of(true, true), (0.28, 0.84, 1.5, 0.78));
+    fn a_change_is_drawn_stronger_when_emphasised() {
+        for dark in [true, false] {
+            for added in [true, false] {
+                assert!(fill(dark, added, true) > 1.5 * fill(dark, added, false));
+            }
+            let (calm, strong) = (edge(dark, false), edge(dark, true));
+            assert!(strong.0 > calm.0 && strong.1 > calm.1);
+        }
     }
 
     #[test]
