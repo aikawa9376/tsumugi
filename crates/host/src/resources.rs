@@ -117,10 +117,16 @@ pub(crate) async fn keep_screenshot(
     keep(watched, dir, &saved.to_string_lossy(), label, note).await
 }
 
-/// Write the base64 PNG `data` as a new file in `into`.
+/// Write the base64 PNG or JPEG `data` as a new file in `into`.
 fn save_screenshot(into: &Path, data: &str) -> Result<std::path::PathBuf, String> {
-    crate::pasted::save(into, "image/png", data, std::time::SystemTime::now())
-        .map_err(|e| e.to_string())
+    // A clip too large for a PNG comes as a JPEG, whose first bytes, `FF D8
+    // FF`, read `/9j/` in base64.
+    let mime = if data.starts_with("/9j/") {
+        "image/jpeg"
+    } else {
+        "image/png"
+    };
+    crate::pasted::save(into, mime, data, std::time::SystemTime::now()).map_err(|e| e.to_string())
 }
 
 /// Replace the label and the note of the resource of `id`.
@@ -230,6 +236,17 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(first.extension().and_then(|e| e.to_str()), Some("png"));
         assert_eq!(std::fs::read(&first).unwrap(), png);
+    }
+
+    #[test]
+    fn a_picture_sent_as_jpeg_bytes_is_named_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+        let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+
+        let saved = save_screenshot(dir.path(), &data).unwrap();
+
+        assert_eq!(saved.extension().and_then(|e| e.to_str()), Some("jpg"));
     }
 
     #[test]

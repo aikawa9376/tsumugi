@@ -319,7 +319,7 @@ pub enum Ask {
         title: String,
         note: Option<String>,
     },
-    /// Keep the PNG `data`, in base64, as a file on the work machine and
+    /// Keep the PNG or JPEG `data`, in base64, as a file on the work machine and
     /// keep that file as a resource of the project holding `dir`.
     KeepScreenshot {
         dir: PathBuf,
