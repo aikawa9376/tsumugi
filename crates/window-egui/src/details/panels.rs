@@ -367,6 +367,8 @@ pub(super) fn session_head(
     work: Option<Work<'_>>,
     now: u64,
     previous: &mut super::extras::Previous,
+    // Whether rows of the same part follow.
+    rows_below: bool,
 ) {
     let state = draw.state;
     let shown = &details.shown;
@@ -412,8 +414,10 @@ pub(super) fn session_head(
     let operation = d::branch(details, work).and_then(|b| b.operation);
     let replies = tsumugi_core::tree::replies(work.as_deref());
     let dismiss = state.hosts.can_dismiss_reply(&shown.environment, &s.id);
-    let facts = d::head_facts(s, &stats, replies, operation);
-    for f in facts {
+    let (badges, plain): (Vec<_>, Vec<_>) = d::head_facts(s, &stats, replies, operation)
+        .into_iter()
+        .partition(|f| f.tone.is_some());
+    for f in badges {
         if let Some(tone) = f.tone {
             let can_dismiss = dismiss_on(f.label, dismiss);
             if rows::fact_badge(
@@ -430,9 +434,12 @@ pub(super) fn session_head(
                     id: s.id.clone(),
                 });
             }
-        } else {
-            rows::fact_with_note(ui, draw, f.label, &f.value, f.note.as_deref());
         }
+    }
+    let (model, effort) = d::running_model(s, &stats);
+    super::model::show(ui, draw, s.agent, model, effort);
+    for f in plain {
+        rows::fact_with_note(ui, draw, f.label, &f.value, f.note.as_deref());
     }
     if let Some(bot) = bot {
         bot_actions(ui, draw, &shown.environment, bot, true);
@@ -449,6 +456,9 @@ pub(super) fn session_head(
                 now,
             );
         }
+    }
+    if rows_below {
+        ui.add_space(crate::tokens::space::BASE);
     }
 }
 
@@ -496,6 +506,7 @@ pub(super) fn bot_head(
     rows::fact_badge(ui, draw, "Home Chat", "Not started", "idle", None, false);
     bot_actions(ui, draw, &shown.environment, bot, false);
     previous.show(ui, draw, bot, None, now);
+    ui.add_space(crate::tokens::space::BASE);
 }
 
 fn bot_actions(

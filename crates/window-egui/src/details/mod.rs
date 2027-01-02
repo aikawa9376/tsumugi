@@ -21,6 +21,7 @@ mod auto_nudge;
 mod extras;
 mod log;
 mod machine;
+mod model;
 mod panels;
 pub(crate) mod rows;
 #[cfg(test)]
@@ -253,6 +254,7 @@ impl Stage {
         } else {
             None
         };
+        let sole = sole_body_part(&parts);
         let (body, foot) = visible_runs(parts, &gauges, &meters, target.is_some());
         let readings = Readings {
             gauges: &gauges,
@@ -321,6 +323,7 @@ impl Stage {
                                     work,
                                     now,
                                     &mut self.previous,
+                                    !part.rows.is_empty(),
                                 );
                             }
                             rows::part(ui, draw, part, selected, follow, now)
@@ -479,7 +482,7 @@ impl Stage {
                                 skip_rows = true;
                             }
                             Component::Session => {
-                                panels::session_head(ui, draw, details, work, now, &mut self.previous);
+                                panels::session_head(ui, draw, details, work, now, &mut self.previous, !p.rows.is_empty());
                             }
                             Component::Change => {
                                 panels::change_line(ui, draw, details, work);
@@ -518,7 +521,9 @@ impl Stage {
                                 skip_rows = true;
                             }
                             Component::Timeline => {
-                                if p.rows.is_empty() && has_session {
+                                // Beside other parts an empty one takes no room, as they take none.
+                                skip_rows = p.rows.is_empty();
+                                if p.rows.is_empty() && sole && has_session {
                                     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8,0)).show(ui, |ui| {
                                         ui.label(
                                             RichText::new(
@@ -528,7 +533,6 @@ impl Stage {
                                             .color(draw.theme.var("--text-3")),
                                         );
                                     });
-                                    skip_rows = true;
                                 }
                             }
                             Component::Changes => {
@@ -716,6 +720,11 @@ fn section(ui: &mut Ui, draw: &Draw<'_>, placed: &d::Placed) {
 /// Runs of lines of parts, as [`d::runs`] makes them.
 type Runs = Vec<Vec<Vec<d::Part>>>;
 
+/// Whether one part has a tab to itself, its foot aside.
+fn sole_body_part(parts: &[d::Part]) -> bool {
+    parts.iter().filter(|p| !p.foot).count() == 1
+}
+
 /// The parts of the body and of the foot that have something to draw.
 fn visible_runs(
     parts: Vec<d::Part>,
@@ -901,6 +910,28 @@ fn head(ui: &mut Ui, draw: &mut Draw<'_>, name: &str) {
 
 fn after_heading(ui: &mut Ui) {
     ui.add_space((crate::tokens::space::MD - ui.spacing().item_spacing.y).max(0.));
+}
+
+#[test]
+fn a_part_is_alone_in_its_tab_whatever_stands_in_the_foot() {
+    let part = |component, foot| d::Part {
+        placed: d::Placed::new(component),
+        foot,
+        place: 0,
+        at: 0,
+        rows: vec![],
+        said: None,
+    };
+    let timeline = || part(Component::Timeline, false);
+    assert!(sole_body_part(&[timeline()]));
+    assert!(sole_body_part(&[
+        timeline(),
+        part(Component::WeekLimit, true)
+    ]));
+    assert!(!sole_body_part(&[
+        part(Component::Session, false),
+        timeline()
+    ]));
 }
 
 #[test]

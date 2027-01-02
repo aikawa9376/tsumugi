@@ -113,6 +113,7 @@ impl Previous {
             label.push('\n');
             label.push_str(action);
         }
+        ui.add_space(crate::tokens::space::SM);
         let r = ui
             .add(
                 egui::Label::new(RichText::new(label).size(12.).line_height(Some(19.2)))
