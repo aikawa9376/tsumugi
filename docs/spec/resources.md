@@ -52,6 +52,17 @@ You keep a resource from the details panel as well as by asking an agent:
   screenshot to what is written
   ([prompt](prompt.md#attaching-screenshots-files-and-links)), to the place
   it was asked for; a still holds the keys over a form open.
+- **Record screen clip** (`resource.record_clip`) keeps a short clip of a part
+  of the screen as one picture: a sheet of up to nine of its frames, read left
+  to right and top to bottom, each with the time it was taken. Nothing but the
+  screen capture is needed, no video tool.
+  - Select the part on the desktop, and recording starts. It ends after fifteen
+    seconds, on **Stop** in the header, or on the same action again; **Cancel**
+    keeps nothing. Escape and every other key stay with what has the keys.
+  - The header shows the time recorded, then that the sheet is being built.
+  - It works on a Wayland compositor with slurp and grim, and on X11, where the
+    part is chosen on a still drawn over the window. Elsewhere a notice says
+    that recording is not available.
 - **Edit label and note…** and **Remove from resources** are on a pinned row's
   right-click menu. Removing leaves what the resource points at as it is.
 
