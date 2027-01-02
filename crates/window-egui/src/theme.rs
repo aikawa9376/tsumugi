@@ -83,7 +83,7 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Bold".into()))
 }
 
-fn color(c: Rgb) -> Color32 {
+pub fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(c.r, c.g, c.b)
 }
 
@@ -257,7 +257,11 @@ fn definitions() -> egui::FontDefinitions {
             .push("Japanese".into());
     }
     let fallback = fonts.families[&FontFamily::Monospace].clone();
-    fonts.families.entry(mode).or_default().extend(fallback);
+    let mode = fonts.families.entry(mode).or_default();
+    if fonts.font_data.contains_key("Bold Japanese") {
+        mode.push("Bold Japanese".into());
+    }
+    mode.extend(fallback);
     // The marks of bots and what names hold, where no other font has them.
     for (name, family) in [
         ("Symbols", "Noto Sans Symbols"),
@@ -427,6 +431,19 @@ mod tests {
         let fonts = definitions();
         let mode = &fonts.families[&FontFamily::Name("Bold Code".into())];
         assert!(mode.ends_with(&fonts.families[&FontFamily::Monospace]));
+    }
+
+    #[test]
+    fn bold_code_draws_japanese_in_bold() {
+        let fonts = definitions();
+        let list = &fonts.families[&FontFamily::Name("Bold Code".into())];
+        let at = |name: &str| list.iter().position(|n| n == name);
+        // Which of the system's fonts are there depends on the machine.
+        if fonts.font_data.contains_key("Bold Japanese") {
+            let bold = at("Bold Japanese").unwrap();
+            assert!(at("Bold Code") < Some(bold));
+            assert!(at("Japanese").is_none_or(|plain| bold < plain));
+        }
     }
 
     #[test]
