@@ -16,8 +16,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
 import io.github.aikawa9376.tsumugi.core.ProjectDetail
 import io.github.aikawa9376.tsumugi.core.ProjectResource
@@ -30,7 +28,7 @@ import io.github.aikawa9376.tsumugi.core.TerminalEntry
 internal fun projectTerminals(rows: List<TerminalEntry>, project: String, supported: Boolean) =
     if (supported) rows.filter { project in it.projectIds } else emptyList()
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A project as a page of its own, under the bar that names it. */
 @Composable
 internal fun ProjectDetailScreen(
     project: ProjectStatus,
@@ -44,8 +42,6 @@ internal fun ProjectDetailScreen(
     canOpenBot: Boolean,
     secretSource: SecretSource?,
     secretActions: SecretActions,
-    onEdit: (() -> Unit)?,
-    onClose: () -> Unit,
 ) {
     val detail = project.detail
     val console = LocalSessionConsole.current
@@ -59,57 +55,45 @@ internal fun ProjectDetailScreen(
     val toggle: (String) -> Unit = { name ->
         expanded = if (name in expanded) expanded - name else expanded + name
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            val secrets = secretSource?.let { rememberProjectSecrets(it, secretActions) }
-            Column(Modifier.safeDrawingPadding()) {
-                TopAppBar(
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    navigationIcon = {
-                        IconButton(onClick = onClose) { WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back") }
-                    },
-                    title = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    actions = { TextButton(enabled = onEdit != null, onClick = { onEdit?.invoke() }) { Text("Edit") } },
-                )
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
-                ) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            StatusBadge(detail.status, if (project.archived) StatusTone.Idle else StatusTone.Done)
-                            if (detail.description.isNotBlank()) Text(detail.description, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    section("Sessions", Kind.Session, detail.sessions, expanded, toggle, onSession) { id ->
-                        SessionMark(machine, byId[id], BOT_ICON_LIST_DP)
-                    }
-                    section("Tasks", Kind.Issue, detail.tasks, expanded, toggle, onTask) { KindTile(Kind.Issue, BOT_ICON_LIST_DP.dp) }
-                    if (terminals.isNotEmpty()) {
-                        val name = "Terminals"
-                        val summary = "${terminals.count { it.running }} running · ${terminals.size} total"
-                        heading(name, summary.takeIf { name !in expanded }, name in expanded, toggle) {
-                            WorkspaceIcon(R.drawable.ic_terminal_2, Modifier.size(18.dp), tint = LocalKindColors.current.port)
-                        }
-                        if (name in expanded) items(terminals, key = { "$name/${it.id}" }) { row ->
-                            TerminalRow(row, enabled = console?.live == true, showProject = false) { selected = row }
-                        }
-                    }
-                    reports(detail.reports, expanded, toggle, onReport) { report ->
-                        ReportMark(machine, report.writer(listOf(project), null), BOT_ICON_LIST_DP)
-                    }
-                    if (showsRepositories(detail)) {
-                        section("Repositories", Kind.Repo, detail.repositories, expanded, toggle) {
-                            KindTile(Kind.Repo, BOT_ICON_LIST_DP.dp)
-                        }
-                    }
-                    section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot }) { id ->
-                        BotMark(machine, id, BOT_ICON_LIST_DP)
-                    }
-                    resources(detail.resources, expanded, toggle) { resource = it }
-                    if (secrets != null) projectSecrets(secrets, expanded, toggle)
+    val secrets = secretSource?.let { rememberProjectSecrets(it, secretActions) }
+    Surface(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = TsumugiSpacing.xl, vertical = TsumugiSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(TsumugiSpacing.md),
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatusBadge(detail.status, if (project.archived) StatusTone.Idle else StatusTone.Done)
+                    if (detail.description.isNotBlank()) Text(detail.description, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            section("Sessions", Kind.Session, detail.sessions, expanded, toggle, onSession) { id ->
+                SessionMark(machine, byId[id], BOT_ICON_LIST_DP)
+            }
+            section("Tasks", Kind.Issue, detail.tasks, expanded, toggle, onTask) { KindTile(Kind.Issue, BOT_ICON_LIST_DP.dp) }
+            if (terminals.isNotEmpty()) {
+                val name = "Terminals"
+                val summary = "${terminals.count { it.running }} running · ${terminals.size} total"
+                heading(name, summary.takeIf { name !in expanded }, name in expanded, toggle) {
+                    WorkspaceIcon(R.drawable.ic_terminal_2, Modifier.size(18.dp), tint = LocalKindColors.current.port)
+                }
+                if (name in expanded) items(terminals, key = { "$name/${it.id}" }) { row ->
+                    TerminalRow(row, enabled = console?.live == true, showProject = false) { selected = row }
+                }
+            }
+            reports(detail.reports, expanded, toggle, onReport) { report ->
+                ReportMark(machine, report.writer(listOf(project), null), BOT_ICON_LIST_DP)
+            }
+            if (showsRepositories(detail)) {
+                section("Repositories", Kind.Repo, detail.repositories, expanded, toggle) {
+                    KindTile(Kind.Repo, BOT_ICON_LIST_DP.dp)
+                }
+            }
+            section("Bots", Kind.Bot, detail.bots, expanded, toggle, onBot.takeIf { canOpenBot }) { id ->
+                BotMark(machine, id, BOT_ICON_LIST_DP)
+            }
+            resources(detail.resources, expanded, toggle) { resource = it }
+            if (secrets != null) projectSecrets(secrets, expanded, toggle)
         }
     }
     selected?.let { TerminalDialog(it) { selected = null } }

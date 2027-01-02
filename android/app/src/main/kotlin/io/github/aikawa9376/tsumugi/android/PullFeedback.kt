@@ -56,7 +56,7 @@ internal class PullFeedbackActions(
     val close: () -> Unit,
     val read: suspend (PullRequest) -> Result<PullFeedback>,
     val send: suspend (PullRequest, List<PullFeedbackSelection>) -> PullFeedbackDelivery,
-    val askBot: (PullRequest, String, String, () -> Unit) -> Unit,
+    val askBot: (PullRequest, String, String) -> Unit,
 )
 
 internal data class PullFeedbackLinks(
@@ -102,7 +102,6 @@ internal fun PullFeedbackSheet(
     screen: Screen,
     pull: PullRequest,
     actions: PullFeedbackActions,
-    onBotOpened: () -> Unit,
 ) {
     val live = screen.standing == Standing.Live
     val supported = screen.board?.pullFeedback != null
@@ -226,7 +225,7 @@ internal fun PullFeedbackSheet(
             onDismiss = { choosingBot = false },
             onOpen = { project, bot ->
                 choosingBot = false
-                actions.askBot(pull, project, bot, onBotOpened)
+                actions.askBot(pull, project, bot)
             },
         )
     }

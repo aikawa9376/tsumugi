@@ -87,21 +87,6 @@ class ReadinessTest {
     }
 
     @Test
-    fun back_leaves_a_worktree_for_its_task_and_the_task_for_its_details() {
-        val task = ReadinessPlace("/tasks/1", "Task", "id1")
-        val worktree = ReadinessPlace("/tasks/1/api", "api")
-        val opened = readinessOpened(listOf(task), worktree)
-        assertEquals(listOf(task, worktree), opened)
-        assertEquals(opened, readinessOpened(opened, worktree))
-        val (afterWorktree, shown) = readinessClosed(opened)
-        assertEquals(listOf(task), afterWorktree)
-        assertNull(shown)
-        val (afterTask, details) = readinessClosed(afterWorktree)
-        assertTrue(afterTask.isEmpty())
-        assertEquals("id1", details)
-    }
-
-    @Test
     fun the_entry_says_the_counts_once_read_and_nothing_of_a_verdict_before() {
         val read = snapshot(blockers = 1u, warnings = 2u)
         val counts = line("1 blocker, 2 warnings", ReadinessTone.BLOCKER, true)

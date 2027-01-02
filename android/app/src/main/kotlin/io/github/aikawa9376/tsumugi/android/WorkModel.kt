@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import io.github.aikawa9376.tsumugi.core.AccountUsage
 import io.github.aikawa9376.tsumugi.core.AgentLoginAction
@@ -135,10 +136,10 @@ data class Screen(
     val phoneKey: String = "",
     val machines: List<MachineEntry> = emptyList(),
     val machine: String? = null,
+    /** The screens visited on this machine; [session] follows it and is set nowhere else. */
+    val nav: NavStack = NavStack(),
     val session: String? = null,
     val notificationOpen: String? = null,
-    /** Whether the notification opened is of a held start, which Catch Up answers. */
-    val heldOpen: Boolean = false,
     val pullComments: PullRequest? = null,
     val standing: Standing? = null,
     val sessions: List<SessionEntry> = emptyList(),
@@ -261,6 +262,17 @@ internal fun Screen.showSession(session: String?): Screen =
         promptSelectionRevision = promptSelectionRevision + 1,
     )
 
+/** Shows what [to] has last. */
+internal fun Screen.navigate(to: NavStack): Screen = (if (nav == to) this else copy(nav = to)).showSession(to.session)
+
+/** Which screens of the history can still be shown, by what the machine lists now. */
+internal fun Screen.navStands(): (NavEntry) -> Boolean {
+    val live = standing == Standing.Live
+    val listed = if (live) sessions.map { it.session }.toSet() else null
+    val told = if (live && board?.overview != null) projects().map { it.id }.toSet() else null
+    return { entry -> navStands(entry, listed, told) }
+}
+
 internal fun Screen.promptPickerSource(): PromptPickerSource? {
     val machine = machine ?: return null
     val entry = sessions.firstOrNull { it.session == session } ?: return null
@@ -343,7 +355,11 @@ internal fun nextEarlier(
     current: Pair<String, UInt>?, session: String?, machineChanged: Boolean = false,
 ): Pair<String, UInt>? = current?.takeIf { !machineChanged && it.first == session }
 
-class WorkModel(application: Application) : AndroidViewModel(application) {
+/** Where the history is kept while Android has ended the app, and the machine it is of. */
+private const val NAV_STACK = "nav"
+private const val NAV_MACHINE = "nav-machine"
+
+class WorkModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
     private val work = application as TsumugiApplication
     private val phone = work.phone
     private val multicast = work.multicast
@@ -414,7 +430,19 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     init {
         // Read at once: the first frame chooses between pairing and a machine, and the first watch needs it.
         val machines = machines()
-        state.update { it.copy(machines = machines, machine = machines.firstOrNull()?.key) }
+        val machine = machines.firstOrNull()?.key
+        state.update {
+            it.copy(machines = machines, machine = machine).navigate(
+                // A history of another machine names sessions and projects this one does not have.
+                if (savedState.get<String>(NAV_MACHINE) == machine) NavStack.decoded(savedState[NAV_STACK]) else NavStack(),
+            )
+        }
+        viewModelScope.launch {
+            state.map { it.machine to it.nav }.distinctUntilChanged().collect { (machine, nav) ->
+                savedState[NAV_MACHINE] = machine
+                savedState[NAV_STACK] = nav.encoded()
+            }
+        }
     }
 
     /** machines.json is read and written off the main thread, one call at a time in the order asked. */
@@ -567,7 +595,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private fun Screen.showMachine(key: String?): Screen {
         if (key == machine) return this
         return copy(
-            machine = key, session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
+            machine = key, nav = NavStack(), session = null, sessions = emptyList(), botProjects = emptyList(), board = null, detail = null,
             terminalSupported = false, terminals = emptyList(),
             pullComments = null,
             standing = null, asOfMs = null, watchId = watchId + 1, generation = null, configRevision = 0uL,
@@ -659,24 +687,25 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     fun preview(generation: String, session: String, port: UShort): String =
         phone.preview(watching ?: error("Disconnected"), generation, session, port)
 
-    fun openSession(session: SessionKey?) {
-        state.update {
-            if (session != null && (it.machine != session.machine || it.sessions.none { row -> row.session == session.session })) {
-                it
-            } else it.showSession(session?.session)
-        }
-        selectSession()
+    /** Changes the screen, and asks the work machine for the session then shown when it is another. */
+    private fun move(change: (Screen) -> Screen) {
+        val before = state.value.session
+        state.update(change)
+        if (state.value.session != before) selectSession()
     }
+
+    internal fun navigate(change: (NavStack) -> NavStack) = move { it.navigate(change(it.nav)) }
+
+    /** One step back through the screens visited. */
+    fun back() = move { it.navigate(it.nav.back(it.navStands())) }
 
     internal fun openNotification(target: SessionKey) {
         val before = state.value
         if (before.machines.none { it.key == target.machine }) return
         val navigation = UUID.randomUUID().toString()
-        val held = isHeldStart(target.session)
-        val session = target.session.takeUnless { held }
+        val nav = if (isHeldStart(target.session)) NavStack.ofHeldStart() else NavStack.ofSession(target.session)
         state.update {
-            it.showMachine(target.machine).showSession(session)
-                .copy(notificationOpen = navigation, heldOpen = held, pullComments = null)
+            it.showMachine(target.machine).navigate(nav).copy(notificationOpen = navigation, pullComments = null)
         }
         if (before.machine == target.machine) selectSession() else restartWatch(machineChanged = true)
     }
@@ -693,9 +722,13 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
 
     private fun openWidgetBot() {
         val target = widgetBot.take(state.value) ?: return
-        openBot(target.project, target.bot, null, null) {
-            state.value.session?.let { openNotification(SessionKey(target.machine, it)) }
-        }
+        openBot(
+            target.project, target.bot, null, null,
+            place = { screen, pending ->
+                screen.navigate(NavStack.ofRequest(pending))
+                    .copy(notificationOpen = UUID.randomUUID().toString(), pullComments = null)
+            },
+        ) {}
     }
 
     /** Read what the bots of these widgets said, where the list did not carry it. */
@@ -723,11 +756,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.machines.none { it.key == target.machine }) return
         val navigation = UUID.randomUUID().toString()
         state.update {
-            it.showMachine(target.machine).copy(
-                notificationOpen = navigation, heldOpen = false, pullComments = target.pull,
-            )
+            it.showMachine(target.machine).navigate(NavStack.ofPullFeedback())
+                .copy(notificationOpen = navigation, pullComments = target.pull)
         }
-        if (before.machine != target.machine) restartWatch(machineChanged = true)
+        if (before.machine == target.machine) selectSession() else restartWatch(machineChanged = true)
     }
 
     internal val catchUpActions = CatchUpActions(::refreshCatchUp, ::acknowledgeCatchUp, ::readReport, ::settleLesson)
@@ -737,6 +769,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     internal val machineSettingsActions = MachineSettingsActions(
         start = { source, dir, prompt, agent, profile, preset ->
             val watch = watching
+            val from = state.value.nav.current
             if (watch == null || state.value.settingsSource(source.machine) != source) {
                 "The work machine is disconnected"
             } else {
@@ -745,8 +778,8 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                 }) {
                     is ResumeOutcome.Resumed -> {
                         if (watching === watch && state.value.settingsSource(source.machine) == source) {
-                            state.update { it.showSession(result.session) }
-                            selectSession()
+                            // Whoever has left the page since is not taken away from where they are.
+                            navigate { if (it.current == from) it.push(NavEntry.Session(result.session)) else it }
                         }
                         "Session started"
                     }
@@ -1020,8 +1053,7 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         val watch = watching ?: return ResumeOutcome.Failed("The work machine is disconnected")
         val outcome = withContext(Dispatchers.IO) { phone.resumeEndedSession(watch, ask.generation, ask.code) }
         if (outcome is ResumeOutcome.Resumed && watching === watch && state.value.generation == ask.generation) {
-            state.update { it.showSession(outcome.session) }
-            selectSession()
+            navigate { it.push(NavEntry.Session(outcome.session)) }
         }
         return outcome
     }
@@ -1092,10 +1124,10 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    internal fun askPullFeedbackBot(pull: PullRequest, project: String, bot: String, opened: () -> Unit) {
+    internal fun askPullFeedbackBot(pull: PullRequest, project: String, bot: String) {
         val screen = state.value
         if (screen.pullComments == pull && screen.board?.pullFeedback != null) {
-            openBot(project, bot, pullFeedbackPrompt(pull), pull, opened = opened)
+            openBot(project, bot, pullFeedbackPrompt(pull), pull) {}
         }
     }
 
@@ -1271,16 +1303,24 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     /** Open a bot's Home Chat for `request`, which is told once the chat is open and never when it is not. */
     internal fun openBotFor(project: String, bot: String, request: BotRequest?) {
         if (request == null) openBot(project, bot) else {
-            openBot(project, bot, request.text, null, request.several, request.opened)
+            openBot(project, bot, request.text, null, request.several, opened = request.opened)
         }
     }
 
+    /** The last bot asked for, which the page that waits for its chat names. */
+    private var botRequest = 0L
+
+    /**
+     * The page of the chat is opened at once, by [place], and waits for its session: leaving it drops the
+     * request. For a pull request the sheet that asks stays until the chat is there.
+     */
     private fun openBot(
         project: String,
         bot: String,
         prefill: String?,
         pull: PullRequest?,
         several: Boolean = false,
+        place: (Screen, NavEntry.Session) -> Screen = { screen, pending -> screen.navigate(screen.nav.push(pending)) },
         opened: () -> Unit,
     ) {
         val watch = watching ?: return
@@ -1289,21 +1329,29 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
         if (before.standing != Standing.Live || before.openingBot ||
             before.botProjects.none { it.id == project && it.bots.any { entry -> entry.id == bot } }
         ) return
-        state.update { it.copy(openingBot = true) }
+        val request = ++botRequest
+        move {
+            val opening = it.copy(openingBot = true)
+            if (pull == null) place(opening, NavEntry.Session(null, request = request)) else opening
+        }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { phone.openBot(watch, generation, project, bot) }
             }
-            if (watching !== watch) return@launch
-            state.update { it.copy(openingBot = false) }
+            if (watching === watch) state.update { it.copy(openingBot = false) }
             val current = state.value
-            if (current.generation != generation || current.session != before.session) return@launch
-            if (pull != null && current.pullComments != pull) return@launch
+            val heard = watching === watch && current.generation == generation
+            val wanted = if (pull == null) current.nav.waitsFor(request) else current.pullComments == pull
+            if (!heard || !wanted) {
+                navigate { it.resolved(request, null) }
+                return@launch
+            }
+            if (result.isFailure) navigate { it.resolved(request, null) }
             result.fold(
                 onSuccess = { session ->
-                    state.update {
-                        val shown = it.showSession(session)
-                        if (pull == null) shown else shown.copy(pullComments = null)
+                    move {
+                        if (pull == null) it.navigate(it.nav.resolved(request, session))
+                        else it.copy(pullComments = null).navigate(it.nav.push(NavEntry.Session(session)))
                     }
                     if (prefill != null && current.machine != null) {
                         val key = SessionKey(current.machine, session)
@@ -1315,7 +1363,6 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
-                    selectSession()
                     opened()
                 },
                 onFailure = { error ->

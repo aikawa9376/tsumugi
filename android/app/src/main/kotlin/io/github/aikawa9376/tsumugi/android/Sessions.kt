@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -133,7 +134,8 @@ internal fun WorkScreen(
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
-    onOpen: (SessionKey?) -> Unit,
+    onNavigate: ((NavStack) -> NavStack) -> Unit,
+    onBack: () -> Unit,
     onOpenBot: (String, String, BotRequest?) -> Unit,
     botEditorActions: BotEditorActions,
     feedbackActions: PullFeedbackActions,
@@ -182,94 +184,49 @@ internal fun WorkScreen(
     // Everything under the provider is drawn again when it is given another function, so it keeps this one.
     val openBotEditorNow by rememberUpdatedState(openBotEditor)
     val editBotHere = remember<(BotAddress) -> Unit> { { openBotEditorNow(it) } }
-    var view by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
-    var returnView by rememberSaveable(machine.key) { mutableStateOf(WorkView.Sessions) }
-    // The screen the Overview sent the user to; Back from it returns to the Overview.
-    var overviewTarget by rememberSaveable(machine.key) { mutableStateOf<WorkView?>(null) }
-    var issueFilter by rememberSaveable(machine.key) { mutableStateOf(IssueFilter.All) }
-    val leaveOverviewFor = { target: WorkView ->
-        overviewTarget = target
-        view = target
-    }
-    var settingsRoute by remember(machine.key) { mutableStateOf<SettingsRoute>(SettingsRoute.Home) }
+    val nav = screen.nav
+    val page = nav.current
     var asking by remember(machine.key) { mutableStateOf<BotRequest?>(null) }
-    var openReport by rememberSaveable(machine.key) { mutableStateOf<Long?>(null) }
     var openEnded by rememberSaveable(machine.key) { mutableStateOf<String?>(null) }
-    var catchUpQuestion by remember(machine.key) { mutableStateOf<CatchUpDestination.Question?>(null) }
-    // The places whose merge readiness is open, the last on top; Back leaves one at a time.
-    var readinessStack by rememberSaveable(machine.key) { mutableStateOf(arrayListOf<String>()) }
-    val readinessPlaces = remember(readinessStack) { readinessStack.mapNotNull(ReadinessPlace::decoded) }
-    var reviewRequest by remember(machine.key) { mutableStateOf<SessionKey?>(null) }
-    LaunchedEffect(reviewRequest) {
+    LaunchedEffect(page) {
         // The Review page is there only once the session is known to have changes; a request not met soon is dropped.
-        if (reviewRequest != null) {
+        if ((page as? NavEntry.Session)?.page != null) {
             delay(4_000)
-            reviewRequest = null
+            onNavigate(NavStack::pageOpened)
         }
     }
     val uri = LocalUriHandler.current
     val paneState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
-    val open = { session: SessionKey? ->
-        if (session != selection) {
-            focus.clearFocus()
-            onOpen(session)
-        }
+    val stateKeys = nav.stateKeys
+    val keptKeys = remember(machine.key) { mutableSetOf<String>() }
+    LaunchedEffect(machine.key, stateKeys) {
+        // A screen that has left the history is not come back to, only opened anew.
+        (keptKeys - stateKeys).forEach { paneState.removeState("$it/${machine.key}") }
+        keptKeys.clear()
+        keptKeys += stateKeys
     }
+    val navigate = { change: (NavStack) -> NavStack ->
+        focus.clearFocus()
+        onNavigate(change)
+    }
+    val show = { entry: NavEntry -> navigate { it.push(entry) } }
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var handledNotification by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(screen.notificationOpen) {
-        if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
-            handledNotification = screen.notificationOpen
-            view = when {
-                screen.pullComments != null -> WorkView.Overview
-                screen.heldOpen -> WorkView.CatchUp
-                else -> WorkView.Sessions
-            }
-            overviewTarget = null
-            settingsRoute = SettingsRoute.Home
-            choosingBot = false
-            asking = null
-            editBot = null
-            focus.clearFocus()
-            drawer.close()
-        }
+    val closeSheets = {
+        choosingBot = false
+        asking = null
+        editBot = null
+        openEnded = null
     }
     val app = LocalContext.current.applicationContext as TsumugiApplication
-    val viewing = selection.takeIf { selected != null && view == WorkView.Sessions && !drawer.isOpen }
+    val viewing = selection.takeIf { selected != null && !drawer.isOpen }
     LifecycleResumeEffect(viewing) {
         app.visibleSession = viewing
         onPauseOrDispose {
             if (app.visibleSession == viewing) app.visibleSession = null
-        }
-    }
-    val openSettingsAt = { route: SettingsRoute ->
-        if (view != WorkView.Settings) returnView = view
-        settingsRoute = route
-        view = WorkView.Settings
-    }
-    val openSettings = { openSettingsAt(SettingsRoute.Home) }
-    val stepBackSettings = {
-        val parent = settingsBack(settingsRoute)
-        if (parent != null) {
-            settingsRoute = parent
-        } else {
-            view = returnView
-        }
-    }
-    val openReadiness = { place: ReadinessPlace ->
-        readinessStack = ArrayList(readinessOpened(readinessPlaces, place).map(ReadinessPlace::encoded))
-    }
-    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(enabled = view == WorkView.Settings && !drawer.isOpen) { stepBackSettings() }
-    val backStep = OverviewTrail(overviewTarget).back(view, hasSession = selection != null)
-    BackHandler(enabled = backStep != null && !drawer.isOpen) {
-        backStep?.let {
-            if (it.closeSession) open(null)
-            view = it.view
-            if (it.view == WorkView.Overview) overviewTarget = null
         }
     }
     if (editBot == null && (choosingBot || asking != null)) {
@@ -289,142 +246,103 @@ internal fun WorkScreen(
                 choosingBot = false
                 asking = null
                 focus.clearFocus()
-                if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions)
-                else view = WorkView.Sessions
                 onOpenBot(project, bot, about)
             },
         )
     }
     editBot?.let { BotEditor(it, screen, botEditorActions) { editBot = null } }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val sheetWidth = maxWidth * 0.8f
-        val sections = drawerSections(
-            screen.machines, machine.key, screen.standing == Standing.Live, standingWord(screen.standing),
-            view, screen.board?.overview?.needsYou?.size ?: 0,
-        )
-        ModalNavigationDrawer(
-            drawerState = drawer,
-            gesturesEnabled = selection == null || view != WorkView.Sessions || drawer.isOpen,
-            drawerContent = {
-                ModalDrawerSheet(Modifier.width(sheetWidth)) {
-                    DrawerContent(sections) { destination ->
-                        scope.launch { drawer.close() }
-                        // A screen chosen from the drawer is a place of its own, not a step from the Overview.
-                        overviewTarget = null
-                        when (destination) {
-                            DrawerDestination.Sessions -> {
-                                settingsRoute = SettingsRoute.Home
-                                view = WorkView.Sessions
-                            }
-                            DrawerDestination.Overview -> {
-                                settingsRoute = SettingsRoute.Home
-                                view = WorkView.Overview
-                            }
-                            DrawerDestination.Projects -> {
-                                settingsRoute = SettingsRoute.Home
-                                view = WorkView.Projects
-                            }
-                            DrawerDestination.Issues -> {
-                                settingsRoute = SettingsRoute.Home
-                                view = WorkView.Issues
-                            }
-                            DrawerDestination.Bots -> choosingBot = true
-                            DrawerDestination.Settings -> openSettings()
-                            is DrawerDestination.Machine -> onSelect(destination.key)
-                            DrawerDestination.PairMachine -> onAdd()
-                        }
-                    }
+    CompositionLocalProvider(
+        LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
+        LocalEditBot provides editBotHere.takeIf { screen.standing == Standing.Live },
+        LocalOpenUsageGuard provides { navigate { it.settings(SettingsRoute.General) } },
+        LocalReadinessEntries provides remember(readiness, screen.machine, screen.liveGeneration(), onNavigate) {
+            ReadinessEntries(readiness, screen.machine, screen.liveGeneration()) { place ->
+                onNavigate { it.push(NavEntry.Readiness(place)) }
+            }
+        },
+    ) {
+        WithIssueSheets(screen, issueActions, onAskBot = { asking = it }) { issueNavigation ->
+            LaunchedEffect(screen.notificationOpen) {
+                if (screen.notificationOpen != null && screen.notificationOpen != handledNotification) {
+                    handledNotification = screen.notificationOpen
+                    closeSheets()
+                    issueNavigation.dismiss()
+                    focus.clearFocus()
+                    drawer.close()
                 }
-            },
-        ) {
-            CompositionLocalProvider(
-                LocalPullFeedbackLinks provides screen.board?.pullFeedback?.let { PullFeedbackLinks(it, feedbackActions.open) },
-                LocalEditBot provides editBotHere.takeIf { screen.standing == Standing.Live },
-                LocalOpenUsageGuard provides { openSettingsAt(SettingsRoute.General) },
-                LocalReadinessEntries provides remember(readiness, screen.machine, screen.liveGeneration(), openReadiness) {
-                    ReadinessEntries(readiness, screen.machine, screen.liveGeneration(), openReadiness)
-                },
-            ) {
-                WithIssueSheets(screen, issueActions, onAskBot = { asking = it }) { issueNavigation ->
-                  Box(Modifier.fillMaxSize()) {
+            }
+            val stands = screen.navStands()
+            val goBack = {
+                focus.clearFocus()
+                // Leaving the last readiness shows again the task it was opened from.
+                nav.taskLeftFor(nav.back(stands))?.let(issueNavigation.show)
+                onBack()
+            }
+            BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+            BackHandler(enabled = !drawer.isOpen && nav.canGoBack(stands), onBack = goBack)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val sheetWidth = maxWidth * 0.8f
+                val sections = drawerSections(
+                    screen.machines, machine.key, screen.standing == Standing.Live, standingWord(screen.standing),
+                    nav.view, screen.board?.overview?.needsYou?.size ?: 0,
+                )
+                ModalNavigationDrawer(
+                    drawerState = drawer,
+                    gesturesEnabled = page !is NavEntry.Session || drawer.isOpen,
+                    drawerContent = {
+                        ModalDrawerSheet(Modifier.width(sheetWidth)) {
+                            DrawerContent(sections) { destination ->
+                                scope.launch { drawer.close() }
+                                val goTo = { to: NavEntry ->
+                                    feedbackActions.close()
+                                    navigate { it.switchTopLevel(to) }
+                                }
+                                closeSheets()
+                                issueNavigation.dismiss()
+                                when (destination) {
+                                    DrawerDestination.Sessions -> goTo(NavEntry.Sessions)
+                                    DrawerDestination.Overview -> goTo(NavEntry.Overview)
+                                    DrawerDestination.Projects -> goTo(NavEntry.Projects)
+                                    DrawerDestination.Issues -> goTo(nav.issues)
+                                    DrawerDestination.Bots -> choosingBot = true
+                                    DrawerDestination.Settings -> goTo(NavEntry.Settings())
+                                    is DrawerDestination.Machine -> onSelect(destination.key)
+                                    DrawerDestination.PairMachine -> onAdd()
+                                }
+                            }
+                        }
+                    },
+                ) {
                     WorkContent(
-                        screen, machine, view, settingsRoute,
-                        onSettingsRoute = { settingsRoute = it },
-                        onSettingsBack = stepBackSettings,
+                        screen, machine, page,
+                        goBack = goBack,
+                        show = show,
+                        navigate = navigate,
                         settingsActions = settingsActions,
                         manageActions = manageActions,
-                        selection, selected, paneState, open,
-                        onOpenSessionFromOverview = { session ->
-                            if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions) else view = WorkView.Sessions
-                            open(SessionKey(machine.key, session))
-                        },
-                        onProjectBot = { project, bot ->
-                            if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions) else view = WorkView.Sessions
-                            onOpenBot(project, bot, null)
-                        },
-                        onOpenProjects = { leaveOverviewFor(WorkView.Projects) },
-                        onOpenSessions = { leaveOverviewFor(WorkView.Sessions) },
-                        onOpenIssues = { filter ->
-                            issueFilter = filter
-                            leaveOverviewFor(WorkView.Issues)
-                        },
-                        issueFilter = issueFilter,
-                        onIssueFilter = { issueFilter = it },
+                        readiness = readiness,
+                        selection, selected, paneState,
+                        drawerOpen = drawer.isOpen,
+                        onProjectBot = { project, bot -> onOpenBot(project, bot, null) },
                         usageActions, secretActions, projectChanges, issueNavigation, catchUpActions,
-                        onCatchUp = {
-                            overviewTarget = null
-                            view = WorkView.CatchUp
-                        },
                         onCatchUpDestination = { destination ->
                             when (destination) {
-                                is CatchUpDestination.Question -> {
-                                    catchUpQuestion = destination
-                                    view = WorkView.Sessions
-                                    open(destination.session)
-                                }
-                                is CatchUpDestination.Session -> {
-                                    view = WorkView.Sessions
-                                    open(SessionKey(machine.key, destination.id))
-                                }
+                                is CatchUpDestination.Question ->
+                                    show(NavEntry.Session(destination.session.session, destination.page))
+                                is CatchUpDestination.Session -> show(NavEntry.Session(destination.id))
                                 is CatchUpDestination.Ended -> openEnded = destination.code
                                 is CatchUpDestination.Issue -> issueNavigation.show(destination.id)
-                                is CatchUpDestination.Report -> {
-                                    openReport = destination.id.toLong()
-                                }
+                                is CatchUpDestination.Report -> show(NavEntry.Report(destination.id.toLong()))
                                 is CatchUpDestination.Pull -> {
                                     runCatching { uri.openUri(destination.url) }
                                 }
                             }
-                        },
-                        requestedPage = catchUpQuestion?.takeIf { it.session == selection }?.page
-                            ?: DetailPage.Review.takeIf { reviewRequest == selection },
-                        onPageOpened = {
-                            catchUpQuestion = null
-                            reviewRequest = null
                         },
                         onOpenDrawer = { scope.launch { drawer.open() } },
                         onAdd, onEdit, onBots = { choosingBot = true },
                         draftFields, onPickImage, onRemoveImage, onReplaceImage, onSend, onAllowAnotherSend, onChoose,
                         onDownloadUpdate, onInstallUpdate, onAgentLogin, notifications,
                     )
-                    openReport?.let { id ->
-                        ReportScreen(
-                            id.toULong(), screen, catchUpActions.readReport,
-                            onSource = { source ->
-                                openReport = null
-                                when (source) {
-                                    is CatchUpDestination.Session -> {
-                                        if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions)
-                                        else view = WorkView.Sessions
-                                        open(SessionKey(machine.key, source.id))
-                                    }
-                                    is CatchUpDestination.Issue -> issueNavigation.show(source.id)
-                                    else -> Unit
-                                }
-                            },
-                            onClose = { openReport = null },
-                        )
-                    }
                     openEnded?.let { code ->
                         EndedSheet(
                             code, screen, endedActions,
@@ -432,48 +350,16 @@ internal fun WorkScreen(
                                 openEnded = null
                                 issueNavigation.show(issue)
                             },
-                            onResumed = {
-                                openEnded = null
-                                if (view == WorkView.Overview) leaveOverviewFor(WorkView.Sessions)
-                                else view = WorkView.Sessions
-                            },
+                            onResumed = { openEnded = null },
                             onClose = { openEnded = null },
                         )
                     }
-                    readinessPlaces.lastOrNull()?.let { place ->
-                        key(place.path) {
-                            // Leaving the last place shows again the task it was opened from.
-                            val leave = {
-                                val (rest, details) = readinessClosed(readinessPlaces)
-                                readinessStack = ArrayList(rest.map(ReadinessPlace::encoded))
-                                details?.let(issueNavigation.show)
-                                Unit
-                            }
-                            BackHandler(onBack = leave)
-                            ReadinessScreen(
-                                screen = screen,
-                                hub = readiness,
-                                place = place,
-                                onBack = leave,
-                                onOpenPlace = openReadiness,
-                                onOpenReview = { session ->
-                                    readinessStack = arrayListOf()
-                                    view = WorkView.Sessions
-                                    val key = SessionKey(machine.key, session)
-                                    reviewRequest = key
-                                    open(key)
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                  }
                 }
             }
         }
     }
     screen.pullComments?.let { pull ->
-        PullFeedbackSheet(screen, pull, feedbackActions, onBotOpened = { view = WorkView.Sessions })
+        PullFeedbackSheet(screen, pull, feedbackActions)
     }
 }
 
@@ -489,32 +375,24 @@ private fun standingWord(standing: Standing?): String = when (standing) {
 private fun WorkContent(
     screen: Screen,
     machine: MachineEntry,
-    view: WorkView,
-    settingsRoute: SettingsRoute,
-    onSettingsRoute: (SettingsRoute) -> Unit,
-    onSettingsBack: () -> Unit,
+    page: NavEntry,
+    goBack: () -> Unit,
+    show: (NavEntry) -> Unit,
+    navigate: ((NavStack) -> NavStack) -> Unit,
     settingsActions: MachineSettingsActions,
     manageActions: ManageActions,
+    readiness: ReadinessHub,
     selection: SessionKey?,
     selected: SessionEntry?,
     paneState: androidx.compose.runtime.saveable.SaveableStateHolder,
-    open: (SessionKey?) -> Unit,
-    onOpenSessionFromOverview: (String) -> Unit,
+    drawerOpen: Boolean,
     onProjectBot: (String, String) -> Unit,
-    onOpenProjects: () -> Unit,
-    onOpenSessions: () -> Unit,
-    onOpenIssues: (IssueFilter) -> Unit,
-    issueFilter: IssueFilter,
-    onIssueFilter: (IssueFilter) -> Unit,
     usageActions: UsageActions,
     secretActions: SecretActions,
     projectChanges: ProjectChanges,
     issueNavigation: IssueNavigator,
     catchUpActions: CatchUpActions,
-    onCatchUp: () -> Unit,
     onCatchUpDestination: (CatchUpDestination) -> Unit,
-    requestedPage: DetailPage?,
-    onPageOpened: () -> Unit,
     onOpenDrawer: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (MachineEntry) -> Unit,
@@ -536,64 +414,47 @@ private fun WorkContent(
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
             .imePadding(),
     ) {
-        val overview = screen.board?.overview
-        var selectedProject by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
+        val project = (page as? NavEntry.Project)?.let { shown -> screen.projects().find { it.id == shown.id } }
         var creating by rememberSaveable(screen.machine) { mutableStateOf<String?>(null) }
-        var editing by rememberSaveable(screen.machine) { mutableStateOf(false) }
-        // The screen the sheets were opened on: they never stand over the other one.
-        var projectHost by rememberSaveable(screen.machine) { mutableStateOf(WorkView.Projects) }
-        val openProject = { id: String ->
-            projectHost = view
-            selectedProject = id
+        var editing by rememberSaveable(screen.machine, page.identity) { mutableStateOf(false) }
+        val openSession = { id: String -> show(NavEntry.Session(id)) }
+        val openProject = { id: String -> show(NavEntry.Project(id)) }
+        val draftId = creating
+        if (page == NavEntry.Projects && draftId != null) {
+            val arrived = screen.projects().any { it.id == draftId } && !projectChanges.pending(screen.machine, draftId)
+            val created = {
+                creating = null
+                openProject(draftId)
+            }
+            LaunchedEffect(arrived) { if (arrived) created() }
+            ProjectEditor(screen, draftId, null, projectChanges, onCancel = { creating = null }, onSaved = created)
+        } else if (editing && project != null) {
+            ProjectEditor(screen, project.id, project, projectChanges, onCancel = { editing = false }) { editing = false }
         }
-        if (view == projectHost) {
-            val selected = overview?.projects?.find { it.id == selectedProject }
-                ?: overview?.archivedProjects?.find { it.id == selectedProject }
-            selected?.let { project ->
-                ProjectDetailScreen(
-                    project, onOpenSessionFromOverview, issueNavigation.show,
-                    machine = screen.machine,
-                    sessions = screen.sessions,
-                    live = screen.standing == Standing.Live,
-                    secretSource = screen.secretSource(project.id, secretActions.supported),
-                    secretActions = secretActions,
-                    onBot = { onProjectBot(project.id, it) },
-                    onReport = { onCatchUpDestination(CatchUpDestination.Report(it)) },
-                    canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
-                    onEdit = if (screen.standing == Standing.Live) ({ editing = true }) else null,
-                    onClose = { selectedProject = null },
+        if (page is NavEntry.Readiness) {
+            paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
+                ReadinessScreen(
+                    screen = screen,
+                    hub = readiness,
+                    place = page.place,
+                    onBack = goBack,
+                    onOpenPlace = { show(NavEntry.Readiness(it)) },
+                    onOpenReview = { show(NavEntry.Session(it, DetailPage.Review)) },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
-            val draftId = creating
-            if (draftId != null) {
-                val arrived = (overview?.projects?.any { it.id == draftId } == true ||
-                    overview?.archivedProjects?.any { it.id == draftId } == true) &&
-                    !projectChanges.pending(screen.machine, draftId)
-                LaunchedEffect(arrived) {
-                    if (arrived) {
-                        selectedProject = draftId
-                        creating = null
-                    }
-                }
-                ProjectEditor(screen, draftId, null, projectChanges, onCancel = { creating = null }) {
-                    selectedProject = draftId
-                    creating = null
-                }
-            } else if (editing && selected != null) {
-                ProjectEditor(screen, selected.id, selected, projectChanges, onCancel = { editing = false }) {
-                    editing = false
-                }
-            }
+            return@BoxWithConstraints
         }
-        val sessionsShown = view == WorkView.Sessions
-        val panes = if (sessionsShown) sessionPanes(maxWidth.value, hasSession = selection != null) else SessionPanes.List
+        val sessionsShown = page == NavEntry.Sessions || page is NavEntry.Session
+        val panes = if (sessionsShown) sessionPanes(maxWidth.value, hasSession = page is NavEntry.Session) else SessionPanes.List
         val split = panes == SessionPanes.SideBySide
         val detailsOnly = panes == SessionPanes.Detail
         val liveDetail = screen.detail?.takeIf { it.session == selection?.session }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                if (view == WorkView.Settings) {
+                if (page is NavEntry.Settings) {
+                    val settingsRoute = page.route
                     val settingsProfiles = screen.machineSettings[machine.key]?.let {
                         (it.draft ?: it.snapshot?.settings)?.profiles
                     }.orEmpty()
@@ -622,7 +483,7 @@ private fun WorkContent(
                             }
                         },
                         navigationIcon = {
-                            IconButton(onClick = onSettingsBack) {
+                            IconButton(onClick = goBack) {
                                 WorkspaceIcon(
                                     R.drawable.ic_arrow_back,
                                     description = if (settingsRoute == SettingsRoute.Home) "Close settings" else "Back",
@@ -631,13 +492,22 @@ private fun WorkContent(
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
+                } else if (page is NavEntry.Project) {
+                    PageBar(project?.name ?: "Project", goBack) {
+                        TextButton(
+                            enabled = project != null && screen.standing == Standing.Live,
+                            onClick = { editing = true },
+                        ) { Text("Edit") }
+                    }
+                } else if (page is NavEntry.Report) {
+                    PageBar("Report", goBack)
                 } else if (detailsOnly) {
                     TopAppBar(
                         title = { SessionTitle(selected, liveDetail?.model, machine.key) },
                         actions = { selected?.let { SessionDetailsButton(it, liveDetail?.model, liveDetail?.effort, liveDetail?.consumption) } },
                         navigationIcon = {
-                            IconButton(onClick = { open(null) }) {
-                                WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back to sessions")
+                            IconButton(onClick = goBack) {
+                                WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back")
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -656,89 +526,129 @@ private fun WorkContent(
                 StandingLine(screen.standing, screen.asOfMs)
                 UpdateLine(screen, onDownloadUpdate, onInstallUpdate)
                 if (screen.openingBot) LinearProgressIndicator(Modifier.fillMaxWidth())
-                when (view) {
-                    WorkView.Settings -> CompositionLocalProvider(
-                        LocalTextFields provides if (isManagePage(settingsRoute)) {
-                            remember(machine.key, settingsRoute) { TextFieldGroup() }
-                        } else settingsActions.fields(machine.key),
-                    ) {
-                        SettingsScreen(
-                            screen = screen,
-                            machine = machine,
-                            route = settingsRoute,
-                            onNavigate = onSettingsRoute,
-                            settingsActions = settingsActions,
-                            manageActions = manageActions,
-                            notifications = notifications,
-                            onAgentLogin = onAgentLogin,
-                            onEditMachine = onEdit,
-                            onAddMachine = onAdd,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    }
-                    WorkView.Projects -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                        paneState.SaveableStateProvider("projects/${machine.key}") {
-                            ProjectsScreen(
-                                screen, openProject,
-                                onCreate = {
-                                    projectHost = view
-                                    creating = newProjectId()
-                                },
-                            )
+                when (page) {
+                    is NavEntry.Settings -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
+                            CompositionLocalProvider(
+                                LocalTextFields provides if (isManagePage(page.route)) {
+                                    remember(machine.key, page.route) { TextFieldGroup() }
+                                } else settingsActions.fields(machine.key),
+                            ) {
+                                SettingsScreen(
+                                    screen = screen,
+                                    machine = machine,
+                                    route = page.route,
+                                    onNavigate = { route -> navigate { it.settings(route) } },
+                                    settingsActions = settingsActions,
+                                    manageActions = manageActions,
+                                    notifications = notifications,
+                                    onAgentLogin = onAgentLogin,
+                                    onEditMachine = onEdit,
+                                    onAddMachine = onAdd,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
-                    WorkView.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                        paneState.SaveableStateProvider("overview/${machine.key}") {
+                    is NavEntry.Project -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (project == null) {
+                            WorkspaceEmpty(
+                                R.drawable.ic_briefcase,
+                                if (screen.board?.overview == null) "No projects received yet" else "This project is not listed",
+                                modifier = Modifier.align(Alignment.Center),
+                                kind = Kind.Project,
+                            )
+                        } else {
+                            paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
+                                ProjectDetailScreen(
+                                    project, openSession, issueNavigation.show,
+                                    machine = screen.machine,
+                                    sessions = screen.sessions,
+                                    live = screen.standing == Standing.Live,
+                                    secretSource = screen.secretSource(project.id, secretActions.supported),
+                                    secretActions = secretActions,
+                                    onBot = { onProjectBot(project.id, it) },
+                                    onReport = { onCatchUpDestination(CatchUpDestination.Report(it)) },
+                                    canOpenBot = screen.standing == Standing.Live && !screen.openingBot,
+                                )
+                            }
+                        }
+                    }
+                    is NavEntry.Report -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
+                            ReportScreen(page.id.toULong(), screen, catchUpActions.readReport, onSource = onCatchUpDestination)
+                        }
+                    }
+                    NavEntry.Projects -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
+                            ProjectsScreen(screen, openProject, onCreate = { creating = newProjectId() })
+                        }
+                    }
+                    NavEntry.Overview -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
                             OverviewScreen(
-                                screen, usageActions, catchUpActions.refresh, onOpenSessionFromOverview,
-                                onCatchUp, onBots, onOpenProjects, openProject, onOpenSessions,
-                                onOpenIssues, onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
+                                screen, usageActions, catchUpActions.refresh, openSession,
+                                onCatchUp = { show(NavEntry.CatchUp) },
+                                onBots,
+                                onOpenProjects = { show(NavEntry.Projects) },
+                                openProject,
+                                onOpenSessions = { show(NavEntry.Sessions) },
+                                onOpenIssues = { show(NavEntry.Issues(it)) },
+                                onOpenIssue = issueNavigation.show, onAgentLogin, Modifier.fillMaxSize(),
                             )
                         }
                     }
-                    WorkView.CatchUp -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                        paneState.SaveableStateProvider("catchup/${machine.key}") {
+                    NavEntry.CatchUp -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
                             CatchUpScreen(screen, machine, catchUpActions, onCatchUpDestination, Modifier.fillMaxSize())
                         }
                     }
-                    WorkView.Issues -> Box(Modifier.weight(1f).fillMaxWidth()) {
-                        paneState.SaveableStateProvider("issues/${machine.key}") {
-                            IssuesScreen(screen, issueNavigation, issueFilter, onIssueFilter, Modifier.fillMaxSize())
+                    is NavEntry.Issues -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                        paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
+                            IssuesScreen(
+                                screen, issueNavigation, page.filter,
+                                onFilter = { filter -> navigate { it.filter(filter) } },
+                                Modifier.fillMaxSize(),
+                                drawerOpen = drawerOpen,
+                            )
                         }
                     }
-                    WorkView.Sessions -> Row(Modifier.weight(1f).fillMaxWidth()) {
-                        var project by rememberSaveable(machine.key) { mutableStateOf<String?>(null) }
+                    is NavEntry.Readiness -> Unit
+                    NavEntry.Sessions, is NavEntry.Session -> Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!detailsOnly) {
                             val list = if (split) Modifier.width(352.dp) else Modifier.weight(1f)
-                            paneState.SaveableStateProvider("list/${machine.key}") {
+                            paneState.SaveableStateProvider("${NavEntry.Sessions.stateKey}/${machine.key}") {
+                                var filter by rememberSaveable { mutableStateOf<String?>(null) }
                                 SessionList(
                                     machine = machine.key,
-                                    project = project,
-                                    onProject = { project = it },
+                                    project = filter,
+                                    onProject = { filter = it },
                                     screen = screen,
                                     selectedId = selection?.session,
                                     modifier = list.fillMaxHeight(),
                                     onBots = onBots,
-                                    onOpen = { open(SessionKey(machine.key, it)) },
+                                    onOpen = { id -> navigate { it.choose(id) } },
                                 )
                             }
                         }
                         if (split) VerticalDivider(Modifier.fillMaxHeight())
                         if (panes != SessionPanes.List) {
                             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                if (selection == null) {
+                                if (selection == null && page is NavEntry.Session) {
+                                    WorkspaceEmpty(R.drawable.ic_message, "Opening the Home Chat…", kind = Kind.Session)
+                                } else if (selection == null) {
                                     WorkspaceEmpty(
                                         R.drawable.ic_message, "Select a session",
                                         detail = "Its conversation and timeline will open here.", kind = Kind.Session,
                                     )
                                 } else {
-                                    paneState.SaveableStateProvider("detail/${selection.machine}/${selection.session}") {
+                                    paneState.SaveableStateProvider("${page.stateKey}/${machine.key}") {
                                         SessionPane(
                                             screen = screen,
                                             session = selected,
                                             selection = selection,
-                                            requestedPage = requestedPage,
-                                            onPageOpened = onPageOpened,
+                                            requestedPage = (page as? NavEntry.Session)?.page,
+                                            onPageOpened = { navigate(NavStack::pageOpened) },
                                             showTitle = split,
                                             modifier = Modifier.fillMaxSize(),
                                             draftFields = draftFields,
@@ -748,9 +658,9 @@ private fun WorkContent(
                                             onSend = onSend,
                                             onAllowAnotherSend = onAllowAnotherSend,
                                             onChoose = onChoose,
-                                            onOpenSession = { open(SessionKey(machine.key, it)) },
+                                            onOpenSession = openSession,
                                             onOpenEnded = { onCatchUpDestination(CatchUpDestination.Ended(it)) },
-                                            onClose = { open(null) },
+                                            onBack = goBack,
                                         )
                                     }
                                 }
@@ -761,6 +671,20 @@ private fun WorkContent(
             }
         }
     }
+}
+
+/** The bar of a page that going back leaves. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PageBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    TopAppBar(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        actions = actions,
+        navigationIcon = {
+            IconButton(onClick = onBack) { WorkspaceIcon(R.drawable.ic_arrow_back, description = "Back") }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+    )
 }
 
 @Composable

@@ -43,7 +43,7 @@ internal fun Screen.liveGeneration(): String? = generation.takeIf { standing == 
  * A worktree or a task folder whose readiness is shown, and where Back leads once it is closed:
  * [issue] is the task it was opened from, whose details are shown again.
  */
-internal data class ReadinessPlace(val path: String, val title: String, val issue: String? = null) {
+data class ReadinessPlace(val path: String, val title: String, val issue: String? = null) {
     fun encoded(): String = listOf(path, title, issue.orEmpty()).joinToString(SEPARATOR)
 
     companion object {
@@ -67,16 +67,6 @@ internal fun sessionReadinessPlace(session: SessionEntry): ReadinessPlace? =
 /** A project task's readiness is of its folder; an issue of a directory has none. */
 internal fun taskReadinessPlace(issue: IssueEntry): ReadinessPlace? =
     issue.folder?.takeIf { it.isNotBlank() }?.let { ReadinessPlace(it, issue.title, issue.id) }
-
-internal fun readinessOpened(stack: List<ReadinessPlace>, place: ReadinessPlace): List<ReadinessPlace> =
-    if (stack.lastOrNull()?.path == place.path) stack else stack + place
-
-/** The stack once Back is pressed, and the task whose details are shown again when it is left. */
-internal fun readinessClosed(stack: List<ReadinessPlace>): Pair<List<ReadinessPlace>, String?> {
-    val closing = stack.lastOrNull() ?: return stack to null
-    val rest = stack.dropLast(1)
-    return rest to closing.issue.takeIf { rest.isEmpty() }
-}
 
 /** What a [ReadinessModel] answers, so that the rules that use it can be tried without the native library. */
 internal interface ReadinessState {
