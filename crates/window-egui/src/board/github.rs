@@ -24,6 +24,8 @@ use tsumugi_model::{
 };
 use tsumugi_protocol::{Answer, Ask};
 
+mod files;
+
 const READ_EVERY: Duration = Duration::from_secs(60);
 
 pub(super) fn reviewers_id(id: WindowId) -> egui::Id {
@@ -859,4 +861,30 @@ fn state_pill(ui: &mut Ui, theme: &theme::Theme, state: &str, stage: Option<Pull
     ui.painter().rect_filled(rect, rect.height() / 2., fill);
     ui.painter()
         .galley(rect.min + vec2(12., 3.), galley, Color32::WHITE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_column_keeps_a_gutter_at_every_width() {
+        assert_eq!(gutter(320.), 16.);
+        assert_eq!(gutter(892.), 16.);
+        assert_eq!(gutter(1400.), 270.);
+    }
+
+    #[test]
+    fn post_actions_move_below_metadata_only_under_the_threshold() {
+        assert_eq!(metadata_width(360., 180.), Some(172.));
+        assert_eq!(metadata_width(359., 180.), None);
+        assert_eq!(metadata_width(800., 100.), Some(692.));
+    }
+
+    #[test]
+    fn a_long_check_cannot_take_the_byline_or_its_gap() {
+        assert_eq!(label_width(30., 130.), 92.);
+        assert_eq!(label_width(30., 35.), 0.);
+        assert_eq!(label_width(30., 20.), 0.);
+    }
 }
