@@ -1,11 +1,21 @@
-//! Both anchor coordinates are nondecreasing. A context interval with positive
-//! heights is invertible. A change may have zero extent on either side, so
-//! scrolling follows the sum of both distances, scaled to the taller pane.
-//! Each line belongs to one section. Shared banners have one screen origin,
-//! and the last scroll position exposes both pane ends without padding rows.
+//! Two columns without padding rows. Each line belongs to one section: a
+//! banner across both columns, or a split whose sides each keep their own
+//! lines together, so that one side is taller than the other.
+//!
+//! The taller side moves with the scroll. The shorter one follows a map from
+//! the taller side's heights to its own through the anchors, with the slope
+//! held to `FASTEST`: a run that only the shorter side has would otherwise be
+//! passed in one jump. It stays within its split, so it leaves nothing above
+//! its first line and is never drawn over another section.
 
 use super::{DiffKind, DiffLine};
 use std::ops::Range;
+
+/// Where on the viewport, as a share of its height, the two sides are level
+/// and a line is scrolled to.
+pub const REFERENCE: f32 = 0.35;
+/// How fast the shorter side may move, as a multiple of the scroll.
+const FASTEST: f32 = 2.;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Heights {
@@ -43,6 +53,10 @@ pub struct Split {
     pub right: Vec<Row>,
     pub anchors: Vec<(f32, f32)>,
     pub connectors: Vec<Connector>,
+    /// The least `shorter - FASTEST * taller` of the anchors up to each one,
+    /// and the greatest of those from each one on.
+    lowest_before: Vec<f32>,
+    highest_after: Vec<f32>,
     lines: Range<usize>,
 }
 
@@ -51,7 +65,6 @@ pub struct Row {
     pub line: usize,
     pub y0: f32,
     pub y1: f32,
-    distance: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +94,7 @@ pub enum Pane {
 pub struct LinePlacement {
     pub pane: Pane,
     pub local_y: f32,
-    /// Virtual position to place at the viewport reference point.
+    /// The position to put at `REFERENCE` of the viewport.
     pub scroll_y: f32,
 }
 
@@ -117,6 +130,20 @@ pub fn stand(lines: &[DiffLine], i: usize) -> Stand {
         DiffKind::Context => Stand::Both,
         _ => Stand::Whole,
     }
+}
+
+/// Where the removed run from `start` ends, and where the added run that took
+/// its place ends, notes about either with them, both short of `end` or at it.
+pub(super) fn run(lines: &[DiffLine], start: usize, end: usize) -> (usize, usize) {
+    let mut middle = start;
+    while middle < end && stand(lines, middle) == Stand::Left {
+        middle += 1;
+    }
+    let mut last = middle;
+    while last < end && stand(lines, last) == Stand::Right {
+        last += 1;
+    }
+    (middle, last)
 }
 
 impl Section {
@@ -187,8 +214,11 @@ impl AlignedLayout {
         }
     }
 
-    /// Context lines use their left placement.
-    pub fn locate_line(&self, line: usize) -> Option<LinePlacement> {
+    /// Where the line `line` is, and the position that brings it to
+    /// `REFERENCE` of a viewport `viewport_h` tall, as far as the ends of the
+    /// layout allow. A context line goes by the taller side, so that going
+    /// down the lines scrolls evenly.
+    pub fn locate_line(&self, line: usize, viewport_h: f32) -> Option<LinePlacement> {
         let index = self.sections.partition_point(|s| match s {
             Section::Banner(b) => b.line < line || (b.line == line && b.folded.is_some()),
             Section::Split(s) => s.lines.end <= line,
@@ -199,7 +229,7 @@ impl AlignedLayout {
                 local_y: 0.,
                 scroll_y: b.top,
             }),
-            Section::Split(s) => s.locate(line),
+            Section::Split(s) => s.locate(line, viewport_h.max(0.), self.total_height),
         }
     }
 
@@ -208,7 +238,7 @@ impl AlignedLayout {
         scroll_y: f32,
         viewport_h: f32,
     ) -> impl Iterator<Item = Visible<'_>> {
-        self.visible_at(scroll_y, viewport_h, 0.35)
+        self.visible_at(scroll_y, viewport_h, REFERENCE)
     }
 
     pub fn visible_at(
@@ -227,33 +257,7 @@ impl AlignedLayout {
                 let top = section.top() - scroll;
                 let (left_y, right_y) = match section {
                     Section::Banner(_) => (top, top),
-                    Section::Split(s) => {
-                        let (l, r) = s.heights();
-                        let height = l.max(r);
-                        let focus = (h * ratio.clamp(0., 1.) - top).clamp(0., height);
-                        let (x, y) = s.point(focus);
-                        let origin = |at: f32, length: f32| {
-                            if length >= h {
-                                if top >= 0. {
-                                    return top;
-                                }
-                                let remaining = top + height - h;
-                                if remaining <= 0. {
-                                    return top + height - length;
-                                }
-                                // A pane can advance at most twice as fast as virtual
-                                // distance. Meet each shared edge without a jump.
-                                let lower = (2. * top).max(h - length);
-                                let upper = (h - length + 2. * remaining).min(0.);
-                                return (top + focus - at).clamp(lower, upper.max(lower));
-                            }
-                            let slack = height - length;
-                            let a = (-top).clamp(0., slack);
-                            let b = (h - top - length).clamp(0., slack);
-                            top + (focus - at).clamp(a.min(b), a.max(b))
-                        };
-                        (origin(x, l), origin(y, r))
-                    }
+                    Section::Split(s) => s.origins(top, h, ratio.clamp(0., 1.)),
                 };
                 Visible {
                     section,
@@ -272,6 +276,8 @@ impl Split {
             right: Vec::new(),
             connectors: Vec::new(),
             anchors: vec![(0., 0.)],
+            lowest_before: Vec::new(),
+            highest_after: Vec::new(),
             lines: range.clone(),
         };
         let (mut x, mut y) = (0., 0.);
@@ -280,51 +286,21 @@ impl Split {
             let start = i;
             let (x0, y0) = (x, y);
             let context = stand(lines, i) == Stand::Both;
-            let mut middle = i;
-            if !context {
-                while middle < range.end && stand(lines, middle) == Stand::Left {
-                    middle += 1;
-                }
-            }
-            let mut end = middle;
-            if context {
-                end += 1;
+            let (middle, end) = if context {
+                (i, i + 1)
             } else {
-                while end < range.end && stand(lines, end) == Stand::Right {
-                    end += 1;
-                }
-            }
+                run(lines, i, range.end)
+            };
             for (line, h) in heights.iter().enumerate().take(end).skip(start) {
                 if context || line < middle {
                     let y0 = x;
                     x += h.left + h.left_comment;
-                    s.left.push(Row {
-                        line,
-                        y0,
-                        y1: x,
-                        distance: 0.,
-                    });
+                    s.left.push(Row { line, y0, y1: x });
                 }
                 if context || line >= middle {
                     let y0 = y;
                     y += h.right + h.right_comment;
-                    s.right.push(Row {
-                        line,
-                        y0,
-                        y1: y,
-                        distance: 0.,
-                    });
-                }
-            }
-            let span = (x - x0) + (y - y0);
-            for (rows, from, to) in [(&mut s.left, x0, x), (&mut s.right, y0, y)] {
-                for row in rows.iter_mut().rev().take_while(|row| row.line >= start) {
-                    let distance = if to > from {
-                        (row.y0 - from) / (to - from) * span
-                    } else {
-                        0.
-                    };
-                    row.distance = x0 + y0 + distance;
+                    s.right.push(Row { line, y0, y1: y });
                 }
             }
             if !context {
@@ -346,6 +322,31 @@ impl Split {
             s.anchors.push((x, y));
             i = end;
         }
+        let left = x >= y;
+        let gap = |&(x, y): &(f32, f32)| {
+            let (taller, shorter) = if left { (x, y) } else { (y, x) };
+            shorter - FASTEST * taller
+        };
+        let mut least = f32::INFINITY;
+        s.lowest_before = s
+            .anchors
+            .iter()
+            .map(|anchor| {
+                least = least.min(gap(anchor));
+                least
+            })
+            .collect();
+        let mut most = f32::NEG_INFINITY;
+        s.highest_after = s
+            .anchors
+            .iter()
+            .rev()
+            .map(|anchor| {
+                most = most.max(gap(anchor));
+                most
+            })
+            .collect();
+        s.highest_after.reverse();
         s
     }
 
@@ -357,56 +358,100 @@ impl Split {
         self.top + l.max(r)
     }
 
-    fn locate(&self, line: usize) -> Option<LinePlacement> {
+    /// The height of the shorter side that stands level with `at` of the
+    /// taller one: never going back, and at most `FASTEST` as fast. Away from
+    /// a steep stretch of the anchors it is what they say.
+    fn shorter_at(&self, at: f32) -> f32 {
         let (l, r) = self.heights();
-        for (pane, rows) in [(Pane::Left, &self.left), (Pane::Right, &self.right)] {
-            if let Ok(i) = rows.binary_search_by_key(&line, |row| row.line) {
-                let row = &rows[i];
-                let fraction = if l + r > 0. {
-                    row.distance / (l + r)
-                } else {
-                    0.
-                };
-                return Some(LinePlacement {
-                    pane,
-                    local_y: row.y0,
-                    scroll_y: self.top + fraction.clamp(0., 1.) * l.max(r),
-                });
+        let (taller, shorter) = (l.max(r), l.min(r));
+        if shorter <= 0. {
+            return 0.;
+        }
+        let at = at.clamp(0., taller);
+        let of = |(x, y): (f32, f32)| if l >= r { (x, y) } else { (y, x) };
+        let after = self.anchors.partition_point(|&a| of(a).0 <= at);
+        let from = self.anchors.partition_point(|&a| of(a).0 < at);
+        // Anchors at `at` are a step from the first of them to the last;
+        // between anchors the map is a straight line.
+        let (low, high) = if from < after {
+            (of(self.anchors[from]).1, of(self.anchors[after - 1]).1)
+        } else {
+            let (a, b) = (of(self.anchors[after - 1]), of(self.anchors[from]));
+            let level = a.1 + (at - a.0) / (b.0 - a.0) * (b.1 - a.1);
+            (level, level)
+        };
+        // The mean of the nearest maps below and above that are not too steep.
+        let below = low
+            .min(FASTEST * at + self.lowest_before[after - 1])
+            .max(0.)
+            .max(shorter - FASTEST * (taller - at));
+        let above = high
+            .max(FASTEST * at + self.highest_after[from])
+            .min(shorter)
+            .min(FASTEST * at);
+        ((below + above) * 0.5).clamp(0., shorter)
+    }
+
+    /// The screen origins of the panes of a viewport `h` tall, with the
+    /// split's top `top` below the viewport's.
+    fn origins(&self, top: f32, h: f32, ratio: f32) -> (f32, f32) {
+        let (l, r) = self.heights();
+        let (taller, shorter) = (l.max(r), l.min(r));
+        let focus = (h * ratio - top).clamp(0., taller);
+        // Level with the taller side at the reference, but neither out of the
+        // split, nor below the top of the viewport, nor ending above its
+        // bottom while there are lines to fill it with.
+        let max = top.max(0.).min(top + taller - shorter);
+        let min = max.min(top.max(h.min(top + taller) - shorter));
+        let follows = (top + focus - self.shorter_at(focus)).clamp(min, max);
+        if l >= r {
+            (top, follows)
+        } else {
+            (follows, top)
+        }
+    }
+
+    fn locate(&self, line: usize, h: f32, total: f32) -> Option<LinePlacement> {
+        let (l, r) = self.heights();
+        let mut panes = [(Pane::Left, &self.left), (Pane::Right, &self.right)];
+        if l < r {
+            panes.reverse();
+        }
+        let [taller, shorter] = panes.map(|(pane, rows)| {
+            let found = rows.binary_search_by_key(&line, |row| row.line).ok();
+            found.map(|i| (pane, rows[i].y0))
+        });
+        if let Some((pane, local_y)) = taller {
+            return Some(LinePlacement {
+                pane,
+                local_y,
+                scroll_y: self.top + local_y,
+            });
+        }
+        let (pane, local_y) = shorter?;
+        // A line of the shorter side only goes up as the scroll grows, but not
+        // evenly: halve for the scroll that puts it at the reference.
+        let reference = h * REFERENCE;
+        let (mut from, mut to) = (self.top - reference, self.top + l.max(r));
+        for _ in 0..40 {
+            let middle = (from + to) / 2.;
+            let (left, right) = self.origins(self.top - middle, h, REFERENCE);
+            let origin = if l >= r { right } else { left };
+            if origin + local_y > reference {
+                from = middle;
+            } else {
+                to = middle;
             }
         }
-        None
-    }
-
-    fn point(&self, focus: f32) -> (f32, f32) {
-        let (l, r) = self.heights();
-        if l.max(r) == 0. {
-            return (0., 0.);
-        }
-        self.interpolate(focus / l.max(r) * (l + r), |(x, y)| x + y)
-    }
-
-    pub fn map_left_to_right(&self, left_y: f32) -> f32 {
-        self.interpolate(left_y, |(x, _)| x).1
-    }
-
-    pub fn map_right_to_left(&self, right_y: f32) -> f32 {
-        self.interpolate(right_y, |(_, y)| y).0
-    }
-
-    // At a repeated coordinate choose the trailing boundary of the change.
-    fn interpolate(&self, value: f32, key: impl Fn((f32, f32)) -> f32) -> (f32, f32) {
-        let i = self.anchors.partition_point(|&a| key(a) <= value);
-        if i == 0 {
-            return self.anchors[0];
-        }
-        let a = self.anchors[i - 1];
-        let Some(&b) = self.anchors.get(i) else {
-            return a;
-        };
-        let t = (value - key(a)) / (key(b) - key(a));
-        (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
+        // Past its end the layout moves as one, which would take the line on.
+        Some(LinePlacement {
+            pane,
+            local_y,
+            scroll_y: to.min((total - h).max(0.)) + reference,
+        })
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,10 +499,12 @@ mod tests {
         );
         assert_eq!(s.connectors[2].old_lines, 4..6);
         assert_eq!(s.connectors[2].new_lines, 6..7);
-        assert_eq!(model.locate_line(0).unwrap().pane, Pane::Right);
-        assert_eq!(model.locate_line(2).unwrap().pane, Pane::Left);
-        assert_eq!(model.locate_line(1).unwrap().local_y, 0.);
-        assert_eq!(model.locate_line(7), None);
+        assert_eq!(model.locate_line(0, 10.).unwrap().pane, Pane::Right);
+        assert_eq!(model.locate_line(2, 10.).unwrap().pane, Pane::Left);
+        // A context line goes by the taller side.
+        let context = model.locate_line(1, 10.).unwrap();
+        assert_eq!((context.pane, context.local_y), (Pane::Right, 3.));
+        assert_eq!(model.locate_line(7, 10.), None);
     }
 
     #[test]
@@ -479,7 +526,7 @@ mod tests {
             line(Context, none),
         ];
         let model = AlignedLayout::new(&lines, &[size(1., 1.); 9], &[], 0.);
-        assert_eq!(model.locate_line(1).unwrap().pane, Pane::Banner);
+        assert_eq!(model.locate_line(1, 10.).unwrap().pane, Pane::Banner);
         let Some(Section::Split(s)) = model.sections.last() else {
             panic!()
         };
@@ -497,19 +544,17 @@ mod tests {
     }
 
     #[test]
-    fn unequal_wraps_and_comments_follow_the_virtual_cursor() {
+    fn unequal_wraps_and_comments_put_a_line_at_its_own_height() {
         let mut heights = [size(40., 10.), size(10., 40.), size(50., 50.)];
         heights[0].left_comment = 10.;
         heights[1].right_comment = 10.;
         let model = layout(&[Context, Context, Context], &heights);
-        let p = model.locate_line(1).unwrap();
-        assert_eq!(p.local_y, 50.);
-        assert!((p.scroll_y - 30.).abs() < 0.001);
+        let p = model.locate_line(1, 10.).unwrap();
+        assert_eq!((p.pane, p.local_y, p.scroll_y), (Pane::Left, 50., 50.));
         let v = model.visible_at(p.scroll_y - 5., 10., 0.5).next().unwrap();
         assert!((v.left_y + 50. - 5.).abs() < 0.001);
-        assert!((v.right_y + 10. - 5.).abs() < 0.001);
         let empty = layout(&[Removed], &[size(0., 0.)]);
-        assert_eq!(empty.locate_line(0).unwrap().scroll_y, 0.);
+        assert_eq!(empty.locate_line(0, 100.).unwrap().scroll_y, 0.);
         assert_eq!(empty.visible_sections(0., 100.).count(), 0);
     }
 
@@ -523,9 +568,9 @@ mod tests {
         heights[0].picture = 5.;
         let model = AlignedLayout::new(&lines, &heights, &[(1, 10)], 3.);
         assert_eq!(model.total_height, 20.);
-        assert_eq!(model.locate_line(1).unwrap().scroll_y, 10.);
-        assert_eq!(model.locate_line(3).unwrap().scroll_y, 14.);
-        assert_eq!(model.locate_line(4).unwrap().pane, Pane::Banner);
+        assert_eq!(model.locate_line(1, 2.).unwrap().scroll_y, 10.);
+        assert_eq!(model.locate_line(3, 2.).unwrap().scroll_y, 14.);
+        assert_eq!(model.locate_line(4, 2.).unwrap().pane, Pane::Banner);
         assert_eq!(model.visible_sections(0., 50.).count(), 7);
         assert_eq!(model.visible_sections(14., 2.).count(), 1);
     }
@@ -557,28 +602,14 @@ mod tests {
                     for pair in s.anchors.windows(2) {
                         assert!(pair[0].0 <= pair[1].0 && pair[0].1 <= pair[1].1);
                     }
-                    for row in &s.left {
-                        let h = heights[row.line];
-                        if kinds[row.line] == Context
-                            && row.y1 > row.y0
-                            && h.right + h.right_comment > 0.
-                        {
-                            let mid = (row.y0 + row.y1) * 0.5;
-                            assert!(
-                                (s.map_right_to_left(s.map_left_to_right(mid)) - mid).abs() < 0.001
-                            );
-                        }
-                    }
                     let (l, r) = s.heights();
                     assert_eq!(end - s.top, l.max(r));
-                    assert!(s.map_left_to_right(0.).is_finite());
-                    assert!(s.map_right_to_left(0.).is_finite());
                 }
             }
             assert_eq!(end, model.total_height);
             for i in 0..n {
-                let p = model.locate_line(i).unwrap();
-                assert!((0.0..=end).contains(&p.scroll_y));
+                let p = model.locate_line(i, 10.).unwrap();
+                assert!((0.0..=end + 10.).contains(&p.scroll_y));
             }
             for scroll in [0., end / 2., end] {
                 for v in model.visible_sections(scroll, 10.) {
@@ -590,6 +621,225 @@ mod tests {
                             assert!(v.left_y + l <= 10.001 && v.right_y + r <= 10.001);
                         }
                         _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// `count` lines of each run, `LINE` tall on the sides they stand on.
+    fn runs(of: &[(DiffKind, usize)]) -> AlignedLayout {
+        let kinds: Vec<_> = of
+            .iter()
+            .flat_map(|&(kind, count)| std::iter::repeat_n(kind, count))
+            .collect();
+        layout(&kinds, &vec![size(LINE, LINE); kinds.len()])
+    }
+
+    const LINE: f32 = 10.;
+
+    /// Streams of uneven changes, and one shorter than the viewports.
+    fn streams() -> Vec<AlignedLayout> {
+        let mut all = vec![
+            runs(&[(Added, 40), (Context, 10)]),
+            runs(&[(Context, 10), (Removed, 40)]),
+            runs(&[
+                (Context, 5),
+                (Added, 30),
+                (Context, 5),
+                (Removed, 20),
+                (Context, 5),
+            ]),
+            runs(&[(Removed, 60), (Context, 5), (Added, 55), (Context, 2)]),
+            runs(&[(Added, 60), (Context, 5), (Removed, 80)]),
+            runs(&[(Removed, 1), (Added, 2)]),
+        ];
+        let mut seed = 29u32;
+        let mut next = move |most: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) % most
+        };
+        for _ in 0..30 {
+            let mut kinds = Vec::new();
+            for _ in 0..next(12) + 1 {
+                let kind = [Context, Context, Added, Removed, Hunk][next(5) as usize];
+                let count = match kind {
+                    Hunk => 1,
+                    _ if next(5) == 0 => next(30) + 1,
+                    _ => next(5) + 1,
+                };
+                kinds.extend(std::iter::repeat_n(kind, count as usize));
+            }
+            let heights: Vec<_> = kinds
+                .iter()
+                .map(|_| {
+                    let more = if next(9) == 0 { next(40) } else { 0 };
+                    Heights {
+                        left_comment: more as f32,
+                        right_comment: if next(9) == 0 { 25. } else { 0. },
+                        ..size((next(12) + 4) as f32, (next(12) + 4) as f32)
+                    }
+                })
+                .collect();
+            all.push(layout(&kinds, &heights));
+        }
+        all
+    }
+
+    /// Every pixel of the scroll of `model`, and fractions about the places
+    /// where a section's edge crosses one of the viewport's.
+    fn scrolls(model: &AlignedLayout, h: f32) -> Vec<f32> {
+        let end = (model.total_height - h).max(0.);
+        let mut all: Vec<f32> = (0..=end as u32).map(|at| at as f32).collect();
+        for section in &model.sections {
+            for edge in [section.top(), section.bottom()] {
+                for at in [edge, edge - h, edge - h * REFERENCE] {
+                    all.extend([at - 0.25, at, at + 0.25]);
+                }
+            }
+        }
+        all.push(end);
+        all.retain(|at| (0.0..=end).contains(at));
+        all.sort_by(f32::total_cmp);
+        all
+    }
+
+    const NEAR: f32 = 0.01;
+
+    #[test]
+    fn the_taller_side_moves_with_the_scroll_and_the_shorter_stays_within_its_split() {
+        for model in streams() {
+            for h in [37., 100., 240.] {
+                for scroll in scrolls(&model, h) {
+                    for section in &model.sections {
+                        let Section::Split(s) = section else {
+                            continue;
+                        };
+                        let (l, r) = s.heights();
+                        let (taller, shorter) = (l.max(r), l.min(r));
+                        let top = s.top - scroll;
+                        let (left, right) = s.origins(top, h, REFERENCE);
+                        let (with, follows) = if l >= r { (left, right) } else { (right, left) };
+                        assert_eq!(with, top);
+                        assert!(follows >= top - NEAR && follows <= top + taller - shorter + NEAR);
+                        if top >= 0. {
+                            assert!((follows - top).abs() < NEAR);
+                        } else {
+                            assert!(follows <= NEAR);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scrolling_moves_no_side_back_nor_more_than_twice_as_fast() {
+        for model in streams() {
+            for h in [37., 100., 240.] {
+                for pair in scrolls(&model, h).windows(2) {
+                    let step = pair[1] - pair[0];
+                    for section in &model.sections {
+                        let Section::Split(s) = section else {
+                            continue;
+                        };
+                        let was = s.origins(s.top - pair[0], h, REFERENCE);
+                        let is = s.origins(s.top - pair[1], h, REFERENCE);
+                        for moved in [was.0 - is.0, was.1 - is.1] {
+                            assert!(
+                                moved >= -NEAR && moved <= FASTEST * step + NEAR,
+                                "moved {moved} for a scroll of {step}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_shorter_side_ends_with_its_split_at_the_bottom() {
+        let mut met = 0;
+        for model in streams() {
+            let h = 37.;
+            for scroll in scrolls(&model, h) {
+                for section in &model.sections {
+                    let Section::Split(s) = section else {
+                        continue;
+                    };
+                    let (l, r) = s.heights();
+                    let bottom = section.bottom() - scroll;
+                    if l.min(r) < h || bottom > h {
+                        continue;
+                    }
+                    let (left, right) = s.origins(s.top - scroll, h, REFERENCE);
+                    assert!((left + l - bottom).abs() < NEAR || l >= r);
+                    assert!((right + r - bottom).abs() < NEAR || r > l);
+                    met += 1;
+                }
+            }
+        }
+        assert!(met > 0);
+    }
+
+    #[test]
+    fn the_shorter_side_is_level_with_its_anchors_away_from_a_steep_stretch() {
+        let model = runs(&[
+            (Context, 10),
+            (Removed, 5),
+            (Context, 10),
+            (Added, 2),
+            (Context, 10),
+        ]);
+        let Section::Split(s) = &model.sections[0] else {
+            panic!()
+        };
+        assert_eq!(s.heights(), (350., 320.));
+        for (taller, shorter) in [
+            (0., 0.),
+            (50., 50.),
+            (125., 100.),
+            (200., 150.),
+            (300., 270.),
+            (340., 310.),
+            (350., 320.),
+        ] {
+            let level = s.shorter_at(taller);
+            assert!((level - shorter).abs() < NEAR, "{taller}: {level}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_either_side_is_scrolled_into_view() {
+        for model in streams() {
+            let last = model.sections.last().unwrap();
+            let lines = match last {
+                Section::Banner(b) => b.line + 1,
+                Section::Split(s) => s.lines.end,
+            };
+            for h in [100., 240.] {
+                let end = (model.total_height - h).max(0.);
+                for line in 0..lines {
+                    let p = model.locate_line(line, h).unwrap();
+                    // As the window scrolls to it.
+                    let scroll = (p.scroll_y - h * REFERENCE).max(0.).min(end);
+                    let index = model.sections.partition_point(|s| match s {
+                        Section::Banner(b) => b.line < line,
+                        Section::Split(s) => s.lines.end <= line,
+                    });
+                    let section = &model.sections[index];
+                    let top = section.top() - scroll;
+                    let origin = match section {
+                        Section::Banner(_) => top,
+                        Section::Split(s) => {
+                            let (left, right) = s.origins(top, h, REFERENCE);
+                            if p.pane == Pane::Left { left } else { right }
+                        }
+                    };
+                    let at = origin + p.local_y;
+                    assert!(at >= -NEAR && at < h, "line {line} at {at} of {h}");
+                    if scroll > 0. && scroll < end {
+                        assert!((at - h * REFERENCE).abs() < 0.05, "line {line} at {at}");
                     }
                 }
             }
