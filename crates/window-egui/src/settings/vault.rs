@@ -1,6 +1,6 @@
 //! The default Obsidian vault of the work machine.
 use super::{values, widgets::Cx};
-use crate::forms::parts::{self, Weight, button, failed, note, section};
+use crate::forms::parts::{self, Weight, button, note, section};
 use eframe::egui::{self, RichText, Ui};
 use std::{path::Path, sync::mpsc};
 use tsumugi_protocol::{Answer, Ask, HostPath, ObsidianVault, ObsidianVaultEdit};
@@ -146,7 +146,9 @@ impl Vault {
             refresh = button(ui, theme, Weight::Plain, "Refresh", !busy);
         });
         if let Some(path) = &path {
-            ui.label(RichText::new(path).monospace().size(12.));
+            parts::card_item_compact(ui, theme, |ui| {
+                ui.label(RichText::new(path).monospace().size(12.));
+            });
         }
         parts::row(
             ui,
@@ -198,10 +200,10 @@ impl Vault {
             });
         }
         if let Some(Err(text)) = &self.configured {
-            failed(ui, theme, text);
+            parts::card_failed(ui, theme, text);
         }
         if let Some(text) = &self.error {
-            failed(ui, theme, text);
+            parts::card_failed(ui, theme, text);
         }
         if refresh {
             self.send(cx, Ask::ReadObsidianVault);

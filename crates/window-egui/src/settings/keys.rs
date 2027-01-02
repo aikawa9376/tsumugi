@@ -534,9 +534,9 @@ impl Keys {
                         Some(Form::Area { ctx: of, was: Some(was), .. }) if *of == ctx && was == keys
                     );
                     if open {
-parts::card_item_compact(ui, theme, |ui| {
-                        self.binding(ui, theme, map, &mut next);
-});
+                        parts::card_item_compact(ui, theme, |ui| {
+                            self.binding(ui, theme, map, &mut next);
+                        });
                         continue;
                     }
                     let default = defaults.iter().find(|(a, k, _)| *a == area && k == keys);
@@ -546,55 +546,60 @@ parts::card_item_compact(ui, theme, |ui| {
                         (true, Some(_)) => " · changed",
                         (true, None) => " · added",
                     };
-parts::card_item_compact(ui, theme, |ui| {
-                    ui.horizontal(|ui| {
-                        let row = format!("{keys}   {}  ({action}){mark}", label(action));
-                        if parts::option(ui, theme, false, row).clicked() {
-                            self.form = Some(Form::Area {
-                                ctx,
-                                was: Some(keys.clone()),
-                                was_action: action.clone(),
-                                action: action.clone(),
-                                keys: Field::holding(keys.clone()),
-                            });
-                        }
-                        if changed {
-                            let (name, hover) = match default {
-                                Some(d) => ("Reset", format!("Back to {}", d.2)),
-                                None => ("Remove", format!("Take {keys} away")),
-                            };
-                            if small(ui, theme, name, &hover) {
-                                next = Some(told(edit::reset(&self.text, area, keys)));
+                    parts::card_item_compact(ui, theme, |ui| {
+                        ui.horizontal(|ui| {
+                            let row = format!("{keys}   {}  ({action}){mark}", label(action));
+                            if parts::option(ui, theme, false, row).clicked() {
+                                self.form = Some(Form::Area {
+                                    ctx,
+                                    was: Some(keys.clone()),
+                                    was_action: action.clone(),
+                                    action: action.clone(),
+                                    keys: Field::holding(keys.clone()),
+                                });
                             }
-                        }
+                            if changed {
+                                let (name, hover) = match default {
+                                    Some(d) => ("Reset", format!("Back to {}", d.2)),
+                                    None => ("Remove", format!("Take {keys} away")),
+                                };
+                                if small(ui, theme, name, &hover) {
+                                    next = Some(told(edit::reset(&self.text, area, keys)));
+                                }
+                            }
+                        });
                     });
-});
                 }
                 for (keys, action) in gone {
-parts::card_item_compact(ui, theme, |ui| {
-                    ui.horizontal(|ui| {
-                        let row = format!("{keys}   {}  ({action}) · taken away", label(&action));
-                        note(ui, theme, &row);
-                        if small(ui, theme, "Restore", &format!("Restore {keys}")) {
-                            next = Some(told(edit::reset(&self.text, area, keys)));
-                        }
-                    });
-});
-                }
-parts::card_item_compact(ui, theme, |ui| {
-                if adding {
-                    self.binding(ui, theme, map, &mut next);
-                } else if small(ui, theme, "+ Add binding", &format!("Add a binding to {}", map.title(ctx))) {
-                    let action = "cursor.down".to_owned();
-                    self.form = Some(Form::Area {
-                        ctx,
-                        was: None,
-                        was_action: String::new(),
-                        action,
-                        keys: Field::holding(String::new()),
+                    parts::card_item_compact(ui, theme, |ui| {
+                        ui.horizontal(|ui| {
+                            let row = format!("{keys}   {}  ({action}) · taken away", label(&action));
+                            note(ui, theme, &row);
+                            if small(ui, theme, "Restore", &format!("Restore {keys}")) {
+                                next = Some(told(edit::reset(&self.text, area, keys)));
+                            }
+                        });
                     });
                 }
-});
+                parts::card_item_compact(ui, theme, |ui| {
+                    if adding {
+                        self.binding(ui, theme, map, &mut next);
+                    } else if small(
+                        ui,
+                        theme,
+                        "+ Add binding",
+                        &format!("Add a binding to {}", map.title(ctx)),
+                    ) {
+                        let action = "cursor.down".to_owned();
+                        self.form = Some(Form::Area {
+                            ctx,
+                            was: None,
+                            was_action: String::new(),
+                            action,
+                            keys: Field::holding(String::new()),
+                        });
+                    }
+                });
             });
         }
         if let Some(next) = next {

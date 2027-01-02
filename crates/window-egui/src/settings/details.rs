@@ -412,19 +412,12 @@ impl Details {
         });
         parts::card_item_compact(ui, theme, |ui| {
             ui.horizontal(|ui| {
-                if parts::compact_icon(
-                    ui,
-                    cx.draw,
-                    Icon::ChevronLeft,
-                    "Move this tab left",
-                    shown > 0,
-                ) {
+                if cx.icon_button(ui, Icon::ChevronLeft, "Move this tab left", shown > 0) {
                     edits.push(Box::new(move |s| s.move_tab(shown, -1)));
                     self.tab = shown.saturating_sub(1);
                 }
-                if parts::compact_icon(
+                if cx.icon_button(
                     ui,
-                    cx.draw,
                     Icon::ChevronRight,
                     "Move this tab right",
                     shown + 1 < tabs,
@@ -515,7 +508,7 @@ impl Details {
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
                         let name = |what: &str| format!("{what} {}", c.title());
-                        if parts::compact_icon(ui, cx.draw, Icon::X, &name("Take out"), true) {
+                        if cx.icon_button(ui, Icon::X, &name("Take out"), true) {
                             edits.push(Box::new(move |s| s.remove(slot, at)));
                             self.chosen = None;
                         }
@@ -526,9 +519,8 @@ impl Details {
                             edits.push(put(Drag::Placed(slot, at), other, usize::MAX));
                             self.chosen = None;
                         }
-                        if parts::compact_icon(
+                        if cx.icon_button(
                             ui,
-                            cx.draw,
                             Icon::ChevronDown,
                             &name("Move down"),
                             at + 1 < placed.len(),
@@ -536,13 +528,7 @@ impl Details {
                             edits.push(put(Drag::Placed(slot, at), slot, at + 2));
                             self.chosen = Some((slot, at + 1));
                         }
-                        if parts::compact_icon(
-                            ui,
-                            cx.draw,
-                            Icon::ChevronUp,
-                            &name("Move up"),
-                            at > 0,
-                        ) {
+                        if cx.icon_button(ui, Icon::ChevronUp, &name("Move up"), at > 0) {
                             edits.push(put(Drag::Placed(slot, at), slot, at - 1));
                             self.chosen = Some((slot, at - 1));
                         }

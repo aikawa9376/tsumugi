@@ -1048,13 +1048,15 @@ impl Mcp {
         if self.search.next.is_some() {
             let loading = self.search.phase == Phase::LoadingMore;
             let label = if loading { "Loading…" } else { "Load more" };
-            if button(ui, theme, Weight::Plain, label, !loading)
-                && let Some((generation, more)) = self.search.more()
-            {
-                ask(cx, &self.answers.0, more, move |answer| {
-                    Told::Searched(generation, answer)
-                });
-            }
+            parts::card_item_compact(ui, theme, |ui| {
+                if button(ui, theme, Weight::Plain, label, !loading)
+                    && let Some((generation, more)) = self.search.more()
+                {
+                    ask(cx, &self.answers.0, more, move |answer| {
+                        Told::Searched(generation, answer)
+                    });
+                }
+            });
         }
         if let Some(form) = open {
             self.open_form(ui, form);
