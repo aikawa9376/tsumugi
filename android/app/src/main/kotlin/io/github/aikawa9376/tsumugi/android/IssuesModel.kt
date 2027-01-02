@@ -186,7 +186,8 @@ class IssueDrafts(private val byGroup: Map<String, IssueDraft> = emptyMap()) {
 
     fun canChoose(group: String): Boolean = byGroup[group]?.let { it.attachments.canChoose(it.locked) } == true
 
-    fun preparingImage(group: String): IssueDrafts = change(group) { it.copy(attachments = it.attachments.prepare()) }
+    fun preparingImage(group: String, video: Boolean = false): IssueDrafts =
+        change(group) { it.copy(attachments = it.attachments.prepare(video)) }
 
     fun attach(group: String, image: DraftImage): IssueDrafts = change(group) {
         it.copy(attachments = it.attachments.attach(image, it.locked))
