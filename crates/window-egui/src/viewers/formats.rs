@@ -1,9 +1,10 @@
 //! Format detection and parsers/renderers for the file viewer:
 //! SVG (resvg), CSV/TSV tables, Jupyter notebooks (.ipynb), video preview
 //! probing (ffprobe/ffmpeg), smart-case in-file search, and go-to-line.
+use crate::syntax;
 use base64::Engine;
 use eframe::egui::{
-    Color32, ColorImage, FontId,
+    Color32, ColorImage, FontFamily, FontId,
     text::{LayoutJob, TextFormat, TextWrapping},
 };
 use std::{
@@ -415,14 +416,17 @@ pub(super) fn find_matches(text: &str, lines: &[Range<usize>], query: &str) -> V
         .collect()
 }
 
-/// Builds a single-line `LayoutJob` highlighting all smart-case occurrences of
-/// `query` in `line`.
+/// `line` on one line with its colours, its tabs spread, and every smart-case
+/// occurrence of `query` in Bold Code on `wait`, stronger on the `current`
+/// match's line.
 pub(super) fn highlighted_line(
     line: &str,
+    spans: &[syntax::Span],
     query: &str,
     font: FontId,
-    ink: Color32,
-    highlight_bg: Color32,
+    palette: &syntax::Palette,
+    wait: Color32,
+    current: bool,
 ) -> LayoutJob {
     let mut job = LayoutJob {
         wrap: TextWrapping {
@@ -433,46 +437,86 @@ pub(super) fn highlighted_line(
         ..Default::default()
     };
     let expanded = line.replace('\t', "    ");
-    if query.is_empty() {
-        job.append(&expanded, 0., TextFormat::simple(font, ink));
+    let ink = palette[syntax::Role::Plain as usize];
+    if expanded.is_empty() {
+        job.append("", 0., TextFormat::simple(font, ink));
         return job;
     }
-    let careful = query.chars().any(char::is_uppercase);
-    let mut at = 0usize;
-    let haystack = if careful {
-        expanded.clone()
-    } else {
-        expanded.to_lowercase()
+    // Spans count the bytes of the line before its tabs were spread.
+    let (mut seen, mut tabs) = (0, 0);
+    let mut shifted = |at: usize| {
+        let at = at.clamp(seen, line.len());
+        tabs += line.as_bytes()[seen..at]
+            .iter()
+            .filter(|byte| **byte == b'\t')
+            .count();
+        seen = at;
+        at + 3 * tabs
     };
-    let needle = if careful {
-        query.to_owned()
-    } else {
-        query.to_lowercase()
-    };
-    if needle.is_empty() || haystack.len() != expanded.len() {
-        // Fallback when case-folding changes byte lengths (rare Unicode).
-        job.append(&expanded, 0., TextFormat::simple(font, ink));
-        return job;
+    let coloured: Vec<(Range<usize>, syntax::Role)> = spans
+        .iter()
+        .map(|span| {
+            let start = shifted(span.range.start);
+            (start..shifted(span.range.end), span.role)
+        })
+        .filter(|(range, _)| {
+            expanded.is_char_boundary(range.start) && expanded.is_char_boundary(range.end)
+        })
+        .collect();
+    let found = wait.gamma_multiply(if current { 0.42 } else { 0.24 });
+    let matches = found_in(&expanded, query);
+    let mut cuts = vec![0, expanded.len()];
+    for range in coloured.iter().map(|(range, _)| range).chain(&matches) {
+        cuts.extend([range.start, range.end]);
     }
-    while let Some(rel) = haystack[at..].find(&needle) {
-        let start = at + rel;
-        let end = start + needle.len();
-        if start > at {
-            job.append(
-                &expanded[at..start],
-                0.,
-                TextFormat::simple(font.clone(), ink),
-            );
+    cuts.sort_unstable();
+    cuts.dedup();
+    let (mut span, mut hit) = (0, 0);
+    for piece in cuts.windows(2) {
+        let (start, end) = (piece[0], piece[1]);
+        while coloured
+            .get(span)
+            .is_some_and(|(range, _)| range.end <= start)
+        {
+            span += 1;
         }
-        let mut fmt = TextFormat::simple(font.clone(), ink);
-        fmt.background = highlight_bg;
-        job.append(&expanded[start..end], 0., fmt);
-        at = end;
-    }
-    if at < expanded.len() {
-        job.append(&expanded[at..], 0., TextFormat::simple(font, ink));
+        while matches.get(hit).is_some_and(|range| range.end <= start) {
+            hit += 1;
+        }
+        let role = coloured
+            .get(span)
+            .filter(|(range, _)| range.start <= start)
+            .map_or(syntax::Role::Plain, |(_, role)| *role);
+        let mut format = TextFormat::simple(font.clone(), palette[role as usize]);
+        if matches.get(hit).is_some_and(|range| range.start <= start) {
+            format.font_id.family = FontFamily::Name("Bold Code".into());
+            format.color = ink;
+            format.background = found;
+        } else {
+            format.italics = role == syntax::Role::Comment;
+        }
+        job.append(&expanded[start..end], 0., format);
     }
     job
+}
+
+/// Where `query` stands in `text`, by smart case.
+fn found_in(text: &str, query: &str) -> Vec<Range<usize>> {
+    let careful = query.chars().any(char::is_uppercase);
+    let (haystack, needle) = if careful {
+        (text.to_owned(), query.to_owned())
+    } else {
+        (text.to_lowercase(), query.to_lowercase())
+    };
+    // Lower case of another length would put the matches elsewhere.
+    if needle.is_empty() || haystack.len() != text.len() {
+        return Vec::new();
+    }
+    haystack
+        .match_indices(&needle)
+        .map(|(at, found)| at..at + found.len())
+        .filter(|range| text.is_char_boundary(range.start) && text.is_char_boundary(range.end))
+        .collect()
 }
 
 /// Parses a 1-based user line input into a clamped 0-based line index.

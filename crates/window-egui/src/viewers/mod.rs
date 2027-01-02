@@ -1,7 +1,10 @@
 //! Local documents, host pictures, SVG/PDF/CSV/Notebook/Video previews, and
 //! Actions logs, with in-file find, line numbers, go-to-line, and copy.
 use crate::forms::parts;
-use crate::{a11y, client::State, pane_router, part::Part, review::Actions, sidebar::Draw, theme};
+use crate::markdown::Colouring;
+use crate::{
+    a11y, client::State, pane_router, part::Part, review::Actions, sidebar::Draw, syntax, theme,
+};
 use eframe::egui::{
     self, Color32, FontId, RichText, ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
 };
@@ -196,6 +199,30 @@ enum Document {
     Image(Vec<Frame>, usize),
     Log(String, Option<usize>, bool),
 }
+/// The largest source that is coloured.
+const COLOURED: usize = 256 << 10;
+
+/// What the source of `tab` is written in, where its lines are coloured.
+fn source_language(tab: &Tab, text: &str) -> Option<String> {
+    let Tab::Viewer(_, path) = tab else {
+        return None;
+    };
+    if text.len() > COLOURED {
+        return None;
+    }
+    match Format::of(path) {
+        Format::Notebook => Some("json".into()),
+        Format::Csv(_) => None,
+        _ if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("txt") || e.eq_ignore_ascii_case("log")) =>
+        {
+            None
+        }
+        _ => syntax::of_path(path),
+    }
+}
+
 /// A picture, and how long it stands before the next where there are several.
 type Frame = (egui::ColorImage, std::time::Duration);
 /// How much the frames of one moving picture may take.
@@ -213,7 +240,13 @@ struct Page {
     since: Option<std::time::Instant>,
     still: bool,
     error: Option<String>,
-    text: Option<String>,
+    /// Shared with the thread that colours it.
+    text: Option<Arc<str>>,
+    /// The colours of the source lines, which may still be of an older rev.
+    colours: syntax::Lines,
+    /// The `syntax::rev()` colours were last asked for with.
+    coloured: Option<u64>,
+    colouring: Option<mpsc::Receiver<syntax::Lines>>,
     markdown: Option<crate::markdown::Doc>,
     lines: Vec<std::ops::Range<usize>>,
     csv_rows: Option<Vec<Vec<String>>>,
@@ -258,6 +291,9 @@ impl Page {
             still: false,
             error: None,
             text: None,
+            colours: Vec::new(),
+            coloured: None,
+            colouring: None,
             markdown: None,
             lines: Vec::new(),
             csv_rows: None,
@@ -285,6 +321,43 @@ impl Page {
             goto_input: String::new(),
             page_input: "1".into(),
         }
+    }
+
+    /// Asks for the colours of the source where those held were asked for
+    /// with another rev, one request at a time; the old ones stay until the
+    /// new come.
+    fn colour(
+        &mut self,
+        tab: &Tab,
+        rev: u64,
+        ctx: &egui::Context,
+        spawn: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) {
+        if let Some(rx) = &self.colouring {
+            match rx.try_recv() {
+                Ok(colours) => self.colours = colours,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+            self.colouring = None;
+        }
+        if self.coloured == Some(rev) {
+            return;
+        }
+        let Some(text) = &self.text else {
+            return;
+        };
+        self.coloured = Some(rev);
+        let Some(language) = source_language(tab, text) else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        self.colouring = Some(rx);
+        let (text, ctx) = (Arc::clone(text), ctx.clone());
+        spawn(Box::new(move || {
+            let _ = tx.send(syntax::highlight(&text, &language));
+            ctx.request_repaint();
+        }));
     }
 
     fn update_search(&mut self) {
@@ -537,16 +610,16 @@ impl Page {
                         image,
                         Default::default(),
                     ));
-                    self.text = Some(source);
+                    self.text = Some(source.into());
                 }
                 Ok(Document::Csv { text, rows }) => {
                     self.csv_rows = Some(rows);
-                    self.text = Some(text);
+                    self.text = Some(text.into());
                 }
                 Ok(Document::Notebook { text, notebook }) => {
                     self.notebook = Some(notebook);
                     self.notebook_textures.clear();
-                    self.text = Some(text);
+                    self.text = Some(text.into());
                 }
                 Ok(Document::Video(info)) => {
                     self.video = Some((info.duration, info.dimensions));
@@ -556,12 +629,12 @@ impl Page {
                     });
                 }
                 Ok(Document::Markdown(text, doc)) => {
-                    self.text = Some(text);
+                    self.text = Some(text.into());
                     self.markdown = Some(doc);
                 }
-                Ok(Document::Text(text)) => self.text = Some(text),
+                Ok(Document::Text(text)) => self.text = Some(text.into()),
                 Ok(Document::Log(text, error, cut)) => {
-                    self.text = Some(text);
+                    self.text = Some(text.into());
                     self.start = Some(error);
                     self.log_cut = cut;
                 }
@@ -887,7 +960,7 @@ impl pane_router::Pane for Pane {
                 let copy_r = parts::compact(ui, draw.theme, "Copy", true);
                 a11y::button(&copy_r, "Copy file contents");
                 if copy_r.clicked() {
-                    ui.ctx().copy_text(text.clone());
+                    ui.ctx().copy_text(text.to_string());
                 }
                 if showing_text_lines
                     && let Some(line_idx) = page.selected_line
@@ -935,7 +1008,7 @@ impl pane_router::Pane for Pane {
                     Tab::Viewer(_, p) => ui.ctx().copy_text(p.display().to_string()),
                     Tab::CheckLog { .. } => {
                         if let Some(text) = &page.text {
-                            ui.ctx().copy_text(text.clone());
+                            ui.ctx().copy_text(text.to_string());
                         }
                     }
                     _ => {}
@@ -1285,10 +1358,11 @@ impl pane_router::Pane for Pane {
                 draw,
                 go,
             );
-        } else if let Some(text) = &page.text {
+        } else if page.text.is_some() {
             if !page.raw_mode
-                && let Some(doc) = &page.markdown
+                && let Some(doc) = &mut page.markdown
             {
+                doc.recolour(syntax::rev(), Colouring::AtOnce(ui.ctx()));
                 area.show(ui, |ui| {
                     go(ui);
                     // Its words in a column in the middle.
@@ -1305,6 +1379,16 @@ impl pane_router::Pane for Pane {
                     ui.add_space(20.);
                 });
             } else {
+                let runtime = draw.state.runtime.as_ref();
+                page.colour(tab, syntax::rev(), ui.ctx(), |work| {
+                    if let Some(runtime) = runtime {
+                        runtime.spawn_blocking(work);
+                    }
+                });
+                let Some(text) = &page.text else {
+                    return true;
+                };
+                let colours = &page.colours;
                 let total_lines = page.lines.len();
                 let digits = total_lines.max(1).to_string().len().max(3);
                 let gutter_w = digits as f32 * 8. + 16.;
@@ -1316,12 +1400,16 @@ impl pane_router::Pane for Pane {
                 let mono = FontId::monospace(12.);
                 let ink = theme.var("--text");
                 let quiet = theme.var("--text-3");
-                let match_bg = theme.var("--wait-tint");
+                let palette = syntax::palette(theme);
+                let wait = theme.var("--wait");
+                let current = page.search_matches.get(page.search_cursor).copied();
                 area.show_rows(ui, row_h, total_lines, |ui, rows| {
                     go(ui);
                     for i in rows {
                         let line = &text[page.lines[i].clone()];
                         let is_selected = selected_line == Some(i);
+                        // Painted under the row, so its colours stay clear.
+                        let ground = ui.painter().add(egui::Shape::Noop);
                         let row_resp = ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.;
                             if show_lines {
@@ -1350,10 +1438,12 @@ impl pane_router::Pane for Pane {
                             }
                             let job = formats::highlighted_line(
                                 line,
+                                colours.get(i).map_or(&[][..], Vec::as_slice),
                                 &query,
                                 mono.clone(),
-                                ink,
-                                match_bg,
+                                &palette,
+                                wait,
+                                current == Some(i),
                             );
                             let lr = ui.add(egui::Label::new(job).extend().selectable(true));
                             if lr.clicked() {
@@ -1361,10 +1451,13 @@ impl pane_router::Pane for Pane {
                             }
                         });
                         if is_selected {
-                            ui.painter().rect_filled(
-                                row_resp.response.rect,
-                                0.,
-                                theme.accent.gamma_multiply(0.10),
+                            ui.painter().set(
+                                ground,
+                                egui::Shape::rect_filled(
+                                    row_resp.response.rect,
+                                    0.,
+                                    theme.accent.gamma_multiply(0.10),
+                                ),
                             );
                         }
                     }

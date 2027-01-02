@@ -162,3 +162,103 @@ fn movies_fall_back_to_the_external_player_without_chromium() {
         assert!(!embedded(format, false, true));
     }
 }
+
+#[test]
+fn a_match_stands_over_the_colours_of_its_line_however_tabs_spread() {
+    use crate::syntax::{Role, Span};
+    let palette: crate::syntax::Palette = std::array::from_fn(|i| Color32::from_gray(i as u8 * 10));
+    let colour = |role: Role| palette[role as usize];
+    let span = |range, role| Span { range, role };
+    let line = "\tlet é = \"é\"; // é";
+    let spans = [
+        span(1..4, Role::Keyword),
+        span(10..14, Role::String),
+        span(16..21, Role::Comment),
+    ];
+    let wait = Color32::from_rgb(200, 150, 0);
+    for (current, strength) in [(true, 0.42), (false, 0.24)] {
+        let job = formats::highlighted_line(
+            line,
+            &spans,
+            "é",
+            FontId::monospace(12.),
+            &palette,
+            wait,
+            current,
+        );
+        let got: Vec<_> = (job.sections.iter())
+            .map(|s| {
+                let found = s.format.background == wait.gamma_multiply(strength);
+                let bold = s.format.font_id.family == egui::FontFamily::Name("Bold Code".into());
+                assert_eq!(found, bold);
+                let text = &job.text[s.byte_range.start.0..s.byte_range.end.0];
+                (text, s.format.color, found, s.format.italics)
+            })
+            .collect();
+        let plain = |text| (text, colour(Role::Plain), false, false);
+        let quote = ("\"", colour(Role::String), false, false);
+        let found = ("é", colour(Role::Plain), true, false);
+        assert_eq!(
+            got,
+            [
+                plain("    "),
+                ("let", colour(Role::Keyword), false, false),
+                plain(" "),
+                found,
+                plain(" = "),
+                quote,
+                found,
+                quote,
+                plain("; "),
+                ("// ", colour(Role::Comment), false, true),
+                found,
+            ]
+        );
+    }
+    // Lower case of another length: no match is marked, the colours stay.
+    let job = formats::highlighted_line(
+        "İ x",
+        &[span(3..4, Role::Keyword)],
+        "x",
+        FontId::monospace(12.),
+        &palette,
+        wait,
+        true,
+    );
+    assert_eq!(job.sections.len(), 2);
+    assert_eq!(job.sections[1].format.color, colour(Role::Keyword));
+    assert_eq!(job.sections[1].format.background, Color32::TRANSPARENT);
+}
+
+#[test]
+fn another_rev_asks_for_the_colours_again_and_keeps_the_old_until_then() {
+    let ctx = egui::Context::default();
+    let tab = Tab::Viewer(tsumugi_model::EnvironmentId::new("local"), "a.rs".into());
+    let mut page = Page::new();
+    page.text = Some("let a = 1;\n".into());
+    page.colour(&tab, 1, &ctx, |work| work());
+    assert!(page.colours.is_empty());
+    let mut held = None;
+    page.colour(&tab, 2, &ctx, |work| held = Some(work));
+    let old = page.colours.clone();
+    assert!(!old.is_empty() && held.is_some());
+    page.colour(&tab, 3, &ctx, |_| panic!("one request at a time"));
+    assert_eq!(page.colours, old);
+    page.colours.clear();
+    held.unwrap()();
+    page.colour(&tab, 2, &ctx, |_| panic!("already asked for"));
+    assert_eq!(page.colours, old);
+}
+
+#[test]
+fn only_code_of_a_moderate_size_is_coloured() {
+    let env = tsumugi_model::EnvironmentId::new("local");
+    let language =
+        |name: &str, text: &str| source_language(&Tab::Viewer(env.clone(), name.into()), text);
+    assert!(language("a.rs", "x").is_some());
+    assert_eq!(language("a.ipynb", "{}").as_deref(), Some("json"));
+    for name in ["a.csv", "a.tsv", "a.txt", "a.LOG"] {
+        assert_eq!(language(name, "x"), None, "{name}");
+    }
+    assert_eq!(language("a.rs", &"x".repeat(COLOURED + 1)), None);
+}
