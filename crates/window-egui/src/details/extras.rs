@@ -157,7 +157,12 @@ pub(super) fn agents(ui: &mut Ui, draw: &mut Draw<'_>, now: u64) {
         now,
     ));
     egui::Frame::NONE
-        .inner_margin(egui::Margin::symmetric(8, 0))
+        .inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: crate::tokens::space::SM as i8,
+            bottom: 0,
+        })
         .show(ui, |ui| {
             for row in roster {
                 let standing = login(&row.id);

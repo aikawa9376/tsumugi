@@ -15,7 +15,7 @@ use tsumugi_model::{
 };
 
 const LINE: f32 = 28.;
-const KEY: f32 = 88.;
+pub(super) const KEY: f32 = 88.;
 /// The side of the button that cancels a wake.
 const CANCEL: f32 = 20.;
 
@@ -645,6 +645,19 @@ fn card(draw: &Draw<'_>, entry: &Entry, now: u64) -> Option<Line> {
 
 /// The rows of a part of the panel. `at` is where its first is in the list.
 pub fn part(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    part: &d::Part,
+    selected: Option<usize>,
+    follow: bool,
+    now: u64,
+) {
+    if !part.rows.is_empty() {
+        ui.scope(|ui| draw_part(ui, draw, part, selected, follow, now));
+    }
+}
+
+fn draw_part(
     ui: &mut Ui,
     draw: &mut Draw<'_>,
     part: &d::Part,

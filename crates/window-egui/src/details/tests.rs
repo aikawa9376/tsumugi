@@ -148,6 +148,7 @@ fn long_revision_stays_inside_the_right_panel() {
         (format!("{subject}\n{subject}"), true),
     ] {
         let revision = tsumugi_model::repository::Revision {
+            author: String::new(),
             id: "abcdef012345".into(),
             short: "abcdef0".into(),
             description,
@@ -185,6 +186,7 @@ fn long_revision_stays_inside_the_right_panel() {
 
 #[test]
 fn details_rows_reserve_their_full_height() {
+    use crate::tokens::space;
     let state = State::default();
     let ctx = egui::Context::default();
     let theme = crate::theme::Theme::apply(&ctx, &tsumugi_term::Palette::default());
@@ -197,6 +199,27 @@ fn details_rows_reserve_their_full_height() {
             pictures: &mut pictures,
             out: &mut Vec::new(),
         };
+        ui.spacing_mut().item_spacing.y = space::SM;
+        let part = d::Part {
+            placed: d::Placed::new(Component::Profiles),
+            place: 0,
+            at: 0,
+            rows: vec![Entry::Heading {
+                group: d::Group::Profiles,
+                folded: false,
+                count: 1,
+            }],
+            foot: false,
+            said: None,
+        };
+        let start = ui.next_widget_position().y;
+        rows::part(ui, &mut draw, &part, None, false, 0);
+        assert_eq!(ui.spacing().item_spacing.y, space::SM);
+        assert!(ui.next_widget_position().y > start);
+        assert_eq!(
+            ui.next_widget_position().y - ui.min_rect().bottom(),
+            space::SM
+        );
         let fact = ui.scope(|ui| rows::fact(ui, &draw, "Name", "main"));
         assert!(fact.response.rect.height() >= 24.);
         let meter = rows::gauge(
@@ -221,4 +244,58 @@ fn the_default_pull_footer_uses_the_github_renderer_for_checks() {
             .iter()
             .any(|p| p.component == Component::GithubChecks && github_part(p.component))
     );
+}
+
+#[test]
+fn a_commit_preview_counts_message_lines_before_wrapping() {
+    let six = "one\ntwo\nthree\nfour\nfive\nsix";
+    assert_eq!(commit::message_preview(six), (six, false));
+    assert_eq!(
+        commit::message_preview(&format!("{six}\nseven")),
+        (six, true)
+    );
+    assert_eq!(commit::message_preview("a\n\nb"), ("a\n\nb", false));
+}
+
+#[test]
+fn expansion_is_local_to_the_current_target() {
+    let mut fold = commit::Expansion::default();
+    assert!(!*fold.for_target(Some("a")));
+    *fold.for_target(Some("a")) = true;
+    assert!(*fold.for_target(Some("a")));
+    assert!(!*fold.for_target(Some("b")));
+    assert!(!*fold.for_target(Some("a")));
+}
+
+#[test]
+fn merge_conflicts_take_priority_over_auto_merge_and_permission() {
+    use tsumugi_model::github::{Merge, Method};
+    let mut merge = Merge::default();
+    assert_eq!(panels::merge_badge(&merge), ("Ready", "done", None));
+    merge.permission = "READ".into();
+    assert_eq!(panels::merge_badge(&merge), ("Blocked", "wait", None));
+    merge.auto = Some(Method::Squash);
+    assert_eq!(
+        panels::merge_badge(&merge),
+        ("Auto-merge", "coord", Some(Method::Squash.label()))
+    );
+    merge.conflicting = true;
+    assert_eq!(panels::merge_badge(&merge), ("Conflicts", "fail", None));
+}
+
+#[test]
+fn review_replies_count_once_per_thread() {
+    use tsumugi_model::github::{Post, ReviewThread, Thread};
+    let post = |id: &str, resolved| Post {
+        thread: Some(ReviewThread {
+            id: id.to_owned(),
+            resolved,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut thread = Thread::default();
+    assert_eq!(panels::review_counts(&thread), (0, 0));
+    thread.said = vec![post("a", false), post("b", true), post("a", false)];
+    assert_eq!(panels::review_counts(&thread), (1, 2));
 }

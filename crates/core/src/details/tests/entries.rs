@@ -97,6 +97,7 @@ fn the_change_line_tells_the_first_line_of_the_description_and_the_files_it_chan
         worktree: "/w".into(),
         listing,
         revision: description.map(|d| tsumugi_model::repository::Revision {
+            author: String::new(),
             id: "wmmo-full".into(),
             short: "wmmo".into(),
             description: d.into(),

@@ -18,6 +18,7 @@ use tsumugi_model::{github::Listing as GhListing, time::now_ms, usage::Severity}
 use tsumugi_protocol::{Answer, Ask, GitOp, ReadinessRead};
 
 mod auto_nudge;
+mod commit;
 mod extras;
 mod log;
 mod machine;
@@ -37,6 +38,7 @@ struct Stage {
     github: panels::GithubCache,
     issue: crate::issues::Overview,
     description_unfolded: bool,
+    message: commit::Expansion,
 }
 struct Checks {
     path: PathBuf,
@@ -302,6 +304,10 @@ impl Stage {
                     readings.show(ui, draw, &foot, |ui, draw, part| {
                         if part.placed.component == Component::Section {
                             section(ui, draw, &part.placed);
+                        } else if part.placed.component.is_github()
+                            && part.placed.component.is_button()
+                        {
+                            github(ui, draw, &part.placed, &mut self.github);
                         } else if github_part(part.placed.component) {
                             ScrollArea::vertical()
                                 .id_salt(("github-foot", part.placed.component))
@@ -359,12 +365,10 @@ impl Stage {
                     Some(Scroll::HalfUp) => ui.scroll_with_delta(egui::vec2(0., h / 2.)),
                     _ => (),
                 }
+                let opened = details.drill.commit();
+                let expanded = self.message.for_target(opened.map(|c| c.id.as_str()));
                 if details.drill.shows_row() || details.drill.spot().is_some() {
-                    let back_r = crate::forms::parts::compact(ui, draw.theme, "← Back", true);
-                    a11y::button(&back_r, "Back");
-                    if back_r.clicked() {
-                        draw.out.push(Msg::DetailsBack)
-                    }
+                    commit::back(ui, draw, details.drill.spot());
                     let session = d::shown_session(details, work.as_deref());
                     if let Some(n) = d::opened_note(details, work) {
                         panels::opened_note(ui, draw, &n, now);
@@ -381,24 +385,26 @@ impl Stage {
                     if let Some(t) = d::opened_task(details, work) {
                         panels::opened_task(ui, draw, &t);
                     }
-                    if let Some(v) = d::repository(details, work) {
-                        if let Some(revision) = &v.revision {
-                            panels::revision_description(
-                                ui,
-                                draw,
-                                revision,
-                                &mut self.description_unfolded,
-                            );
-                        }
+                    let view = d::repository(details, work);
+                    if let Some(c) = opened
+                        && matches!(details.drill.spot(), Some(tsumugi_model::repository::Spot::Files(_)))
+                    {
+                        commit::show(ui, draw, work, c, view.as_ref().and_then(|v| v.revision.as_ref()), expanded);
+                    } else if opened.is_none() && let Some(revision) = view.as_ref().and_then(|v|v.revision.as_ref()) {
+                        panels::revision_description(ui,draw,revision,&mut self.description_unfolded);
+                    }
+                    if let Some(v) = view {
                         match v.listing {
-                            Listing::Files(files) if files.is_empty() => {
-                                ui.label(
-                                    RichText::new("No changes")
-                                        .size(12.)
-                                        .color(draw.theme.var("--text-3")),
-                                );
-                            }
                             Listing::Files(files) => {
+                                if opened.is_some() {
+                                    panels::divider(ui,draw.theme,8.);
+                                    panels::section_label(ui,draw.theme,&format!("Files ({})", files.len()));
+                                }
+                                if files.is_empty() {
+                                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8,4)).show(ui,|ui| {
+                                        ui.label(RichText::new("No changes").size(12.).color(draw.theme.var("--text-3")));
+                                    });
+                                }
                                 for (i, f) in files.iter().enumerate() {
                                     let line = rows::file(draw, f);
                                     rows::click(ui, draw, i, line, selected, follow)
@@ -820,6 +826,21 @@ impl Readings<'_> {
                             }
                         });
                     });
+                } else if line
+                    .iter()
+                    .all(|p| p.placed.component.is_github() && p.placed.component.is_button())
+                {
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(6., 6.);
+                                for p in line {
+                                    paint(ui, p);
+                                }
+                            });
+                        });
                 } else {
                     for p in line {
                         paint(ui, p);

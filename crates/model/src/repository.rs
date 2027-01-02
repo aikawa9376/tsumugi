@@ -86,6 +86,8 @@ pub struct Revision {
     pub id: String,
     pub short: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -270,9 +270,12 @@ window or such a row is described.
   much it changes, how its review stands and who it awaits, and how many of
   its checks passed, failed or still run, naming those that failed, each
   opening its log as **github-checks** does, else its checks on GitHub.
+  For the selected item, the overview previews its description and shows
+  merge readiness and outstanding review threads for a pull request.
 - **github-conversation**, **github-files** and **github-checks** — what was
-  said on it, each post in brief; the files a pull request changes, with
-  their lines added and taken out; and its checks, those that failed first,
+  said on it in Markdown, including where review comments apply; the
+  files a pull request changes, with their line counts and viewed status,
+  each opening the pull request in Tsumugi; and its checks, those that failed first,
   each opening where it tells more, or, where it failed or runs in GitHub
   Actions, its log ([tree](tree.md#reading-a-checks-log)).
 - **github-show**, **github-open** and **github-start** — buttons that open
@@ -415,6 +418,9 @@ and an amend are refused while one is unfinished, and a file in conflict can
 be neither unstaged nor discarded.
 
 ## Log
+
+Opening a commit shows its message, author when known, date, references
+and changed files. Its actions include opening the whole diff in a tab.
 
 A commit of the log, selected or opened, can be copied by its full hash,
 opened on GitHub in the browser of the worktree, explained, branched from and

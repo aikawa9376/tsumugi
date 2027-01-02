@@ -284,6 +284,9 @@ pub(super) struct GithubCache {
     next: Option<Instant>,
     rx: Option<mpsc::Receiver<Answer>>,
     thread: Option<Result<Thread, String>>,
+    expanded: bool,
+    reviews: (usize, usize),
+    viewed: usize,
 }
 
 impl GithubCache {
@@ -304,6 +307,7 @@ impl GithubCache {
         let changed = self.key.as_ref() != Some(&key);
         if changed {
             self.key = Some(key);
+            self.expanded = false;
             self.thread = None;
             self.rx = None;
             self.next = None;
@@ -327,7 +331,11 @@ impl GithubCache {
         }
         if let Some(rx) = self.rx.take() {
             match rx.try_recv() {
-                Ok(Answer::Thread { thread }) => self.thread = Some(Ok(*thread)),
+                Ok(Answer::Thread { thread }) => {
+                    self.reviews = review_counts(&thread);
+                    self.viewed = thread.files.iter().filter(|f| f.viewed).count();
+                    self.thread = Some(Ok(*thread));
+                }
                 Ok(Answer::Failed { text }) => {
                     if !matches!(self.thread, Some(Ok(_))) {
                         self.thread = Some(Err(text));
@@ -1184,7 +1192,7 @@ pub(super) fn github_component(
     match component {
         Component::GithubShow => {
             let label = placed.title.as_deref().unwrap_or("Show thread");
-            let r = crate::forms::parts::compact(ui, draw.theme, label, true);
+            let r = parts::compact_with_weight(ui, draw.theme, parts::Weight::Primary, label, true);
             a11y::button(&r, label);
             if r.clicked() {
                 draw.out.push(Msg::OpenRow {
@@ -1225,89 +1233,115 @@ pub(super) fn github_component(
                 ]);
             }
         }
-        Component::GithubConversation => {
-            match cache.get(ui.ctx(), state, environment, root, listing, number) {
-                None => {
-                    ui.label(
-                        RichText::new("Reading…")
-                            .size(12.)
-                            .color(draw.theme.var("--text-3")),
-                    );
-                }
-                Some(Err(e)) => {
-                    ui.label(RichText::new(e).size(12.).color(draw.theme.var("--fail")));
-                }
-                Some(Ok(thread)) => {
-                    for post in std::iter::once(&thread.body).chain(&thread.said) {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.add_space(6.);
-                            ui.label(
-                                RichText::new(format!("@{}", post.author)).font(theme::bold(12.)),
-                            );
-                            ui.label(
-                                RichText::new(post.did.words())
-                                    .size(12.)
-                                    .color(draw.theme.var("--text-3")),
-                            );
-                            if let Some(at) = parse_utc(&post.at) {
-                                ui.label(
-                                    RichText::new(ago(now.saturating_sub(at)))
-                                        .size(11.)
-                                        .color(draw.theme.var("--text-3")),
-                                );
-                            }
-                        });
-                        if !post.body.trim().is_empty() {
-                            egui::Frame::NONE
-                                .inner_margin(egui::Margin::symmetric(8, 2))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(post.body.trim())
-                                            .size(12.)
-                                            .color(draw.theme.var("--text-2")),
-                                    );
-                                });
+        Component::GithubConversation | Component::GithubFiles => {
+            if cache
+                .get(ui.ctx(), state, environment, root, listing, number)
+                .is_none()
+            {
+                reading(ui, draw.theme, "Reading…", "--text-3");
+                return;
+            }
+            match cache.thread.as_ref() {
+                Some(Err(e)) => reading(ui, draw.theme, e, "--fail"),
+                Some(Ok(thread)) if component == Component::GithubConversation => {
+                    for (index, post) in thread.posts().enumerate() {
+                        if index > 0 {
+                            divider(ui, draw.theme, 8.);
                         }
-                        ui.add_space(4.);
+                        egui::Frame::NONE
+                            .inner_margin(egui::Margin::symmetric(8, 4))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(format!("@{}", post.author))
+                                            .font(theme::bold(12.)),
+                                    );
+                                    ui.label(
+                                        RichText::new(post.did.words())
+                                            .size(12.)
+                                            .color(draw.theme.var("--text-3")),
+                                    );
+                                    if let Some(at) = parse_utc(&post.at) {
+                                        ui.label(
+                                            RichText::new(ago(now.saturating_sub(at)))
+                                                .size(11.)
+                                                .color(draw.theme.var("--text-3")),
+                                        );
+                                    }
+                                });
+                                if let Some(review) = &post.thread {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&review.path)
+                                                    .font(FontId::monospace(11.5))
+                                                    .color(draw.theme.var("--coord")),
+                                            )
+                                            .wrap(),
+                                        );
+                                        ui.label(
+                                            RichText::new(if review.resolved {
+                                                "Resolved"
+                                            } else {
+                                                "Open"
+                                            })
+                                            .size(12.)
+                                            .color(draw.theme.var("--text-3")),
+                                        );
+                                    });
+                                }
+                                if !post.body.trim().is_empty() {
+                                    markdown(ui, &post.body, draw);
+                                }
+                            });
                     }
                 }
-            }
-        }
-        Component::GithubFiles => {
-            match cache.get(ui.ctx(), state, environment, root, listing, number) {
-                None => {
-                    ui.label(
-                        RichText::new("Reading…")
-                            .size(12.)
-                            .color(draw.theme.var("--text-3")),
+                Some(Ok(thread)) if thread.item.pull.is_some() => {
+                    reading(
+                        ui,
+                        draw.theme,
+                        &format!("{} files · {} viewed", thread.files.len(), cache.viewed),
+                        "--text-3",
                     );
-                }
-                Some(Err(e)) => {
-                    ui.label(RichText::new(e).size(12.).color(draw.theme.var("--fail")));
-                }
-                Some(Ok(thread)) if thread.item.pull.is_none() => {}
-                Some(Ok(thread)) => {
                     for f in &thread.files {
                         let st = gh_status_letter(&f.status);
+                        let ink = draw.theme.var(match st {
+                            "A" => "--done",
+                            "D" => "--fail",
+                            "R" => "--coord",
+                            _ => "--wait",
+                        });
                         let line = rows::Line {
                             letters: vec![(
                                 st.chars().next().unwrap_or('M'),
-                                draw.theme.var(match st {
-                                    "A" => "--done",
-                                    "D" => "--fail",
-                                    "R" => "--coord",
-                                    _ => "--wait",
-                                }),
+                                if f.viewed {
+                                    ink.gamma_multiply(0.55)
+                                } else {
+                                    ink
+                                },
                             )],
                             name: f.path.clone(),
+                            quiet: f.viewed,
                             mono: true,
                             tag: format!("+{} −{}", f.additions, f.deletions),
-                            title: f.path.clone(),
+                            title: if f.viewed {
+                                format!("{} (viewed)", f.path)
+                            } else {
+                                f.path.clone()
+                            },
                             ..rows::Line::default()
                         };
-                        line.show(ui, draw, false);
+                        if line.show(ui, draw, false).clicked() {
+                            draw.out.push(Msg::OpenRow {
+                                item: nav_item.clone(),
+                                how: None,
+                                take_keys: true,
+                            });
+                        }
                     }
                 }
+                _ => {}
             }
         }
         Component::GithubChecks => {
@@ -1384,11 +1418,29 @@ fn github_card(
         GhListing::Issues
     };
     let nav_item = NavItem::GitHubItem(environment.clone(), root.to_path_buf(), listing, number);
-    let title_r = ui.add(
-        egui::Label::new(RichText::new(&item.title).font(theme::bold(14.)))
-            .sense(Sense::click())
-            .wrap(),
-    );
+    let loaded = cache
+        .get(ui.ctx(), draw.state, environment, root, listing, number)
+        .is_some();
+    let thread = cache
+        .thread
+        .as_ref()
+        .filter(|_| loaded)
+        .and_then(|r| r.as_ref().ok());
+    let title_r = egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&item.title)
+                        .font(theme::bold(14.))
+                        .line_height(Some(20.)),
+                )
+                .sense(Sense::click())
+                .wrap(),
+            )
+        })
+        .inner;
     a11y::button_for(&title_r, "Show", &item.title);
     if title_r.clicked() {
         draw.out.push(Msg::OpenRow {
@@ -1452,42 +1504,72 @@ fn github_card(
             });
             rows::fact_badge(ui, draw, "Review", r_word, r_tone, req.as_deref(), false);
         }
+        if let Some(t) = thread {
+            if t.state == "open"
+                && !t.item.draft
+                && let Some(merge) = &t.merge
+            {
+                let (label, tone, note) = merge_badge(merge);
+                rows::fact_badge(ui, draw, "Merge", label, tone, note, false);
+            }
+            let (unresolved, total) = cache.reviews;
+            if total > 0 {
+                let (label, tone) = if unresolved == 0 {
+                    ("All resolved".to_owned(), "done")
+                } else {
+                    (format!("{unresolved} unresolved"), "wait")
+                };
+                rows::fact_badge(
+                    ui,
+                    draw,
+                    "Threads",
+                    &label,
+                    tone,
+                    Some(&format!("{total} total")),
+                    false,
+                );
+            }
+        }
         if pull.checks.standing().is_some() {
-            let summary = format!(
-                "✓ {}  ✗ {}  ⟳ {}",
-                pull.checks.passed, pull.checks.failed, pull.checks.pending
-            );
-            rows::fact(ui, draw, "Checks", &summary);
+            rows::row_from(ui, theme, crate::tokens::space::BASE, "Checks", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.;
+                    for (icon, tone, count) in [
+                        (Icon::Check, "--done", pull.checks.passed),
+                        (Icon::X, "--fail", pull.checks.failed),
+                        (Icon::Loader, "--run", pull.checks.pending),
+                    ] {
+                        let (rect, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
+                        draw.pictures.icon(ui, icon, rect, theme.var(tone));
+                        ui.label(
+                            RichText::new(count.to_string())
+                                .size(13.)
+                                .color(theme.var("--text")),
+                        );
+                    }
+                });
+            });
             if !pull.checks.failing.is_empty() {
-                let thread_checks = cache
-                    .get(
-                        ui.ctx(),
-                        draw.state,
-                        environment,
-                        root,
-                        GhListing::Pulls,
-                        number,
-                    )
-                    .and_then(|res| res.as_ref().ok())
-                    .map(|t| t.checks.clone());
                 let checks_url = format!("{}/checks", item.url.trim_end_matches('/'));
                 for name in &pull.checks.failing {
                     ui.horizontal(|ui| {
-                        ui.add_space(100.);
+                        ui.spacing_mut().item_spacing.x = 0.;
+                        ui.add_space(crate::tokens::space::BASE + rows::KEY + 8.);
+                        let (rect, _) = ui.allocate_exact_size(vec2(12., 12.), Sense::hover());
+                        draw.pictures.icon(ui, Icon::X, rect, theme.var("--fail"));
+                        ui.add_space(4.);
                         let r = ui
                             .add(
                                 egui::Label::new(
-                                    RichText::new(format!("✗ {name}"))
-                                        .size(12.)
-                                        .color(theme.var("--fail")),
+                                    RichText::new(name).size(12.).color(theme.var("--fail")),
                                 )
                                 .sense(Sense::click()),
                             )
                             .on_hover_text("Read the check's log");
                         a11y::button_for(&r, "Read check log", name);
                         if r.clicked() {
-                            let tab = thread_checks.as_ref().and_then(|list| {
-                                list.iter().find(|c| &c.name == name).and_then(|c| {
+                            let tab = thread.and_then(|t| {
+                                t.checks.iter().find(|c| &c.name == name).and_then(|c| {
                                     Tab::check_log(
                                         environment.clone(),
                                         root.to_path_buf(),
@@ -1536,6 +1618,62 @@ fn github_card(
     if let Some(milestone) = &item.milestone {
         rows::fact(ui, draw, "Milestone", milestone);
     }
+    if let Some(thread) = thread
+        && !thread.body.body.trim().is_empty()
+    {
+        divider(ui, theme, 8.);
+        section_label(ui, theme, "Description");
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(8, 0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let mut rect = ui.available_rect_before_wrap();
+                if !cache.expanded {
+                    rect.set_height(136.);
+                }
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                child.shrink_clip_rect(rect);
+                markdown(&mut child, &thread.body.body, draw);
+                let full = child.min_rect().height();
+                rect.set_height(if cache.expanded { full } else { full.min(136.) });
+                ui.advance_cursor_after_rect(rect);
+                if full > 136. {
+                    toggle(ui, draw, &mut cache.expanded, "Show full description");
+                }
+            });
+    }
+}
+
+fn reading(ui: &mut Ui, theme: &theme::Theme, text: &str, tone: &str) {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(12.).color(theme.var(tone)));
+        });
+}
+
+pub(super) fn review_counts(thread: &Thread) -> (usize, usize) {
+    let mut seen = std::collections::HashSet::new();
+    let open = thread
+        .posts()
+        .filter_map(|p| p.thread.as_ref())
+        .filter(|t| seen.insert(t.id.as_str()) && !t.resolved)
+        .count();
+    (open, seen.len())
+}
+
+pub(super) fn merge_badge(
+    merge: &tsumugi_model::github::Merge,
+) -> (&'static str, &'static str, Option<&'static str>) {
+    if merge.conflicting {
+        ("Conflicts", "fail", None)
+    } else if let Some(method) = merge.auto {
+        ("Auto-merge", "coord", Some(method.label()))
+    } else if merge.may_merge() {
+        ("Ready", "done", None)
+    } else {
+        ("Blocked", "wait", None)
+    }
 }
 
 pub(super) fn gh_status_letter(status: &str) -> &'static str {
@@ -1570,7 +1708,53 @@ fn gh_review(review: Option<Review>) -> (&'static str, &'static str) {
     (word, tone.class())
 }
 
-fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
+pub(super) fn divider(ui: &mut Ui, theme: &theme::Theme, inset: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.), Sense::hover());
+    ui.painter().hline(
+        rect.left() + inset..=rect.right() - inset,
+        rect.center().y,
+        (1., theme.var("--divider")),
+    );
+}
+
+pub(super) fn toggle(ui: &mut Ui, draw: &mut Draw<'_>, open: &mut bool, more: &str) {
+    let label = if *open { "Show less" } else { more };
+    let font = FontId::proportional(12.);
+    let width = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), draw.theme.quiet)
+        .size()
+        .x;
+    let (rect, r) = ui.allocate_exact_size(vec2(width + 16., 24.), Sense::click());
+    a11y::button(&r, label);
+    a11y::expanded(&r, || Some(*open));
+    let ink = draw
+        .theme
+        .var(if r.hovered() { "--text" } else { "--text-3" });
+    let icon = if *open {
+        Icon::ChevronUp
+    } else {
+        Icon::ChevronDown
+    };
+    draw.pictures.icon(
+        ui,
+        icon,
+        egui::Rect::from_center_size(rect.left_center() + vec2(6., 0.), vec2(12., 12.)),
+        ink,
+    );
+    ui.painter().text(
+        rect.left_center() + vec2(16., 0.),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        ink,
+    );
+    if r.clicked() {
+        *open = !*open;
+    }
+}
+
+pub(super) fn section_label(ui: &mut Ui, theme: &theme::Theme, title: &str) {
     ui.add_space(crate::tokens::space::LG);
     ui.horizontal(|ui| {
         ui.add_space(8.);

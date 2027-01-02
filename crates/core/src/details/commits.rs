@@ -52,7 +52,7 @@ fn explaining(commit: &Commit) -> String {
 
 /// Why the commit cannot be cherry-picked or reverted now, as the host would
 /// refuse it: another operation is unfinished, or it is a merge.
-fn refusal(verb: &str, commit: &Commit, operation: Option<Operation>) -> Option<String> {
+pub fn refusal(verb: &str, commit: &Commit, operation: Option<Operation>) -> Option<String> {
     if let Some(operation) = operation {
         return Some(format!(
             "A {} is in progress; finish or abort it before you {verb}",
