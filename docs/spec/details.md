@@ -74,8 +74,10 @@ described or else of the one shown; and a pull request or issue where a
 window or such a row is described.
 
 - **session** — the session's name, its state as the tree marks it
-  ([state tones](sessions.md#state-tones)), the latest model and reasoning
-  effort, and any unfinished Git operation. Here and in
+  ([state tones](sessions.md#state-tones)), any unfinished Git operation, and
+  on one line its agent's mark, the latest model and the reasoning effort. A
+  long model name is cut short before the effort is; in a very narrow panel the
+  effort goes below. Here and in
   session details on the phone, the latest effort reported by Codex, Claude
   Code or Antigravity takes precedence. Otherwise the launch effort is shown
   when known, until the conversation changes models. A session waiting on
@@ -96,7 +98,8 @@ window or such a row is described.
 - **section** — a heading of your own over what follows it.
 - **timeline** — the task trees the session's agent recorded of its work
   ([below](#the-timeline)). Each tree folds on its own; `shown` is how many
-  of the newest it shows before a row that shows them all.
+  of the newest it shows before a row that shows them all. Without a tree it
+  says so only in a tab of its own; beside other components it takes no room.
 - **running** — what works for the session right now: the subagents still at
   work, its live work processes, and the sessions tied to it that still run.
 - **processes** — its live work processes alone.
