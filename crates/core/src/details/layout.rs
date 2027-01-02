@@ -1190,7 +1190,7 @@ impl Surface {
                         Placed::new(Component::Github),
                         Placed::new(Component::GithubShow),
                         Placed::new(Component::GithubOpen).beside(),
-                        Placed::new(Component::GithubStart),
+                        Placed::new(Component::GithubStart).beside(),
                     ],
                 ),
                 DetailsTab::new(
