@@ -1,22 +1,29 @@
-//! Capturing the screens of the window's machine and choosing a part on a
-//! still drawn over the window.
+//! Capturing a part of the window's machine's desktop, selected on it where
+//! the system lets it, else chosen on a still drawn over the window.
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use eframe::egui::{
     self, Color32, ColorImage, Id, Order, PointerButton, Pos2, Rect, RichText, Sense, StrokeKind,
     TextureHandle, TextureOptions, pos2, vec2,
 };
-use std::{sync::mpsc, time::Duration};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use tsumugi_core::{
     attach::Input,
     capture::{Keeping, Stage},
+    content::Tab,
     msg::Msg,
 };
 use tsumugi_protocol::{Answer, Ask};
 use tsumugi_window_shared::{
     annotation::keep_ask,
     link::failure,
-    screen_capture::{SETTLE, crop, screens},
+    screen_capture::{
+        CaptureRegion, SETTLE, Selection, Shot, capture_interactive, capture_region, crop, screens,
+        select_region,
+    },
 };
 
 struct Still {
@@ -48,26 +55,99 @@ struct Drag {
     still: Drawn,
 }
 
+/// What the capture under way says, in order.
+enum Told {
+    Counting {
+        deadline: Instant,
+        length: Duration,
+        region: Option<CaptureRegion>,
+    },
+    Counted,
+    Shot(image::RgbaImage),
+    Screens(Vec<image::RgbaImage>),
+    Cancelled,
+    Failed(String),
+}
+
+/// A capture under way on the runtime, ended with the selection it runs when
+/// let go.
+struct Pending {
+    id: u64,
+    told: mpsc::Receiver<Told>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn run(delay: Duration, tell: impl Fn(Told) + Send + Sync) {
+    // The menu that asked for it is drawn away first.
+    tokio::time::sleep(SETTLE).await;
+    let came = if delay.is_zero() {
+        now().await
+    } else {
+        later(delay, &tell).await
+    };
+    tell(came.unwrap_or_else(Told::Failed));
+}
+
+async fn now() -> Result<Told, String> {
+    Ok(match capture_interactive().await? {
+        Shot::Taken(image) => Told::Shot(image),
+        Shot::Cancelled => Told::Cancelled,
+        Shot::Unavailable => Told::Screens(screens().await?),
+    })
+}
+
+/// The part is selected first, so that what is opened while the delay goes by
+/// stays open for the picture.
+async fn later(delay: Duration, tell: &(impl Fn(Told) + Send + Sync)) -> Result<Told, String> {
+    let region = match select_region().await? {
+        Selection::Selected(region) => Some(region),
+        Selection::Cancelled => return Ok(Told::Cancelled),
+        Selection::Unavailable => None,
+    };
+    tell(Told::Counting {
+        deadline: Instant::now() + delay,
+        length: delay,
+        region,
+    });
+    tokio::time::sleep(delay).await;
+    tell(Told::Counted);
+    // The countdown in the header is drawn away first.
+    tokio::time::sleep(SETTLE).await;
+    if let Some(region) = region {
+        match capture_region(region).await {
+            Ok(image) => return Ok(Told::Shot(image)),
+            // A compositor grim cannot capture may still have a portal.
+            Err(error) => eprintln!("{error}"),
+        }
+    }
+    Ok(Told::Screens(screens().await?))
+}
+
 #[derive(Default)]
 pub(super) struct Capture {
     stills: Vec<Still>,
-    pending: Option<mpsc::Receiver<Result<Vec<image::RgbaImage>, String>>>,
+    pending: Option<Pending>,
     drag: Option<Drag>,
 }
 
 impl Capture {
-    pub(super) fn take(&mut self, state: &State, delay: Duration) {
+    pub(super) fn take(&mut self, state: &State, id: u64, delay: Duration) {
         let (Some(runtime), Some(ctx)) = (&state.runtime, state.context()) else {
             return;
         };
-        let (tx, rx) = mpsc::channel();
+        let (tx, told) = mpsc::channel();
         let ctx = ctx.clone();
-        self.pending = Some(rx);
-        runtime.spawn(async move {
-            tokio::time::sleep(delay.max(SETTLE)).await;
-            let _ = tx.send(screens().await);
+        let task = runtime.spawn(run(delay, move |came| {
+            let _ = tx.send(came);
             ctx.request_repaint();
-        });
+        }));
+        self.pending = Some(Pending { id, told, task });
     }
 
     pub(super) fn drop_stills(&mut self) {
@@ -80,6 +160,7 @@ impl Capture {
         &mut self,
         state: &State,
         keeping: Keeping,
+        tab: Option<Tab>,
         screen: usize,
         part: [u32; 4],
         out: &mut Vec<Msg>,
@@ -92,11 +173,14 @@ impl Capture {
             return;
         };
         let environment = match &keeping {
+            // The prompt is of the tab the capture was asked from.
+            Keeping::Attachment(Input::Prompt) => {
+                state.view.hosts.environment_of(tab.as_ref()).clone()
+            }
             Keeping::Attachment(input) => state.input_environment(*input),
             Keeping::Resource(place) => place.environment.clone(),
         };
         let link = state.link_in(&environment).cloned();
-        let tab = state.view.content.active().cloned();
         state.background(async move {
             let png = match tokio::task::spawn_blocking(move || crop(&image, part)).await {
                 Ok(Ok(png)) => png,
@@ -150,36 +234,59 @@ impl Capture {
     }
 
     pub(super) fn receive(&mut self, ctx: &egui::Context, out: &mut Vec<Msg>) {
-        let Some(rx) = &self.pending else {
-            return;
-        };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(_) => Err("The capture of the screen ended unexpectedly".into()),
-        };
-        self.pending = None;
-        match result {
-            Ok(images) => {
-                let sizes = images.iter().map(|i| [i.width(), i.height()]).collect();
-                self.stills = images
-                    .into_iter()
-                    .map(|image| Still {
-                        image,
-                        texture: None,
-                    })
-                    .collect();
-                self.drag = None;
-                out.push(Msg::CaptureTaken(sizes));
-                // What the delay brought forward stays behind the stills.
-                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-            }
-            Err(text) => {
-                self.stills.clear();
-                self.drag = None;
-                out.push(Msg::CaptureFailed(text));
+        while let Some(pending) = &self.pending {
+            let id = pending.id;
+            let told = match pending.told.try_recv() {
+                Ok(told) => told,
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(_) => Told::Failed("The capture of the screen ended unexpectedly".into()),
+            };
+            match told {
+                Told::Counting {
+                    deadline,
+                    length,
+                    region,
+                } => {
+                    super::set_deadline(ctx, deadline);
+                    out.push(Msg::CaptureCounting { id, length, region });
+                }
+                Told::Counted => out.push(Msg::CaptureCounted { id }),
+                Told::Shot(image) => {
+                    self.pending = None;
+                    let size = [image.width(), image.height()];
+                    self.hold(vec![image]);
+                    out.push(Msg::CaptureShot { id, size });
+                }
+                Told::Screens(images) => {
+                    self.pending = None;
+                    let sizes = images.iter().map(|i| [i.width(), i.height()]).collect();
+                    self.hold(images);
+                    out.push(Msg::CaptureTaken(sizes));
+                    // What the delay brought forward stays behind the stills.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                Told::Cancelled => {
+                    self.pending = None;
+                    out.push(Msg::CaptureCancel);
+                }
+                Told::Failed(text) => {
+                    self.pending = None;
+                    self.hold(Vec::new());
+                    out.push(Msg::CaptureFailed(text));
+                }
             }
         }
+    }
+
+    fn hold(&mut self, images: Vec<image::RgbaImage>) {
+        self.stills = images
+            .into_iter()
+            .map(|image| Still {
+                image,
+                texture: None,
+            })
+            .collect();
+        self.drag = None;
     }
 
     pub(super) fn show(&mut self, ctx: &egui::Context, draw: &mut Draw<'_>) {

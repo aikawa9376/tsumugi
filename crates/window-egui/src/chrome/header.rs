@@ -1,7 +1,9 @@
-use crate::{client::State, machines::ui as machine_ui, sidebar::Draw};
-use eframe::egui::{self, ViewportCommand as Command, vec2};
+use crate::{client::State, machines::ui as machine_ui, sidebar::Draw, tokens::radius};
+use eframe::egui::{self, ViewportCommand as Command, pos2, vec2};
+use std::time::{Duration, Instant};
 use tsumugi_core::{
-    actions::Action, details::Component, icons::Icon, msg::Msg, overlay::context_menu::Reach, tree,
+    actions::Action, capture::Stage, details::Component, icons::Icon, msg::Msg,
+    overlay::context_menu::Reach, tree,
 };
 use tsumugi_model::EnvironmentId;
 use tsumugi_window_shared::{connection::Note, unsettled};
@@ -22,6 +24,99 @@ fn switches_use_core_actions() {
             ..
         }
     ));
+}
+
+#[test]
+fn a_countdown_shows_the_seconds_begun_and_waits_for_the_next_border() {
+    let now = Instant::now();
+    let left = |millis| countdown(now + Duration::from_millis(millis), now);
+
+    assert_eq!(left(5000), (5, Duration::from_secs(1)));
+    assert_eq!(left(2300), (3, Duration::from_millis(300)));
+    assert_eq!(left(0), (1, Duration::ZERO));
+}
+
+/// The whole seconds left of a countdown, at least one, and how long until
+/// that number changes.
+fn countdown(deadline: Instant, now: Instant) -> (u64, Duration) {
+    let left = deadline.saturating_duration_since(now);
+    let seconds = (left.as_millis().div_ceil(1000) as u64).max(1);
+    (
+        seconds,
+        left.saturating_sub(Duration::from_secs(seconds - 1)),
+    )
+}
+
+/// Something timed that can be given up: an icon, what it says and a button
+/// that cancels. Returns whether that was clicked.
+fn timing_pill(
+    ui: &mut egui::Ui,
+    d: &mut Draw<'_>,
+    icon: Icon,
+    text: String,
+    cancel: &str,
+) -> bool {
+    let color = d.theme.var("--wait");
+    let font = egui::FontId::new(12., egui::FontFamily::Name("Bold Code".into()));
+    let galley = ui.painter().layout_no_wrap(text, font, color);
+    // 8 before the icon, 6 between the parts and 4 after the button.
+    let width = 8. + 12. + 6. + galley.size().x + 6. + 20. + 4.;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 24.), egui::Sense::hover());
+    ui.painter().rect(
+        rect,
+        radius::MD,
+        d.theme.var("--wait-tint"),
+        egui::Stroke::new(1., color.gamma_multiply(0.35)),
+        egui::StrokeKind::Inside,
+    );
+    let mark = egui::Rect::from_center_size(rect.left_center() + vec2(14., 0.), vec2(12., 12.));
+    d.pictures.icon(ui, icon, mark, color);
+    ui.painter().galley(
+        rect.left_center() + vec2(26., -galley.size().y / 2.),
+        galley,
+        color,
+    );
+    let button = egui::Rect::from_min_size(
+        pos2(rect.right() - 24., rect.center().y - 10.),
+        vec2(20., 20.),
+    );
+    let r = ui.interact(
+        button,
+        ui.make_persistent_id(("timing-cancel", cancel)),
+        egui::Sense::click(),
+    );
+    crate::a11y::button(&r, cancel);
+    let ink = if r.hovered() {
+        ui.painter()
+            .rect_filled(button, radius::SM, d.theme.var("--select"));
+        "--text"
+    } else {
+        "--text-2"
+    };
+    let cross = egui::Rect::from_center_size(button.center(), vec2(12., 12.));
+    d.pictures.icon(ui, Icon::X, cross, d.theme.var(ink));
+    r.on_hover_text(cancel).clicked()
+}
+
+/// The countdown of a capture of the screen, in the header where it covers
+/// nothing of what is captured and takes no key.
+fn capture_countdown(ui: &mut egui::Ui, d: &mut Draw<'_>, length: Duration, narrow: bool) {
+    let now = Instant::now();
+    let deadline = crate::capture::deadline(ui.ctx()).unwrap_or(now + length);
+    let (seconds, next) = countdown(deadline, now);
+    if !next.is_zero() {
+        // Just past the border, as egui may paint a little early.
+        ui.ctx()
+            .request_repaint_after(next + Duration::from_millis(20));
+    }
+    let text = if narrow {
+        format!("{seconds}s")
+    } else {
+        format!("Capturing in {seconds}s")
+    };
+    if timing_pill(ui, d, Icon::Clock, text, "Cancel screenshot") {
+        d.out.push(Msg::CaptureCancel);
+    }
 }
 
 fn perform(action: Action) -> Msg {
@@ -249,11 +344,28 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                         *count
                     });
                     let waiting = state.view.tree.waiting().len();
-                    if working > 0 && ui.available_width() > 170. {
+                    let counting =
+                        state
+                            .view
+                            .overlays
+                            .capture
+                            .as_ref()
+                            .and_then(|c| match c.stage {
+                                Stage::Counting { length, .. } => Some(length),
+                                _ => None,
+                            });
+                    // Where there is no room for both, the countdown goes
+                    // before what is working.
+                    let narrow = ui.available_width() < 260.;
+                    if working > 0 && ui.available_width() > 170. && !(narrow && counting.is_some())
+                    {
                         chip(ui, d, format!("{working} working"), false);
                     }
                     if waiting > 0 && chip(ui, d, format!("{waiting} waiting"), true) {
                         d.out.push(perform(Action::WaitingNext));
+                    }
+                    if let Some(length) = counting {
+                        capture_countdown(ui, d, length, narrow);
                     }
                     let rect = ui.available_rect_before_wrap();
                     if rect.width() < 20. {
