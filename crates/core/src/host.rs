@@ -37,6 +37,9 @@ pub struct Host {
     resyncing: bool,
     // A restarted host can reuse the last sequence number.
     snapshots: u64,
+    /// How often the sessions and terminals were listed anew, which a patch of
+    /// anything else leaves alone.
+    listings: u64,
     pub(crate) settings: std::sync::Arc<Settings>,
     /// What the host was last asked to keep read.
     pub(crate) watched: Sight,
@@ -61,6 +64,12 @@ impl Host {
         self.work.as_ref().map(|w| ((self.snapshots, w.seq), w))
     }
 
+    /// Changes as [`Self::versioned_work`]'s revision does, but only with
+    /// what is listed.
+    pub(crate) fn listing_revision(&self) -> u64 {
+        self.listings
+    }
+
     /// What the host was last asked to keep read.
     pub fn watched(&self) -> &Sight {
         &self.watched
@@ -73,6 +82,7 @@ impl Host {
             work,
             settings,
             snapshots,
+            listings,
             resyncing,
             watched,
             name,
@@ -85,6 +95,7 @@ impl Host {
             work: work.as_ref().map(WorkSnapshot::without_details),
             settings: settings.clone(),
             snapshots: *snapshots,
+            listings: *listings,
             resyncing: *resyncing,
             watched: watched.clone(),
             name: name.clone(),
@@ -102,6 +113,7 @@ impl Host {
             work,
             settings,
             snapshots,
+            listings,
             resyncing,
             watched,
             name,
@@ -111,6 +123,7 @@ impl Host {
         } = self;
         *link == held.link
             && *snapshots == held.snapshots
+            && *listings == held.listings
             && *settings == held.settings
             && match (work, &held.work) {
                 (Some(work), Some(held)) => work.same_but_details(held),
@@ -437,6 +450,7 @@ fn receive(environment: &EnvironmentId, host: &mut Host, event: Event) -> Vec<Ef
         Event::Refused { versions } => host.link = Link::Refused { versions },
         Event::Snapshot(snapshot) => {
             host.snapshots += 1;
+            host.listings += 1;
             host.settings = crate::config::Config::of_work(&snapshot.config)
                 .settings
                 .into();
@@ -699,9 +713,11 @@ fn patched(environment: &EnvironmentId, host: &mut Host, patch: WorkPatch) -> Ve
         return Vec::new();
     };
     if patch.seq == work.seq.next() {
-        if apply(work, patch) {
+        let applied = apply(work, patch);
+        if applied.config {
             host.settings = crate::config::Config::of_work(&work.config).settings.into();
         }
+        host.listings += u64::from(applied.listing);
         return Vec::new();
     }
     if patch.seq <= work.seq || host.resyncing {
@@ -714,15 +730,25 @@ fn patched(environment: &EnvironmentId, host: &mut Host, patch: WorkPatch) -> Ve
     }]
 }
 
-/// Whether the patch changed the host configuration.
-fn apply(work: &mut WorkSnapshot, patch: WorkPatch) -> bool {
-    let mut changed = false;
+/// What a patch changed that more than the work itself follows.
+#[derive(Default)]
+struct Applied {
+    config: bool,
+    listing: bool,
+}
+
+fn apply(work: &mut WorkSnapshot, patch: WorkPatch) -> Applied {
+    use tsumugi_protocol::{Change, TreeChange};
+    let mut applied = Applied::default();
     for change in patch.changes {
-        let config = matches!(change, tsumugi_protocol::Change::Config(_));
-        changed |= work.apply(change) && config;
+        let config = matches!(change, Change::Config(_));
+        let listing = matches!(change, Change::Tree(TreeChange::Listed { .. }));
+        let changed = work.apply(change);
+        applied.config |= changed && config;
+        applied.listing |= changed && listing;
     }
     work.seq = patch.seq;
-    changed
+    applied
 }
 
 #[cfg(test)]

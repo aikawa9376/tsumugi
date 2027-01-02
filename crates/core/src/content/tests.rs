@@ -13,8 +13,8 @@ use crate::chrome::panels::layout::Side;
 use crate::msg::Msg;
 use crate::scenario::Scenario;
 use crate::testing::{
-    SessionBuilder, listed, listing, patch, session, session_tab, shell, show, shows_there,
-    snapshot, there,
+    ListedBuilder, SessionBuilder, listed, listing, patch, session, session_tab, shell, show,
+    shows_there, snapshot, there,
 };
 use crate::tree::nav::Item;
 
@@ -1181,6 +1181,194 @@ fn opening_a_file_s_row_starts_a_neovim_on_it() {
             focus: true,
         })]
     );
+}
+
+#[test]
+fn a_file_s_row_leaves_the_keys_where_they_are_until_its_neovim_shows() {
+    let file = Item::File {
+        environment: here(),
+        worktree: "/r".into(),
+        path: "/r/a.rs".into(),
+        dir: false,
+    };
+    let opens = [
+        Msg::OpenRow {
+            item: file.clone(),
+            how: Some(Opening::Existing),
+            take_keys: true,
+        },
+        Msg::RowClicked(file),
+    ];
+    for open in opens {
+        let run = listed_with([session("a").cwd("/r")])
+            .send(show_at(session_tab("a"), "/r"))
+            .send(Msg::Focus(Area::Sidebar))
+            .send(open);
+        assert!(
+            run.last_effects()
+                .iter()
+                .any(|e| matches!(e, Effect::StartTerminal(ask) if ask.focus))
+        );
+        assert_eq!(active(&run), Some(session_tab("a")));
+        assert_eq!(run.state().content.focus, Area::Sidebar);
+        let run = started(run, shell(9, "/r"));
+        assert_eq!(active(&run), Some(Tab::Terminal(here(), 9)));
+        assert_eq!(run.state().content.focus, Area::Console);
+    }
+}
+
+/// What the window sends itself once `terminal` started and was attached.
+fn started(run: Scenario, terminal: tsumugi_model::TerminalSession) -> Scenario {
+    let (thing, place) = (
+        Tab::Terminal(here(), terminal.id),
+        Place::at(&here(), terminal.cwd.clone()),
+    );
+    run.send(Msg::TerminalOpened {
+        environment: here(),
+        terminal,
+    })
+    .send(Msg::Show {
+        thing,
+        place: Some(place),
+        how: Some(Opening::Existing),
+    })
+    .send(Msg::Focus(Area::Console))
+}
+
+fn lists(listed: ListedBuilder) -> tsumugi_protocol::TreeChange {
+    tsumugi_protocol::TreeChange::Listed {
+        listed: Box::new(listed.build()),
+    }
+}
+
+/// The terminals whose panes the last message said to keep, if it said so.
+fn panes_kept(run: &Scenario) -> Option<BTreeSet<u128>> {
+    run.last_effects().iter().find_map(|e| match e {
+        Effect::KeepPanes { terminals, .. } => Some(terminals.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_terminal_just_started_stays_though_a_listing_read_before_it_leaves_it_out() {
+    let tab = Tab::Terminal(here(), 9);
+    let base = || listed().session(session("a").cwd("/r"));
+    let run = started(
+        listed_with([session("a").cwd("/r")]).send(show(session_tab("a"))),
+        shell(9, "/r"),
+    );
+    let run = run.tell(lists(base().session(session("b").cwd("/r"))));
+    assert_eq!(active(&run), Some(tab.clone()));
+    assert_eq!(panes_kept(&run), Some(BTreeSet::from([9])));
+    // Held by a listing once, it has ended when a later one leaves it out.
+    let run = run.tell(lists(base().terminal(shell(9, "/r"))));
+    assert_eq!(active(&run), Some(tab.clone()));
+    assert_eq!(run.state().content.fresh_terminals().count(), 0);
+    let run = run.tell(lists(base()));
+    assert!(!shown(&run).contains(&tab));
+    assert_eq!(panes_kept(&run), Some(BTreeSet::new()));
+}
+
+#[test]
+fn a_terminal_listed_before_the_window_hears_it_started_closes_with_the_next_listing() {
+    let base = || listed().session(session("a").cwd("/r"));
+    let run = listed_with([session("a").cwd("/r")]).tell(lists(base().terminal(shell(9, "/r"))));
+    let run = started(run, shell(9, "/r"));
+    assert_eq!(run.state().content.fresh_terminals().count(), 0);
+    let run = run.tell(lists(base()));
+    assert!(!shown(&run).contains(&Tab::Terminal(here(), 9)));
+}
+
+#[test]
+fn a_terminal_lost_or_closed_before_any_listing_held_it_gives_its_windows_up() {
+    let ends = [
+        Msg::TerminalLost {
+            environment: here(),
+            id: 9,
+        },
+        Msg::TerminalClosed {
+            environment: here(),
+            id: 9,
+        },
+        Msg::ShellClosed {
+            environment: here(),
+            id: 9,
+        },
+    ];
+    for end in ends {
+        let run = started(listed_with([session("a").cwd("/r")]), shell(9, "/r")).send(end.clone());
+        assert!(!shown(&run).contains(&Tab::Terminal(here(), 9)), "{end:?}");
+        assert_eq!(run.state().content.fresh_terminals().count(), 0, "{end:?}");
+    }
+}
+
+#[test]
+fn the_terminals_of_a_layout_keep_their_panes_before_their_tabs_show() {
+    let run = [7, 8]
+        .into_iter()
+        .fold(listed_with([session("a").cwd("/r")]), |run, id| {
+            run.send(Msg::TerminalOpened {
+                environment: here(),
+                terminal: shell(id, "/r"),
+            })
+        });
+    let run = run.tell(lists(listed().session(session("b").cwd("/r"))));
+    assert_eq!(panes_kept(&run), Some(BTreeSet::from([7, 8])));
+}
+
+#[test]
+fn a_floating_terminal_and_one_of_an_environment_gone_are_not_waited_for() {
+    let floating = tsumugi_model::TerminalSession {
+        floating: true,
+        ..shell(9, "/r")
+    };
+    let opened = |environment, terminal| Msg::TerminalOpened {
+        environment,
+        terminal,
+    };
+    let run = shows_there(listed_with([session("a")]), [session("b")])
+        .send(opened(here(), floating))
+        .send(opened(there(), shell(7, "/r")));
+    let fresh = |run: &Scenario| {
+        run.state()
+            .content
+            .fresh_terminals()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fresh(&run), [(there(), 7)]);
+    let run = run.send(Msg::EnvironmentRemoved(there()));
+    assert!(fresh(&run).is_empty());
+    let run = run.send(opened(there(), shell(8, "/r")));
+    assert!(fresh(&run).is_empty());
+}
+
+#[test]
+fn a_command_that_succeeded_by_its_first_listing_still_closes() {
+    let command = |exit| tsumugi_model::TerminalSession {
+        program: TerminalProgram::Command,
+        exit,
+        ..shell(9, "/r")
+    };
+    let base = || listed().session(session("a").cwd("/r"));
+    let run = started(listed_with([session("a").cwd("/r")]), command(None))
+        .tell(lists(base().session(session("b").cwd("/r"))));
+    assert!(shown(&run).contains(&Tab::Terminal(here(), 9)));
+    let run = run.tell(lists(base().terminal(command(Some(0)))));
+    assert!(!shown(&run).contains(&Tab::Terminal(here(), 9)));
+}
+
+#[test]
+fn panes_are_looked_through_only_when_what_is_listed_changes() {
+    let same = || lists(listed().session(session("a").cwd("/r")));
+    let run = listed_with([session("a").cwd("/r")]).tell(same());
+    assert_eq!(panes_kept(&run), None, "listed as before");
+    let run = run.tell(tsumugi_protocol::TreeChange::Failing {
+        error: Some("no".into()),
+    });
+    assert_eq!(panes_kept(&run), None, "something else changed");
+    let run = run.tell(lists(listed().session(session("b").cwd("/r"))));
+    assert_eq!(panes_kept(&run), Some(BTreeSet::new()));
 }
 
 #[test]

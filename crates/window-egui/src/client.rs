@@ -326,10 +326,8 @@ impl State {
         for msg in self.terminals.shell_reply(&self.view) {
             self.dispatch(msg);
         }
-        self.check_broadcast();
-        for msg in self.terminals.receive() {
-            self.dispatch(msg);
-        }
+        // A host lists a terminal before it answers that it started, so what it
+        // told is taken before the terminals it started.
         let mut remote_changed = false;
         while let Some(signal) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match signal {
@@ -356,6 +354,10 @@ impl State {
                     });
                 }
             }
+        }
+        self.check_broadcast();
+        for msg in self.terminals.receive(&self.view) {
+            self.dispatch(msg);
         }
         if remote_changed {
             self.look_at_remotes();

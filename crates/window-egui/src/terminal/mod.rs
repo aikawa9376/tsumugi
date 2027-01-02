@@ -557,6 +557,12 @@ impl Store {
                         environment: env.clone(),
                         id: *id,
                     });
+                } else if let Tab::Terminal(env, id) = tab
+                    && view.content.is_fresh(env, *id)
+                {
+                    // `receive` lets it go in the next frame, which an exited
+                    // pane asks for no more.
+                    ui.ctx().request_repaint();
                 }
                 ui.label("Program exited");
                 return true;

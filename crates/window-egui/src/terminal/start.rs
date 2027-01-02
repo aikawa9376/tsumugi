@@ -440,9 +440,22 @@ impl Hub {
         });
         true
     }
-    pub fn receive(&self) -> Vec<Msg> {
+    pub fn receive(&self, view: &ViewState) -> Vec<Msg> {
         let mut store = self.0.borrow_mut();
         let mut out = Vec::new();
+        for (environment, id) in view.content.fresh_terminals() {
+            let tab = Tab::Terminal(environment.clone(), *id);
+            let lost = match store.entries.get(&tab) {
+                Some(e) => e.error.is_some() || e.pane.as_ref().is_some_and(|p| p.exited()),
+                None => store.ready.get(&tab).is_some_and(|r| r.pane.exited()),
+            };
+            if lost {
+                out.push(Msg::TerminalLost {
+                    environment: environment.clone(),
+                    id: *id,
+                });
+            }
+        }
         store.input_errors.retain(|rx| match rx.try_recv() {
             Ok(error) => {
                 out.push(Msg::Notice(error));

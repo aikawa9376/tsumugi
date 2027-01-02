@@ -919,7 +919,6 @@ pub(crate) fn open_row(
         Some(how) => content.windows.open_in(thing, how),
         None => content.windows.open(thing),
     };
-    let mut effects = Vec::new();
     match opens {
         nav::Opens::LocalIssue(place, id) => {
             state.overlays.local_issues = Some(crate::overlay::LocalIssues {
@@ -942,16 +941,19 @@ pub(crate) fn open_row(
             }
             show(content, thing);
         }
-        nav::Opens::Edit(worktree, file) => effects.push(Effect::StartTerminal(TerminalAsk {
-            place: Place::at(item.environment(), worktree),
-            runs: TerminalProgram::Neovim,
-            file: Some(file),
-            opening: how.unwrap_or(Opening::Existing),
-            // A Neovim still starting takes the keys once it has.
-            line: None,
-            col: None,
-            focus: take_keys,
-        })),
+        // Returned at once: the Neovim takes the keys once it has started, and
+        // until then they would go to whatever tab is active.
+        nav::Opens::Edit(worktree, file) => {
+            return vec![Effect::StartTerminal(TerminalAsk {
+                place: Place::at(item.environment(), worktree),
+                runs: TerminalProgram::Neovim,
+                file: Some(file),
+                opening: how.unwrap_or(Opening::Existing),
+                line: None,
+                col: None,
+                focus: take_keys,
+            })];
+        }
         nav::Opens::Draft(worktree) => {
             let draft = draft_at(content, item.environment().clone(), worktree.clone());
             content.go_to_place(Place::at(item.environment(), worktree));
@@ -970,7 +972,7 @@ pub(crate) fn open_row(
             None => {}
         }
     }
-    effects
+    Vec::new()
 }
 
 /// A row clicked: one with rows under it folds or unfolds, a worktree's too,
