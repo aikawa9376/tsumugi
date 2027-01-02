@@ -760,6 +760,34 @@ pub fn compact_with_weight(
     )
 }
 
+pub fn compact_icon(
+    ui: &mut Ui,
+    draw: &mut crate::sidebar::Draw<'_>,
+    icon: tsumugi_core::icons::Icon,
+    name: &str,
+    enabled: bool,
+) -> bool {
+    let r = press(
+        ui,
+        draw.theme,
+        Weight::Plain,
+        "",
+        enabled,
+        ButtonSize::Compact,
+        space::LG,
+        None,
+    );
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
+    let ink = draw.theme.var("--text");
+    let ink = if enabled {
+        ink
+    } else {
+        ink.gamma_multiply(0.5)
+    };
+    draw.pictures.icon(ui, icon, r.rect.shrink(space::MD), ink);
+    r.on_hover_text(name).clicked()
+}
+
 /// [`compact`] with its picture before the words.
 pub fn pictured(
     ui: &mut Ui,

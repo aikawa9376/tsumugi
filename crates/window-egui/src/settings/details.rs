@@ -5,6 +5,7 @@ use super::widgets::Cx;
 use crate::{
     forms::parts::{self, Weight, button, note, section},
     theme::Theme,
+    tokens::{height, radius, space},
 };
 use eframe::egui::{self, RichText, Ui};
 use tsumugi_core::{
@@ -55,6 +56,13 @@ fn lands(drag: Drag, slot: Slot, at: usize) -> usize {
         Drag::Placed(from, i) if from == slot && at > i => at - 1,
         _ => at,
     }
+}
+
+fn handle(ui: &mut Ui, cx: &mut Cx<'_, '_>) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(egui::Vec2::splat(space::XL), egui::Sense::hover());
+    let ink = cx.theme().var("--text-3");
+    cx.draw.pictures.icon(ui, Icon::Dots, rect, ink);
+    r
 }
 
 /// A button with an icon's job, named for assistive technology.
@@ -284,131 +292,155 @@ impl Details {
         let subject = self.subject;
         let surface = now.panel.surface(subject);
         let mut edits: Vec<Edit> = Vec::new();
-        let mut restore = false;
-        ui.horizontal_wrapped(|ui| {
-            for (s, name, _) in SUBJECTS {
-                if crate::forms::parts::option(ui, theme, s == subject, name).clicked() {
-                    (self.subject, self.tab, self.chosen) = (s, 0, None);
+        parts::unboxed(ui, theme, |ui| {
+            let mut restore = false;
+            ui.horizontal_wrapped(|ui| {
+                for (s, name, _) in SUBJECTS {
+                    if crate::forms::parts::option(ui, theme, s == subject, name).clicked() {
+                        (self.subject, self.tab, self.chosen) = (s, 0, None);
+                    }
                 }
+                restore = button(ui, theme, Weight::Plain, "Restore", true);
+            });
+            if restore {
+                let shipped = DetailsLayout::default().surface(subject);
+                edits.push(Box::new(move |s| *s = shipped));
+                (self.tab, self.chosen) = (0, None);
             }
-            restore = button(ui, theme, Weight::Plain, "Restore", true);
+            let when = SUBJECTS.iter().find(|(s, ..)| *s == subject);
+            let when = when.map_or("", |(.., when)| when);
+            ui.add_space(space::SM);
+            note(
+                ui,
+                theme,
+                &format!(
+                    "{when} Add components from the list to a tab or to the foot, which shows under every tab, or drag them there; drag one placed to move it. Drop on the right half to place beside. Click a preview to edit its options."
+                ),
+            );
         });
-        if restore {
-            let shipped = DetailsLayout::default().surface(subject);
-            edits.push(Box::new(move |s| *s = shipped));
-            (self.tab, self.chosen) = (0, None);
-        }
-        let when = SUBJECTS.iter().find(|(s, ..)| *s == subject);
-        let when = when.map_or("", |(.., when)| when);
-        note(
-            ui,
-            theme,
-            &format!(
-                "{when} Add components from the list to a tab or to the foot, which shows under every tab, or drag them there; drag one placed to move it. Drop on the right half to place beside. Click a preview to edit its options."
-            ),
-        );
         let tabs = surface.tabs.len();
         let shown = self.tab.min(tabs.saturating_sub(1));
         let Some(current) = surface.tabs.get(shown) else {
             return;
         };
         section(ui, theme, &format!("Tab {} of {tabs}", shown + 1));
-        egui::Frame::new()
-            .fill(theme.var("--panel"))
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (at, tab) in surface.tabs.iter().enumerate() {
-                        let r = match tab.icon() {
-                            Some(icon) => glyph(ui, cx, icon, &tab.title, at == shown),
-                            None => crate::forms::parts::option(ui, theme, at == shown, &tab.title),
-                        };
-                        if r.clicked() || r.dnd_hover_payload::<Drag>().is_some() {
-                            (self.tab, self.chosen) = (at, None);
+        parts::card_item(ui, theme, |ui| {
+            egui::Frame::new()
+                .fill(theme.var("--side"))
+                .stroke((1., theme.var("--divider")))
+                .corner_radius(radius::MD)
+                .inner_margin(10)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        for (at, tab) in surface.tabs.iter().enumerate() {
+                            let r = match tab.icon() {
+                                Some(icon) => glyph(ui, cx, icon, &tab.title, at == shown),
+                                None => {
+                                    crate::forms::parts::option(ui, theme, at == shown, &tab.title)
+                                }
+                            };
+                            if r.clicked() || r.dnd_hover_payload::<Drag>().is_some() {
+                                (self.tab, self.chosen) = (at, None);
+                            }
+                            if let Some(drag) = r.dnd_release_payload::<Drag>() {
+                                edits.push(put(*drag, Slot::Tab(at), tab.components.len()));
+                            }
                         }
-                        if let Some(drag) = r.dnd_release_payload::<Drag>() {
-                            edits.push(put(*drag, Slot::Tab(at), tab.components.len()));
+                    });
+                    for (slot, placed) in [
+                        (Slot::Tab(shown), &current.components),
+                        (Slot::Foot, &surface.foot),
+                    ] {
+                        if slot == Slot::Foot {
+                            ui.separator();
+                            let name = RichText::new("Foot · under every tab").size(12.);
+                            ui.label(name.color(theme.var("--text-3")));
+                        }
+                        for row in preview_rows(placed) {
+                            ui.horizontal(|ui| {
+                                let count = row.len() as f32;
+                                let width = ((ui.available_width()
+                                    - (count - 1.) * ui.spacing().item_spacing.x)
+                                    / count)
+                                    .floor()
+                                    .max(1.);
+                                for at in row {
+                                    let r = specimen(
+                                        ui,
+                                        cx,
+                                        &placed[at],
+                                        width,
+                                        self.chosen == Some((slot, at)),
+                                    );
+                                    if r.clicked() {
+                                        self.chosen = Some((slot, at));
+                                    }
+                                    r.dnd_set_drag_payload(Drag::Placed(slot, at));
+                                    if let Some(drag) = r.dnd_release_payload::<Drag>() {
+                                        let beside = ui.input(|i| {
+                                            i.pointer
+                                                .latest_pos()
+                                                .is_some_and(|pos| pos.x > r.rect.center().x)
+                                        });
+                                        let dest = at + usize::from(beside);
+                                        let index = lands(*drag, slot, dest);
+                                        edits.push(put(*drag, slot, dest));
+                                        if beside {
+                                            edits.push(Box::new(move |s| {
+                                                s.set_beside(slot, index, true)
+                                            }));
+                                        }
+                                        self.chosen = Some((slot, index));
+                                    }
+                                }
+                            });
+                        }
+                        if placed.is_empty() {
+                            let r = ui.label(if slot == Slot::Foot {
+                                "Drop here to fill the foot"
+                            } else {
+                                "Drop here to fill the tab"
+                            });
+                            if let Some(drag) = r.dnd_release_payload::<Drag>() {
+                                edits.push(put(*drag, slot, 0));
+                                self.chosen = Some((slot, 0));
+                            }
                         }
                     }
                 });
-                for (slot, placed) in [
-                    (Slot::Tab(shown), &current.components),
-                    (Slot::Foot, &surface.foot),
-                ] {
-                    if slot == Slot::Foot {
-                        ui.separator();
-                        let name = RichText::new("Foot · under every tab").size(12.);
-                        ui.label(name.color(theme.var("--text-3")));
-                    }
-                    for row in preview_rows(placed) {
-                        ui.horizontal(|ui| {
-                            let count = row.len() as f32;
-                            let width = ((ui.available_width()
-                                - (count - 1.) * ui.spacing().item_spacing.x)
-                                / count)
-                                .floor()
-                                .max(1.);
-                            for at in row {
-                                let r = specimen(
-                                    ui,
-                                    cx,
-                                    &placed[at],
-                                    width,
-                                    self.chosen == Some((slot, at)),
-                                );
-                                if r.clicked() {
-                                    self.chosen = Some((slot, at));
-                                }
-                                r.dnd_set_drag_payload(Drag::Placed(slot, at));
-                                if let Some(drag) = r.dnd_release_payload::<Drag>() {
-                                    let beside = ui.input(|i| {
-                                        i.pointer
-                                            .latest_pos()
-                                            .is_some_and(|pos| pos.x > r.rect.center().x)
-                                    });
-                                    let dest = at + usize::from(beside);
-                                    let index = lands(*drag, slot, dest);
-                                    edits.push(put(*drag, slot, dest));
-                                    if beside {
-                                        edits.push(Box::new(move |s| {
-                                            s.set_beside(slot, index, true)
-                                        }));
-                                    }
-                                    self.chosen = Some((slot, index));
-                                }
-                            }
-                        });
-                    }
-                    if placed.is_empty() {
-                        let r = ui.label(if slot == Slot::Foot {
-                            "Drop here to fill the foot"
-                        } else {
-                            "Drop here to fill the tab"
-                        });
-                        if let Some(drag) = r.dnd_release_payload::<Drag>() {
-                            edits.push(put(*drag, slot, 0));
-                            self.chosen = Some((slot, 0));
-                        }
-                    }
+        });
+        parts::card_item_compact(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                if parts::compact_icon(
+                    ui,
+                    cx.draw,
+                    Icon::ChevronLeft,
+                    "Move this tab left",
+                    shown > 0,
+                ) {
+                    edits.push(Box::new(move |s| s.move_tab(shown, -1)));
+                    self.tab = shown.saturating_sub(1);
+                }
+                if parts::compact_icon(
+                    ui,
+                    cx.draw,
+                    Icon::ChevronRight,
+                    "Move this tab right",
+                    shown + 1 < tabs,
+                ) {
+                    edits.push(Box::new(move |s| s.move_tab(shown, 1)));
+                    self.tab = shown + 1;
+                }
+                if tool(ui, theme, "Remove tab", "Remove this tab", tabs > 1) {
+                    edits.push(Box::new(move |s| s.remove_tab(shown)));
+                    (self.tab, self.chosen) = (shown.saturating_sub(1), None);
+                }
+                if tool(ui, theme, "Add tab", "Add a tab after the others", true) {
+                    edits.push(Box::new(|s| s.add_tab("New tab")));
+                    (self.tab, self.chosen) = (tabs, None);
                 }
             });
-        ui.horizontal(|ui| {
-            if tool(ui, theme, "◀", "Move this tab left", shown > 0) {
-                edits.push(Box::new(move |s| s.move_tab(shown, -1)));
-                self.tab = shown.saturating_sub(1);
-            }
-            if tool(ui, theme, "▶", "Move this tab right", shown + 1 < tabs) {
-                edits.push(Box::new(move |s| s.move_tab(shown, 1)));
-                self.tab = shown + 1;
-            }
-            if tool(ui, theme, "Remove tab", "Remove this tab", tabs > 1) {
-                edits.push(Box::new(move |s| s.remove_tab(shown)));
-                (self.tab, self.chosen) = (shown.saturating_sub(1), None);
-            }
-            if tool(ui, theme, "Add tab", "Add a tab after the others", true) {
-                edits.push(Box::new(|s| s.add_tab("New tab")));
-                (self.tab, self.chosen) = (tabs, None);
-            }
         });
         ui.push_id((subject, shown), |ui| {
             parts::row(ui, theme, "Name of the tab", "", |ui| {
@@ -434,16 +466,16 @@ impl Details {
         });
         self.area(
             ui,
-            theme,
+            cx,
             Slot::Tab(shown),
             &current.components,
             shown,
             &mut edits,
         );
         section(ui, theme, "Foot · under every tab");
-        self.area(ui, theme, Slot::Foot, &surface.foot, shown, &mut edits);
+        self.area(ui, cx, Slot::Foot, &surface.foot, shown, &mut edits);
         self.options(ui, cx, &surface, shown, &mut edits);
-        self.palette(ui, theme, &surface, shown, &mut edits);
+        self.palette(ui, cx, &surface, shown, &mut edits);
         if !edits.is_empty() {
             cx.changes.push(Box::new(move |s| {
                 let mut surface = s.panel.surface(subject);
@@ -459,12 +491,13 @@ impl Details {
     fn area(
         &mut self,
         ui: &mut Ui,
-        theme: &Theme,
+        cx: &mut Cx<'_, '_>,
         slot: Slot,
         placed: &[Placed],
         shown: usize,
         edits: &mut Vec<Edit>,
     ) {
+        let theme = cx.theme();
         let other = match slot {
             Slot::Tab(_) => Slot::Foot,
             Slot::Foot => Slot::Tab(shown),
@@ -475,36 +508,68 @@ impl Details {
         };
         for (at, p) in placed.iter().enumerate() {
             let c = p.component;
-            let row = ui.horizontal(|ui| {
-                if p.beside {
-                    ui.add_space(24.);
-                }
-                let id = egui::Id::unique(("details placed", format!("{slot:?}"), at));
-                ui.dnd_drag_source(id, Drag::Placed(slot, at), |ui| {
-                    let beside = if p.beside { " · beside" } else { "" };
-                    ui.label(format!("⠿ {}{beside}", c.title()))
-                        .on_hover_text(c.about());
-                });
-                let name = |what: &str| format!("{what} {}", c.title());
-                if tool(ui, theme, "▲", &name("Move up"), at > 0) {
-                    edits.push(put(Drag::Placed(slot, at), slot, at - 1));
-                    self.chosen = Some((slot, at - 1));
-                }
-                if tool(ui, theme, "▼", &name("Move down"), at + 1 < placed.len()) {
-                    edits.push(put(Drag::Placed(slot, at), slot, at + 2));
-                    self.chosen = Some((slot, at + 1));
-                }
-                if tool(ui, theme, other_name, &name(other_name), true) {
-                    edits.push(put(Drag::Placed(slot, at), other, usize::MAX));
-                    self.chosen = None;
-                }
-                if tool(ui, theme, "Options", &name("Set how to show"), true) {
-                    self.chosen = Some((slot, at));
-                }
-                if tool(ui, theme, "✕", &name("Take out"), true) {
-                    edits.push(Box::new(move |s| s.remove(slot, at)));
-                    self.chosen = None;
-                }
+            let row = parts::card_item_compact(ui, theme, |ui| {
+                let size = egui::vec2(ui.available_width(), height::COMPACT);
+                ui.allocate_ui_with_layout(
+                    size,
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        let name = |what: &str| format!("{what} {}", c.title());
+                        if parts::compact_icon(ui, cx.draw, Icon::X, &name("Take out"), true) {
+                            edits.push(Box::new(move |s| s.remove(slot, at)));
+                            self.chosen = None;
+                        }
+                        if tool(ui, theme, "Options", &name("Set how to show"), true) {
+                            self.chosen = Some((slot, at));
+                        }
+                        if tool(ui, theme, other_name, &name(other_name), true) {
+                            edits.push(put(Drag::Placed(slot, at), other, usize::MAX));
+                            self.chosen = None;
+                        }
+                        if parts::compact_icon(
+                            ui,
+                            cx.draw,
+                            Icon::ChevronDown,
+                            &name("Move down"),
+                            at + 1 < placed.len(),
+                        ) {
+                            edits.push(put(Drag::Placed(slot, at), slot, at + 2));
+                            self.chosen = Some((slot, at + 1));
+                        }
+                        if parts::compact_icon(
+                            ui,
+                            cx.draw,
+                            Icon::ChevronUp,
+                            &name("Move up"),
+                            at > 0,
+                        ) {
+                            edits.push(put(Drag::Placed(slot, at), slot, at - 1));
+                            self.chosen = Some((slot, at - 1));
+                        }
+
+                        let remaining = egui::vec2(ui.available_width(), height::COMPACT);
+                        ui.allocate_ui_with_layout(
+                            remaining,
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                if p.beside {
+                                    ui.add_space(space::XXL);
+                                }
+                                let id =
+                                    egui::Id::unique(("details placed", format!("{slot:?}"), at));
+                                ui.dnd_drag_source(id, Drag::Placed(slot, at), |ui| {
+                                    let beside = if p.beside { " · beside" } else { "" };
+                                    handle(ui, cx);
+                                    ui.add(
+                                        egui::Label::new(format!("{}{beside}", c.title()))
+                                            .truncate(),
+                                    )
+                                    .on_hover_text(c.about());
+                                });
+                            },
+                        );
+                    },
+                );
             });
             if let Some(drag) = row.response.dnd_release_payload::<Drag>() {
                 edits.push(put(*drag, slot, at));
@@ -516,7 +581,10 @@ impl Details {
             (true, Slot::Foot) => "Nothing under the tabs. Drop components here.",
             (true, Slot::Tab(_)) => "This tab is empty. Drop components here.",
         };
-        let end = ui.label(RichText::new(empty).size(12.).color(theme.var("--text-3")));
+        let end = parts::card_item_compact(ui, theme, |ui| {
+            note(ui, theme, empty);
+        })
+        .response;
         if let Some(drag) = end.dnd_release_payload::<Drag>() {
             edits.push(put(*drag, slot, placed.len()));
             self.chosen = Some((slot, lands(*drag, slot, placed.len())));
@@ -573,7 +641,7 @@ impl Details {
             (!text.is_empty()).then(|| text.to_owned())
         };
         section(ui, theme, c.title());
-        note(ui, theme, c.about());
+        parts::card_note(ui, theme, c.about());
         ui.push_id((subject, format!("{slot:?}"), at, c.name()), |ui| {
             if c.is_button() {
                 parts::row(ui, theme, "Colour", "", |ui| {
@@ -647,11 +715,12 @@ impl Details {
     fn palette(
         &mut self,
         ui: &mut Ui,
-        theme: &Theme,
+        cx: &mut Cx<'_, '_>,
         surface: &Surface,
         shown: usize,
         edits: &mut Vec<Edit>,
     ) {
+        let theme = cx.theme();
         section(ui, theme, "Components");
         for kind in Kind::ALL.iter().copied() {
             let offered = Component::placeable(self.subject)
@@ -660,8 +729,7 @@ impl Details {
             if offered.is_empty() {
                 continue;
             }
-            ui.add_space(6.);
-            ui.label(RichText::new(kind.title()).font(crate::theme::bold(13.)));
+            parts::subsection(ui, theme, kind.title(), None);
             for c in offered {
                 let placed = surface.placed().any(|p| p.component == c);
                 let mark = if placed { " · already placed" } else { "" };
@@ -677,7 +745,7 @@ impl Details {
                     }
                     let id = egui::Id::unique(("details palette", c.name()));
                     ui.dnd_drag_source(id, Drag::New(c), |ui| {
-                        ui.label("⠿").on_hover_text("Drag onto a tab or the foot");
+                        handle(ui, cx).on_hover_text("Drag onto a tab or the foot");
                     });
                 });
             }
