@@ -652,6 +652,19 @@ pub fn part(
     follow: bool,
     now: u64,
 ) {
+    if !part.rows.is_empty() {
+        ui.scope(|ui| draw_part(ui, draw, part, selected, follow, now));
+    }
+}
+
+fn draw_part(
+    ui: &mut Ui,
+    draw: &mut Draw<'_>,
+    part: &d::Part,
+    selected: Option<usize>,
+    follow: bool,
+    now: u64,
+) {
     let view = &draw.state.view;
     let shown = &view.details.shown;
     let from = shown.worktree.clone().unwrap_or_default();
