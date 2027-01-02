@@ -115,36 +115,9 @@ pub(super) fn show<'a>(
                     rim,
                 ),
             );
-            let hash = p.text(
-                pos2(rect.left() + 10. + graph::LANE * lanes as f32, y - 11.),
-                Align2::LEFT_CENTER,
-                &c.short,
-                FontId::monospace(12.),
-                theme.var("--run"),
-            );
-            let mut left = hash.right() + 8.;
+            let left = rect.left() + 10. + graph::LANE * lanes as f32;
+            let right = rect.right() - 8.;
             let quiet = theme.var("--text-3");
-            let when = theme::line(
-                &p,
-                &c.when,
-                FontId::proportional(12.),
-                quiet,
-                rect.right() - left - 8.,
-            );
-            p.galley(pos2(left, y - 2. + crate::tokens::space::SM), when, quiet);
-            for (label, color) in marks(c) {
-                let ink = theme.var(color);
-                let g = p.layout_no_wrap(label.to_owned(), FontId::proportional(11.), ink);
-                let chip = Rect::from_min_size(pos2(left, y - 20.), vec2(g.size().x + 12., 18.));
-                let edge = if matches!(color, "--accent" | "--fail") {
-                    ink
-                } else {
-                    theme.var("--line")
-                };
-                p.rect_stroke(chip, 4., (1., edge), egui::StrokeKind::Inside);
-                p.galley(pos2(left + 6., y - 11. - g.size().y / 2.), g, ink);
-                left = chip.right() + 6.;
-            }
             let ink = if c.subject.is_empty() {
                 quiet
             } else {
@@ -152,12 +125,81 @@ pub(super) fn show<'a>(
             };
             draw.pictures.emoji.line(
                 &p,
-                pos2(left, y - 11.),
+                pos2(left, rect.top() + 15.),
                 subject,
                 FontId::proportional(13.),
                 ink,
-                (rect.right() - left - 8.).max(0.),
+                (right - left).max(0.),
             );
+            let p = p.with_clip_rect(Rect::from_min_max(rect.min, pos2(right, rect.bottom())));
+            let y = rect.top() + 36.;
+            let hash = p.text(
+                pos2(left, y),
+                Align2::LEFT_CENTER,
+                &c.short,
+                FontId::monospace(11.5),
+                theme.var("--run"),
+            );
+            let mut x = hash.right() + 6.;
+            let when = theme::line(&p, &c.when, FontId::proportional(11.5), quiet, right - x);
+            let size = when.size();
+            p.galley(pos2(x, y - size.y / 2.), when, quiet);
+            x += size.x + 6.;
+            for (label, color) in marks(c) {
+                if x + 18. > right {
+                    break;
+                }
+                let chip = Chip::new(&p, theme, label, color, right - x);
+                x += chip.paint(&p, pos2(x, y)) + 6.;
+            }
+        }
+    });
+}
+
+struct Chip {
+    text: std::sync::Arc<egui::Galley>,
+    edge: Color32,
+    ink: Color32,
+}
+
+impl Chip {
+    fn new(p: &egui::Painter, theme: &theme::Theme, label: &str, color: &str, width: f32) -> Self {
+        let ink = theme.var(color);
+        let edge = if matches!(color, "--accent" | "--fail") {
+            ink
+        } else {
+            theme.var("--line")
+        };
+        let text = theme::line(p, label, FontId::proportional(11.), ink, width - 12.);
+        Self { text, edge, ink }
+    }
+
+    fn paint(self, p: &egui::Painter, at: egui::Pos2) -> f32 {
+        let size = self.text.size();
+        let rect = Rect::from_min_size(at - vec2(0., 9.), vec2(size.x + 12., 18.));
+        p.rect_stroke(
+            rect,
+            crate::tokens::radius::SM,
+            (1., self.edge),
+            egui::StrokeKind::Inside,
+        );
+        p.galley(at + vec2(6., -size.y / 2.), self.text, self.ink);
+        rect.width()
+    }
+}
+
+pub(super) fn chips(ui: &mut Ui, theme: &theme::Theme, commit: &Commit) {
+    if marks(commit).next().is_none() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(4., 4.);
+        for (label, color) in marks(commit) {
+            let chip = Chip::new(ui.painter(), theme, label, color, ui.max_rect().width());
+            let (rect, r) =
+                ui.allocate_exact_size(vec2(chip.text.size().x + 12., 18.), Sense::hover());
+            chip.paint(ui.painter(), rect.left_center());
+            r.on_hover_text(label);
         }
     });
 }
