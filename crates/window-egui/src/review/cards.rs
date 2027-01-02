@@ -200,7 +200,11 @@ impl<'a> Card<'a> {
             let keys = ui.input(|i| {
                 (
                     i.key_pressed(egui::Key::Escape),
-                    i.modifiers.command && i.key_pressed(egui::Key::Enter),
+                    // What was held with the key: it may be up again by the frame's end.
+                    i.events.iter().any(|e| {
+                        matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. }
+                            if modifiers.command)
+                    }),
                 )
             });
             said.save = parts::compact(ui, theme, "Save comment", true).clicked() || keys.1;
