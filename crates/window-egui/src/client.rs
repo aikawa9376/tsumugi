@@ -357,6 +357,19 @@ impl State {
         }
         self.check_broadcast();
         for msg in self.terminals.receive(&self.view) {
+            // What waits to be let go at the next draw was told before this
+            // terminal came, and would take the pane it came with.
+            if let Msg::TerminalOpened {
+                environment,
+                terminal,
+            } = &msg
+            {
+                for live in &mut self.retain {
+                    if live.environment == *environment {
+                        live.terminals.insert(terminal.id);
+                    }
+                }
+            }
             self.dispatch(msg);
         }
         if remote_changed {
