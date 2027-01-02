@@ -1,5 +1,6 @@
 //! The settings (#542): a window of its own with the pages at the left, each
 //! change kept as it is made.
+use crate::theme::ScrollExt;
 use crate::tokens::{height, radius, space};
 use crate::{client::State, part::Part, sidebar::Draw};
 use eframe::egui::{self, Align2, FontId, Rect, RichText, Sense, Ui, pos2, vec2};
@@ -280,7 +281,7 @@ impl Window {
         egui::ScrollArea::vertical()
             .id_salt("settings nav")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_scroll(ui, draw.theme, |ui| {
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(12, 16))
                     .show(ui, |ui| {
@@ -425,7 +426,7 @@ impl Window {
             24.
         };
         let width = (ui.available_width() - 2. * inset).clamp(0., 680.);
-        let side = (ui.available_width() - width) / 2.;
+        let side = ((ui.available_width() - width) / 2.).max(inset);
         ui.horizontal_top(|ui| {
             ui.add_space(side);
             ui.vertical(|ui| {
@@ -434,10 +435,19 @@ impl Window {
                 ui.label(RichText::new(pane.title()).font(crate::theme::bold(20.)));
                 ui.add_space(6.);
                 ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt(("settings page", pane))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
+            });
+        });
+        let outer = ui.spacing().scroll.bar_outer_margin;
+        ui.spacing_mut().scroll.bar_outer_margin = space::SM;
+        egui::ScrollArea::vertical()
+            .id_salt(("settings page", pane))
+            .auto_shrink([false, false])
+            .show_scroll(ui, theme, |ui| {
+                ui.spacing_mut().scroll.bar_outer_margin = outer;
+                ui.horizontal_top(|ui| {
+                    ui.add_space(side);
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
                         ui.add_space(10.);
                         let kept = pane.kept(!draw.state.is_remote(&self.env));
                         if !kept.is_empty() {
@@ -457,8 +467,8 @@ impl Window {
                         });
                         ui.add_space(inset);
                     });
+                });
             });
-        });
     }
 
     fn rows(&mut self, ui: &mut Ui, draw: &mut Draw<'_>, pane: Pane) {
