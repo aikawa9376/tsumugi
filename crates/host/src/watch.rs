@@ -346,6 +346,14 @@ impl Watched {
         self.send(sent);
     }
 
+    /// As [`Watched::record_to`], with the sessions and terminals read since
+    /// [`Host::begin_reading`].
+    fn record_listed(&self, listed: tsumugi_protocol::Listed, to: impl Fn(&Sight) -> bool) {
+        let mut host = self.host();
+        let sent = host.record_listed(listed, to);
+        self.send(sent);
+    }
+
     /// Tell `window` what was read for what it alone asked.
     fn record_for<C: Into<Change>>(&self, window: WindowId, changes: impl IntoIterator<Item = C>) {
         let mut host = self.host();
