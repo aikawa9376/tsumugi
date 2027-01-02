@@ -117,6 +117,33 @@ pub(crate) trait ScrollExt: Sized {
         theme: &Theme,
         add: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
     ) -> ScrollAreaOutput<R>;
+
+    fn show_scroll_rows<R>(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        row: f32,
+        rows: usize,
+        add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+    ) -> ScrollAreaOutput<R>;
+}
+
+// egui paints the handle from the parent Ui's widget strokes. Controls inside
+// the viewport and after it must keep their own colours.
+fn inked<R>(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    show: impl FnOnce(&mut egui::Ui, std::sync::Arc<egui::Style>) -> R,
+) -> R {
+    let original = ui.style().clone();
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.fg_stroke.color = theme.var("--text-2");
+    widgets.hovered.fg_stroke.color = theme.var("--text");
+    widgets.active.fg_stroke.color = theme.var("--text");
+    widgets.open.fg_stroke.color = theme.var("--text");
+    let output = show(ui, original.clone());
+    ui.set_style(original);
+    output
 }
 
 impl ScrollExt for egui::ScrollArea {
@@ -126,20 +153,28 @@ impl ScrollExt for egui::ScrollArea {
         theme: &Theme,
         add: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
     ) -> ScrollAreaOutput<R> {
-        // egui paints the handle from the parent Ui's widget strokes. Controls
-        // inside the viewport and after it must keep their own colours.
-        let original = ui.style().clone();
-        let widgets = &mut ui.visuals_mut().widgets;
-        widgets.inactive.fg_stroke.color = theme.var("--text-2");
-        widgets.hovered.fg_stroke.color = theme.var("--text");
-        widgets.active.fg_stroke.color = theme.var("--text");
-        widgets.open.fg_stroke.color = theme.var("--text");
-        let output = self.show_viewport(ui, |ui, viewport| {
-            ui.set_style(original.clone());
-            add(ui, viewport)
-        });
-        ui.set_style(original);
-        output
+        inked(ui, theme, |ui, original| {
+            self.show_viewport(ui, |ui, viewport| {
+                ui.set_style(original);
+                add(ui, viewport)
+            })
+        })
+    }
+
+    fn show_scroll_rows<R>(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        row: f32,
+        rows: usize,
+        add: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+    ) -> ScrollAreaOutput<R> {
+        inked(ui, theme, |ui, original| {
+            self.show_rows(ui, row, rows, |ui, range| {
+                ui.set_style(original);
+                add(ui, range)
+            })
+        })
     }
 }
 
@@ -456,13 +491,14 @@ mod tests {
     fn scroll_colours_leave_controls_inside_and_after_the_list_unchanged() {
         let ctx = egui::Context::default();
         let theme = Theme::apply(&ctx, &Palette::default());
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
             let before = ui.visuals().widgets.clone();
             egui::ScrollArea::vertical().show_scroll(ui, &theme, |ui| {
                 assert_eq!(ui.visuals().widgets, before);
             });
             assert_eq!(ui.visuals().widgets, before);
         });
+        drawn.textures_delta.clear();
     }
 
     #[test]

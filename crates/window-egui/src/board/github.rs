@@ -2,6 +2,7 @@
 //! comment, reply, react, review, resolve, reviewers, draft/ready, close/reopen,
 //! merge / auto-merge, fix checks / fix threads, file viewed toggles, and check logs.
 use crate::forms::parts;
+use crate::theme::ScrollExt;
 use crate::tokens::{height, radius, space};
 use crate::{a11y, client::State, review::Actions, sidebar::Draw, theme};
 use eframe::egui::{
@@ -335,7 +336,7 @@ impl Page {
                 let mut card_action = None;
                 let mut viewed_toggle = None;
                 let now = now_ms();
-                area.show(ui, |ui| {
+                area.show_scroll(ui, theme, |ui| {
                     if delta != 0. {
                         ui.scroll_with_delta(egui::vec2(0., delta))
                     }

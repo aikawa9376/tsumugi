@@ -1,5 +1,5 @@
 use super::*;
-use crate::syntax;
+use crate::{syntax, theme::ScrollExt};
 use std::{ops::Range, path::Path};
 use tsumugi_model::github::FileChange;
 
@@ -284,7 +284,7 @@ impl Patch {
         ScrollArea::horizontal()
             .id_salt(("patch", path))
             .auto_shrink([false, true])
-            .show(ui, |ui| {
+            .show_scroll(ui, theme, |ui| {
                 let origin = ui.cursor().min;
                 ui.set_min_size(vec2(width, h * self.rows.len() as f32));
                 let start = ((ui.clip_rect().top() - origin.y) / h).floor() as usize;

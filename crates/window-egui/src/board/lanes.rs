@@ -96,7 +96,7 @@ pub(super) fn show(ui: &mut Ui, id: WindowId, tab: &Tab, changed: bool, draw: &m
             let width = ((room.x - GAP * (count - 1.)) / count).max(NARROW).floor();
             ScrollArea::horizontal()
                 .auto_shrink([false, false])
-                .show(ui, |ui| {
+                .show_scroll(ui, draw.theme, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = GAP;
                         for lane in lanes {

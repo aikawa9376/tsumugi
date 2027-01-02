@@ -2,6 +2,7 @@
 //! holds, and its foot, filled with the components the subject can be given,
 //! by their buttons or by dragging.
 use super::widgets::Cx;
+use crate::theme::ScrollExt;
 use crate::{
     forms::parts::{self, Weight, button, note, section},
     theme::Theme,
@@ -146,7 +147,8 @@ fn icons(
                 }
                 egui::ScrollArea::vertical()
                     .max_height(224.)
-                    .show(ui, |ui| {
+                    .content_margin(crate::theme::compact_scroll_margin(ui.available_width()))
+                    .show_scroll(ui, cx.theme(), |ui| {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = egui::vec2(4., 4.);
                             for icon in filtered(&query) {

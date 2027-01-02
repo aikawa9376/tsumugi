@@ -2,6 +2,7 @@
 //! Actions logs, with in-file find, line numbers, go-to-line, and copy.
 use crate::forms::parts;
 use crate::markdown::Colouring;
+use crate::theme::ScrollExt;
 use crate::{
     a11y, client::State, pane_router, part::Part, review::Actions, sidebar::Draw, syntax, theme,
 };
@@ -1266,7 +1267,7 @@ impl pane_router::Pane for Pane {
         } else if format == Format::Movie
             && let Some((duration, dims)) = page.video
         {
-            area.show(ui, |ui| {
+            area.show_scroll(ui, draw.theme, |ui| {
                 go(ui);
                 ui.add_space(12.);
                 ui.vertical_centered(|ui| {
@@ -1316,7 +1317,7 @@ impl pane_router::Pane for Pane {
             && let Some(texture) = &page.picture
             && matches!(format, Format::Image | Format::Svg | Format::Pdf)
         {
-            area.show(ui, |ui| {
+            area.show_scroll(ui, draw.theme, |ui| {
                 go(ui);
                 let size = match page.drawing.filter(|_| format == Format::Svg) {
                     Some(size) => fit(size, room.min(size), page.zoom),
@@ -1370,7 +1371,7 @@ impl pane_router::Pane for Pane {
                 && let Some(doc) = &mut page.markdown
             {
                 doc.recolour(syntax::rev(), Colouring::AtOnce(ui.ctx()));
-                area.show(ui, |ui| {
+                area.show_scroll(ui, draw.theme, |ui| {
                     go(ui);
                     // Its words in a column in the middle.
                     let side = ((room.x - 860.) / 2.).max(16.);
@@ -1410,7 +1411,7 @@ impl pane_router::Pane for Pane {
                 let palette = syntax::palette(theme);
                 let wait = theme.var("--wait");
                 let current = page.search_matches.get(page.search_cursor).copied();
-                area.show_rows(ui, row_h, total_lines, |ui, rows| {
+                area.show_scroll_rows(ui, theme, row_h, total_lines, |ui, rows| {
                     go(ui);
                     for i in rows {
                         let line = &text[page.lines[i].clone()];
@@ -1501,7 +1502,7 @@ fn show_csv_table(
     } else {
         query.to_lowercase()
     };
-    area.show_rows(ui, row_h, rows.len(), |ui, range| {
+    area.show_scroll_rows(ui, theme, row_h, rows.len(), |ui, range| {
         go(ui);
         for r_idx in range {
             let row = &rows[r_idx];
@@ -1570,7 +1571,7 @@ fn show_notebook(
     draw: &mut Draw<'_>,
     go: impl FnOnce(&mut Ui),
 ) {
-    area.show(ui, |ui| {
+    area.show_scroll(ui, draw.theme, |ui| {
         go(ui);
         let side = ((room_x - 860.) / 2.).max(16.);
         let col_w = (room_x - side * 2.).max(160.);

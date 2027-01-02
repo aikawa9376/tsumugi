@@ -2,6 +2,7 @@
 //! session/bot/project heads, turn snapshots (compare + rewind), GitHub cards
 //! and lists, readiness checks with actions, host process usage, and opened
 //! process/subagent/message/prompt/task views.
+use crate::theme::ScrollExt;
 use crate::{a11y, client::State, forms::parts, pictures::Portrait, sidebar::Draw, theme};
 use eframe::egui::{self, Align2, FontId, RichText, Sense, Ui, pos2, vec2};
 use std::{
@@ -158,7 +159,8 @@ impl SnapshotPanel {
                     .id_salt(("turn-snap-list", &session.id))
                     .max_height(120.)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
+                    .content_margin(theme::compact_scroll_margin(ui.available_width()))
+                    .show_scroll(ui, draw.theme, |ui| {
                         for point in read.snapshots.iter().rev() {
                             let is_on = point.number == target_num;
                             let r = rows::Line { name: display(point), ..Default::default() }.show(ui, draw, is_on);

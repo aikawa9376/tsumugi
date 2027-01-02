@@ -1,6 +1,7 @@
 //! What every sheet and settings page is built of, so that they look alike:
 //! the frame, sections, rows, fields, choices, buttons, and the state of a
 //! change sent to the host.
+use crate::theme::ScrollExt;
 use crate::tokens::{height, radius, space};
 use crate::{client::State, sidebar::Draw, theme, theme::Theme};
 use eframe::egui::{self, Color32, FontId, Response, RichText, Sense, Ui, vec2};
@@ -40,6 +41,9 @@ pub struct Sheet<'a> {
     width: f32,
 }
 
+/// The space a sheet keeps at each side.
+const SIDE: i8 = space::XL as i8;
+
 impl<'a> Sheet<'a> {
     pub fn new(id: &'static str, title: &'a str) -> Self {
         Self {
@@ -70,38 +74,47 @@ impl<'a> Sheet<'a> {
         let theme = draw.theme;
         let mut closed = false;
         let shown = modal(theme, self.id)
-            .frame(modal_frame(theme).inner_margin(16))
+            .frame(modal_frame(theme).inner_margin(egui::Margin::symmetric(0, SIDE)))
             .show(ctx, |ui| {
-                ui.set_width(self.content_width(room.x));
+                // The body scrolls at the sheet's edge: its margin lies inside.
+                let sides = egui::Margin::symmetric(SIDE, 0);
+                ui.set_width(self.content_width(room.x) + 2. * SIDE as f32);
                 ui.spacing_mut().item_spacing = vec2(8., 6.);
                 // A line of buttons and words is centred on the buttons.
                 ui.spacing_mut().interact_size.y = 28.;
-                ui.horizontal(|ui| {
-                    let cross = 26.;
-                    let title = RichText::new(self.title).font(theme::bold(16.));
-                    let width = (ui.available_width() - cross - 8.).max(0.);
-                    ui.allocate_ui(vec2(width, cross), |ui| {
-                        ui.set_min_width(width);
-                        ui.add(egui::Label::new(title).truncate());
-                    });
-                    let icon = tsumugi_core::icons::Icon::X;
-                    let (rect, r) = ui.allocate_exact_size(vec2(cross, cross), Sense::click());
-                    crate::a11y::button(&r, "Close");
-                    if r.hovered() {
-                        ui.painter().rect_filled(rect, 6., theme.var("--select"));
-                    }
-                    let at = egui::Rect::from_center_size(rect.center(), vec2(14., 14.));
-                    draw.pictures.icon(ui, icon, at, theme.quiet);
-                    closed = r.on_hover_text("Close (Esc)").clicked();
+                let inset = egui::Frame::NONE.inner_margin(sides);
+                inset.show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let cross = 26.;
+                        let title = RichText::new(self.title).font(theme::bold(16.));
+                        let width = (ui.available_width() - cross - 8.).max(0.);
+                        ui.allocate_ui(vec2(width, cross), |ui| {
+                            ui.set_min_width(width);
+                            ui.add(egui::Label::new(title).truncate());
+                        });
+                        let icon = tsumugi_core::icons::Icon::X;
+                        let (rect, r) = ui.allocate_exact_size(vec2(cross, cross), Sense::click());
+                        crate::a11y::button(&r, "Close");
+                        if r.hovered() {
+                            ui.painter().rect_filled(rect, 6., theme.var("--select"));
+                        }
+                        let at = egui::Rect::from_center_size(rect.center(), vec2(14., 14.));
+                        draw.pictures.icon(ui, icon, at, theme.quiet);
+                        closed = r.on_hover_text("Close (Esc)").clicked();
+                    })
                 });
                 ui.add_space(6.);
                 egui::ScrollArea::vertical()
                     .id_salt(self.id)
                     .max_height((room.y - 128.).max(120.))
                     .auto_shrink([false, true])
-                    .show(ui, |ui| body(ui, draw));
+                    .content_margin(sides)
+                    .show_scroll(ui, theme, |ui| body(ui, draw));
                 ui.add_space(6.);
-                to_right(ui, "foot", |ui| foot(ui, draw));
+                inset.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    to_right(ui, "foot", |ui| foot(ui, draw));
+                });
             });
         crate::a11y::dialog(&shown.response, self.title);
         closed || shown.should_close()
@@ -1266,7 +1279,7 @@ mod tests {
     fn empty_settings_groups_leave_no_panel_or_gap() {
         let ctx = egui::Context::default();
         let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
-        let drawn = ctx.run_ui(Default::default(), |ui| {
+        let mut drawn = ctx.run_ui(Default::default(), |ui| {
             let top = ui.cursor().top();
             settings_groups(ui, &theme, |ui| {
                 next_card(ui, &theme);
@@ -1278,6 +1291,7 @@ mod tests {
             });
             assert!(!finish_group(ui, &theme));
         });
+        drawn.textures_delta.clear();
         assert!(!drawn.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(rect) if rect.stroke.color == theme.var("--line")
         )));
@@ -1287,7 +1301,7 @@ mod tests {
     fn settings_items_resume_after_unboxed_content() {
         let ctx = egui::Context::default();
         let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        let mut drawn = ctx.run_ui(Default::default(), |ui| {
             settings_groups(ui, &theme, |ui| {
                 unboxed(ui, &theme, |ui| {
                     ui.label("Toolbar");
@@ -1307,6 +1321,7 @@ mod tests {
                 assert!(finish_group(ui, &theme));
             });
         });
+        drawn.textures_delta.clear();
     }
 
     #[test]

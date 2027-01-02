@@ -3,6 +3,7 @@
 //! skills other people published, added after the user confirmed what they
 //! are. What the page decides is in `tsumugi_core::skills_page`.
 use super::{values, widgets::Cx};
+use crate::theme::ScrollExt;
 use crate::{
     forms::parts::{self, Weight, button, failed, note, section},
     theme::Theme,
@@ -121,11 +122,17 @@ fn entered(ui: &Ui, response: &egui::Response) -> bool {
 
 /// A long text to be read, in a box that scrolls.
 fn read(ui: &mut Ui, theme: &Theme, id: &str, text: &str) {
-    parts::boxed(theme).inner_margin(8.).show(ui, |ui| {
+    let sides = egui::Margin::symmetric(0, 8);
+    parts::boxed(theme).inner_margin(sides).show(ui, |ui| {
         egui::ScrollArea::vertical()
             .id_salt(id)
             .max_height(320.)
-            .show(ui, |ui| {
+            .content_margin(egui::Margin {
+                left: 8,
+                right: 12,
+                ..Default::default()
+            })
+            .show_scroll(ui, theme, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(text).monospace().size(12.));
             });

@@ -1,5 +1,6 @@
 use super::{Editors, prompt::Editor};
 use crate::client::State;
+use crate::theme::ScrollExt;
 use eframe::egui;
 use std::path::PathBuf;
 use tsumugi_core::{content::Tab, msg::Msg, prompt::send::Taken};
@@ -88,7 +89,7 @@ impl Editor {
         }
         let row = egui::ScrollArea::horizontal().id_salt("attached");
         let removed = row
-            .show(ui, |ui| {
+            .show_scroll(ui, draw.theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.;
                     super::tiles::show(ui, draw, &self.images, egui::vec2(96., 80.), !busy)

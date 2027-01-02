@@ -1,4 +1,5 @@
 //! Rows and actions are indexed by the core, including folded sections.
+use crate::theme::ScrollExt;
 use crate::{a11y, client::State, part::Part, sidebar::Draw};
 use eframe::egui::{self, RichText, ScrollArea, Ui};
 use std::{
@@ -131,7 +132,7 @@ impl Part for Stage {
             .exact_size(width)
             .frame(
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(8, 0))
+                    .inner_margin(egui::Margin::ZERO)
                     .fill(draw.theme.var("--panel")),
             )
             .show(ui, |ui| {
@@ -145,6 +146,14 @@ impl Part for Stage {
         crate::shell::splitter(ui, panel.response.rect, Side::Details, draw);
     }
 }
+
+/// The sides of what the panel lists, with room for its scroll bar.
+const SIDES: egui::Margin = egui::Margin {
+    left: 8,
+    right: 12,
+    top: 0,
+    bottom: 0,
+};
 
 fn github_part(component: Component) -> bool {
     matches!(
@@ -176,50 +185,49 @@ impl Stage {
         ));
         let tabs = shown.surface().tabs;
         if tabs.len() > 1 {
-            crate::tabs::baseline(
-                ui,
-                ui.available_rect_before_wrap().expand2(egui::vec2(8., 0.)),
-                draw.theme,
-            );
+            crate::tabs::baseline(ui, ui.available_rect_before_wrap(), draw.theme);
             let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
             let strip = ScrollArea::horizontal().scroll_bar_visibility(hidden);
-            strip.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.;
-                    ui.set_height(crate::tokens::height::TAB_BAR);
-                    ui.add_space(2.);
-                    let mut strip = crate::motion::Selection::new(
-                        ui,
-                        "details-tabs",
-                        subject,
-                        draw.state.view.config.settings.smooth_selection,
-                    );
-                    for (i, t) in tabs.iter().enumerate() {
-                        let on = i == tab;
-                        let r = sheet(ui, draw, t, on).on_hover_text(format!(
-                            "{} ({})",
-                            t.title,
-                            i + 1
-                        ));
-                        a11y::tab(&r, on, &t.title);
-                        if on {
-                            strip.underline(
-                                ui,
-                                subject.with(i),
-                                r.rect,
-                                draw.theme.var("--text"),
-                                false,
-                            );
+            let sides = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0));
+            sides.show(ui, |ui| {
+                strip.show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        ui.set_height(crate::tokens::height::TAB_BAR);
+                        ui.add_space(2.);
+                        let mut strip = crate::motion::Selection::new(
+                            ui,
+                            "details-tabs",
+                            subject,
+                            draw.state.view.config.settings.smooth_selection,
+                        );
+                        for (i, t) in tabs.iter().enumerate() {
+                            let on = i == tab;
+                            let r = sheet(ui, draw, t, on).on_hover_text(format!(
+                                "{} ({})",
+                                t.title,
+                                i + 1
+                            ));
+                            a11y::tab(&r, on, &t.title);
+                            if on {
+                                strip.underline(
+                                    ui,
+                                    subject.with(i),
+                                    r.rect,
+                                    draw.theme.var("--text"),
+                                    false,
+                                );
+                            }
+                            if r.clicked() {
+                                draw.out
+                                    .extend([Msg::Focus(Area::Details), Msg::DetailsTab(i)])
+                            }
+                            if on && self.cursor.map(|x| x.0) != Some(tab) {
+                                r.scroll_to_me(None)
+                            }
                         }
-                        if r.clicked() {
-                            draw.out
-                                .extend([Msg::Focus(Area::Details), Msg::DetailsTab(i)])
-                        }
-                        if on && self.cursor.map(|x| x.0) != Some(tab) {
-                            r.scroll_to_me(None)
-                        }
-                    }
-                });
+                    });
+                })
             });
             ui.add_space(4.);
         }
@@ -288,10 +296,9 @@ impl Stage {
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-                    left: 8,
-                    right: 8,
                     top: 10,
                     bottom: 12,
+                    ..SIDES
                 }))
                 .show(ui, |ui| {
                     let _selection = crate::motion::Selection::new(
@@ -309,12 +316,26 @@ impl Stage {
                         {
                             github(ui, draw, &part.placed, &mut self.github);
                         } else if github_part(part.placed.component) {
+                            // It scrolls at the panel's edge, past the foot's sides.
+                            let room = ui.available_rect_before_wrap();
+                            let mut wide = room;
+                            wide.min.x -= SIDES.leftf();
+                            wide.max.x += SIDES.rightf();
+                            let mut child = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .id_salt(("github-foot", part.placed.component))
+                                    .max_rect(wide),
+                            );
                             ScrollArea::vertical()
-                                .id_salt(("github-foot", part.placed.component))
                                 .max_height(max_height)
-                                .show(ui, |ui| {
+                                .auto_shrink([false, true])
+                                .content_margin(SIDES)
+                                .show_scroll(&mut child, draw.theme, |ui| {
                                     github(ui, draw, &part.placed, &mut self.github);
                                 });
+                            ui.advance_cursor_after_rect(
+                                room.with_max_y(child.min_rect().bottom()),
+                            );
                         } else if part.placed.component == Component::HostProcesses {
                             let host_proc = work
                                 .and_then(|w| w.details.system.as_ref())
@@ -347,7 +368,8 @@ impl Stage {
         ScrollArea::vertical()
             .id_salt(("details", tab, &shown.session, &shown.worktree, &shown.environment, shown.issue_id()))
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .content_margin(egui::Margin { bottom: 8, ..SIDES })
+            .show_scroll(ui, draw.theme, |ui| {
                 ui.spacing_mut().item_spacing.y = crate::tokens::space::SM;
                 ui.set_max_width(ui.available_width());
                 let _selection = crate::motion::Selection::new(
