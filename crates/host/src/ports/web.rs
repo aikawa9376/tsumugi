@@ -230,6 +230,13 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(numbers(&mut verdicts, &[&web, &other]).await, [web.port]);
         }
+        // A busy machine lets a server hear its question only after the reads.
+        let heard = async {
+            while other_asked.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(5), heard).await;
         assert_eq!(web_asked.load(Ordering::SeqCst), 1);
         assert_eq!(other_asked.load(Ordering::SeqCst), 1);
     }
