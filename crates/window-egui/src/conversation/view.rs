@@ -1,6 +1,6 @@
 use super::document::{self, Point, Style};
 use super::rows;
-use crate::markdown::{self as md, Syntax};
+use crate::markdown::{self as md, Colouring, Syntax};
 use crate::tokens::{height, radius, space};
 use crate::{
     diagrams::{self, Kind as DiagramKind, Picture as DiagramPicture, State as DiagramState},
@@ -294,6 +294,8 @@ pub struct View {
     ink: Option<Color32>,
     palette: Palette,
     diagrams_rev: u64,
+    /// The `syntax::rev()` the code of the cached rows was coloured with.
+    syntax_rev: u64,
     inline: super::inline::Ink,
     cache: HashMap<usize, Layout>,
     /// Pictures of rows laid out anew, not to be read again.
@@ -840,7 +842,8 @@ impl View {
                     let room = (column - if pad > 0. { 2. * pad } else { PAD }).max(1.);
                     let mut code = None;
                     let laid = if style == Style::Code {
-                        let syntax = Syntax::new(cell, doc.languages.get(&row_idx).cloned());
+                        let language = doc.languages.get(&row_idx).cloned();
+                        let syntax = Syntax::new(cell, language, Colouring::AtOnce(ui.ctx()));
                         let galley = syntax.layout(ui, cell, BODY, room, &self.inline.syntax);
                         code = Some((cell.to_owned(), syntax));
                         super::inline::LaidOut {
@@ -1160,6 +1163,11 @@ impl View {
         }
         if self.palette != draw.theme.palette {
             self.palette = draw.theme.palette.clone();
+            self.drain_cache();
+        }
+        let syntax_rev = crate::syntax::rev();
+        if self.syntax_rev != syntax_rev {
+            self.syntax_rev = syntax_rev;
             self.drain_cache();
         }
         let diagrams_rev = diagrams::poll(ui.ctx());

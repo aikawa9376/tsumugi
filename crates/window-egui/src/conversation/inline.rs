@@ -1,7 +1,7 @@
 use super::document::Span;
 use crate::{
     diagrams::{self, Kind as DiagramKind, Picture, State as DiagramState},
-    emoji, theme,
+    emoji, syntax, theme,
 };
 use eframe::egui::{
     self, Color32, FontId, Ui, Vec2,
@@ -44,7 +44,7 @@ pub struct Ink {
     pub body: Color32,
     pub code: Color32,
     pub muted: Color32,
-    pub syntax: [Color32; 8],
+    pub syntax: syntax::Palette,
 }
 
 impl Ink {
@@ -55,16 +55,7 @@ impl Ink {
             body: Color32::PLACEHOLDER,
             code: theme.var("--hue-project"),
             muted: theme.var("--text-3"),
-            syntax: [
-                theme.var("--text"),
-                theme.var("--text-3"),
-                theme.var("--done"),
-                theme.var("--usage-cpu"),
-                theme.var("--coord"),
-                theme.var("--hue-issue"),
-                theme.var("--done"),
-                theme.var("--fail"),
-            ],
+            syntax: syntax::palette(theme),
         }
     }
 
