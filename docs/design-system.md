@@ -116,7 +116,7 @@ Stacked elements must never collide (`0px` / `0dp` gaps between distinct rows, b
   - Sidebar 1-line `LINE = 30` (inner fill `shrink2(0., 1.)` -> `2px` separation), 2-line `CARD = 58` (inner fill `52` -> `6px` gap, CJK-safe line pitch), `ENV_HEADING = 28` (+`8px` top gap).
   - Details `ScrollArea` default `item_spacing.y = 4`, `fact = 24`, `state_badge = 22`, `section` top `12` / bottom `6`, `head = 28` + bottom `6`, `gauge = 48` (label-to-bar `5`, note bottom `5`), `readiness = 26`, `host_processes = 22/24`, `log = 52`.
   - Conversation `RunHeader` / `ItemHeader = 30` (gap `6`), `Queued = 24` (gap `4`), Question option label-to-about `4` / padding `10`, Markdown heading `+14` top / code block `10` inner padding & `12` bottom gap / list item `6`.
-  - Review `guide_list = 48` (CJK-safe 2 lines), `file_list = 28` (gap `2`), `plain_line` / `LINE_H = 22`, `FOLD_H = 26`, `FILE_H = 32` (+`8` top between files), comment card outer `8` / header-to-body `6`.
+  - Review `guide_list = 48` (CJK-safe 2 lines), `file_list = 28` (gap `2`), `plain_line` / `LINE_H = 22`, `FOLD_H = 26`, `FILE_H = 32` (+`8` top between files), comment card outer `8` / header-to-body `6`, `diff_gutter = 28` (aligned two-column diff).
 
 ### 4.2 Android Scale (`dp` — `TsumugiSpacing`)
 
