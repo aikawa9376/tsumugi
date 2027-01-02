@@ -306,35 +306,37 @@ pub(super) fn show(page: &mut Mcp, ui: &mut Ui, cx: &Cx<'_, '_>) {
             },
         );
     } else if let Some(status) = &login.review {
-        note(
-            ui,
-            theme,
-            &format!("Confirm access to {}", status.review.resource),
-        );
-        let mut shown = status.review.config.clone();
-        for (label, value) in fields(&mut shown) {
-            note(ui, theme, &format!("{label} · {value}"));
-        }
-        if status.secret_set && login.secret.is_empty() {
-            note(ui, theme, "The stored client secret will be used.");
-        }
         let mut back = false;
-        ui.horizontal(|ui| {
-            start = button(
+        parts::card_item(ui, theme, |ui| {
+            note(
                 ui,
                 theme,
-                Weight::Primary,
-                "Confirm and open browser",
-                !busy,
+                &format!("Confirm access to {}", status.review.resource),
             );
-            back = button(ui, theme, Weight::Plain, "Back", !busy);
+            let mut shown = status.review.config.clone();
+            for (label, value) in fields(&mut shown) {
+                note(ui, theme, &format!("{label} · {value}"));
+            }
+            if status.secret_set && login.secret.is_empty() {
+                note(ui, theme, "The stored client secret will be used.");
+            }
+            ui.horizontal(|ui| {
+                start = button(
+                    ui,
+                    theme,
+                    Weight::Primary,
+                    "Confirm and open browser",
+                    !busy,
+                );
+                back = button(ui, theme, Weight::Plain, "Back", !busy);
+            });
         });
         if back {
             login.review = None;
         }
     } else {
         let redirect = tsumugi_model::connector::REDIRECT_URI;
-        note(
+        parts::card_note(
             ui,
             theme,
             &format!(
@@ -352,7 +354,7 @@ pub(super) fn show(page: &mut Mcp, ui: &mut Ui, cx: &Cx<'_, '_>) {
             });
         }
         if initial.secret_set {
-            note(
+            parts::card_note(
                 ui,
                 theme,
                 "Client secret set. Leave blank to keep it for the same client and endpoints.",
@@ -377,9 +379,14 @@ pub(super) fn show(page: &mut Mcp, ui: &mut Ui, cx: &Cx<'_, '_>) {
                 );
             },
         );
-        inspect = button(ui, theme, Weight::Plain, "Review OAuth", !busy);
+        parts::card_item_compact(ui, theme, |ui| {
+            inspect = button(ui, theme, Weight::Plain, "Review OAuth", !busy);
+        });
     }
-    let cancel = button(ui, theme, Weight::Plain, "Cancel", true);
+    let cancel = parts::card_item_compact(ui, theme, |ui| {
+        button(ui, theme, Weight::Plain, "Cancel", true)
+    })
+    .inner;
     if inspect {
         login.busy = true;
         page.error = None;

@@ -222,11 +222,13 @@ fn fields_text(fields: &[McpField]) -> Option<String> {
 
 /// A boxed part of the page, edged in the colour `edge`.
 fn boxed_part(ui: &mut Ui, theme: &Theme, edge: &str, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::new()
-        .stroke((1., theme.var(edge)))
-        .corner_radius(8.)
-        .inner_margin(12.)
-        .show(ui, add);
+    parts::card_item(ui, theme, |ui| {
+        egui::Frame::new()
+            .stroke((1., theme.var(edge)))
+            .corner_radius(8.)
+            .inner_margin(12.)
+            .show(ui, add);
+    });
 }
 
 impl Mcp {
@@ -241,20 +243,28 @@ impl Mcp {
             Gate::Offline => {
                 // Read again once it is back.
                 self.asked = false;
-                note(
-                    ui,
-                    theme,
-                    "The work machine cannot be reached. Its MCP servers are kept on it: they show here, and can be changed, once it is connected again.",
-                );
+                parts::unboxed(ui, theme, |ui| {
+                    note(
+                        ui,
+                        theme,
+                        "The work machine cannot be reached. Its MCP servers are kept on it: they show here, and can be changed, once it is connected again.",
+                    );
+                });
                 return;
             }
-            Gate::Waiting => return note(ui, theme, "Waiting for the work host…"),
+            Gate::Waiting => {
+                return parts::unboxed(ui, theme, |ui| {
+                    note(ui, theme, "Waiting for the work host…")
+                });
+            }
             Gate::TooOld => {
-                return note(
-                    ui,
-                    theme,
-                    "This work host is too old to keep MCP servers. Update Tsumugi on the work machine and connect again; it needs protocol version 64.",
-                );
+                return parts::unboxed(ui, theme, |ui| {
+                    note(
+                        ui,
+                        theme,
+                        "This work host is too old to keep MCP servers. Update Tsumugi on the work machine and connect again; it needs protocol version 64.",
+                    )
+                });
             }
         }
         if !self.asked {
@@ -266,35 +276,37 @@ impl Mcp {
         if std::mem::take(&mut self.top) {
             ui.scroll_to_cursor(Some(Align::TOP));
         }
-        match &self.list {
-            Some(list) => note(
-                ui,
-                theme,
-                &format!(
-                    "{} Running sessions keep what they started with.",
-                    ops::agents_note(&list.agents)
+        parts::unboxed(ui, theme, |ui| {
+            match &self.list {
+                Some(list) => note(
+                    ui,
+                    theme,
+                    &format!(
+                        "{} Running sessions keep what they started with.",
+                        ops::agents_note(&list.agents)
+                    ),
                 ),
-            ),
-            None => note(
+                None => note(
+                    ui,
+                    theme,
+                    "Servers kept here are given to new sessions of the agents that take MCP servers.",
+                ),
+            }
+            note(
                 ui,
                 theme,
-                "Servers kept here are given to new sessions of the agents that take MCP servers.",
-            ),
-        }
-        note(
-            ui,
-            theme,
-            "Everything on this page is saved at once on the work machine, not with the other settings. The Google and Slack connectors of a bot are separate: set them up in the bot's sheet.",
-        );
-        if let Some(text) = &self.notice {
-            note(ui, theme, text);
-        }
-        if let Some(text) = &self.error {
-            failed(ui, theme, &format!("Could not save: {text}"));
-        }
-        for text in &self.problems.of_list {
-            failed(ui, theme, text);
-        }
+                "Everything on this page is saved at once on the work machine, not with the other settings. The Google and Slack connectors of a bot are separate: set them up in the bot's sheet.",
+            );
+            if let Some(text) = &self.notice {
+                note(ui, theme, text);
+            }
+            if let Some(text) = &self.error {
+                failed(ui, theme, &format!("Could not save: {text}"));
+            }
+            for text in &self.problems.of_list {
+                failed(ui, theme, text);
+            }
+        });
         self.review(ui, cx);
         mcp_oauth::show(self, ui, cx);
         self.form(ui, cx);
@@ -515,7 +527,7 @@ impl Mcp {
         section(ui, theme, &title);
         if form.origin != McpOrigin::Custom {
             let origin = ops::origin_text(&form.origin);
-            note(
+            parts::card_note(
                 ui,
                 theme,
                 &format!("{origin}. What the registry says of itself is not verified by Tsumugi."),
@@ -649,7 +661,7 @@ impl Mcp {
             "Environment variables"
         };
         section(ui, theme, what);
-        note(
+        parts::card_note(
             ui,
             theme,
             "A secret is typed once and kept only by the work host; it is never shown again. Leave a secret empty to keep the one held.",
@@ -659,63 +671,65 @@ impl Mcp {
         let secrets = &mut self.secrets;
         for (at, line) in form.lines_mut().iter_mut().enumerate() {
             let secret = states[at];
-            ui.horizontal(|ui| {
-                field(
-                    ui,
-                    theme,
-                    id("name").with(at),
-                    "Name",
-                    "Name",
-                    140.,
-                    &mut line.name,
-                    false,
-                );
-                let mut how = line.how;
-                let mut ways = vec![
-                    (How::Plain, "Plain value".to_owned()),
-                    (How::Secret, "Secret".to_owned()),
-                ];
-                if !remote {
-                    ways.push((How::Inherit, "From the work host's environment".to_owned()));
-                }
-                if parts::select(ui, theme, &mut false, ("mcp how", at), &mut how, ways) {
-                    line.how = how;
-                    // A value typed for one way is not carried to another.
-                    line.value.clear();
-                }
-                let is_secret = line.how == How::Secret;
-                if line.how != How::Inherit {
-                    let hint = match (is_secret, secret) {
-                        (true, SecretState::Kept) => "set — leave empty to keep",
-                        (true, SecretState::Missing) => "not set",
-                        (true, SecretState::Given) => "",
-                        _ => "value",
-                    };
-                    let value = id("value").with(at);
-                    let name = if is_secret { "Secret value" } else { "Value" };
+            parts::card_item_compact(ui, theme, |ui| {
+                ui.horizontal_wrapped(|ui| {
                     field(
                         ui,
                         theme,
-                        value,
-                        name,
-                        hint,
-                        200.,
-                        &mut line.value,
-                        is_secret,
+                        id("name").with(at),
+                        "Name",
+                        "Name",
+                        140.,
+                        &mut line.name,
+                        false,
                     );
-                    if is_secret && !secrets.contains(&value) {
-                        secrets.push(value);
+                    let mut how = line.how;
+                    let mut ways = vec![
+                        (How::Plain, "Plain value".to_owned()),
+                        (How::Secret, "Secret".to_owned()),
+                    ];
+                    if !remote {
+                        ways.push((How::Inherit, "From the work host's environment".to_owned()));
                     }
-                }
-                match (is_secret, secret) {
-                    (true, SecretState::Kept) => note(ui, theme, "set"),
-                    (true, SecretState::Missing) => failed(ui, theme, "not set"),
-                    (true, SecretState::Given) => note(ui, theme, "new value"),
-                    _ => {}
-                }
-                if button(ui, theme, Weight::Plain, "Remove", true) {
-                    remove = Some(at);
-                }
+                    if parts::select(ui, theme, &mut false, ("mcp how", at), &mut how, ways) {
+                        line.how = how;
+                        // A value typed for one way is not carried to another.
+                        line.value.clear();
+                    }
+                    let is_secret = line.how == How::Secret;
+                    if line.how != How::Inherit {
+                        let hint = match (is_secret, secret) {
+                            (true, SecretState::Kept) => "set — leave empty to keep",
+                            (true, SecretState::Missing) => "not set",
+                            (true, SecretState::Given) => "",
+                            _ => "value",
+                        };
+                        let value = id("value").with(at);
+                        let name = if is_secret { "Secret value" } else { "Value" };
+                        field(
+                            ui,
+                            theme,
+                            value,
+                            name,
+                            hint,
+                            200.,
+                            &mut line.value,
+                            is_secret,
+                        );
+                        if is_secret && !secrets.contains(&value) {
+                            secrets.push(value);
+                        }
+                    }
+                    match (is_secret, secret) {
+                        (true, SecretState::Kept) => note(ui, theme, "set"),
+                        (true, SecretState::Missing) => failed(ui, theme, "not set"),
+                        (true, SecretState::Given) => note(ui, theme, "new value"),
+                        _ => {}
+                    }
+                    if button(ui, theme, Weight::Plain, "Remove", true) {
+                        remove = Some(at);
+                    }
+                });
             });
         }
         if let Some(at) = remove {
@@ -724,9 +738,11 @@ impl Mcp {
             forget(ui.ctx(), secrets);
         }
         let add = if remote { "Add header" } else { "Add variable" };
-        if button(ui, theme, Weight::Plain, add, true) {
-            form.lines_mut().push(Line::new("", How::Plain, ""));
-        }
+        parts::card_item_compact(ui, theme, |ui| {
+            if button(ui, theme, Weight::Plain, add, true) {
+                form.lines_mut().push(Line::new("", How::Plain, ""));
+            }
+        });
         if self.scopes {
             parts::row(
                 ui,
@@ -761,28 +777,30 @@ impl Mcp {
         );
         let problems = form.problems(list);
         for text in self.problems.by_entry.get(&form.id).into_iter().flatten() {
-            failed(ui, theme, text);
+            parts::card_failed(ui, theme, text);
         }
         for text in &problems {
             if self.attempted {
-                failed(ui, theme, text);
+                parts::card_failed(ui, theme, text);
             } else {
-                note(ui, theme, text);
+                parts::card_note(ui, theme, text);
             }
         }
         for text in form.warnings() {
-            note(ui, theme, &text);
+            parts::card_note(ui, theme, &text);
         }
-        note(
+        parts::card_note(
             ui,
             theme,
             "Saving writes the list on the work host at once. If the server is on, you are asked to confirm what it runs first.",
         );
         let (mut save, mut cancel) = (false, false);
         let busy = self.busy;
-        ui.horizontal(|ui| {
-            save = button(ui, theme, Weight::Primary, "Save", !busy);
-            cancel = button(ui, theme, Weight::Plain, "Cancel", !busy);
+        parts::card_item_compact(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                save = button(ui, theme, Weight::Primary, "Save", !busy);
+                cancel = button(ui, theme, Weight::Plain, "Cancel", !busy);
+            });
         });
         if save {
             self.attempted = true;
@@ -818,12 +836,14 @@ impl Mcp {
             self.open_form(ui, Form::blank());
         }
         if let Some(text) = &self.load_error {
-            failed(ui, theme, &format!("Could not read the servers: {text}"));
+            parts::card_failed(ui, theme, &format!("Could not read the servers: {text}"));
         }
         match &self.list {
-            None if self.load_error.is_none() => note(ui, theme, "Reading the servers…"),
+            None if self.load_error.is_none() => {
+                parts::card_note(ui, theme, "Reading the servers…")
+            }
             None => {}
-            Some(list) if list.servers.is_empty() => note(
+            Some(list) if list.servers.is_empty() => parts::card_note(
                 ui,
                 theme,
                 "None yet. Add one, search the registry below, or look at what your other tools have.",
@@ -909,10 +929,12 @@ impl Mcp {
                     Tone::Warn => "--wait",
                     Tone::Bad => "--fail",
                 };
-                ui.label(RichText::new(text).size(12.).color(theme.var(ink)));
+                parts::card_item_compact(ui, theme, |ui| {
+                    ui.label(RichText::new(text).size(12.).color(theme.var(ink)));
+                });
             }
             Some(Probe::Done(Err(text))) => {
-                failed(ui, theme, &format!("Could not check: {text}"));
+                parts::card_failed(ui, theme, &format!("Could not check: {text}"));
             }
             _ => {}
         }
@@ -920,7 +942,7 @@ impl Mcp {
             mcp_oauth::controls(self, ui, cx, &id, standing == Standing::On);
         }
         for problem in self.problems.by_entry.get(&id).into_iter().flatten() {
-            failed(ui, theme, problem);
+            parts::card_failed(ui, theme, problem);
         }
         if self.deleting.as_ref() != Some(&id) {
             return;
@@ -1006,16 +1028,16 @@ impl Mcp {
             self.run_search(cx, self.search.generation());
         }
         if let Some(hint) = self.search.hint() {
-            note(ui, theme, &hint);
+            parts::card_note(ui, theme, &hint);
         }
         if self.search.phase == Phase::Loading {
-            note(ui, theme, "Searching…");
+            parts::card_note(ui, theme, "Searching…");
         }
         if let Some(text) = &self.search.error {
-            failed(ui, theme, text);
+            parts::card_failed(ui, theme, text);
         }
         if self.search.found_nothing() {
-            note(ui, theme, "Nothing found for this search.");
+            parts::card_note(ui, theme, "Nothing found for this search.");
         }
         let mut open: Open = None;
         for candidate in &self.search.results {
@@ -1042,23 +1064,24 @@ impl Mcp {
     fn candidate(ui: &mut Ui, theme: &Theme, candidate: &McpCandidate, open: &mut Open) {
         let title = candidate.title.as_deref().filter(|t| !t.is_empty());
         let title = title.unwrap_or(&candidate.name);
-        ui.add_space(6.);
-        let head = format!("{title} · {}", candidate.version);
-        ui.label(RichText::new(head).font(crate::theme::bold(13.)));
-        if title != candidate.name {
-            note(ui, theme, &candidate.name);
-        }
-        if !candidate.description.is_empty() {
-            note(ui, theme, &candidate.description);
-        }
-        if let Some(url) = &candidate.repository {
-            note(ui, theme, url);
-            if url.starts_with("https://")
-                && button(ui, theme, Weight::Plain, "Open repository", true)
-            {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        parts::card_item(ui, theme, |ui| {
+            let head = format!("{title} · {}", candidate.version);
+            ui.label(RichText::new(head).font(crate::theme::bold(13.)));
+            if title != candidate.name {
+                note(ui, theme, &candidate.name);
             }
-        }
+            if !candidate.description.is_empty() {
+                note(ui, theme, &candidate.description);
+            }
+            if let Some(url) = &candidate.repository {
+                note(ui, theme, url);
+                if url.starts_with("https://")
+                    && button(ui, theme, Weight::Plain, "Open repository", true)
+                {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+            }
+        });
         for (at, option) in candidate.options.iter().enumerate() {
             let mut says = vec![option.target.clone()];
             says.extend(fields_text(&option.fields));
@@ -1102,21 +1125,19 @@ impl Mcp {
         let mut open: Open = None;
         match &self.scan {
             Scan::Idle | Scan::Scanning => {}
-            Scan::Failed(text) => failed(ui, theme, &format!("Could not look: {text}")),
+            Scan::Failed(text) => parts::card_failed(ui, theme, &format!("Could not look: {text}")),
             Scan::Done {
                 found,
                 problems,
                 truncated,
             } => {
                 if found.is_empty() && problems.is_empty() {
-                    note(ui, theme, "No servers found.");
+                    parts::card_note(ui, theme, "No servers found.");
                 }
                 for group in found::groups(found, problems) {
-                    ui.add_space(6.);
-                    ui.label(RichText::new(&group.label).font(crate::theme::bold(13.)));
-                    note(ui, theme, group.path);
+                    parts::subsection(ui, theme, &group.label, Some(group.path));
                     if let Some(problem) = group.problem {
-                        failed(ui, theme, &format!("Could not be read: {problem}"));
+                        parts::card_failed(ui, theme, &format!("Could not be read: {problem}"));
                     }
                     for server in &group.servers {
                         let mut name = server.name.clone();
@@ -1140,7 +1161,7 @@ impl Mcp {
                     }
                 }
                 if *truncated {
-                    note(
+                    parts::card_note(
                         ui,
                         theme,
                         "More places were known than were looked in, so this list may be missing some.",
