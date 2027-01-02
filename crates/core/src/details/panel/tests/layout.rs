@@ -629,9 +629,9 @@ fn only_the_session_foot_has_agent_gauges_even_with_a_session_open() {
     assert_eq!(
         lines(&d),
         [
+            vec![Cpu, Memory],
             vec![Context],
-            vec![SessionLimit, WeekLimit],
-            vec![Cpu, Memory]
+            vec![SessionLimit, WeekLimit]
         ]
     );
     d.drill = Drill::new(d.shown.base().tabs.len());

@@ -47,8 +47,8 @@ what runs for it, the ports it listens on, its schedules), Code (changes, log an
 turn snapshots), Timeline, Conversation (prompts,
 messages, subagents and sessions) and Resources (pinned resources, files,
 links, artifacts and images) and History (the conversations kept in the
-worktree), over a foot of the conversation's context, the account's limits and
-the machine's load. Status shows the connection, waiting changes, ports and
+worktree), over a foot of the machine's load, the conversation's context and
+the account's limits. Status shows the connection, waiting changes, ports and
 profiles over the machine meters. A GitHub pull request or issue has the tabs Overview (it and
 its buttons), Conversation and Files, over a foot of its checks.
 
@@ -474,9 +474,9 @@ have, or a subject with no tab, is refused as any setting out of form is.
 The Settings window arranges it too, under All machines in Details
 panel, on a picture of the panel for each subject, drawn as the panel
 draws itself with sample content: its tabs, each named and given an icon
-picked among the icons, and the foot. The components the subject can be
-given are listed beside it, each with what it shows, to be dragged onto a
-tab or the foot; one placed is dragged to move it, onto the right of another
+picked among the icons, and the foot under its name. The components the
+subject can be given are listed beside it, each with what it shows, to be
+dragged onto a tab or the foot; one placed is dragged to move it, onto the right of another
 to put it beside that one, or taken out. Clicking one sets how it shows.
 Tsumugi's arrangement can be put back.
 

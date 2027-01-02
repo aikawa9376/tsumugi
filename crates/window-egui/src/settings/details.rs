@@ -337,6 +337,8 @@ impl Details {
                 ] {
                     if slot == Slot::Foot {
                         ui.separator();
+                        let name = RichText::new("Foot · under every tab").size(12.);
+                        ui.label(name.color(theme.var("--text-3")));
                     }
                     for row in preview_rows(placed) {
                         ui.horizontal(|ui| {

@@ -1086,14 +1086,14 @@ impl Surface {
         use Component as C;
         let p = Placed::new;
         Self {
-            // Kept to two lines so the tab above keeps the room: how full the
-            // conversation is, the account's limits, and the machine's load.
+            // Kept short so the tab above keeps the room: the machine's load,
+            // how full the conversation is, and the account's limits.
             foot: vec![
+                p(C::Cpu),
+                p(C::Memory).beside(),
                 p(C::Context),
                 p(C::SessionLimit),
                 p(C::WeekLimit).beside(),
-                p(C::Cpu),
-                p(C::Memory).beside(),
             ],
             tabs: vec![
                 DetailsTab::new(

@@ -7,7 +7,7 @@ pub const SUBJECTS: [(Subject, &str, &str); 5] = [
     (
         Subject::Bot,
         "Bot",
-        "Start Home Chat or edit the selected bot.",
+        "Start Home Chat or edit the selected bot. Its open chat is arranged under Session or file.",
     ),
     (
         Subject::Project,
@@ -17,7 +17,7 @@ pub const SUBJECTS: [(Subject, &str, &str); 5] = [
     (
         Subject::Session,
         "Session or file",
-        "Shown for the window in focus: a session, a shell, a draft or a file.",
+        "Shown for the window in focus: a session, a bot's chat, a shell, a draft or a file.",
     ),
     (
         Subject::Environment,
