@@ -11,10 +11,15 @@ use crate::{
 
 pub fn parse_revision(out: &str) -> Option<Revision> {
     let mut fields = out.splitn(3, '\0');
+    let id = fields.next()?.to_owned();
+    let short = fields.next()?.to_owned();
+    let rest = fields.next()?;
+    let (author, message) = rest.split_once('\0').unwrap_or(("", rest));
     Some(Revision {
-        id: fields.next()?.to_string(),
-        short: fields.next()?.to_string(),
-        description: fields.next()?.trim_end_matches('\n').to_string(),
+        id,
+        short,
+        author: author.to_owned(),
+        description: message.trim_end_matches('\n').to_string(),
     })
 }
 
@@ -25,7 +30,7 @@ pub async fn revision(path: &Path, rev: &str) -> Result<Revision, Error> {
             "show",
             "--no-patch",
             "--no-show-signature",
-            "--format=%H%x00%h%x00%B",
+            "--format=%H%x00%h%x00%an%x00%B",
             "--end-of-options",
             rev,
             "--",

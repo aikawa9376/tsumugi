@@ -148,6 +148,7 @@ fn long_revision_stays_inside_the_right_panel() {
         (format!("{subject}\n{subject}"), true),
     ] {
         let revision = tsumugi_model::repository::Revision {
+            author: String::new(),
             id: "abcdef012345".into(),
             short: "abcdef0".into(),
             description,

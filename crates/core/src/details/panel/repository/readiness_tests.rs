@@ -215,6 +215,7 @@ fn the_gate_row_never_shows_a_verdict_for_a_different_head() {
             spot: Spot::Files(Rev::WorkingCopy),
             listing: Ok(Git::Files(Vec::new())),
             revision: Some(Revision {
+                author: String::new(),
                 id: "current".into(),
                 short: "cur".into(),
                 description: String::new(),
@@ -474,6 +475,7 @@ mod report {
                     spot: Spot::Files(Rev::WorkingCopy),
                     listing: Ok(Git::Files(files.clone())),
                     revision: Some(Revision {
+                        author: String::new(),
                         id: "current".into(),
                         short: "cur".into(),
                         description: String::new(),

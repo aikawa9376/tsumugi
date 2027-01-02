@@ -370,6 +370,7 @@ fn the_overview_tells_the_change_the_worktree_is_on_from_its_files_read() {
         spot: Spot::Files(Rev::WorkingCopy),
         listing: Ok(Read::Files(Vec::new())),
         revision: Some(tsumugi_model::repository::Revision {
+            author: String::new(),
             id: "x-full".into(),
             short: "x".into(),
             description: "core: keep it\n\nWhy.".into(),

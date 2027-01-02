@@ -9,6 +9,7 @@ fn machine(id: &str, file: &str) -> SnapshotBuilder {
             spot: Spot::Files(Rev::WorkingCopy),
             listing: Ok(Read::Files(vec![change_of(" M", file)])),
             revision: Some(Revision {
+                author: String::new(),
                 id: id.into(),
                 short: id.into(),
                 description: file.into(),

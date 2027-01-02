@@ -511,6 +511,7 @@ fn committed(description: &str) -> Scenario {
             spot: Spot::Files(Rev::WorkingCopy),
             listing: Ok(Read::Files(Vec::new())),
             revision: Some(tsumugi_model::repository::Revision {
+                author: String::new(),
                 id: "x-full".into(),
                 short: "x".into(),
                 description: description.into(),
