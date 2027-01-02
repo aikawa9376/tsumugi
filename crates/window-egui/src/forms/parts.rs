@@ -323,6 +323,11 @@ pub fn card_item_compact<R>(
     padded(ui, space::BASE, add)
 }
 
+/// What belongs to the item above it, so no divider parts the two.
+pub fn card_more<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    padded(ui, space::BASE, add)
+}
+
 fn message(ui: &mut Ui, color: Color32, text: &str) {
     padded(ui, space::BASE, |ui| {
         ui.add(egui::Label::new(RichText::new(text).size(12.).color(color)).wrap());
@@ -639,21 +644,22 @@ pub fn option<'a>(
     on: bool,
     text: impl egui::IntoAtoms<'a>,
 ) -> Response {
-    ui.scope(|ui| {
-        ui.spacing_mut().button_padding = vec2(8., 4.);
-        ui.spacing_mut().interact_size.y = 28.;
-        let visuals = ui.visuals_mut();
-        visuals.selection.bg_fill = theme.var("--select");
-        visuals.selection.stroke = (1., theme.accent).into();
-        visuals.widgets.hovered.weak_bg_fill = theme.var("--select");
-        visuals.widgets.hovered.expansion = 0.;
-        ui.add(
-            egui::Button::selectable(on, text)
-                .corner_radius(4.)
-                .min_size(vec2(0., 28.)),
-        )
-    })
-    .inner
+    // Not in a scope: a row that wraps would not take it to its next line.
+    let original = ui.style().clone();
+    ui.spacing_mut().button_padding = vec2(8., 4.);
+    ui.spacing_mut().interact_size.y = 28.;
+    let visuals = ui.visuals_mut();
+    visuals.selection.bg_fill = theme.var("--select");
+    visuals.selection.stroke = (1., theme.accent).into();
+    visuals.widgets.hovered.weak_bg_fill = theme.var("--select");
+    visuals.widgets.hovered.expansion = 0.;
+    let response = ui.add(
+        egui::Button::selectable(on, text)
+            .corner_radius(4.)
+            .min_size(vec2(0., 28.)),
+    );
+    ui.set_style(original);
+    response
 }
 
 /// A setting that is on or off, as a switch.
@@ -1274,6 +1280,24 @@ impl Timing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn options_wrap_whole_to_the_next_line() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let mut drawn = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(200.);
+            let right = ui.max_rect().right();
+            ui.horizontal_wrapped(|ui| {
+                let all: Vec<_> = (0..12)
+                    .map(|i| option(ui, &theme, false, format!("child-{i}")).rect)
+                    .collect();
+                assert!(all.iter().all(|r| r.right() <= right && r.height() < 30.));
+                assert!(all.last().unwrap().top() > all[0].bottom());
+            });
+        });
+        drawn.textures_delta.clear();
+    }
 
     #[test]
     fn empty_settings_groups_leave_no_panel_or_gap() {

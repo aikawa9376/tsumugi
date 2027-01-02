@@ -422,7 +422,7 @@ impl Agents {
             &[(false, profiles::TERMINAL), (true, profiles::OWN)]
         };
         parts::row(ui, theme, "Login", hint.trim(), |_| {});
-        parts::card_item_compact(ui, theme, |ui| {
+        parts::card_more(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!remote, |ui| {
                     let choices = choices.iter().map(|(v, name)| (*v, name.to_string()));

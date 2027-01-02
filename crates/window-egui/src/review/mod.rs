@@ -1214,36 +1214,39 @@ impl pane_router::Pane for Pane {
             Mode::Previewing(preview) => {
                 ScrollArea::vertical()
                     .max_height(ui.ctx().content_rect().height() * 0.5)
-                    .content_margin(egui::Margin {
-                        right: space::LG as i8,
-                        ..Default::default()
-                    })
+                    .auto_shrink([false, true])
+                    .content_margin(egui::Margin::symmetric(space::LG as i8, space::BASE as i8))
                     .show_scroll(ui, draw.theme, |ui| {
                         ui.label(&preview.text);
                     });
-                if let Some(error) = &preview.error {
-                    ui.label(egui::RichText::new(error).color(draw.theme.var("--fail")));
-                }
-                ui.horizontal_wrapped(|ui| {
-                    for (i, s) in destinations.iter().enumerate() {
-                        if parts::option(ui, draw.theme, preview.choice == i, &s.name).clicked() {
-                            preview.choice = i
-                        }
+                let foot = egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(space::LG as i8, space::BASE as i8));
+                foot.show(ui, |ui| {
+                    if let Some(error) = &preview.error {
+                        ui.label(egui::RichText::new(error).color(draw.theme.var("--fail")));
                     }
-                    send |= parts::button(
-                        ui,
-                        draw.theme,
-                        parts::Weight::Primary,
-                        "Send review",
-                        !preview.busy,
-                    );
-                    cancel = parts::button(
-                        ui,
-                        draw.theme,
-                        parts::Weight::Plain,
-                        "Cancel",
-                        !preview.busy,
-                    );
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, s) in destinations.iter().enumerate() {
+                            if parts::option(ui, draw.theme, preview.choice == i, &s.name).clicked()
+                            {
+                                preview.choice = i
+                            }
+                        }
+                        send |= parts::button(
+                            ui,
+                            draw.theme,
+                            parts::Weight::Primary,
+                            "Send review",
+                            !preview.busy,
+                        );
+                        cancel = parts::button(
+                            ui,
+                            draw.theme,
+                            parts::Weight::Plain,
+                            "Cancel",
+                            !preview.busy,
+                        );
+                    });
                 });
                 if send && !cancel && !preview.busy {
                     if let Some(s) = destinations

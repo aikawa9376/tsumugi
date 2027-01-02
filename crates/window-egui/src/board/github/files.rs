@@ -281,9 +281,19 @@ impl Patch {
         let width = self.width.max(ui.available_width());
         let h = height::DIFF_LINE;
         let palette = syntax::palette(theme);
+        // The bar lies below the last line, not over it.
+        let below = if self.width > ui.available_width() {
+            space::SM as i8
+        } else {
+            0
+        };
         ScrollArea::horizontal()
             .id_salt(("patch", path))
             .auto_shrink([false, true])
+            .content_margin(egui::Margin {
+                bottom: below,
+                ..egui::Margin::ZERO
+            })
             .show_scroll(ui, theme, |ui| {
                 let origin = ui.cursor().min;
                 ui.set_min_size(vec2(width, h * self.rows.len() as f32));

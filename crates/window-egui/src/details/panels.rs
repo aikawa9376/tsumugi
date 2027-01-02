@@ -1565,9 +1565,10 @@ fn github_card(
                                 egui::Label::new(
                                     RichText::new(name).size(12.).color(theme.var("--fail")),
                                 )
+                                .truncate()
                                 .sense(Sense::click()),
                             )
-                            .on_hover_text("Read the check's log");
+                            .on_hover_text(format!("{name}\nRead the check's log"));
                         a11y::button_for(&r, "Read check log", name);
                         if r.clicked() {
                             let tab = thread.and_then(|t| {

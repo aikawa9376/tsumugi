@@ -62,7 +62,7 @@ fn lands(drag: Drag, slot: Slot, at: usize) -> usize {
 fn handle(ui: &mut Ui, cx: &mut Cx<'_, '_>) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(egui::Vec2::splat(space::XL), egui::Sense::hover());
     let ink = cx.theme().var("--text-3");
-    cx.draw.pictures.icon(ui, Icon::Dots, rect, ink);
+    cx.draw.pictures.icon(ui, Icon::Grip, rect, ink);
     r
 }
 

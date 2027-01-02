@@ -94,6 +94,7 @@ icons! {
     Eye => "eye",
     File => "file",
     FileDiff => "file-diff",
+    Grip => "grip-vertical",
     FilePencil => "file-pencil",
     FilePlus => "file-plus",
     FileText => "file-text",

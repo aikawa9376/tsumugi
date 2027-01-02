@@ -563,6 +563,20 @@ impl Stage {
                                     });
                                 }
                             }
+                            Component::History => {
+                                let read = work.is_some_and(|w| {
+                                    w.past.listed.as_ref().is_some_and(|l| l.0.dir == shown.worktree)
+                                });
+                                if p.rows.is_empty() && sole && read {
+                                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8,0)).show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new("No earlier conversations in this folder.")
+                                                .size(13.).line_height(Some(20.8))
+                                                .color(draw.theme.var("--text-3")),
+                                        );
+                                    });
+                                }
+                            }
                             Component::Changes => {
                                 // How the branch stands comes before what the
                                 // current change says.
