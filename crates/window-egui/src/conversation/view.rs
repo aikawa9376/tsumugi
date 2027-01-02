@@ -1260,13 +1260,6 @@ impl View {
                 document::message(&read.messages[i], expanded).text
             }));
         }
-        let track = Rect::from_min_max(pos2(bounds.right() - 14., bounds.top()), bounds.max);
-        let thumb = (h * h / (n as f32 * 150.)).max(24.).min(h);
-        let travel = (h - thumb).max(1.);
-        let bar = ui.allocate_rect(track, Sense::click_and_drag());
-        bar.widget_info(|| {
-            WidgetInfo::labeled(eframe::egui::Role::ScrollBar, true, "Conversation")
-        });
         let mut delta = 0.;
         if ui
             .ctx()
@@ -1294,75 +1287,54 @@ impl View {
                 _ => {}
             }
         }
-        if bar.is_pointer_button_down_on()
-            && let Some(p) = bar.interact_pointer_pos()
-        {
-            let y = p.y - track.top();
-            let pressed = ui.input(|i| i.pointer.primary_pressed());
-            let mut seek = !pressed && ui.input(|i| i.pointer.delta().y != 0.);
-            if pressed {
-                let d = y - self.fraction(n) * travel;
-                self.grab = if (0. ..=thumb).contains(&d) {
-                    d
-                } else {
-                    seek = true;
-                    thumb / 2.
-                };
-            }
-            if seek {
-                let f = ((y - self.grab) / travel).clamp(0., 1.);
-                self.top = ((f * n as f32) as usize).min(n - 1);
-                self.offset = 0.;
-                self.end = f >= 1.;
-                delta = 0.;
-            }
-        }
-        let padding = |i| prefix(read.before, i) + if i + 1 == n { 48. } else { 0. };
-        if self.end && delta >= 0. {
-            self.top = n - 1;
-            self.offset = self.layout(ui, read, n - 1).height + padding(n - 1) - h;
-        } else {
-            self.offset += delta.clamp(-h * 2., h * 2.);
-        }
-        // Anchor the first visible item. Only a short tail needs backfilling.
-        loop {
-            while self.offset < 0. && self.top > 0 {
-                self.top -= 1;
-                let height = self.layout(ui, read, self.top).height + padding(self.top);
-                self.offset += height;
-            }
-            self.offset = self.offset.max(0.);
-            let mut y = -self.offset;
-            let mut i = self.top;
-            while i < n && y < h {
-                let height = self.layout(ui, read, i).height + padding(i);
-                y += height;
-                i += 1;
-                if y <= 0. && i < n {
-                    self.top = i;
-                    self.offset = -y;
-                }
-            }
-            self.end = i == n && y <= h + 0.01;
-            if self.end && y < h - 0.01 && (self.top > 0 || self.offset > 0.) {
-                self.offset -= h - y;
-                continue;
-            }
-            self.cache.retain(|k, _| (self.top..i).contains(k));
-            break;
-        }
+        let extent = self.anchor_rows(ui, read, h, delta);
         // Icons and buttons of a message half scrolled away stay inside too.
         let outside = ui.clip_rect();
         ui.set_clip_rect(bounds.intersect(outside));
         let painter = ui.painter().clone();
-        painter.rect_filled(
-            Rect::from_min_size(
-                track.min + vec2(3., travel * self.fraction(n)),
-                vec2(7., thumb),
-            ),
-            4,
-            draw.theme.quiet,
-        );
+        let track = bounds.with_min_x(bounds.right() - space::LG);
+        if let Some(thumb) = thumb_length(h, extent) {
+            let travel = h - thumb;
+            let bar = ui.allocate_rect(track, Sense::click_and_drag());
+            bar.widget_info(|| {
+                WidgetInfo::labeled(eframe::egui::Role::ScrollBar, true, "Conversation")
+            });
+            let fraction = self.fraction(n, extent - h);
+            if bar.is_pointer_button_down_on()
+                && let Some(p) = bar.interact_pointer_pos()
+            {
+                let y = p.y - track.top();
+                let pressed = ui.input(|i| i.pointer.primary_pressed());
+                let mut seek = !pressed && ui.input(|i| i.pointer.delta().y != 0.);
+                if pressed {
+                    let d = y - fraction * travel;
+                    self.grab = if (0. ..=thumb).contains(&d) {
+                        d
+                    } else {
+                        seek = true;
+                        thumb / 2.
+                    };
+                }
+                if seek {
+                    let f = ((y - self.grab) / travel).clamp(0., 1.);
+                    self.top = ((f * n as f32) as usize).min(n - 1);
+                    self.offset = if n == 1 { f * (extent - h) } else { 0. };
+                    self.end = f >= 1.;
+                    self.anchor_rows(ui, read, h, 0.);
+                }
+            }
+
+            let active = bar.hovered() || bar.is_pointer_button_down_on();
+            let width = if active { space::MD } else { space::SM };
+            let left = bounds.right() - space::MD / 2. - width;
+            let top = bounds.top() + travel * self.fraction(n, extent - h);
+            painter.rect_filled(
+                Rect::from_min_size(pos2(left, top), vec2(width, thumb)),
+                radius::SM,
+                draw.theme
+                    .var(if active { "--text-3" } else { "--line-strong" }),
+            );
+        }
         let (pressed, down, pos, shift) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
@@ -2586,19 +2558,77 @@ impl View {
         }
     }
 
-    fn fraction(&self, n: usize) -> f32 {
+    fn anchor_rows(&mut self, ui: &Ui, read: &TranscriptRead, h: f32, delta: f32) -> f32 {
+        let n = read.messages.len();
+        let padding = |i| prefix(read.before, i) + if i + 1 == n { 48. } else { 0. };
+        if self.end && delta >= 0. {
+            self.top = n - 1;
+            self.offset = self.layout(ui, read, n - 1).height + padding(n - 1) - h;
+        } else {
+            self.offset += delta.clamp(-h * 2., h * 2.);
+        }
+        // Anchor the first visible item. Only a short tail needs backfilling.
+        loop {
+            while self.offset < 0. && self.top > 0 {
+                self.top -= 1;
+                let height = self.layout(ui, read, self.top).height + padding(self.top);
+                self.offset += height;
+            }
+            self.offset = self.offset.max(0.);
+            let mut y = -self.offset;
+            let mut i = self.top;
+            while i < n && y < h {
+                let height = self.layout(ui, read, i).height + padding(i);
+                y += height;
+                i += 1;
+                if y <= 0. && i < n {
+                    self.top = i;
+                    self.offset = -y;
+                }
+            }
+            self.end = i == n && y <= h + 0.01;
+            if self.end && y < h - 0.01 && (self.top > 0 || self.offset > 0.) {
+                self.offset -= h - y;
+                continue;
+            }
+            self.cache.retain(|k, _| (self.top..i).contains(k));
+            if n == 1 || (self.top == 0 && i == n && y + self.offset <= h + 0.5) {
+                return y + self.offset;
+            }
+            // A virtual transcript only measures visible rows. A few large
+            // messages can overflow even when the count estimate fits.
+            return (n as f32 * 150.).max(h * 1.5);
+        }
+    }
+
+    fn fraction(&self, n: usize, overflow: f32) -> f32 {
         if self.end {
             1.
+        } else if n == 1 {
+            (self.offset / overflow).clamp(0., 1.)
         } else {
             self.top as f32 / n as f32
         }
     }
 }
 
+fn thumb_length(height: f32, content: f32) -> Option<f32> {
+    let length = (height * height / content).max(space::XXL);
+    (length < height - 0.5).then_some(length)
+}
+
 #[cfg(test)]
 mod chip_tests {
     use super::*;
     use eframe::egui::{Color32, Context, FontId, RawInput};
+
+    #[test]
+    fn thumb_disappears_when_the_transcript_fits_and_has_a_minimum_length() {
+        assert_eq!(thumb_length(400., 350.), None);
+        assert_eq!(thumb_length(400., 400.25), None);
+        assert_eq!(thumb_length(400., 800.), Some(200.));
+        assert_eq!(thumb_length(400., 100_000.), Some(24.));
+    }
 
     #[test]
     fn markdown_spacing_reserves_code_padding_and_copy_control() {

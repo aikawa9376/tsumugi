@@ -1,3 +1,4 @@
+use crate::theme::ScrollExt;
 use crate::tokens::{height, radius, space};
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
 use eframe::egui::text::{CCursor, CCursorRange};
@@ -765,7 +766,11 @@ impl Editor {
             egui::ScrollArea::vertical()
                 .id_salt("queued")
                 .max_height(90.)
-                .show(ui, |ui| {
+                .content_margin(egui::Margin {
+                    right: space::LG as i8,
+                    ..Default::default()
+                })
+                .show_scroll(ui, theme, |ui| {
                     ui.spacing_mut().item_spacing.y = space::SM;
                     for (at, line) in queue.queued.iter().enumerate() {
                         let take = queue.take_ids.get(at).copied().flatten();
@@ -1205,7 +1210,11 @@ impl Card {
             let list = egui::ScrollArea::vertical()
                 .id_salt("question-list")
                 .max_height((most - 92.).max(40.));
-            list.show(ui, |ui| {
+            list.content_margin(egui::Margin {
+                right: space::LG as i8,
+                ..Default::default()
+            })
+            .show_scroll(ui, theme, |ui| {
                 ui.spacing_mut().item_spacing.y = space::BASE;
                 const PAD: f32 = space::BASE + space::XS;
                 for (at, q) in read.questions.iter().enumerate() {
