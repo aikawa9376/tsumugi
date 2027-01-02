@@ -2,8 +2,7 @@
 
 `tsumugi` opens the desktop window or brings it to the front. Use
 `--new-window` to open another. Unsent prompts and their images are saved
-on the window's work host within two seconds and on close. `tsumugi-egui`
-runs separately with its own layout and never launches a host.
+on the window's work host within two seconds and on close.
 
 The focused console accepts keys, selection and scrollback through its
 host. Confirming Japanese composition consumes the confirming Enter. A quiet
@@ -191,9 +190,12 @@ other hosts distinct from local paths.
 
 ## Terminal check
 
-Run `tsumugi-egui --terminal-demo --log frames.log --seconds 30` without
-a host. Measure frame rate and process CPU while coloured output scrolls,
-and check that an open menu covers the terminal.
+`--measure` opens a window of its own for a developer to measure; everything
+after it says how. `--log FILE` writes frame and key timings and `--seconds N`
+closes the window by itself. Run `tsumugi --instance check --measure
+--terminal-demo --log frames.log --seconds 30` for a demo that starts no host
+and keeps its layout apart. Measure frame rate and process CPU while coloured
+output scrolls, and check that an open menu covers the terminal.
 
 The demo draws directly into a texture on egui's device. The Terminal menu
 can pause output to check idle load. Use `--rate N` for 1–240 lines per
