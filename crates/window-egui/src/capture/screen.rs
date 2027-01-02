@@ -1,5 +1,5 @@
-//! Capturing a part of the window's machine's desktop, selected on it where
-//! the system lets it, else chosen on a still drawn over the window.
+//! Capturing or recording a part of the window's machine's desktop, selected
+//! on it where the system lets it, else chosen on a still drawn over the window.
 use crate::{client::State, forms::parts, sidebar::Draw, theme};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use eframe::egui::{
@@ -10,21 +10,25 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+use tokio::sync::oneshot;
 use tsumugi_core::{
     attach::Input,
-    capture::{Keeping, Stage},
+    capture::{Keeping, MOST_RECORDING, Stage},
     content::Tab,
     msg::Msg,
 };
 use tsumugi_protocol::{Answer, Ask};
 use tsumugi_window_shared::{
     annotation::keep_ask,
+    contact_sheet::{Sheet, compose},
     link::failure,
     screen_capture::{
-        CaptureRegion, SETTLE, Selection, Shot, capture_interactive, capture_region, crop, screens,
-        select_region,
+        CaptureRegion, ClipSelection, SETTLE, Selection, Shot, capture_interactive, capture_region,
+        crop, record, screens, select_clip, select_region,
     },
 };
+
+const NO_CLIP: &str = "Recording a clip of the screen is not available on this desktop";
 
 struct Still {
     image: image::RgbaImage,
@@ -63,10 +67,108 @@ enum Told {
         region: Option<CaptureRegion>,
     },
     Counted,
+    Recording {
+        deadline: Instant,
+        length: Duration,
+    },
+    Composing,
+    Composed(Sheet),
     Shot(image::RgbaImage),
     Screens(Vec<image::RgbaImage>),
     Cancelled,
     Failed(String),
+}
+
+/// How what is kept in a project's resources is called.
+struct Named {
+    label: &'static str,
+    kept: &'static str,
+}
+
+const CAPTURE: Named = Named {
+    label: "Capture of the screen",
+    kept: "Kept the capture in resources",
+};
+
+const CLIP: Named = Named {
+    label: "Clip of the screen",
+    kept: "Kept the clip in resources",
+};
+
+/// Keep the image `make` gives, its type and bytes, as `keeping` says.
+fn hand_over(
+    state: &State,
+    keeping: Keeping,
+    tab: Option<Tab>,
+    named: Named,
+    make: impl FnOnce() -> Result<(&'static str, Vec<u8>), String> + Send + 'static,
+) {
+    let environment = match &keeping {
+        // The prompt is of the tab the capture was asked from.
+        Keeping::Attachment(Input::Prompt) => state.view.hosts.environment_of(tab.as_ref()).clone(),
+        Keeping::Attachment(input) => state.input_environment(*input),
+        Keeping::Resource(place) => place.environment.clone(),
+    };
+    let link = state.link_in(&environment).cloned();
+    state.background(async move {
+        let (mime, bytes) = match tokio::task::spawn_blocking(make).await {
+            Ok(Ok(made)) => made,
+            Ok(Err(text)) => return vec![Msg::Notice(text)],
+            Err(error) => return vec![Msg::Notice(error.to_string())],
+        };
+        let data = STANDARD.encode(bytes);
+        let Some(link) = link else {
+            return vec![Msg::Notice("Host unavailable".into())];
+        };
+        match keeping {
+            Keeping::Attachment(input) => {
+                let ask = keep_ask(input, mime.into(), data);
+                match link.ask(ask).await {
+                    Answer::Kept { path } if input == Input::Prompt => {
+                        vec![Msg::PromptAttach {
+                            tab,
+                            paths: vec![path],
+                        }]
+                    }
+                    Answer::Kept { path } => vec![Msg::Attach {
+                        into: input,
+                        paths: vec![path],
+                    }],
+                    other => vec![Msg::Notice(failure(other).unwrap_or_else(|| {
+                        "The work host returned an unexpected reply".into()
+                    }))],
+                }
+            }
+            Keeping::Resource(place) => {
+                let answer = link
+                    .ask(Ask::KeepScreenshot {
+                        dir: place.worktree,
+                        data,
+                        label: Some(named.label.into()),
+                        note: None,
+                    })
+                    .await;
+                match answer {
+                    Answer::Done => vec![Msg::Notice(named.kept.into())],
+                    other => vec![Msg::Notice(failure(other).unwrap_or_else(|| {
+                        "The work host returned an unexpected reply".into()
+                    }))],
+                }
+            }
+        }
+    });
+}
+
+/// Where a capture's task says what it does, waking the window, and where the
+/// window reads it.
+fn channel(state: &State) -> Option<(impl Fn(Told) + Send + Sync + use<>, mpsc::Receiver<Told>)> {
+    let ctx = state.context()?.clone();
+    let (tx, told) = mpsc::channel();
+    let tell = move |came: Told| {
+        let _ = tx.send(came);
+        ctx.request_repaint();
+    };
+    Some((tell, told))
 }
 
 /// A capture under way on the runtime, ended with the selection it runs when
@@ -75,6 +177,8 @@ struct Pending {
     id: u64,
     told: mpsc::Receiver<Told>,
     task: tokio::task::JoinHandle<()>,
+    /// Ends the recording the task runs.
+    stop: Option<oneshot::Sender<()>>,
 }
 
 impl Drop for Pending {
@@ -92,6 +196,54 @@ async fn run(delay: Duration, tell: impl Fn(Told) + Send + Sync) {
         later(delay, &tell).await
     };
     tell(came.unwrap_or_else(Told::Failed));
+}
+
+/// What a clip records: a part still to be selected, or one chosen already.
+async fn run_clip(
+    region: Option<CaptureRegion>,
+    stop: oneshot::Receiver<()>,
+    tell: impl Fn(Told) + Send + Sync,
+) {
+    // The menu or the still that asked for it is drawn away first.
+    tokio::time::sleep(SETTLE).await;
+    let came = clip(region, stop, &tell).await;
+    tell(came.unwrap_or_else(Told::Failed));
+}
+
+async fn clip(
+    region: Option<CaptureRegion>,
+    stop: oneshot::Receiver<()>,
+    tell: &(impl Fn(Told) + Send + Sync),
+) -> Result<Told, String> {
+    let region = match region {
+        Some(region) => region,
+        None => match select_clip().await? {
+            ClipSelection::Selected(region) => {
+                // The compositor fades slurp's dim layer out.
+                tokio::time::sleep(SETTLE).await;
+                region
+            }
+            ClipSelection::Still(image) => return Ok(Told::Screens(vec![image])),
+            ClipSelection::Cancelled => return Ok(Told::Cancelled),
+            ClipSelection::Unavailable => return Err(NO_CLIP.into()),
+        },
+    };
+    tell(Told::Recording {
+        deadline: Instant::now() + MOST_RECORDING,
+        length: MOST_RECORDING,
+    });
+    let recording = record(move || capture_region(region), stop, MOST_RECORDING).await?;
+    tell(Told::Composing);
+    let sheet = tokio::task::spawn_blocking(move || {
+        compose(
+            recording.frames,
+            recording.duration.as_millis() as u64,
+            recording.source,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(Told::Composed(sheet))
 }
 
 async fn now() -> Result<Told, String> {
@@ -133,26 +285,86 @@ async fn later(delay: Duration, tell: &(impl Fn(Told) + Send + Sync)) -> Result<
 pub(super) struct Capture {
     stills: Vec<Still>,
     pending: Option<Pending>,
+    /// The sheet of a recording, until it is kept.
+    sheet: Option<Sheet>,
     drag: Option<Drag>,
 }
 
 impl Capture {
     pub(super) fn take(&mut self, state: &State, id: u64, delay: Duration) {
-        let (Some(runtime), Some(ctx)) = (&state.runtime, state.context()) else {
+        let (Some(runtime), Some((tell, told))) = (&state.runtime, channel(state)) else {
             return;
         };
-        let (tx, told) = mpsc::channel();
-        let ctx = ctx.clone();
-        let task = runtime.spawn(run(delay, move |came| {
-            let _ = tx.send(came);
-            ctx.request_repaint();
-        }));
-        self.pending = Some(Pending { id, told, task });
+        let task = runtime.spawn(run(delay, tell));
+        self.pending = Some(Pending {
+            id,
+            told,
+            task,
+            stop: None,
+        });
+    }
+
+    /// Record `region`, or the part to be selected.
+    pub(super) fn record(&mut self, state: &State, id: u64, region: Option<CaptureRegion>) {
+        let (Some(runtime), Some((tell, told))) = (&state.runtime, channel(state)) else {
+            return;
+        };
+        let (stop, stopped) = oneshot::channel();
+        let task = runtime.spawn(run_clip(region, stopped, tell));
+        self.pending = Some(Pending {
+            id,
+            told,
+            task,
+            stop: Some(stop),
+        });
+    }
+
+    /// Record `part` of the still of screen `screen`, which only an X server
+    /// gives, its one picture starting where its coordinates do.
+    pub(super) fn record_part(
+        &mut self,
+        state: &State,
+        id: u64,
+        screen: usize,
+        part: [u32; 4],
+        out: &mut Vec<Msg>,
+    ) {
+        if screen >= self.stills.len() {
+            out.push(Msg::CaptureFailed(
+                "The capture of the screen is gone".into(),
+            ));
+            return;
+        }
+        self.stills.clear();
+        self.drag = None;
+        let [x, y, width, height] = part;
+        self.record(
+            state,
+            id,
+            Some(CaptureRegion {
+                x: x as i32,
+                y: y as i32,
+                width,
+                height,
+            }),
+        );
+    }
+
+    pub(super) fn stop(&mut self, id: u64) {
+        if let Some(stop) = self
+            .pending
+            .as_mut()
+            .filter(|pending| pending.id == id)
+            .and_then(|pending| pending.stop.take())
+        {
+            let _ = stop.send(());
+        }
     }
 
     pub(super) fn drop_stills(&mut self) {
         self.stills.clear();
         self.pending = None;
+        self.sheet = None;
         self.drag = None;
     }
 
@@ -172,64 +384,24 @@ impl Capture {
             out.push(Msg::Notice("The capture of the screen is gone".into()));
             return;
         };
-        let environment = match &keeping {
-            // The prompt is of the tab the capture was asked from.
-            Keeping::Attachment(Input::Prompt) => {
-                state.view.hosts.environment_of(tab.as_ref()).clone()
-            }
-            Keeping::Attachment(input) => state.input_environment(*input),
-            Keeping::Resource(place) => place.environment.clone(),
+        hand_over(state, keeping, tab, CAPTURE, move || {
+            Ok(("image/png", crop(&image, part)?))
+        });
+    }
+
+    pub(super) fn keep_clip(
+        &mut self,
+        state: &State,
+        keeping: Keeping,
+        tab: Option<Tab>,
+        out: &mut Vec<Msg>,
+    ) {
+        let Some(sheet) = self.sheet.take() else {
+            out.push(Msg::Notice("The clip of the screen is gone".into()));
+            return;
         };
-        let link = state.link_in(&environment).cloned();
-        state.background(async move {
-            let png = match tokio::task::spawn_blocking(move || crop(&image, part)).await {
-                Ok(Ok(png)) => png,
-                Ok(Err(text)) => return vec![Msg::Notice(text)],
-                Err(error) => return vec![Msg::Notice(error.to_string())],
-            };
-            let data = STANDARD.encode(png);
-            match keeping {
-                Keeping::Attachment(input) => {
-                    let Some(link) = link else {
-                        return vec![Msg::Notice("Host unavailable".into())];
-                    };
-                    let ask = keep_ask(input, "image/png".into(), data);
-                    match link.ask(ask).await {
-                        Answer::Kept { path } if input == Input::Prompt => {
-                            vec![Msg::PromptAttach {
-                                tab,
-                                paths: vec![path],
-                            }]
-                        }
-                        Answer::Kept { path } => vec![Msg::Attach {
-                            into: input,
-                            paths: vec![path],
-                        }],
-                        other => vec![Msg::Notice(failure(other).unwrap_or_else(|| {
-                            "The work host returned an unexpected reply".into()
-                        }))],
-                    }
-                }
-                Keeping::Resource(place) => {
-                    let Some(link) = link else {
-                        return vec![Msg::Notice("Host unavailable".into())];
-                    };
-                    let answer = link
-                        .ask(Ask::KeepScreenshot {
-                            dir: place.worktree,
-                            data,
-                            label: Some("Capture of the screen".into()),
-                            note: None,
-                        })
-                        .await;
-                    match answer {
-                        Answer::Done => vec![Msg::Notice("Kept the capture in resources".into())],
-                        other => vec![Msg::Notice(failure(other).unwrap_or_else(|| {
-                            "The work host returned an unexpected reply".into()
-                        }))],
-                    }
-                }
-            }
+        hand_over(state, keeping, tab, CLIP, move || {
+            Ok((sheet.mime, sheet.data))
         });
     }
 
@@ -251,6 +423,16 @@ impl Capture {
                     out.push(Msg::CaptureCounting { id, length, region });
                 }
                 Told::Counted => out.push(Msg::CaptureCounted { id }),
+                Told::Recording { deadline, length } => {
+                    super::set_deadline(ctx, deadline);
+                    out.push(Msg::CaptureRecording { id, length });
+                }
+                Told::Composing => out.push(Msg::CaptureComposing { id }),
+                Told::Composed(sheet) => {
+                    self.pending = None;
+                    self.sheet = Some(sheet);
+                    out.push(Msg::CaptureComposed { id });
+                }
                 Told::Shot(image) => {
                     self.pending = None;
                     let size = [image.width(), image.height()];
@@ -297,6 +479,7 @@ impl Capture {
                     shown,
                     part,
                 },
+            clip,
             ..
         }) = &draw.state.view.overlays.capture
         else {
@@ -308,6 +491,11 @@ impl Capture {
         let count = screens.len();
         let shown_index = *shown;
         let part = *part;
+        let asked = if *clip {
+            "Drag over the part to record"
+        } else {
+            "Drag over the part to keep"
+        };
         let Some(still) = self.stills.get_mut(shown_index) else {
             return;
         };
@@ -351,11 +539,7 @@ impl Capture {
                     )),
                     |ui| {
                         ui.horizontal_centered(|ui| {
-                            ui.label(
-                                RichText::new("Drag over the part to keep")
-                                    .size(12.)
-                                    .color(theme.var("--text")),
-                            );
+                            ui.label(RichText::new(asked).size(12.).color(theme.var("--text")));
                             ui.add_space(12.);
                             theme::keycap(ui, "Enter", theme);
                             ui.colored_label(theme.var("--text-2"), "the whole screen");

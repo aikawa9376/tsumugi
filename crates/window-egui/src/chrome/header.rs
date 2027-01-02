@@ -80,6 +80,11 @@ fn timing_pill(
         pos2(rect.right() - 24., rect.center().y - 10.),
         vec2(20., 20.),
     );
+    cancel_button(ui, d, button, cancel)
+}
+
+/// The cross of a pill, at `button`. Returns whether it was clicked.
+fn cancel_button(ui: &mut egui::Ui, d: &mut Draw<'_>, button: egui::Rect, cancel: &str) -> bool {
     let r = ui.interact(
         button,
         ui.make_persistent_id(("timing-cancel", cancel)),
@@ -117,6 +122,132 @@ fn capture_countdown(ui: &mut egui::Ui, d: &mut Draw<'_>, length: Duration, narr
     if timing_pill(ui, d, Icon::Clock, text, "Cancel screenshot") {
         d.out.push(Msg::CaptureCancel);
     }
+}
+
+/// A recording under way for at most `length`, in the header as the countdown
+/// is: the time recorded, and buttons that stop it or give it up.
+fn recording_pill(ui: &mut egui::Ui, d: &mut Draw<'_>, length: Duration, narrow: bool) {
+    let now = Instant::now();
+    let deadline = crate::capture::deadline(ui.ctx()).unwrap_or(now + length);
+    let (left, next) = countdown(deadline, now);
+    if !next.is_zero() {
+        ui.ctx()
+            .request_repaint_after(next + Duration::from_millis(20));
+    }
+    let most = length.as_secs();
+    let recorded = most.saturating_sub(left);
+    let text = if narrow {
+        format!("00:{recorded:02}")
+    } else {
+        format!("00:{recorded:02} / 00:{most:02}")
+    };
+    let fail = d.theme.var("--fail");
+    let bold = |size| egui::FontId::new(size, egui::FontFamily::Name("Bold Code".into()));
+    let painter = ui.painter();
+    let rec = painter.layout_no_wrap("REC".into(), bold(11.), fail);
+    let time = painter.layout_no_wrap(text, egui::FontId::monospace(12.), d.theme.var("--text"));
+    let stop = painter.layout_no_wrap("Stop".into(), bold(11.5), fail);
+    // 6 beside the square's sides and 4 between it and the word.
+    let stop_width = 6. + 7. + 4. + stop.size().x + 6.;
+    // 8 before the dot, 4 inside the label, 6 between the parts, 4 at the end.
+    let width = 8. + 6. + 6. + rec.size().x + 4. + time.size().x + 6. + stop_width + 6. + 20. + 4.;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 24.), egui::Sense::hover());
+    ui.painter().rect(
+        rect,
+        radius::MD,
+        d.theme.var("--fail-tint"),
+        egui::Stroke::new(1., fail.gamma_multiply(0.35)),
+        egui::StrokeKind::Inside,
+    );
+    let mut x = rect.left() + 8.;
+    let y = rect.center().y;
+    ui.painter().circle_filled(pos2(x + 3., y), 3., fail);
+    x += 6. + 6.;
+    for (galley, gap) in [(rec, 4.), (time, 6.)] {
+        let size = galley.size();
+        ui.painter().galley(pos2(x, y - size.y / 2.), galley, fail);
+        x += size.x + gap;
+    }
+
+    let button = egui::Rect::from_min_size(pos2(x, y - 10.), vec2(stop_width, 20.));
+    let r = ui.interact(
+        button,
+        ui.make_persistent_id("recording-stop"),
+        egui::Sense::click(),
+    );
+    crate::a11y::button(&r, "Stop recording");
+    let tint = d.theme.var("--fail-tint");
+    let ground = if r.hovered() {
+        tint.lerp_to_gamma(fail, 0.14)
+    } else {
+        tint
+    };
+    ui.painter().rect(
+        button,
+        radius::SM,
+        ground,
+        egui::Stroke::new(1., fail.gamma_multiply(0.45)),
+        egui::StrokeKind::Inside,
+    );
+    let square = egui::Rect::from_center_size(pos2(button.left() + 9.5, y), vec2(7., 7.));
+    ui.painter().rect_filled(square, 1.5, fail);
+    ui.painter().galley(
+        pos2(square.right() + 4., y - stop.size().y / 2.),
+        stop,
+        fail,
+    );
+    if r.clicked() {
+        d.out.push(Msg::CaptureStop);
+    }
+
+    let cross = egui::Rect::from_min_size(pos2(rect.right() - 24., y - 10.), vec2(20., 20.));
+    if cancel_button(ui, d, cross, "Cancel recording (discard frames)") {
+        d.out.push(Msg::CaptureCancel);
+    }
+}
+
+/// The sheet of a recording being built.
+fn composing_pill(ui: &mut egui::Ui, d: &mut Draw<'_>) {
+    let color = d.theme.var("--text-2");
+    let text = ui.painter().layout_no_wrap(
+        "Building clip…".into(),
+        egui::FontId::proportional(12.),
+        color,
+    );
+    let width = 8. + 12. + 6. + text.size().x + 8.;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 24.), egui::Sense::hover());
+    ui.painter().rect(
+        rect,
+        radius::MD,
+        d.theme.var("--raised"),
+        egui::Stroke::new(1., d.theme.var("--line")),
+        egui::StrokeKind::Inside,
+    );
+    let mark = egui::Rect::from_center_size(rect.left_center() + vec2(14., 0.), vec2(12., 12.));
+    working_mark(ui, d, mark);
+    ui.painter().galley(
+        rect.left_center() + vec2(26., -text.size().y / 2.),
+        text,
+        color,
+    );
+}
+
+/// The arc that marks work going on.
+fn working_mark(ui: &egui::Ui, d: &Draw<'_>, mark: egui::Rect) {
+    // Follow existing repaints without starting another animation clock.
+    let phase = if ui.style().animation_time > 0. {
+        ui.input(|i| (i.time.rem_euclid(2.) * 20.).floor() as f32 / 40.)
+    } else {
+        0.
+    };
+    let points = (0..=16)
+        .map(|i| {
+            let angle = std::f32::consts::TAU * (phase + i as f32 / 20.);
+            mark.center() + vec2(angle.cos(), angle.sin()) * 4.5
+        })
+        .collect();
+    ui.painter()
+        .add(egui::Shape::line(points, (1., d.theme.var("--run"))));
 }
 
 fn perform(action: Action) -> Msg {
@@ -203,20 +334,7 @@ fn chip(ui: &mut egui::Ui, d: &mut Draw<'_>, label: String, waiting: bool) -> bo
     if waiting {
         d.pictures.icon(ui, Icon::Bell, mark, color);
     } else {
-        // Follow existing repaints without starting another animation clock.
-        let phase = if ui.style().animation_time > 0. {
-            ui.input(|i| (i.time.rem_euclid(2.) * 20.).floor() as f32 / 40.)
-        } else {
-            0.
-        };
-        let points = (0..=16)
-            .map(|i| {
-                let angle = std::f32::consts::TAU * (phase + i as f32 / 20.);
-                mark.center() + vec2(angle.cos(), angle.sin()) * 4.5
-            })
-            .collect();
-        ui.painter()
-            .add(egui::Shape::line(points, (1., d.theme.var("--run"))));
+        working_mark(ui, d, mark);
     }
     ui.painter().galley(
         rect.left_center() + vec2(28., -text.size().y / 2.),
@@ -344,28 +462,39 @@ pub fn show(ui: &mut egui::Ui, d: &mut Draw<'_>) {
                         *count
                     });
                     let waiting = state.view.tree.waiting().len();
-                    let counting =
-                        state
-                            .view
-                            .overlays
-                            .capture
-                            .as_ref()
-                            .and_then(|c| match c.stage {
-                                Stage::Counting { length, .. } => Some(length),
-                                _ => None,
-                            });
-                    // Where there is no room for both, the countdown goes
-                    // before what is working.
+                    let capturing = state
+                        .view
+                        .overlays
+                        .capture
+                        .as_ref()
+                        .map(|c| &c.stage)
+                        .filter(|stage| {
+                            matches!(
+                                stage,
+                                Stage::Counting { .. } | Stage::Recording { .. } | Stage::Composing
+                            )
+                        });
+                    // Where there is no room for both, a capture under way
+                    // goes before what is working.
                     let narrow = ui.available_width() < 260.;
-                    if working > 0 && ui.available_width() > 170. && !(narrow && counting.is_some())
+                    if working > 0
+                        && ui.available_width() > 170.
+                        && !(narrow && capturing.is_some())
                     {
                         chip(ui, d, format!("{working} working"), false);
                     }
                     if waiting > 0 && chip(ui, d, format!("{waiting} waiting"), true) {
                         d.out.push(perform(Action::WaitingNext));
                     }
-                    if let Some(length) = counting {
-                        capture_countdown(ui, d, length, narrow);
+                    match capturing {
+                        Some(Stage::Counting { length, .. }) => {
+                            capture_countdown(ui, d, *length, narrow);
+                        }
+                        Some(Stage::Recording { length }) => {
+                            recording_pill(ui, d, *length, narrow);
+                        }
+                        Some(Stage::Composing) => composing_pill(ui, d),
+                        _ => {}
                     }
                     let rect = ui.available_rect_before_wrap();
                     if rect.width() < 20. {

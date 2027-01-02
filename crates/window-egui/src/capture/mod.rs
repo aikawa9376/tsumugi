@@ -48,6 +48,12 @@ impl Part for Stage {
                 screen,
                 part,
             } => self.screen.keep(state, keeping, tab, screen, part, out),
+            Effect::RecordScreen { id } => self.screen.record(state, id, None),
+            Effect::RecordRegion { id, screen, part } => {
+                self.screen.record_part(state, id, screen, part, out)
+            }
+            Effect::StopRecording { id } => self.screen.stop(id),
+            Effect::KeepClip { keeping, tab } => self.screen.keep_clip(state, keeping, tab, out),
             Effect::DropCapture => self.screen.drop_stills(),
             Effect::Annotation(action) => self.annotate.action(state, action, out),
             other => return Some(other),
