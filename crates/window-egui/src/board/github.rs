@@ -37,6 +37,8 @@ pub(super) fn reviewers_id(id: WindowId) -> egui::Id {
 
 #[derive(Default)]
 pub(super) struct Page {
+    expanded_files: std::collections::BTreeSet<String>,
+    patches: std::collections::HashMap<String, files::Patch>,
     pending: Option<mpsc::Receiver<Result<Box<Thread>, String>>>,
     read: Option<Result<Box<Thread>, String>>,
     next_read: Option<Instant>,
@@ -139,6 +141,30 @@ impl Page {
                     // Keep the previous good read if a background refresh fails.
                     let keep_prev = answer.is_err() && matches!(self.read, Some(Ok(_)));
                     if !keep_prev {
+                        if let Ok(next) = &answer {
+                            let paths = next
+                                .files
+                                .iter()
+                                .map(|f| f.path.as_str())
+                                .collect::<Vec<_>>();
+                            self.sync_files(&paths, !matches!(self.read, Some(Ok(_))));
+                            if let Some(Ok(previous)) = &self.read {
+                                let old = previous
+                                    .files
+                                    .iter()
+                                    .map(|f| (f.path.as_str(), &f.patch))
+                                    .collect::<std::collections::HashMap<_, _>>();
+                                let mut keep = std::collections::HashMap::new();
+                                for file in &next.files {
+                                    if old.get(file.path.as_str()).copied() == Some(&file.patch)
+                                        && let Some(entry) = self.patches.remove(&file.path)
+                                    {
+                                        keep.insert(file.path.clone(), entry);
+                                    }
+                                }
+                                self.patches = keep;
+                            }
+                        }
                         self.read = Some(answer);
                     }
                 }
@@ -419,88 +445,7 @@ impl Page {
                                 }
                             }
 
-                            // Pull request files with viewed toggle and coloured diff patches.
-                            if !thread.files.is_empty() {
-                                ui.add_space(8.);
-                                let viewed_n = thread.files.iter().filter(|f| f.viewed).count();
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(format!("Files ({})", thread.files.len()))
-                                            .font(theme::bold(13.)),
-                                    );
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{viewed_n} of {} viewed",
-                                            thread.files.len()
-                                        ))
-                                        .size(12.)
-                                        .color(theme.var("--text-3")),
-                                    );
-                                });
-                                ui.add_space(4.);
-                                for f in &thread.files {
-                                    ui.horizontal(|ui| {
-                                        if !thread.pull_id.is_empty() {
-                                            let mut v = f.viewed;
-                                            let cb = parts::check(ui, &mut v, "");
-                                            a11y::toggle(
-                                                &cb,
-                                                f.viewed,
-                                                &format!("Mark {} viewed", f.path),
-                                            );
-                                            if cb.changed() {
-                                                viewed_toggle = Some((
-                                                    thread.pull_id.clone(),
-                                                    f.path.clone(),
-                                                    v,
-                                                ));
-                                            }
-                                        }
-                                        ui.collapsing(
-                                            format!(
-                                                "{}  +{} −{}",
-                                                f.path, f.additions, f.deletions
-                                            ),
-                                            |ui| {
-                                                if let Some(patch) = &f.patch {
-                                                    for line in patch.lines() {
-                                                        let ink = if line.starts_with('+')
-                                                            && !line.starts_with("+++")
-                                                        {
-                                                            theme.var("--done")
-                                                        } else if line.starts_with('-')
-                                                            && !line.starts_with("---")
-                                                        {
-                                                            theme.var("--fail")
-                                                        } else if line.starts_with("@@") {
-                                                            theme.var("--coord")
-                                                        } else {
-                                                            theme.var("--text-2")
-                                                        };
-                                                        ui.add(
-                                                            egui::Label::new(
-                                                                RichText::new(line)
-                                                                    .monospace()
-                                                                    .size(12.)
-                                                                    .color(ink),
-                                                            )
-                                                            .extend()
-                                                            .selectable(true),
-                                                        );
-                                                    }
-                                                } else {
-                                                    ui.label(
-                                                        RichText::new("(patch unavailable)")
-                                                            .size(12.)
-                                                            .color(theme.var("--text-3")),
-                                                    );
-                                                }
-                                            },
-                                        );
-                                    });
-                                }
-                            }
-
+                            viewed_toggle = self.files(ui, draw, thread);
                             // Pull request checks with outcome icons and log links.
                             if !thread.checks.is_empty() {
                                 ui.add_space(8.);
