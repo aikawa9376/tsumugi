@@ -10,7 +10,7 @@ pub struct ProjectDetail {
     pub reports: Vec<crate::reports::ReportEntry>,
     pub repositories: ProjectSection,
     pub bots: ProjectSection,
-    pub resources: ProjectSection,
+    pub resources: Vec<crate::resources::ProjectResource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -116,7 +116,6 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
     let mut tasks = Section::default();
     let mut repositories = Section::default();
     let mut bots = Section::default();
-    let mut resources = Section::default();
     let membership = Membership::new(work, p);
     let live = || w.sessions().iter().filter(|s| s.rest.is_none());
     for s in live().filter(|s| membership.session(work, s)) {
@@ -208,20 +207,6 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
             },
         });
     }
-    for r in w.resources.iter().filter(|r| r.project == p.folder) {
-        resources.rows.push(ProjectRow {
-            id: r.id.clone(),
-            title: r.title(),
-            detail: r
-                .note
-                .iter()
-                .chain([&r.target])
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("\n"),
-            tone: MobileStatusTone::Idle,
-        });
-    }
     ProjectDetail {
         description: p.description.clone(),
         status: if p.archived { "Archived" } else { "Active" }.into(),
@@ -236,6 +221,11 @@ pub(super) fn detail(work: &WorkSnapshot, p: &Project) -> ProjectDetail {
             .collect(),
         repositories: repositories.finish("repository", "repositories"),
         bots: bots.finish("bot", "bots"),
-        resources: resources.finish("pinned", "pinned"),
+        resources: w
+            .resources
+            .iter()
+            .filter(|r| r.project == p.folder)
+            .map(Into::into)
+            .collect(),
     }
 }

@@ -29,6 +29,7 @@ use crate::pull_comments::{PullFeedback, PullFeedbackDelivery, PullFeedbackSelec
 use crate::readiness::ReadinessOutcome;
 use crate::reply::{Outcome, Replies, ReplyKey};
 use crate::reports::ReportOutcome;
+use crate::resources::ResourceOutcome;
 use crate::review::{ReviewAction, ReviewPatch, ReviewSnapshot, ReviewTarget, range_of};
 use crate::sessions::{
     self, BotProject, PendingQuestion, QuestionChoice, SessionDetail, SessionEntry,

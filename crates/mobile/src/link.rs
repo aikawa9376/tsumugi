@@ -37,6 +37,7 @@ pub(crate) mod manage;
 pub(crate) mod mcp_servers;
 pub(crate) mod readiness;
 pub(crate) mod reports;
+pub(crate) mod resources;
 pub(crate) mod review;
 pub(crate) mod settings;
 mod shown;
@@ -122,6 +123,7 @@ mod tests {
     mod projects_gateway;
     mod readiness_gateway;
     mod reports_gateway;
+    mod resources_gateway;
     #[cfg(unix)]
     mod review_gateway;
     mod review_resume_gateway;

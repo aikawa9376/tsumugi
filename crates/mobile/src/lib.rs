@@ -27,6 +27,7 @@ mod pull_comments;
 pub mod readiness;
 pub mod reply;
 pub mod reports;
+pub mod resources;
 mod review;
 mod review_resume;
 pub mod rollup;

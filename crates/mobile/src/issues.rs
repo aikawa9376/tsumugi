@@ -1088,8 +1088,12 @@ mod tests {
         assert_eq!(d.repositories.rows[0].title, "src");
         assert_eq!(d.bots.summary, "1 bot · 1 chatting");
         assert_eq!(d.bots.rows[0].id, "review");
-        assert_eq!(d.resources.summary, "1 pinned");
-        assert_eq!(d.resources.rows[0].detail, "Start here\n/guide");
+        let [guide] = &d.resources[..] else { panic!() };
+        assert_eq!(
+            (guide.title.as_str(), guide.target.as_str()),
+            ("Guide", "/guide")
+        );
+        assert_eq!(guide.note.as_deref(), Some("Start here"));
     }
 
     fn issue(id: &str, dir: &str, project: Option<&str>, state: LocalIssueState) -> LocalIssue {

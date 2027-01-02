@@ -113,6 +113,32 @@ impl Phone {
         outcome
     }
 
+    /// The words of the file at `path`, which a project keeps.
+    pub fn read_resource(
+        &self,
+        watch: Arc<WorkWatch>,
+        generation: String,
+        path: String,
+    ) -> ResourceOutcome {
+        let Some(route) = watch.live_route(&generation) else {
+            return ResourceOutcome::Failed {
+                why: crate::readiness::DISCONNECTED.into(),
+            };
+        };
+        let outcome =
+            self.runtime
+                .block_on(link::resources::read(&route.remote, &route.identity, &path));
+        if !watch
+            .live_route(&generation)
+            .is_some_and(|live| Arc::ptr_eq(&live, &route))
+        {
+            return ResourceOutcome::Failed {
+                why: "The connection changed while reading the file".into(),
+            };
+        }
+        outcome
+    }
+
     /// The words of the report `id`, in Markdown.
     pub fn read_report(&self, watch: Arc<WorkWatch>, generation: String, id: u64) -> ReportOutcome {
         let Some(route) = watch.live_route(&generation) else {
