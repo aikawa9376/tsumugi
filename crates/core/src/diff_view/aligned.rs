@@ -5,9 +5,10 @@
 //! The taller side moves with the scroll. The shorter one follows a map from
 //! the taller side's heights to its own through the anchors, with the slope
 //! held to `FASTEST`: a run that only the shorter side has would otherwise be
-//! passed in one jump. Whatever the lengths, both sides begin and end
-//! together: neither leaves room above its first line, nor below its last
-//! while it has lines to fill the viewport with.
+//! passed in one jump. A shorter side that fills the viewport begins and ends
+//! with the taller one: neither leaves room above its first line, nor below
+//! its last while it has more lines. One that does not fill it stands level
+//! instead, with room above or below it inside its split.
 
 use super::{DiffKind, DiffLine};
 use std::ops::Range;
@@ -58,6 +59,9 @@ pub struct Split {
     /// and the greatest of those from each one on.
     lowest_before: Vec<f32>,
     highest_after: Vec<f32>,
+    /// From the first line both sides have to the end of the last, on the
+    /// taller side.
+    shared: Option<(f32, f32)>,
     lines: Range<usize>,
 }
 
@@ -279,8 +283,10 @@ impl Split {
             anchors: vec![(0., 0.)],
             lowest_before: Vec::new(),
             highest_after: Vec::new(),
+            shared: None,
             lines: range.clone(),
         };
+        let mut shared: Option<((f32, f32), (f32, f32))> = None;
         let (mut x, mut y) = (0., 0.);
         let mut i = range.start;
         while i < range.end {
@@ -304,7 +310,9 @@ impl Split {
                     s.right.push(Row { line, y0, y1: y });
                 }
             }
-            if !context {
+            if context {
+                shared = Some((shared.map_or((x0, y0), |(from, _)| from), (x, y)));
+            } else {
                 let kind = if start == middle {
                     ConnectorKind::Added
                 } else if middle == end {
@@ -324,6 +332,8 @@ impl Split {
             i = end;
         }
         let left = x >= y;
+        let taller = |(x, y): (f32, f32)| if left { x } else { y };
+        s.shared = shared.map(|(from, to)| (taller(from), taller(to)));
         let gap = |&(x, y): &(f32, f32)| {
             let (taller, shorter) = if left { (x, y) } else { (y, x) };
             shorter - FASTEST * taller
@@ -398,15 +408,30 @@ impl Split {
     fn origins(&self, top: f32, h: f32, ratio: f32) -> (f32, f32) {
         let (l, r) = self.heights();
         let (taller, shorter) = (l.max(r), l.min(r));
-        let focus = (h * ratio - top).clamp(0., taller);
-        let level = top + focus - self.shorter_at(focus);
+        let focus = h * ratio - top;
+        // How far down its split the shorter side is level at `at`.
+        let down = |at: f32| at - self.shorter_at(at);
         let left = top + taller - h;
-        let follows = if top >= 0. {
+        let follows = if shorter < h {
+            match self.shared {
+                // Before the first line in common and after the last there is
+                // nothing to be level with: it stays as it stands at those.
+                Some((first, last)) => {
+                    // Where the scroll begins, so does what stands first: the
+                    // reference cannot go up to it.
+                    let begun = down(first) + (self.top - top).max(0.);
+                    let down = down(focus.clamp(first, last)).min(begun);
+                    top + down.clamp(0., taller - shorter)
+                }
+                // It stays in sight until its split ends.
+                None => top.max((top + taller - shorter).min(0.)),
+            }
+        } else if top >= 0. {
             top
-        } else if shorter < h || left <= 0. {
-            // All of it fits: it stays at the top until its split ends.
-            (top + taller - shorter).min(0.)
+        } else if left <= 0. {
+            top + taller - shorter
         } else {
+            let level = top + down(focus.clamp(0., taller));
             // It may run ahead of the taller side or behind it, and is back
             // with it at both ends without moving faster than `FASTEST`.
             let min = (FASTEST * top).max(h - shorter);
@@ -716,7 +741,8 @@ mod tests {
     const NEAR: f32 = 0.01;
 
     #[test]
-    fn the_taller_side_moves_with_the_scroll_and_the_shorter_leaves_no_room_at_its_ends() {
+    fn a_shorter_side_that_fills_the_viewport_leaves_no_room_at_its_ends_nor_any_leaves_its_split()
+    {
         for model in streams() {
             for h in [37., 100., 240.] {
                 for scroll in scrolls(&model, h) {
@@ -731,15 +757,17 @@ mod tests {
                         let (with, follows) = if l >= r { (left, right) } else { (right, left) };
                         assert_eq!(with, top);
                         let (end, bottom) = (follows + shorter, top + taller);
+                        if shorter < h {
+                            assert!(follows >= top - NEAR && end <= bottom + NEAR);
+                            continue;
+                        }
                         if top >= 0. {
                             assert_eq!(follows, top);
                         } else {
                             assert!(follows <= NEAR);
                         }
-                        if bottom <= h {
-                            assert!(end <= bottom + NEAR);
-                        } else if top < 0. {
-                            assert!(end >= h.min(shorter) - NEAR);
+                        if bottom > h && top < 0. {
+                            assert!(end >= h - NEAR);
                         }
                     }
                 }
@@ -839,6 +867,59 @@ mod tests {
         assert_eq!(level(0.), 200.);
         assert!(level(365.).abs() < NEAR, "{}", level(365.));
         assert_eq!(level(700.), 200.);
+    }
+
+    /// How far the line `line`, which both sides have, is from level.
+    fn apart(model: &AlignedLayout, line: usize, scroll: f32, h: f32) -> f32 {
+        let Section::Split(s) = &model.sections[0] else {
+            panic!()
+        };
+        let (left, right) = s.origins(s.top - scroll, h, REFERENCE);
+        let at = |rows: &[Row]| rows.iter().find(|row| row.line == line).unwrap().y0;
+        left + at(&s.left) - right - at(&s.right)
+    }
+
+    #[test]
+    fn a_short_side_is_level_all_the_way_when_only_its_ends_differ() {
+        let model = runs(&[
+            (Added, 21),
+            (Context, 12),
+            (Removed, 1),
+            (Added, 1),
+            (Context, 2),
+            (Added, 24),
+        ]);
+        for h in [200., 450., 900.] {
+            for scroll in scrolls(&model, h) {
+                for line in [21, 32, 35, 36] {
+                    let apart = apart(&model, line, scroll, h);
+                    assert!(apart.abs() < NEAR, "{line} at {scroll}: {apart}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_side_is_level_at_the_reference_and_where_the_scroll_begins() {
+        let model = runs(&[(Context, 3), (Added, 40), (Context, 60), (Added, 1)]);
+        let h = 900.;
+        assert!(model.total_height > h);
+        assert!(apart(&model, 0, 0., h).abs() < NEAR);
+        let low = runs(&[(Hunk, 90), (Context, 3), (Added, 40), (Context, 3)]);
+        let Some(Section::Split(s)) = low.sections.last() else {
+            panic!()
+        };
+        let level = |at: f32| {
+            let top = h * REFERENCE - at;
+            let (left, right) = s.origins(top, h, REFERENCE);
+            (left - right, top)
+        };
+        for at in [-300., 0., 30.] {
+            assert!(level(at).0.abs() < NEAR, "{at}");
+        }
+        for at in [430., 460., 700.] {
+            assert!((level(at).0 - 400.).abs() < NEAR, "{at}");
+        }
     }
 
     #[test]
