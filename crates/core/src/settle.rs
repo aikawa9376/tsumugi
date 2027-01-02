@@ -1211,7 +1211,7 @@ mod tests {
                     .iter()
                     .map(|t| t.title.as_str())
                     .collect::<Vec<_>>(),
-                ["Overview", "Code", "History", "Status"]
+                ["Overview", "Code", "Status"]
             );
             let facts = details::worktree_facts(d, state.hosts.own_work(), None);
             for pair in [("Repository", "r"), ("Folder", "/r"), ("Branch", "main")] {

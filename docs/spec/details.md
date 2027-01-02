@@ -57,7 +57,7 @@ Tabs hide when all their components are known to be empty or inapplicable
 and return as soon as they have something to show. This keeps Code out of
 view outside Git, Timeline until the first entry, and Conversation and
 Resources while empty. The first tab (normally Overview) and Status stay
-available, as does History for a worktree. The open tab stays in place as
+available, as does History for a session in a worktree. The open tab stays in place as
 others come and go. If it disappears, the panel returns to the first tab.
 Settings always lists the full arrangement.
 

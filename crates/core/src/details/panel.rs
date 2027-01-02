@@ -191,6 +191,7 @@ impl Shown {
                             | C::Messages
                             | C::Subagents
                             | C::Sessions
+                            | C::History
                     )
                 });
                 !tab.components.is_empty()
