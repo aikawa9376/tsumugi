@@ -1,13 +1,25 @@
-//! The operating system's ways to capture what its screens show, and cutting
-//! the chosen part into a PNG.
+//! The operating system's ways to capture what its screens show, cutting the
+//! chosen part into a PNG, and recording a part for a while.
 
+use std::future::Future;
 use std::time::Duration;
+
+use tokio::sync::oneshot;
+use tokio::time::Instant;
+
+use crate::contact_sheet::Frames;
 
 pub use tsumugi_core::capture::CaptureRegion;
 
 /// Waited at least before capturing, so the menu that asked for the capture
 /// is drawn away first.
 pub const SETTLE: Duration = Duration::from_millis(300);
+
+/// A frame of a recording is asked for this long after the one before.
+const FRAME_EVERY: Duration = Duration::from_millis(250);
+
+/// So many frames failing in a row end a recording.
+const MOST_FAILURES: u32 = 3;
 
 /// What selecting a part of the desktop itself came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +112,116 @@ pub async fn select_region() -> Result<Selection, String> {
     Ok(Selection::Unavailable)
 }
 
+/// Where the part to record is to be had.
+pub enum ClipSelection {
+    Selected(CaptureRegion),
+    /// The part is chosen on this still, whose pixels are the screen's own
+    /// coordinates.
+    Still(image::RgbaImage),
+    Cancelled,
+    /// This desktop offers no way to capture a part over and over.
+    Unavailable,
+}
+
+/// Where the part of the desktop to record is chosen: selected on it, or on a
+/// still where it is an X server's.
+#[cfg(target_os = "linux")]
+pub async fn select_clip() -> Result<ClipSelection, String> {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        let image = tokio::task::spawn_blocking(|| x11(None))
+            .await
+            .map_err(|e| e.to_string())??;
+        return Ok(ClipSelection::Still(image));
+    }
+    Ok(match select_region().await? {
+        Selection::Selected(region) => ClipSelection::Selected(region),
+        Selection::Cancelled => ClipSelection::Cancelled,
+        Selection::Unavailable => ClipSelection::Unavailable,
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn select_clip() -> Result<ClipSelection, String> {
+    Ok(ClipSelection::Unavailable)
+}
+
+/// The frames of a recording, and how long it took.
+pub struct Recording {
+    pub frames: Frames,
+    pub duration: Duration,
+    /// The width and height of what was captured, in pixels.
+    pub source: [u32; 2],
+}
+
+/// Take a frame by `capture` over and over, never two at a time, until `stop`
+/// is sent or let go, or `length` has gone by. A stop waits for no capture.
+pub async fn record<C, F>(
+    mut capture: C,
+    mut stop: oneshot::Receiver<()>,
+    length: Duration,
+) -> Result<Recording, String>
+where
+    C: FnMut() -> F,
+    F: Future<Output = Result<image::RgbaImage, String>>,
+{
+    let start = Instant::now();
+    let end = start + length;
+    let mut frames = Frames::default();
+    let mut source = [0, 0];
+    let mut failures = 0;
+    loop {
+        let asked = Instant::now();
+        let frame = tokio::select! {
+            biased;
+            _ = &mut stop => break,
+            () = tokio::time::sleep_until(end) => break,
+            frame = capture() => frame,
+        };
+        match frame {
+            Ok(image) => {
+                failures = 0;
+                if frames.is_empty() {
+                    source = [image.width(), image.height()];
+                }
+                let at = asked.duration_since(start).as_millis() as u64;
+                frames = tokio::task::spawn_blocking(move || {
+                    frames.push(at, image);
+                    frames
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            }
+            Err(error) => {
+                failures += 1;
+                if failures == MOST_FAILURES {
+                    if frames.is_empty() {
+                        return Err(error);
+                    }
+                    break;
+                }
+                tracing::warn!("{error}");
+            }
+        }
+        tokio::select! {
+            biased;
+            _ = &mut stop => break,
+            () = tokio::time::sleep_until((asked + FRAME_EVERY).min(end)) => {}
+        }
+        if Instant::now() >= end {
+            break;
+        }
+    }
+    let duration = start.elapsed().min(length);
+    if frames.is_empty() {
+        return Err("Nothing was recorded".into());
+    }
+    Ok(Recording {
+        frames,
+        duration,
+        source,
+    })
+}
+
 /// What the desktop shows in `region` now.
 #[cfg(target_os = "linux")]
 pub async fn capture_region(region: CaptureRegion) -> Result<image::RgbaImage, String> {
@@ -109,6 +231,11 @@ pub async fn capture_region(region: CaptureRegion) -> Result<image::RgbaImage, S
         width,
         height,
     } = region;
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return tokio::task::spawn_blocking(move || x11(Some(region)))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     let geometry = format!("{x},{y} {width}x{height}");
     grim_with(&["-g", &geometry])
         .await?
@@ -216,7 +343,7 @@ pub fn crop(image: &image::RgbaImage, part: [u32; 4]) -> Result<Vec<u8>, String>
 #[cfg(target_os = "linux")]
 pub async fn screens() -> Result<Vec<image::RgbaImage>, String> {
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-        let image = tokio::task::spawn_blocking(x11)
+        let image = tokio::task::spawn_blocking(|| x11(None))
             .await
             .map_err(|e| e.to_string())??;
         return Ok(vec![image]);
@@ -279,9 +406,10 @@ pub async fn screens() -> Result<Vec<image::RgbaImage>, String> {
     Err("Capturing the screen is not available on this system".into())
 }
 
-/// The screens as the X server's root window shows them.
+/// The screens as the X server's root window shows them, or only `region` of
+/// it, as far as that lies on the window.
 #[cfg(target_os = "linux")]
-fn x11() -> Result<image::RgbaImage, String> {
+fn x11(region: Option<CaptureRegion>) -> Result<image::RgbaImage, String> {
     use x11rb::connection::Connection as _;
     use x11rb::protocol::xproto::{self, ImageFormat, ImageOrder};
 
@@ -291,14 +419,15 @@ fn x11() -> Result<image::RgbaImage, String> {
         .roots
         .get(screen_num)
         .ok_or("There is no screen to capture")?;
-    let width = screen.width_in_pixels;
-    let height = screen.height_in_pixels;
+    let [x, y, width, height] = on_root(region, [screen.width_in_pixels, screen.height_in_pixels])
+        .ok_or("The part chosen holds nothing of the screen")?;
     let reply = xproto::get_image(
         &conn,
         ImageFormat::Z_PIXMAP,
         screen.root,
-        0,
-        0,
+        // Within the root window, whose sides are u16 and fit.
+        x as i16,
+        y as i16,
         width,
         height,
         u32::MAX,
@@ -326,6 +455,23 @@ fn x11() -> Result<image::RgbaImage, String> {
         [visual.red_mask, visual.green_mask, visual.blue_mask],
         &reply.data,
     )
+}
+
+/// The left, top, width and height of `region` on a root window of `size`,
+/// the whole of it without one, none where they do not meet.
+#[cfg(any(target_os = "linux", test))]
+fn on_root(region: Option<CaptureRegion>, size: [u16; 2]) -> Option<[u16; 4]> {
+    let Some(region) = region else {
+        return Some([0, 0, size[0], size[1]]);
+    };
+    let span = |start: i32, length: u32, most: u16| {
+        let end = (i64::from(start) + i64::from(length)).clamp(0, i64::from(most));
+        let start = i64::from(start).clamp(0, i64::from(most));
+        (end > start).then_some((start as u16, (end - start) as u16))
+    };
+    let (x, width) = span(region.x, region.width, size[0])?;
+    let (y, height) = span(region.y, region.height, size[1])?;
+    Some([x, y, width, height])
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -660,6 +806,73 @@ mod tests {
             selection(true, "5,5 20x30\n", ""),
             Selection::Selected(region(5, 5, 20, 30))
         );
+    }
+
+    #[test]
+    fn a_region_is_cut_to_what_lies_on_the_root_window() {
+        assert_eq!(on_root(None, [100, 50]), Some([0, 0, 100, 50]));
+        assert_eq!(
+            on_root(Some(region(-10, 40, 30, 30)), [100, 50]),
+            Some([0, 40, 20, 10])
+        );
+        assert_eq!(on_root(Some(region(100, 0, 5, 5)), [100, 50]), None);
+    }
+
+    /// Takes frames, each unlike the one before, until told to fail.
+    fn camera(
+        fails: impl Fn(u32) -> bool,
+    ) -> impl FnMut() -> std::future::Ready<Result<image::RgbaImage, String>> {
+        let mut taken = 0u32;
+        move || {
+            taken += 1;
+            std::future::ready(if fails(taken) {
+                Err("no picture".into())
+            } else {
+                let shade = (taken % 2 * 200) as u8;
+                Ok(image::RgbaImage::from_pixel(4, 4, image::Rgba([shade; 4])))
+            })
+        }
+    }
+
+    const LENGTH: Duration = Duration::from_secs(15);
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recording_ends_of_itself_when_its_length_has_gone_by() {
+        let (_stop, stopped) = oneshot::channel();
+        let recording = record(camera(|_| false), stopped, LENGTH).await.unwrap();
+
+        assert_eq!(recording.duration, LENGTH);
+        assert_eq!(recording.source, [4, 4]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_ends_a_recording_with_the_frames_there_are() {
+        let (stop, stopped) = oneshot::channel();
+        let run = tokio::spawn(record(camera(|_| false), stopped, LENGTH));
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        stop.send(()).unwrap();
+
+        let recording = run.await.unwrap().unwrap();
+
+        assert!(recording.duration < Duration::from_secs(2));
+        assert!(!recording.frames.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn three_failures_in_a_row_end_a_recording() {
+        let (_stop, stopped) = oneshot::channel();
+        let failed = record(camera(|_| true), stopped, LENGTH).await;
+        assert_eq!(failed.err().as_deref(), Some("no picture"));
+
+        let (_stop, stopped) = oneshot::channel();
+        let recording = record(camera(|n| n > 4), stopped, LENGTH).await.unwrap();
+        assert!(recording.duration < Duration::from_secs(2));
+
+        let (_stop, stopped) = oneshot::channel();
+        let recording = record(camera(|n| n % 3 != 0), stopped, LENGTH)
+            .await
+            .unwrap();
+        assert_eq!(recording.duration, LENGTH);
     }
 
     #[test]
