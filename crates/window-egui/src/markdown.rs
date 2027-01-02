@@ -1885,11 +1885,12 @@ mod markdown_rendering {
         assert_eq!(gapped, emoji::gapped(code).0);
         let mut colors = [Color32::BLACK; Role::COUNT];
         colors[Role::Keyword as usize] = Color32::RED;
-        let _ = egui::Context::default().run_ui(Default::default(), |ui| {
+        let mut output = egui::Context::default().run_ui(Default::default(), |ui| {
             let galley = syntax.layout(ui, code, 14., 800., &colors);
             assert_eq!(galley.text(), emoji::gapped(code).0);
             assert_eq!(galley.job.sections[0].format.color, Color32::RED);
         });
+        output.textures_delta.clear();
     }
 
     #[test]
