@@ -106,6 +106,10 @@ Code in files, diffs, Markdown and conversations is coloured alike, in the theme
 colours. Where the Neovim on this computer has a Tree-sitter parser and
 highlight query for the language, these tell the words apart; otherwise a
 simpler highlighter colours the languages it knows, and nothing is reported.
+Code of another language inside it, as a script in a page, a fenced block in
+Markdown or the code in a macro, is coloured by that language's parser where
+Neovim's injection query for the outer one says so, up to three languages deep.
+What has no parser, or is not read in time, keeps the colours around it.
 Neovim is not started for this and its files are only read. Restart the window
 to take up a parser installed or updated meanwhile. Text, CSV and log files,
 files whose name tells no language, and very large files or lines stay plain.

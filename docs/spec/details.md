@@ -836,7 +836,11 @@ Without leaving the keyboard you can move to the next or previous change,
 hunk by hunk across the files, and to the next or previous file
 ([keys](reference/keys.md)). A move that has nowhere to go says so and stays
 where it is. `/` searches the stream. Unchanged lines between hunks are
-folded, and a fold opens on request, showing its file whole.
+folded, and a fold opens on request, showing its file whole. Where a
+[parser](egui-window.md) tells the parts of the file, the fold names the
+functions, types or headings that the hunk below it starts in, the innermost
+three at most; outside all of them it names the first two that begin in the
+folded lines and counts the rest.
 
 The file the cursor is in opens in your Neovim, as the Code tab opens a diff,
 with the cursor on the line it is on, from its key or the right-click menu of
@@ -852,11 +856,14 @@ its `Aligned` button, by `A`, or for every worktree by the setting
 rows to pad the shorter one, and a band across the middle joins each change to
 what took its place, or to where lines were added or removed. A comment stands
 on the side of the line it is about, and pressing a band moves the cursor to its
-change. Between two headings the longer side scrolls line for line. The shorter
-one follows so that what did not change stands level, never moving back nor more
-than twice as fast. Both begin and end together: it leaves no space above its
-first line, nor below its last while it has lines to fill the tab. One that fits
-the tab stays at its top. Moving to a line of either side brings it into view.
+change. A line above and one below each change run from one side to the other.
+The change the cursor or the pointer is in is drawn stronger, on both sides and
+between them. Between two headings the longer side scrolls line for line. The
+shorter one follows so that what did not change stands level, never moving back
+nor more than twice as fast. One that is taller than the tab begins and ends
+with the longer one: it leaves no space above its first line, nor below its last
+while it has lines to fill the tab. One that fits the tab stands level instead,
+with space above and below it where the longer one has more. Moving to a line of either side brings it into view.
 With it off, and in Guide and difftastic's view, the shorter side of a change is
 padded with empty rows. The lines stop at their first and last without
 springing past them.
@@ -866,7 +873,7 @@ as are their band and marked words; one column keeps red above green. The
 colours are the theme's. Lines of code are written in the
 [colours of code](egui-window.md), each side told by its whole file, so that a
 hunk that starts inside a comment is coloured as one: only the sign and the
-ground then say what was added, removed or replaced, under the cursor too, and
+ground then say what was added, removed or replaced, and
 the words that changed are bold on a darker ground. A file is read for this
 when it comes in sight. Until then, where the file changed meanwhile, is over
 256 KB or is not UTF-8, and where the work machine is too old to send it, its
@@ -1023,10 +1030,14 @@ startup. Closing Details stops sampling without interrupting the counts.
 - a context that has not changed is not told again, and one whose value or
   conversation changed is
 - conversations shown together are each asked at their own pace
-- the longer side of an aligned diff scrolls line for line and the shorter
-  leaves no room at its ends
+- the longer side of an aligned diff scrolls line for line and the shorter,
+  where it fills the tab, leaves no room at its ends
+- a shorter side that fits the tab is level with what did not change, also where
+  lines were added above it
 - what did not change is level between changes that even out
 - scrolling an aligned diff moves no side back nor more than twice as fast
 - a long shorter side ends with the longer one at the end of the tab
 - a line of either side of an aligned diff is scrolled into view
 - lines that took others' place are told from added and removed ones
+- a fold names the innermost three parts of the file its hunk starts in, or what
+  begins in the folded lines, and nothing for a file that changed since
