@@ -142,17 +142,24 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn own(port: u16) -> bool {
         let local = format!(":{port:04X}");
-        let table = std::fs::read_to_string("/proc/self/net/tcp").unwrap();
-        let socket = table.lines().skip(1).find_map(|line| {
-            let mut fields = line.split_whitespace().skip(1);
-            fields.next()?.ends_with(&local).then_some(())?;
-            fields.nth(7).map(|inode| format!("socket:[{inode}]"))
-        });
-        let Some(socket) = socket else { return false };
-        std::fs::read_dir("/proc/self/fd").unwrap().any(|fd| {
-            fd.and_then(|fd| std::fs::read_link(fd.path()))
-                .is_ok_and(|link| link.as_os_str() == socket.as_str())
-        })
+        let open = || {
+            let table = std::fs::read_to_string("/proc/self/net/tcp").unwrap();
+            let sockets: Vec<String> = table
+                .lines()
+                .skip(1)
+                .filter_map(|line| {
+                    let mut fields = line.split_whitespace().skip(1);
+                    fields.next()?.ends_with(&local).then_some(())?;
+                    fields.nth(7).map(|inode| format!("socket:[{inode}]"))
+                })
+                .collect();
+            std::fs::read_dir("/proc/self/fd").unwrap().any(|fd| {
+                fd.and_then(|fd| std::fs::read_link(fd.path()))
+                    .is_ok_and(|link| sockets.iter().any(|s| link.as_os_str() == s.as_str()))
+            })
+        };
+        // The table misses a connection now and then while others come and go.
+        (0..5).any(|_| open())
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -230,13 +237,6 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(numbers(&mut verdicts, &[&web, &other]).await, [web.port]);
         }
-        // A busy machine lets a server hear its question only after the reads.
-        let heard = async {
-            while other_asked.load(Ordering::SeqCst) == 0 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        let _ = tokio::time::timeout(Duration::from_secs(5), heard).await;
         assert_eq!(web_asked.load(Ordering::SeqCst), 1);
         assert_eq!(other_asked.load(Ordering::SeqCst), 1);
     }
