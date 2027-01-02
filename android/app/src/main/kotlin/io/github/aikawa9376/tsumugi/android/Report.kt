@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -26,8 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import io.github.aikawa9376.tsumugi.core.ReportEntry
@@ -107,7 +104,6 @@ internal fun ReportScreen(
     screen: Screen,
     read: suspend (ReportAsk) -> ReportOutcome,
     onSource: (CatchUpDestination) -> Unit,
-    onClose: () -> Unit,
 ) {
     var page by remember(id) { mutableStateOf(ReportPage()) }
     var tries by remember(id) { mutableIntStateOf(0) }
@@ -119,46 +115,46 @@ internal fun ReportScreen(
         page = page.answered(ask, read(ask))
     }
     val shown = page.read
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    shown?.report?.let { report ->
-                        ReportMark(screen.machine, report.writer(screen.projects(), null), BOT_ICON_LIST_DP)
-                    }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            if (shown != null) {
+                Row(
+                    Modifier.padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ReportMark(screen.machine, shown.report.writer(screen.projects(), null), BOT_ICON_LIST_DP)
                     Text(
-                        shown?.report?.title ?: "Report", Modifier.weight(1f).semantics { heading() },
+                        shown.report.title, Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
                     )
-                    TextButton(onClick = onClose) { Text("Back") }
                 }
-                if (shown != null) {
-                    val source = shown.report.source(
-                        screen.sessions, screen.board?.let { it.groups + it.hiddenGroups }.orEmpty(),
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        ReportLine(shown.report.unread, shown.report.said(::catchUpTime), Modifier.weight(1f))
-                        if (source != null) TextButton(onClick = { onSource(source) }) {
-                            Text(if (source is CatchUpDestination.Session) "Open session" else "Open issue")
-                        }
+                val source = shown.report.source(
+                    screen.sessions, screen.board?.let { it.groups + it.hiddenGroups }.orEmpty(),
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ReportLine(shown.report.unread, shown.report.said(::catchUpTime), Modifier.weight(1f))
+                    if (source != null) TextButton(onClick = { onSource(source) }) {
+                        Text(if (source is CatchUpDestination.Session) "Open session" else "Open issue")
                     }
                 }
                 HorizontalDivider()
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    when (val outcome = page.outcome) {
-                        is ReportOutcome.Read -> MarkdownText(outcome.markdown)
-                        is ReportOutcome.Failed -> {
-                            StatusWords(outcome.why, StatusTone.Error, maxLines = Int.MAX_VALUE)
-                            TextButton(enabled = generation != null, onClick = { page = ReportPage(); tries += 1 }) { Text("Try again") }
-                        }
-                        ReportOutcome.Unsupported -> Quiet("This work machine does not offer reports.")
-                        null -> Quiet(
-                            if (generation == null) "Connect to the work machine to read the report." else "Reading the report…",
-                        )
+            }
+            // Scrolled only once it is read: a page still empty would forget how far it was scrolled.
+            val words = if (shown == null) Modifier else Modifier.verticalScroll(rememberScrollState())
+            Column(
+                Modifier.fillMaxWidth().weight(1f).then(words).padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (val outcome = page.outcome) {
+                    is ReportOutcome.Read -> MarkdownText(outcome.markdown)
+                    is ReportOutcome.Failed -> {
+                        StatusWords(outcome.why, StatusTone.Error, maxLines = Int.MAX_VALUE)
+                        TextButton(enabled = generation != null, onClick = { page = ReportPage(); tries += 1 }) { Text("Try again") }
                     }
+                    ReportOutcome.Unsupported -> Quiet("This work machine does not offer reports.")
+                    null -> Quiet(
+                        if (generation == null) "Connect to the work machine to read the report." else "Reading the report…",
+                    )
                 }
             }
         }

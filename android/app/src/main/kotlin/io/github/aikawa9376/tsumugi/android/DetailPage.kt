@@ -1,7 +1,7 @@
 package io.github.aikawa9376.tsumugi.android
 
 /** The pages of a session's detail, swiped between or chosen beside the workers. */
-internal enum class DetailPage(val label: String) {
+enum class DetailPage(val label: String) {
     Conversation("Conversation"),
     Timeline("Timeline"),
     Review("Review");

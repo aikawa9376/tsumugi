@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
@@ -113,6 +114,8 @@ import kotlin.math.roundToInt
 
 private val SWIPE_BACK_DISTANCE = 96.dp
 
+private val ChangedFilesSaver = Saver<UInt?, Long>(save = { it?.toLong() ?: -1L }, restore = { if (it < 0) null else it.toUInt() })
+
 internal fun offersComposerSideChat(offered: Boolean, sendEnabled: Boolean): Boolean = offered && sendEnabled
 
 /** Whether the prompt box shows: there is something to answer, to send or to pick for it. */
@@ -139,7 +142,7 @@ internal fun SessionPane(
     onChoose: (SessionKey, ULong, List<QuestionChoice>, List<String>?) -> Unit,
     onOpenSession: (String) -> Unit,
     onOpenEnded: (String) -> Unit,
-    onClose: () -> Unit,
+    onBack: () -> Unit,
     requestedPage: DetailPage? = null,
     onPageOpened: () -> Unit = {},
 ) {
@@ -167,7 +170,10 @@ internal fun SessionPane(
     val reviewSource = shownReviewSource(liveSource, keptSource[0], connected && screen.generation != null)
     // The button's number is that of the whole change, so choosing a range does not restart it.
     val countSource = reviewSource?.copy(uncommittedOnly = false)
-    var changedFiles by remember(selection, countSource?.directory) { mutableStateOf<UInt?>(null) }
+    // Saved, so that coming back to the Review page finds it before the count is read again.
+    var changedFiles by rememberSaveable(selection, countSource?.directory, stateSaver = ChangedFilesSaver) {
+        mutableStateOf<UInt?>(null)
+    }
     val activeNow by rememberUpdatedState(reviewActive(session?.state, session?.workingSinceMs != null))
     ForegroundPolling(countSource, reviewActions, connected) {
         if (countSource != null && reviewActions != null && connected) {
@@ -275,9 +281,7 @@ internal fun SessionPane(
             }
             HorizontalDivider()
             val density = LocalDensity.current
-            val goBack by rememberUpdatedState {
-                tree.backTarget(session)?.let(onOpenSession) ?: onClose()
-            }
+            val goBack by rememberUpdatedState(onBack)
             val swipeBack = remember(density) {
                 val swipe = SwipeBack(with(density) { SWIPE_BACK_DISTANCE.toPx() })
                 swipeBackConnection(swipe, canBack = { pager.currentPage == DetailPage.Conversation.ordinal }) { goBack() }

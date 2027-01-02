@@ -10,7 +10,7 @@ import io.github.aikawa9376.tsumugi.core.MachineSettingsSnapshot
 import io.github.aikawa9376.tsumugi.core.MachineUsageGuard
 import io.github.aikawa9376.tsumugi.core.Standing
 
-internal sealed interface SettingsRoute {
+sealed interface SettingsRoute {
     data object Home : SettingsRoute
     data object Suggestions : SettingsRoute
     data object Agents : SettingsRoute
@@ -41,7 +41,7 @@ internal sealed interface SettingsRoute {
 }
 
 /** The screen a form of an MCP server was opened from. */
-internal enum class McpFrom { List, Search, Found }
+enum class McpFrom { List, Search, Found }
 
 internal fun McpFrom.route(): SettingsRoute = when (this) {
     McpFrom.List -> SettingsRoute.Mcp

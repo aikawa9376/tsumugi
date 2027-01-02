@@ -249,4 +249,14 @@ class NavStackTest {
             "nav1;issues,None", "nav1;report,x", "nav1;readiness,x", "nav1;settings,none", "nav1;overview;project",
         )) assertEquals(broken, NavStack(), NavStack.decoded(broken))
     }
+
+    @Test
+    fun the_session_asked_of_the_machine_is_the_one_the_history_shows() {
+        val shown = Screen().navigate(stack(sessions, a))
+        assertEquals("a", shown.session)
+        assertEquals("b", shown.navigate(shown.nav.push(b)).session)
+        assertNull(shown.navigate(shown.nav.push(catchUp)).session)
+        assertNull(shown.navigate(shown.nav.push(NavEntry.Session(null, request = 1))).session)
+        assertEquals("the same session is not read anew", shown, shown.navigate(shown.nav))
+    }
 }

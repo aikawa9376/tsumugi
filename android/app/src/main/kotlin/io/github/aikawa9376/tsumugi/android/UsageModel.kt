@@ -23,6 +23,9 @@ sealed interface UsageProfiles {
     data class Listed(val profiles: List<UsageProfileEntry>) : UsageProfiles
 }
 
+/** Only a login that is signed out is offered to sign in again from the Overview. */
+internal fun ProfileUsage.signsIn(): Boolean = state == UsageState.NOT_SIGNED_IN
+
 /** What the usage panel draws: a line of words, or a row for each profile. */
 internal sealed interface UsageView {
     data class Say(val text: String) : UsageView

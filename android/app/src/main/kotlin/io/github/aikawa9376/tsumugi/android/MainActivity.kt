@@ -48,7 +48,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         localNetworkAllowed = canUseLocalNetwork()
-        if (model.screen.value.notificationOpen == null) openNotification(intent)
+        // An activity made again has opened what it was started for, and has its own history since.
+        if (savedInstanceState == null && model.screen.value.notificationOpen == null) openNotification(intent)
         enableEdgeToEdge()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {

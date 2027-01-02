@@ -38,7 +38,7 @@ class SessionTreeTest {
             val tree = SessionTree(listOf(lead, rests))
             assertEquals(listOf("lead", "chat"), tree.roots().map { it.session })
             assertEquals(emptyList<String>(), tree.folded(lead).map { it.session })
-            assertEquals(null, tree.backTarget(rests))
+            assertEquals(null, tree.opener(rests)?.session)
         }
         assertEquals(SessionStatusInfo("Idle", StatusTone.Idle), sessionStatus(chat.copy(state = "done")))
         // A worker stays with who opened it.
@@ -99,19 +99,19 @@ class SessionTreeTest {
     }
 
     @Test
-    fun back_from_a_worker_goes_to_the_session_that_opened_it_and_from_any_other_to_the_list() {
+    fun a_worker_has_the_session_that_opened_it_and_any_other_has_none() {
         val tree = SessionTree(listOf(lead, worker, helper))
-        assertEquals("worker", tree.backTarget(helper))
-        assertEquals("lead", tree.backTarget(worker))
-        assertEquals(null, tree.backTarget(lead))
+        assertEquals("worker", tree.opener(helper)?.session)
+        assertEquals("lead", tree.opener(worker)?.session)
+        assertEquals(null, tree.opener(lead)?.session)
     }
 
     @Test
-    fun back_goes_to_the_list_when_the_opener_is_not_listed_or_would_loop() {
-        assertEquals(null, SessionTree(listOf(worker)).backTarget(worker))
+    fun there_is_no_opener_when_it_is_not_listed_or_would_loop() {
+        assertEquals(null, SessionTree(listOf(worker)).opener(worker)?.session)
         val a = testSession("a", name = "A").copy(parent = "b", parentName = "B")
         val b = testSession("b", name = "B").copy(parent = "a", parentName = "A")
-        assertEquals(null, SessionTree(listOf(a, b)).backTarget(a))
+        assertEquals(null, SessionTree(listOf(a, b)).opener(a)?.session)
     }
 
     @Test

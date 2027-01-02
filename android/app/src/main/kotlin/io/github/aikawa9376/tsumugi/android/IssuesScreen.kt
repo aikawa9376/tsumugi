@@ -106,6 +106,8 @@ internal class IssueNavigator(
     val hideFailure: String?,
     val visiblePullRows: (List<String>) -> Unit,
     val bulk: IssueBulk,
+    /** Closes what is open over the screen; what was written stays. */
+    val dismiss: () -> Unit,
 )
 
 internal fun issuePathAfterOpening(path: ArrayList<String>, id: String): ArrayList<String> =
@@ -177,6 +179,11 @@ internal fun WithIssueSheets(
         hideFailure = null
         viewing = issuePathAfterBack(ArrayList(viewing.filter(details::containsKey)))
     }
+    val dismiss = {
+        hideFailure = null
+        viewing = arrayListOf()
+        composing = null
+    }
     val compose: (IssueSlot) -> Unit = { slot ->
         actions.open(slot)
         composing = slot.key(machine)
@@ -235,7 +242,7 @@ internal fun WithIssueSheets(
         onDispose { actions.showIssuePulls(emptyList()) }
     }
     CompositionLocalProvider(LocalIssueLinks provides links) {
-        content(IssueNavigator(compose, show, hide, hideFailure, { visiblePullRows = it }, bulk))
+        content(IssueNavigator(compose, show, hide, hideFailure, { visiblePullRows = it }, bulk, dismiss))
         bulkDialog?.let { dialog ->
             BulkDialogs(
                 dialog, board, live, IssueRules.native,
@@ -294,6 +301,7 @@ internal fun IssuesScreen(
     filter: IssueFilter,
     onFilter: (IssueFilter) -> Unit,
     modifier: Modifier = Modifier,
+    drawerOpen: Boolean = false,
 ) {
     val live = screen.standing == Standing.Live
     val board = screen.board
@@ -311,7 +319,7 @@ internal fun IssuesScreen(
     val selection = bulk.selection
     // What the switch at the top leaves out is not chosen either.
     LaunchedEffect(groups) { bulk.change { it.kept(groups) } }
-    BackHandler(enabled = selection.active) { bulk.change { it.cancelled() } }
+    BackHandler(enabled = selection.active && !drawerOpen) { bulk.change { it.cancelled() } }
     val haptics = LocalHapticFeedback.current
 
     Column(modifier.fillMaxSize()) {

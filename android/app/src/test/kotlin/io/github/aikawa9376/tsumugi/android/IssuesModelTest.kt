@@ -377,4 +377,10 @@ class PredecessorEditTest {
         assertEquals("holds it back", blockingLabel(Side.Before))
         assertEquals("held back by it", blockingLabel(Side.After))
     }
+
+    @Test
+    fun a_panel_of_the_overview_opens_the_issues_of_its_own_kind() {
+        assertEquals(IssueFilter.Tasks, issueFilterOf(GroupKind.PROJECT))
+        assertEquals(IssueFilter.Issues, issueFilterOf(GroupKind.DIRECTORY))
+    }
 }

@@ -7,7 +7,7 @@ import java.net.URLEncoder
 internal const val MAX_NAV_DEPTH = 20
 
 /** One screen of the history that going back follows. */
-internal sealed interface NavEntry {
+sealed interface NavEntry {
     /** Which screen it is, whatever it carries besides; the history holds each once. */
     val identity: String
 
@@ -75,7 +75,7 @@ internal sealed interface NavEntry {
 }
 
 /** The screens visited, the one shown last. It is never empty, and it alone says what is shown. */
-internal data class NavStack(val entries: List<NavEntry> = listOf(NavEntry.Sessions)) {
+data class NavStack(val entries: List<NavEntry> = listOf(NavEntry.Sessions)) {
     val current: NavEntry get() = entries.last()
 
     /** The session shown; none on any other screen and while it is being opened. */

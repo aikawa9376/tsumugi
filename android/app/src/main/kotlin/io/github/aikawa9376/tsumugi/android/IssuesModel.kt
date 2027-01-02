@@ -10,7 +10,7 @@ import io.github.aikawa9376.tsumugi.core.issueCanHide
 import io.github.aikawa9376.tsumugi.core.issueMoves
 
 /** What the work area shows besides the drawer and the top bar. */
-internal enum class WorkView { Sessions, Overview, Projects, Issues, CatchUp, Settings }
+enum class WorkView { Sessions, Overview, Projects, Issues, CatchUp, Settings }
 
 /** What the Overview asks of the model for the usage it lists. */
 internal class UsageActions(
@@ -19,10 +19,16 @@ internal class UsageActions(
 )
 
 /** Which groups the issues screen lists. */
-internal enum class IssueFilter(val label: String) {
+enum class IssueFilter(val label: String) {
     All("All"),
     Tasks("Tasks"),
     Issues("Issues"),
+}
+
+/** The Issues filter that shows the group an Overview panel counts: a project's tasks, or repository issues. */
+internal fun issueFilterOf(kind: GroupKind): IssueFilter = when (kind) {
+    GroupKind.PROJECT -> IssueFilter.Tasks
+    GroupKind.DIRECTORY -> IssueFilter.Issues
 }
 
 internal fun visibleGroups(groups: List<IssueGroup>, filter: IssueFilter): List<IssueGroup> = when (filter) {
