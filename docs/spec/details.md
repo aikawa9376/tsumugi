@@ -969,7 +969,8 @@ its code says once that the directory is no Git repository.
 
 ## Project overview
 
-Project headings, resources and member repositories show project details.
+Project headings and resources show project details; a member repository's
+row shows its checkout.
 Folded lists summarize sessions, tasks, repositories, bots, ports and pinned
 resources. You can manage resources even without a running session. A list
 with nothing in it, such as the repositories of a project that has none, is

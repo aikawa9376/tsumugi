@@ -403,7 +403,7 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
     // What the cursor shows in a window, the window already tells.
     let tabs = nav::stands_for(own, tree::terminals(work));
     let leaves = |tab: &Tab| shown.tab.as_ref() == Some(tab);
-    if (tabs.iter().any(leaves) && !matches!(own, Item::Workspace(..)))
+    if tabs.iter().any(leaves)
         || matches!(
             own,
             Item::Session(..) | Item::Waiting(..) | Item::Terminal(..) | Item::GitHubItem(..)
@@ -418,13 +418,8 @@ fn details_showing(state: &ViewState) -> (content::Showing, Option<EnvironmentId
                 .find(|p| p.id == *id && !p.folder.as_os_str().is_empty())
                 .map(|p| &p.folder)
         }
-        Item::Workspace(_, path) => tree::listed_projects(work)
-            .iter()
-            .filter(|p| p.includes_workspace(path) && !p.folder.as_os_str().is_empty())
-            .max_by_key(|p| Some(p.id.as_str()) == state.tree.named_project().as_deref())
-            .map(|p| &p.folder)
-            .or(Some(path)),
-        Item::Worktree(_, path)
+        Item::Workspace(_, path)
+        | Item::Worktree(_, path)
         | Item::Across(_, path, _)
         | Item::Heading(_, path, _)
         | Item::Browser(_, path, _)
@@ -1225,27 +1220,69 @@ mod tests {
     }
 
     #[test]
-    fn project_details_follow_member_workspaces_but_leave_worktrees_alone() {
-        use crate::{details::Subject, tree::nav::Item};
-        let p = tsumugi_model::testing::project("p", "Shop")
-            .repo("/r")
-            .folder("/projects/p")
-            .build();
-        for (item, subject) in [
-            (Item::Project(here(), "p".into()), Subject::Project),
-            (Item::Workspace(here(), "/r".into()), Subject::Project),
-            (Item::Worktree(here(), "/r".into()), Subject::Session),
-        ] {
-            let run = Scenario::new()
+    fn a_project_s_own_rows_show_the_project_and_its_repositories_their_checkout() {
+        use crate::{
+            details::{self, Subject},
+            testing::worktree,
+            tree::nav::{Item, ProjectPart},
+        };
+        use std::path::Path;
+        let project = |id: &str| {
+            tsumugi_model::testing::project(id, "Shop")
+                .repo("/r")
+                .folder(format!("/projects/{id}"))
+                .build()
+        };
+        let shown = |projects: &[tsumugi_model::project::Project], item: &Item| {
+            Scenario::new()
                 .event(
                     snapshot()
-                        .with(|w| w.tree.projects = vec![p.clone()])
-                        .listed(listed().session(session("a").cwd("/r"))),
+                        .with(|w| w.tree.projects = projects.to_vec())
+                        .listed(
+                            listed()
+                                .session(session("a").cwd("/r"))
+                                .found("/r", Some(worktree("/r", "/r", "main"))),
+                        ),
                 )
-                .send(Msg::TreeSelect(Some(item.clone())));
-            assert_eq!(run.state().details.shown.subject(), subject, "{item:?}");
+                .send(Msg::TreeSelect(Some(item.clone())))
+        };
+        let (one, two) = (vec![project("p")], vec![project("p"), project("q")]);
+        for item in [
+            Item::Project(here(), "p".into()),
+            Item::ProjectPart(here(), "p".into(), ProjectPart::Repositories),
+        ] {
+            let run = shown(&one, &item);
+            let subject = run.state().details.shown.subject();
+            assert_eq!(subject, Subject::Project, "{item:?}");
+        }
+        let repository = Item::Workspace(here(), "/r".into());
+        let again = Item::InProject("q".into(), Box::new(repository.clone()));
+        for (projects, item, resources_of) in [
+            (&one, repository.clone(), None),
+            (&one, Item::Worktree(here(), "/r".into()), None),
+            (&two, again, Some("/projects/q")),
+        ] {
+            let run = shown(projects, &item);
+            let state = run.state();
+            let d = &state.details;
+            assert_eq!(d.shown.subject(), Subject::Session, "{item:?}");
+            assert!(d.shown.session.is_none(), "{item:?}");
+            assert_eq!(d.shown.worktree.as_deref(), Some(Path::new("/r")));
+            assert_eq!(
+                d.shown.resource_context.as_deref(),
+                resources_of.map(Path::new),
+                "{item:?}"
+            );
+            let facts = details::worktree_facts(d, state.hosts.own_work(), None);
+            for pair in [("Repository", "r"), ("Folder", "/r"), ("Branch", "main")] {
+                assert!(
+                    facts.iter().any(|f| (f.label, f.value.as_str()) == pair),
+                    "{item:?} {facts:?}"
+                );
+            }
         }
     }
+
     #[test]
     fn session_and_draft_tabs_follow_the_shown_usage_limits_of_their_profile() {
         let settings = r#"
