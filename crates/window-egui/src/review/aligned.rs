@@ -106,15 +106,16 @@ pub(super) fn sync(
     });
 }
 
-/// Where the cursor is scrolled to: the place of its line, or of its outdated
-/// comment under the last line.
+/// Where the cursor is scrolled to in a viewport `viewport_h` tall: the place
+/// of its line, or of its outdated comment under the last line.
 pub(super) fn scroll_to(
     layout: &AlignedLayout,
     cursor: usize,
     lines: usize,
     cards: &[cards::Card<'_>],
+    viewport_h: f32,
 ) -> f32 {
-    layout.locate_line(cursor).map_or_else(
+    layout.locate_line(cursor, viewport_h).map_or_else(
         || {
             let before: f32 = cards
                 .iter()
@@ -126,6 +127,16 @@ pub(super) fn scroll_to(
         },
         |place| place.scroll_y,
     )
+}
+
+/// How tall the layout is with the outdated comments under its `lines`.
+pub(super) fn content_height(
+    layout: &AlignedLayout,
+    lines: usize,
+    cards: &[cards::Card<'_>],
+) -> f32 {
+    let below: f32 = under(cards, lines).iter().map(|card| card.height).sum();
+    layout.total_height + below
 }
 
 /// The rows of a pane drawn from `base` that reach into `top..bottom`.
@@ -309,31 +320,19 @@ fn gutter(
             || over_rows
             || on_band;
         let strength = ribbons::strength(!ui.visuals().dark_mode, emphasised);
-        let (from, to) = match c.kind {
-            ConnectorKind::Removed => ("--fail", "--fail"),
-            ConnectorKind::Added => ("--done", "--done"),
-            ConnectorKind::Changed => ("--fail", "--done"),
-        };
-        let (from, to) = (theme.var(from), theme.var(to));
-        banded.add(egui::Shape::mesh(band.mesh(
-            from.gamma_multiply(strength.fill),
-            to.gamma_multiply(strength.fill),
-        )));
+        let color = theme.var(match c.kind {
+            ConnectorKind::Removed => "--fail",
+            ConnectorKind::Added => "--done",
+            ConnectorKind::Changed => "--run",
+        });
+        banded.add(egui::Shape::mesh(
+            band.mesh(color.gamma_multiply(strength.fill)),
+        ));
         for edge in [band.top(), band.bottom()] {
-            if from == to {
-                banded.add(egui::Shape::line(
-                    edge.to_vec(),
-                    egui::Stroke::new(strength.edge_width, from.gamma_multiply(strength.edge)),
-                ));
-                continue;
-            }
-            for (k, ends) in edge.windows(2).enumerate() {
-                let ink = from.lerp_to_gamma(to, (k as f32 + 0.5) / ribbons::N as f32);
-                banded.line_segment(
-                    [ends[0], ends[1]],
-                    (strength.edge_width, ink.gamma_multiply(strength.edge)),
-                );
-            }
+            banded.add(egui::Shape::line(
+                edge.to_vec(),
+                egui::Stroke::new(strength.edge_width, color.gamma_multiply(strength.edge)),
+            ));
         }
         // Where one side has no lines, mark in its pane where they stand.
         let mark = match c.kind {
@@ -347,7 +346,7 @@ fn gutter(
                 .hline(
                     x..=x + width,
                     y,
-                    (1.5, from.gamma_multiply(strength.hairline)),
+                    (1.5, color.gamma_multiply(strength.hairline)),
                 );
         }
         if on_band && response.hovered() {
@@ -371,8 +370,7 @@ pub(super) fn show(
     out: &mut Out<'_, '_>,
 ) {
     let outdated = under(cards, sheet.lines.len());
-    let below: f32 = outdated.iter().map(|card| card.height).sum();
-    ui.set_height((layout.total_height + below).max(1.));
+    ui.set_height(content_height(layout, sheet.lines.len(), cards).max(1.));
     let origin = ui.min_rect().min;
     let (left_w, right_w) = panes(width);
     // The layout stops at its end; the outdated comments scroll on under it.
@@ -440,6 +438,19 @@ pub(super) fn show(
                     cards,
                     out,
                 );
+                // Where the shorter side ends above its split, before the
+                // gutter's marks of a run it has none of.
+                let (short, base, x, wide) = if l < r {
+                    (l, bases.0, origin.x, left_w)
+                } else {
+                    (r, bases.1, right_x, right_w)
+                };
+                let end = base + short;
+                if short > 0. && (l - r).abs() >= 0.5 && end < section.max - 0.5 {
+                    ui.painter()
+                        .with_clip_rect(column(x, wide, section, seen))
+                        .hline(x..=x + wide, end, (1., out.draw.theme.var("--divider")));
+                }
                 gutter(
                     ui,
                     sheet,
@@ -543,10 +554,14 @@ mod tests {
             cards::Card::writing(1, Pane::Banner),
         ];
         let layout = laid(&[Context], &cards).unwrap().layout;
-        assert_eq!(scroll_to(&layout, 1, 1, &cards), layout.total_height);
+        assert_eq!(scroll_to(&layout, 1, 1, &cards, 100.), layout.total_height);
         assert_eq!(
-            scroll_to(&layout, 2, 1, &cards),
+            scroll_to(&layout, 2, 1, &cards, 100.),
             layout.total_height + cards[0].height
+        );
+        assert_eq!(
+            content_height(&layout, 1, &cards),
+            layout.total_height + 2. * cards[0].height
         );
     }
 

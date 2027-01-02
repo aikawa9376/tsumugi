@@ -354,6 +354,21 @@ pub fn word_marks(lines: &[DiffLine]) -> Vec<Vec<(usize, usize)>> {
     marks
 }
 
+/// Which lines of `lines` are of a change with both removed and added lines:
+/// those that took others' place or were replaced, notes about them with them.
+pub fn changed_lines(lines: &[DiffLine]) -> Vec<bool> {
+    let mut changed = vec![false; lines.len()];
+    let mut i = 0;
+    while i < lines.len() {
+        let (middle, end) = aligned::run(lines, i, lines.len());
+        if i < middle && middle < end {
+            changed[i..end].fill(true);
+        }
+        i = end.max(i + 1);
+    }
+    changed
+}
+
 /// The line of the file, on its new side, that line `at` of the diff stands
 /// for: its own number there, or for a line only the old side has, or a
 /// heading, the nearest line of the same file the new side has, after it
@@ -1216,6 +1231,30 @@ mod tests {
             kind,
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn lines_that_took_others_place_are_told_from_added_and_removed_ones() {
+        let none = "\\ No newline at end of file";
+        let lines = [
+            line(DiffKind::Added, "+only"),
+            line(DiffKind::Context, " same"),
+            line(DiffKind::Removed, "-only"),
+            line(DiffKind::Context, " same"),
+            line(DiffKind::Removed, "-a"),
+            line(DiffKind::Removed, "-b"),
+            line(DiffKind::Context, none),
+            line(DiffKind::Added, "+c"),
+            line(DiffKind::Context, none),
+            line(DiffKind::Hunk, "@@ -9 +9 @@"),
+            line(DiffKind::Removed, "-x"),
+            line(DiffKind::Hunk, "@@ -20 +20 @@"),
+            line(DiffKind::Added, "+y"),
+        ];
+        let changed = changed_lines(&lines);
+        assert_eq!(changed.len(), lines.len());
+        let at: Vec<_> = (0..lines.len()).filter(|&i| changed[i]).collect();
+        assert_eq!(at, [4, 5, 6, 7, 8]);
     }
 
     fn change(status: &str, path: &str, from: Option<&str>) -> Change {

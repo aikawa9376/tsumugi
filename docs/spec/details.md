@@ -852,10 +852,19 @@ its `Aligned` button, by `A`, or for every worktree by the setting
 rows to pad the shorter one, and a band across the middle joins each change to
 what took its place, or to where lines were added or removed. A comment stands
 on the side of the line it is about, and pressing a band moves the cursor to its
-change. With it off, and in Guide and difftastic's view, the shorter side of a
-change is padded with empty rows.
-The words that changed inside a line are marked. Long lines scroll across, or
-wrap to the width of the tab on request.
+change. Between two headings the longer side scrolls line for line. The shorter
+one follows so that what did not change stands level, never moving back nor more
+than twice as fast. Both begin and end together: it leaves no space above its
+first line, nor below its last while it has lines to fill the tab. One that fits
+the tab stays at its top. Moving to a line of either side brings it into view.
+With it off, and in Guide and difftastic's view, the shorter side of a change is
+padded with empty rows. The lines stop at their first and last without
+springing past them.
+The words that changed inside a line are marked. In two columns, aligned or not,
+added lines are green, removed ones red and lines that took others' place blue,
+as are their band and marked words; one column keeps red above green. The
+colours are the theme's. Long lines scroll across, or wrap to the width of the
+tab on request.
 
 A picture that changed is not read as lines: its two versions, as the change
 had them, are drawn side by side, with a divider swiped across them, or with
@@ -1006,3 +1015,10 @@ startup. Closing Details stops sampling without interrupting the counts.
 - a context that has not changed is not told again, and one whose value or
   conversation changed is
 - conversations shown together are each asked at their own pace
+- the longer side of an aligned diff scrolls line for line and the shorter
+  leaves no room at its ends
+- what did not change is level between changes that even out
+- scrolling an aligned diff moves no side back nor more than twice as fast
+- a long shorter side ends with the longer one at the end of the tab
+- a line of either side of an aligned diff is scrolled into view
+- lines that took others' place are told from added and removed ones
