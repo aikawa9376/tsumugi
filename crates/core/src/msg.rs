@@ -803,12 +803,29 @@ pub enum Msg {
     AttachClear(crate::attach::Input),
     /// The field taking a link or a path is put away, attaching nothing.
     LinkClose,
+    /// Capture `id` counts down `length` before it is taken, `region` the
+    /// part selected, none where the screens are taken whole.
+    CaptureCounting {
+        id: u64,
+        length: std::time::Duration,
+        region: Option<crate::capture::CaptureRegion>,
+    },
+    /// The countdown of capture `id` is over.
+    CaptureCounted {
+        id: u64,
+    },
+    /// The part selected for capture `id` was captured, of this size in
+    /// pixels.
+    CaptureShot {
+        id: u64,
+        size: [u32; 2],
+    },
     /// The screens asked for were captured, each a still of this size in
     /// pixels.
     CaptureTaken(Vec<[u32; 2]>),
     /// The screens asked for could not be captured, for this reason.
     CaptureFailed(String),
-    /// The stills of the screens captured are put away, keeping none.
+    /// The capture under way is given up, keeping nothing.
     CaptureCancel,
     /// A drag over the still of the screen shown, from `from` to `to` in its
     /// pixels; `done` once it is let go.

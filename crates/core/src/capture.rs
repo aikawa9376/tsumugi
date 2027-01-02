@@ -1,10 +1,12 @@
-//! Capturing the screen for a project's resources or for what is written:
-//! the screens are taken after the delay asked for, then a part of one of
-//! them is chosen on a still of it and kept.
+//! Capturing the screen for a project's resources or for what is written.
+//! The window selects a part on the desktop itself where the system lets it,
+//! and otherwise takes the screens whole, a part of one then chosen on a
+//! still of it; either waits the delay asked for.
 
 use std::time::Duration;
 
 use crate::actions::Action;
+use crate::content::Tab;
 use crate::cursor;
 use crate::effect::Effect;
 use crate::state::ViewState;
@@ -12,11 +14,26 @@ use crate::tree::Place;
 
 /// A drag shorter than this, in pixels of the screen, is a click: it marks
 /// no part.
-const LEAST_DRAG: u32 = 2;
+pub const LEAST_DRAG: u32 = 2;
+
+/// A part of the desktop, in its logical coordinates over every screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureRegion {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
 
 /// A capture under way, and what the part chosen is kept for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Capture {
+    /// Tells what the window says of this capture from a late word of one
+    /// that was cancelled.
+    pub id: u64,
+    /// The tab shown when it was asked for, which the prompt attached to is
+    /// of however long the capture takes.
+    pub tab: Option<Tab>,
     pub keeping: Keeping,
     pub stage: Stage,
 }
@@ -32,8 +49,14 @@ pub enum Keeping {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stage {
-    /// The screens are being taken, once the delay asked for has gone by.
+    /// The part or the screens are being selected or taken.
     Taking,
+    /// The delay is going by, before `region` is captured, or the screens
+    /// where none was selected.
+    Counting {
+        length: Duration,
+        region: Option<CaptureRegion>,
+    },
     /// A still of each screen taken, by its size in pixels, the one `shown`
     /// chosen from, and the part of it marked: left, top, width and height.
     Choosing {
@@ -71,17 +94,71 @@ pub(crate) fn start_for(state: &mut ViewState, delay: Duration, keeping: Keeping
         )];
     }
     state.overlays.menu = None;
+    state.overlays.captures += 1;
+    let id = state.overlays.captures;
     state.overlays.capture = Some(Capture {
+        id,
+        tab: state.content.active().cloned(),
         keeping,
         stage: Stage::Taking,
     });
-    vec![Effect::CaptureScreen { delay }]
+    vec![Effect::CaptureScreen { id, delay }]
+}
+
+/// The window is counting down to capture `id`.
+pub(crate) fn counting(
+    state: &mut ViewState,
+    id: u64,
+    length: Duration,
+    region: Option<CaptureRegion>,
+) -> Vec<Effect> {
+    if let Some(capture) = pending(state, id) {
+        capture.stage = Stage::Counting { length, region };
+    }
+    Vec::new()
+}
+
+/// The countdown of capture `id` is over and it is being taken.
+pub(crate) fn counted(state: &mut ViewState, id: u64) -> Vec<Effect> {
+    if let Some(capture) = pending(state, id) {
+        capture.stage = Stage::Taking;
+    }
+    Vec::new()
+}
+
+/// Capture `id` took the part selected on the desktop, of this size in pixels,
+/// which is kept whole.
+pub(crate) fn shot(state: &mut ViewState, id: u64, size: [u32; 2]) -> Vec<Effect> {
+    if pending(state, id).is_none() {
+        // The still is of a capture given up; whatever took its place keeps
+        // its own.
+        return Vec::new();
+    }
+    let Some(capture) = state.overlays.capture.take() else {
+        return Vec::new();
+    };
+    let [width, height] = size;
+    vec![Effect::KeepCapture {
+        keeping: capture.keeping,
+        tab: capture.tab,
+        screen: 0,
+        part: [0, 0, width, height],
+    }]
+}
+
+/// Capture `id`, unless it is gone or its stills are shown.
+fn pending(state: &mut ViewState, id: u64) -> Option<&mut Capture> {
+    state
+        .overlays
+        .capture
+        .as_mut()
+        .filter(|capture| capture.id == id && !capture.choosing())
 }
 
 /// The screens asked for were taken, each of this size.
 pub(crate) fn taken(state: &mut ViewState, screens: Vec<[u32; 2]>) -> Vec<Effect> {
     match state.overlays.capture.as_mut() {
-        Some(capture) if capture.stage == Stage::Taking && !screens.is_empty() => {
+        Some(capture) if !capture.choosing() && !screens.is_empty() => {
             capture.stage = Stage::Choosing {
                 screens,
                 shown: 0,
@@ -89,7 +166,7 @@ pub(crate) fn taken(state: &mut ViewState, screens: Vec<[u32; 2]>) -> Vec<Effect
             };
             Vec::new()
         }
-        Some(capture) if capture.stage == Stage::Taking => {
+        Some(capture) if !capture.choosing() => {
             state.overlays.capture = None;
             vec![
                 Effect::DropCapture,
@@ -173,11 +250,13 @@ fn next(state: &mut ViewState, delta: isize) -> Vec<Effect> {
 fn keep(state: &mut ViewState) -> Vec<Effect> {
     let Some(Capture {
         keeping,
+        tab,
         stage: Stage::Choosing {
             screens,
             shown,
             part,
         },
+        ..
     }) = state.overlays.capture.take()
     else {
         return Vec::new();
@@ -185,6 +264,7 @@ fn keep(state: &mut ViewState) -> Vec<Effect> {
     let [width, height] = screens[shown];
     vec![Effect::KeepCapture {
         keeping,
+        tab,
         screen: shown,
         part: part.unwrap_or([0, 0, width, height]),
     }]

@@ -9,7 +9,7 @@ use crate::overlay::{Holder, holder};
 use crate::scenario::Scenario;
 use tsumugi_model::Key;
 
-use super::Stage;
+use super::{CaptureRegion, Keeping, Stage};
 
 fn perform(run: Scenario, action: Action) -> Scenario {
     run.send(Msg::Perform {
@@ -55,7 +55,7 @@ fn capturing_now_asks_for_the_screens_at_once_without_holding_the_keys() {
 
     assert!(matches!(
         asks(&run)[..],
-        [Effect::CaptureScreen { delay }] if delay == Duration::ZERO
+        [Effect::CaptureScreen { delay, .. }] if delay == Duration::ZERO
     ));
     assert_eq!(stage(&run), Some(&Stage::Taking));
     assert_eq!(holder(run.state()), None);
@@ -67,7 +67,7 @@ fn capturing_later_waits_the_seconds_the_settings_give() {
 
     assert!(matches!(
         asks(&run)[..],
-        [Effect::CaptureScreen { delay }] if delay == Duration::from_secs(5)
+        [Effect::CaptureScreen { delay, .. }] if delay == Duration::from_secs(5)
     ));
 }
 
@@ -145,7 +145,7 @@ fn letting_go_of_a_drag_keeps_its_part_of_the_screen_shown() {
     assert!(stage(&run).is_none());
     assert!(matches!(
         &asks(&run)[..],
-        [Effect::KeepCapture { keeping: super::Keeping::Resource(place), screen: 0, part: [10, 20, 100, 50] }]
+        [Effect::KeepCapture { keeping: super::Keeping::Resource(place), screen: 0, part: [10, 20, 100, 50], .. }]
             if place.worktree.to_str() == Some("/w")
     ));
 }
@@ -225,4 +225,126 @@ fn cancelling_from_the_stills_keeps_nothing() {
 
     assert!(stage(&run).is_none());
     assert!(matches!(asks(&run)[..], [Effect::DropCapture]));
+}
+
+const REGION: CaptureRegion = CaptureRegion {
+    x: -40,
+    y: 10,
+    width: 300,
+    height: 200,
+};
+
+fn asked_id(run: &Scenario) -> u64 {
+    run.state().overlays.capture.as_ref().unwrap().id
+}
+
+/// A capture asked for later, its part selected and counting down.
+fn counting() -> (Scenario, u64) {
+    let run = perform(shown(), Action::ResourceCaptureLater);
+    let id = asked_id(&run);
+    let run = run.send(Msg::CaptureCounting {
+        id,
+        length: Duration::from_secs(5),
+        region: Some(REGION),
+    });
+    (run, id)
+}
+
+#[test]
+fn a_countdown_keeps_the_region_selected_and_takes_no_key() {
+    let (run, _) = counting();
+
+    assert_eq!(
+        stage(&run),
+        Some(&Stage::Counting {
+            length: Duration::from_secs(5),
+            region: Some(REGION),
+        })
+    );
+    assert_eq!(holder(run.state()), None);
+    let run = run.send(key("Escape")).send(key("Enter"));
+    assert!(matches!(stage(&run), Some(Stage::Counting { .. })));
+}
+
+#[test]
+fn a_counted_down_part_is_kept_whole_once_captured() {
+    let (run, id) = counting();
+    let run = run.send(Msg::CaptureCounted { id });
+    assert_eq!(stage(&run), Some(&Stage::Taking));
+
+    let run = run.send(Msg::CaptureShot {
+        id,
+        size: [600, 400],
+    });
+
+    assert!(stage(&run).is_none());
+    assert!(matches!(
+        &asks(&run)[..],
+        [Effect::KeepCapture {
+            keeping: Keeping::Resource(_),
+            screen: 0,
+            part: [0, 0, 600, 400],
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_part_is_attached_to_the_tab_it_was_asked_from() {
+    let run = perform(shown(), Action::ResourceCapture);
+    let asked = run.state().content.active().cloned();
+    let id = asked_id(&run);
+
+    let run = run.send(Msg::CaptureShot { id, size: [4, 4] });
+
+    assert!(matches!(
+        &asks(&run)[..],
+        [Effect::KeepCapture { tab, .. }] if *tab == asked
+    ));
+}
+
+#[test]
+fn a_countdown_cancelled_makes_a_late_end_keep_nothing() {
+    let (run, id) = counting();
+    let run = run.send(Msg::CaptureCancel);
+    assert!(stage(&run).is_none());
+    assert!(matches!(asks(&run)[..], [Effect::DropCapture]));
+
+    let run = run.send(Msg::CaptureCounted { id }).send(Msg::CaptureShot {
+        id,
+        size: [600, 400],
+    });
+
+    assert!(stage(&run).is_none());
+    assert!(asks(&run).is_empty());
+}
+
+#[test]
+fn a_late_end_of_a_cancelled_capture_leaves_the_next_one_counting() {
+    let (run, old) = counting();
+    let run = perform(run.send(Msg::CaptureCancel), Action::ResourceCaptureLater);
+    assert_ne!(asked_id(&run), old);
+
+    let run = run.send(Msg::CaptureShot {
+        id: old,
+        size: [1, 1],
+    });
+
+    assert_eq!(stage(&run), Some(&Stage::Taking));
+}
+
+#[test]
+fn a_second_capture_is_refused_while_one_counts_down() {
+    let (run, _) = counting();
+    let run = perform(run, Action::ResourceCapture);
+
+    assert!(matches!(asks(&run)[..], [Effect::Notice(_)]));
+}
+
+#[test]
+fn screens_taken_after_a_countdown_are_shown_to_choose_from() {
+    let (run, _) = counting();
+    let run = run.send(Msg::CaptureTaken(vec![[800, 600]]));
+
+    assert!(matches!(stage(&run), Some(Stage::Choosing { .. })));
 }

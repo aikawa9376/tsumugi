@@ -792,6 +792,9 @@ impl State {
                 banner: old.banner,
                 discards: old.discards,
                 ended_asked: old.ended_asked,
+                // A countdown holds nothing that would have to be drawn.
+                capture: old.capture.filter(|c| !c.choosing()),
+                captures: old.captures,
                 ..Default::default()
             };
             view.picker.open = view.picker.open.take().filter(|_| picking);
