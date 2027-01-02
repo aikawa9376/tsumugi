@@ -90,6 +90,8 @@ struct Prepared {
     stats: HashMap<String, (usize, usize)>,
     layout: GuideLayout,
     word_marks: Vec<Vec<(usize, usize)>>,
+    /// The lines that took others' place or were replaced.
+    changed: Vec<bool>,
     folds: HashMap<usize, u32>,
     numbers: Vec<notes::Numbers>,
     rows: Vec<Row>,
@@ -236,6 +238,7 @@ pub(crate) fn plain_line(ui: &mut Ui, mut of: DiffLine, theme: &crate::theme::Th
         lead: false,
         marked: false,
         noted: false,
+        changed: false,
     };
     let width = ui.available_width();
     let breaks = long::wrapped(
@@ -640,6 +643,7 @@ impl pane_router::Pane for Pane {
             } else {
                 diff_view::word_marks(shown)
             };
+            cache.changed = diff_view::changed_lines(shown);
             cache.folds = if guided || structural.is_some() {
                 HashMap::new()
             } else {
@@ -1431,13 +1435,23 @@ impl pane_router::Pane for Pane {
         let total_h = cache.prefix_y.last().copied().unwrap_or(0.) + total_cards_h;
         let slot_bottom = |r: usize| -> f32 { if r < count { row_top(r + 1) } else { total_h } };
 
+        // The lines stop at their ends: egui would let them past and spring
+        // them back.
+        ui.spacing_mut().scroll.kinetic.rubber_band = false;
         let mut area = ScrollArea::vertical().auto_shrink([false, false]);
         if page.last != Some(cursor) {
-            let y = match laid_out {
-                Some(cached) => aligned::scroll_to(&cached.layout, cursor, lines.len(), &cards),
-                None => row_top(target.unwrap_or(count).min(count)),
+            let tall = ui.available_height();
+            let (y, content) = match laid_out {
+                Some(cached) => (
+                    aligned::scroll_to(&cached.layout, cursor, lines.len(), &cards, tall),
+                    aligned::content_height(&cached.layout, lines.len(), &cards),
+                ),
+                None => (row_top(target.unwrap_or(count).min(count)), total_h),
             };
-            let offset = (y - ui.available_height() * 0.35).max(0.);
+            // An offset past the end is drawn as it is, and sprung back from.
+            let offset = (y - tall * diff_view::aligned::REFERENCE)
+                .min(content - tall)
+                .max(0.);
             area = area.vertical_scroll_offset(offset);
         }
         page.last = Some(cursor);
@@ -1450,6 +1464,7 @@ impl pane_router::Pane for Pane {
             marks: &cache.word_marks,
             by: &cache.by,
             standing: &cache.standing,
+            changed: if two { &cache.changed } else { &[] },
             stats: &cache.stats,
             pictured: &cache.picture_heights,
             images: &images,

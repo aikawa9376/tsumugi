@@ -5,7 +5,7 @@ use eframe::egui::{Color32, Mesh, Pos2, pos2};
 /// The straight pieces each curve is drawn in.
 pub(super) const N: usize = 14;
 /// How far the control points reach across the gutter, as a share of it.
-const REACH: f32 = 0.48;
+const REACH: f32 = 0.3;
 /// An end without lines is still this tall, so the band does not close to nothing.
 const CAP: f32 = 2.;
 
@@ -57,11 +57,10 @@ impl Band {
         std::array::from_fn(|i| self.curve(self.left.1, self.right.1, i as f32 / N as f32))
     }
 
-    /// The filled band, shaded from `from` at the left to `to` at the right.
-    pub fn mesh(&self, from: Color32, to: Color32) -> Mesh {
+    /// The filled band.
+    pub fn mesh(&self, color: Color32) -> Mesh {
         let mut mesh = Mesh::default();
-        for (i, (top, bottom)) in self.top().into_iter().zip(self.bottom()).enumerate() {
-            let color = from.lerp_to_gamma(to, i as f32 / N as f32);
+        for (top, bottom) in self.top().into_iter().zip(self.bottom()) {
             mesh.colored_vertex(top, color);
             mesh.colored_vertex(bottom, color);
         }
@@ -108,17 +107,17 @@ pub(super) fn strength(light: bool, emphasised: bool) -> Strength {
     let pick = |dark: f32, bright: f32| if light { bright } else { dark };
     if emphasised {
         Strength {
-            fill: pick(0.24, 0.26),
-            edge: pick(0.78, 0.82),
+            fill: pick(0.26, 0.28),
+            edge: pick(0.80, 0.84),
             edge_width: 1.5,
-            hairline: 0.75,
+            hairline: 0.78,
         }
     } else {
         Strength {
-            fill: pick(0.12, 0.14),
-            edge: pick(0.32, 0.36),
+            fill: pick(0.15, 0.16),
+            edge: pick(0.42, 0.44),
             edge_width: 1.,
-            hairline: 0.28,
+            hairline: 0.32,
         }
     }
 }
@@ -135,11 +134,29 @@ mod tests {
         assert_eq!(top[0], pos2(100., 0.));
         assert!((top[N] - pos2(128., 66.)).length() < 0.001);
         assert!(top.windows(2).all(|p| p[0].x < p[1].x && p[0].y <= p[1].y));
-        let mesh = band.mesh(Color32::RED, Color32::GREEN);
+        let mesh = band.mesh(Color32::RED);
         assert_eq!(mesh.vertices.len(), 2 * (N + 1));
         assert_eq!(mesh.indices.len(), 6 * N);
-        assert_eq!(mesh.vertices[0].color, Color32::RED);
-        assert_eq!(mesh.vertices[2 * N].color, Color32::GREEN);
+        assert!(mesh.vertices.iter().all(|v| v.color == Color32::RED));
+    }
+
+    #[test]
+    fn a_curve_pulls_three_tenths_across_from_each_edge() {
+        // With control points at 8.1 and 18.9, a third of the way along.
+        let band = Band::new(0., 27., (0., 1.), (0., 1.));
+        assert!((band.curve(0., 0., 1. / 3.).x - 8.8).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_band_is_drawn_stronger_when_emphasised() {
+        let of = |light, emphasised| {
+            let s = strength(light, emphasised);
+            (s.fill, s.edge, s.edge_width, s.hairline)
+        };
+        assert_eq!(of(false, false), (0.15, 0.42, 1., 0.32));
+        assert_eq!(of(true, false), (0.16, 0.44, 1., 0.32));
+        assert_eq!(of(false, true), (0.26, 0.80, 1.5, 0.78));
+        assert_eq!(of(true, true), (0.28, 0.84, 1.5, 0.78));
     }
 
     #[test]

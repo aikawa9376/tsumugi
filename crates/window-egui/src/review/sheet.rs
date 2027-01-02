@@ -36,6 +36,8 @@ pub(super) struct Sheet<'a> {
     pub marks: &'a [Vec<(usize, usize)>],
     pub by: &'a [Option<String>],
     pub standing: &'a [bool],
+    /// The lines that are of a replacement; empty in one column.
+    pub changed: &'a [bool],
     pub stats: &'a HashMap<String, (usize, usize)>,
     /// The height of the picture comparison under each heading that has one.
     pub pictured: &'a HashMap<usize, f32>,
@@ -69,6 +71,7 @@ impl<'a> Sheet<'a> {
             lead: i == self.cursor,
             marked: self.span.0 != self.span.1 && (self.span.0..=self.span.1).contains(&i),
             noted: self.standing.get(i).copied().unwrap_or(false),
+            changed: self.changed.get(i).copied().unwrap_or(false),
         }
     }
 

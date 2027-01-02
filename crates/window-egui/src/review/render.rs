@@ -26,6 +26,8 @@ pub(super) struct Look {
     pub lead: bool,
     pub marked: bool,
     pub noted: bool,
+    /// Of a change with both removed and added lines, in two columns.
+    pub changed: bool,
 }
 
 /// What was clicked on a file header.
@@ -359,15 +361,23 @@ pub(super) fn diff_line(
     {
         focus.row(ui, pos2(rect.left() + 16., rect.center().y));
     }
-    let ink = theme.var(match of.kind {
+    let signed = matches!(of.kind, DiffKind::Added | DiffKind::Removed);
+    let replaced = signed && look.changed;
+    // The hue of the ground and the marks of an added or removed line.
+    let hue = theme.var(match of.kind {
+        _ if replaced => "--run",
         DiffKind::Added => "--done",
-        DiffKind::Removed => "--fail",
-        DiffKind::File => "--text",
-        DiffKind::Hunk => "--coord",
-        _ => "--text-2",
+        _ => "--fail",
     });
+    let ink = match of.kind {
+        _ if signed => hue,
+        DiffKind::File => theme.var("--text"),
+        DiffKind::Hunk => theme.var("--coord"),
+        _ => theme.var("--text-2"),
+    };
     let ground = match of.kind {
-        DiffKind::Added | DiffKind::Removed => ink.gamma_multiply(0.08),
+        _ if replaced => hue.gamma_multiply(if ui.visuals().dark_mode { 0.10 } else { 0.09 }),
+        _ if signed => hue.gamma_multiply(0.08),
         DiffKind::File => theme.var("--raised"),
         _ => Color32::TRANSPARENT,
     };
@@ -436,7 +446,7 @@ pub(super) fn diff_line(
         mono
     };
 
-    let marked = matches!(of.kind, DiffKind::Added | DiffKind::Removed) && !laid.marks.is_empty();
+    let marked = signed && !laid.marks.is_empty();
     if marked || !laid.breaks.is_empty() {
         let mut job = LayoutJob {
             wrap: TextWrapping {
@@ -445,14 +455,17 @@ pub(super) fn diff_line(
             },
             ..Default::default()
         };
-        let highlight = ink.gamma_multiply(0.32);
+        let mark_ground = hue.gamma_multiply(0.32);
+        // Blue text on a blue ground would sink into it.
+        let mark_ink = if replaced { theme.var("--text") } else { ink };
         let marks = if marked { laid.marks } else { &[] };
         let mut from = 0;
         for (piece, changed) in diff_view::pieces(&of.text, marks) {
             let mut fmt = TextFormat::simple(font.clone(), ink);
             fmt.line_height = Some(LINE_H);
             if changed {
-                fmt.background = highlight;
+                fmt.background = mark_ground;
+                fmt.color = mark_ink;
             }
             job.append(&super::long::broken(piece, from, laid.breaks), 0., fmt);
             from += piece.len();
