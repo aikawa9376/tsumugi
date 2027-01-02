@@ -846,6 +846,14 @@ only the old side has stands for the nearest line of the new.
 A file's lines are drawn in one column, removed lines above added ones, or in
 two, the old beside the new. By default the tab draws two columns where it is
 wide enough for them and one where it is not, and switches as it is resized.
+In two columns of the Files order the tab is aligned unless you turn it off, by
+its `Aligned` button, by `A`, or for every worktree by the setting
+`Aligned two-column diff`: each side keeps its own lines together, with no empty
+rows to pad the shorter one, and a band across the middle joins each change to
+what took its place, or to where lines were added or removed. A comment stands
+on the side of the line it is about, and pressing a band moves the cursor to its
+change. With it off, and in Guide and difftastic's view, the shorter side of a
+change is padded with empty rows.
 The words that changed inside a line are marked. Long lines scroll across, or
 wrap to the width of the tab on request.
 
@@ -862,7 +870,8 @@ unstaged or discarded from the stream, as a file can from
 added, deleted, renamed or binary is staged whole from Changes.
 
 How a worktree's diffs are drawn — whether the files are listed, how many
-columns, whether lines wrap and how pictures are compared — is chosen in any
+columns, whether they are aligned, whether lines wrap and how pictures are
+compared — is chosen in any
 of its tabs and holds for all of them, and for tabs opened later, while the
 window runs. Another worktree keeps its own. Comments and notes on lines stay
 pinned to the line diff; none of this moves them ([review](review.md)).

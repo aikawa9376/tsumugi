@@ -397,6 +397,7 @@
 "t" = "diff.change"
 "C" = "diff.compare"
 "|" = "diff.columns"
+"A" = "diff.aligned"
 "D" = "diff.structural"
 "a" = "diff.stage"
 "u" = "diff.unstage"

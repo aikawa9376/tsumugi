@@ -142,6 +142,7 @@ impl ViewerAction {
             Action::DiffGuide => V::Diff(Diff::Choose(Choice::Mode)),
             Action::DiffChange => V::Diff(Diff::Change),
             Action::DiffColumns => V::Diff(Diff::Choose(Choice::Columns)),
+            Action::DiffAligned => V::Diff(Diff::Choose(Choice::Aligned)),
             Action::DiffStage => V::Diff(Diff::Stage),
             Action::DiffSearch => V::Diff(Diff::Search),
             Action::DiffSearchNext => V::Diff(Diff::Found(Way::Next)),
@@ -445,6 +446,10 @@ mod tests {
             }
             assert!(ViewerAction::of(&action).is_some(), "{keys} = {name}");
         }
+        assert_eq!(
+            ViewerAction::of(&Action::DiffAligned),
+            Some(ViewerAction::Diff(Diff::Choose(Choice::Aligned)))
+        );
         assert_eq!(ViewerAction::of(&Action::Refresh), None);
     }
 
