@@ -1,5 +1,6 @@
 //! What waits on the user and what happened since they last said they saw it.
 use super::picker::PAD;
+use crate::theme::ScrollExt;
 use crate::{emoji, sidebar::Draw, theme::Theme};
 use eframe::egui::{self, Color32, FontId, Role, Sense, WidgetInfo, text::LayoutJob, vec2};
 use tsumugi_core::{
@@ -37,48 +38,51 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
     }
     let quiet = draw.theme.quiet;
     let groups = list.groups(state.view.hosts.work(&list.environment));
-    ui.horizontal(|ui| {
-        super::picker::title(ui, "Catch Up");
-        ui.colored_label(quiet, state.name(&list.environment));
-        if let Some(at) = list.last_fetch_ms {
-            ui.colored_label(quiet, format!("· fetched {}", when(at)));
+    let failed = matches!(list.status, Status::Failed(_));
+    super::picker::inset(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Catch Up").font(crate::theme::bold(16.)));
+            ui.colored_label(quiet, state.name(&list.environment));
+            if let Some(at) = list.last_fetch_ms {
+                ui.colored_label(quiet, format!("· fetched {}", when(at)));
+            }
+        });
+        if let Some(text) = status(list, groups.is_empty()) {
+            let ink = if failed {
+                ui.visuals().error_fg_color
+            } else {
+                quiet
+            };
+            ui.colored_label(ink, text);
+        }
+        if let Some(snapshot) = &list.snapshot {
+            let since = match snapshot.acknowledged_at_ms {
+                _ if snapshot.checkpoint == 0 => {
+                    format!("Coverage began {}", when(snapshot.coverage_started_at_ms))
+                }
+                Some(at) => format!("Since last confirmation {}", when(at)),
+                None => format!("Since confirmation #{}", snapshot.checkpoint),
+            };
+            ui.colored_label(quiet, since + &counts(&groups));
+            if let Some(lost) = snapshot.lost_through {
+                let text = format!(
+                    "Missing activity #{}–#{} through {}",
+                    snapshot.checkpoint + 1,
+                    lost.sequence,
+                    when(lost.at_ms)
+                );
+                ui.colored_label(ui.visuals().warn_fg_color, text);
+            }
         }
     });
-    let failed = matches!(list.status, Status::Failed(_));
-    if let Some(text) = status(list, groups.is_empty()) {
-        let ink = if failed {
-            ui.visuals().error_fg_color
-        } else {
-            quiet
-        };
-        ui.colored_label(ink, text);
-    }
-    if let Some(snapshot) = &list.snapshot {
-        let since = match snapshot.acknowledged_at_ms {
-            _ if snapshot.checkpoint == 0 => {
-                format!("Coverage began {}", when(snapshot.coverage_started_at_ms))
-            }
-            Some(at) => format!("Since last confirmation {}", when(at)),
-            None => format!("Since confirmation #{}", snapshot.checkpoint),
-        };
-        ui.colored_label(quiet, since + &counts(&groups));
-        if let Some(lost) = snapshot.lost_through {
-            let text = format!(
-                "Missing activity #{}–#{} through {}",
-                snapshot.checkpoint + 1,
-                lost.sequence,
-                when(lost.at_ms)
-            );
-            ui.colored_label(ui.visuals().warn_fg_color, text);
-        }
-    }
     ui.add_space(4.);
     let height = (ui.ctx().content_rect().height() - 48.).clamp(240., 680.) - 176.;
     egui::ScrollArea::vertical()
         .max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .content_margin(super::picker::LIST_MARGIN)
+        .show_scroll(ui, draw.theme, |ui| {
             ui.spacing_mut().item_spacing.y = 2.;
             let _selection = crate::motion::Selection::new(
                 ui,
@@ -104,22 +108,24 @@ pub fn show(ui: &mut egui::Ui, list: &Listing, draw: &mut Draw<'_>) {
             }
         });
     ui.separator();
-    ui.horizontal(|ui| {
-        let again = if failed { "Retry refresh" } else { "Refresh" };
-        if crate::forms::parts::compact(ui, draw.theme, again, list.can_refresh()).clicked() {
-            draw.out.push(Msg::CatchUpRefresh);
-        }
-        let shown = list.confirmation();
-        let pressed = crate::forms::parts::button(
-            ui,
-            draw.theme,
-            crate::forms::parts::Weight::Primary,
-            "Acknowledge all projects",
-            shown.is_some(),
-        );
-        if let Some(shown) = shown.filter(|_| pressed) {
-            draw.out.push(Msg::CatchUpAcknowledge(shown));
-        }
+    super::picker::inset(ui, |ui| {
+        ui.horizontal(|ui| {
+            let again = if failed { "Retry refresh" } else { "Refresh" };
+            if crate::forms::parts::compact(ui, draw.theme, again, list.can_refresh()).clicked() {
+                draw.out.push(Msg::CatchUpRefresh);
+            }
+            let shown = list.confirmation();
+            let pressed = crate::forms::parts::button(
+                ui,
+                draw.theme,
+                crate::forms::parts::Weight::Primary,
+                "Acknowledge all projects",
+                shown.is_some(),
+            );
+            if let Some(shown) = shown.filter(|_| pressed) {
+                draw.out.push(Msg::CatchUpAcknowledge(shown));
+            }
+        })
     });
 }
 

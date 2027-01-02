@@ -17,10 +17,10 @@ pub(crate) fn focus_line(ui: &egui::Ui, rect: egui::Rect, theme: &theme::Theme) 
 /// narrower, a double click gives it its first width back.
 pub(crate) fn splitter(ui: &egui::Ui, rect: egui::Rect, side: Side, draw: &mut sidebar::Draw<'_>) {
     let (id, x) = match side {
-        Side::Sidebar => ("sidebar-edge", rect.right() - 1.5),
-        Side::Details => ("details-edge", rect.left() + 1.5),
+        Side::Sidebar => ("sidebar-edge", rect.right()),
+        Side::Details => ("details-edge", rect.left()),
     };
-    let grip = egui::Rect::from_x_y_ranges((x - 4.5)..=(x + 4.5), rect.y_range());
+    let grip = egui::Rect::from_x_y_ranges((x - 3.)..=(x + 3.), rect.y_range());
     let edge = ui
         .interact(grip, ui.scope_id().with(id), egui::Sense::click_and_drag())
         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);

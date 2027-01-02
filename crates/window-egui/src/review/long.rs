@@ -1,5 +1,6 @@
 //! Lines longer than the tab is wide: broken into rows, or drawn from where
 //! the user scrolled across to.
+use crate::tokens::{radius, space};
 use eframe::egui::{self, FontId, Ui, epaint::text::FontsView};
 
 pub(super) const TAB: &str = "    ";
@@ -101,20 +102,32 @@ pub(super) fn across(
     if ui.rect_contains_pointer(rect) {
         held -= ui.input(|i| i.smooth_scroll_delta().x);
     }
-    let track = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 8.), rect.max);
-    let long = (track.width() * rect.width() / (rect.width() + over)).max(32.);
-    let room = (track.width() - long).max(1.);
+    let track = rect
+        .with_min_y(rect.bottom() - space::LG)
+        .with_max_x(rect.right() - space::LG);
+    if track.width() <= space::XXL {
+        return held.clamp(0., over);
+    }
+    let long = (track.width() * rect.width() / (rect.width() + over)).max(space::XXL);
+    let room = track.width() - long;
     let bar = ui.interact(track, ui.scope_id().with("across"), egui::Sense::drag());
-    held += bar.drag_delta().x * over / room;
+    if room > 0. {
+        held += bar.drag_delta().x * over / room;
+    }
     let held = held.clamp(0., over);
     let left = track.left() + room * held / over;
-    let bar_rect = egui::Rect::from_min_size(egui::pos2(left, track.top() + 2.), [long, 5.].into());
-    let ink = if bar.hovered() || bar.dragged() {
+    let active = bar.hovered() || bar.dragged();
+    let height = if active { space::MD } else { space::SM };
+    let bar_rect = egui::Rect::from_min_size(
+        egui::pos2(left, track.bottom() - 3. - height),
+        [long, height].into(),
+    );
+    let ink = if active {
         theme.var("--text-3")
     } else {
         theme.var("--line-strong")
     };
-    ui.painter().rect_filled(bar_rect, 2.5, ink);
+    ui.painter().rect_filled(bar_rect, radius::SM, ink);
     held
 }
 

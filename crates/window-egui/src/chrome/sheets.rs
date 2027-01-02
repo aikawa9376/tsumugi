@@ -1,5 +1,6 @@
 //! Sheets that are only read: the keys in force, and a scheduled run's report.
 use super::issue;
+use crate::theme::ScrollExt;
 use crate::{sidebar::Draw, theme};
 use eframe::egui::{self, FontId, RichText, ScrollArea, Sense, Ui, pos2, vec2};
 use std::sync::mpsc;
@@ -93,6 +94,15 @@ pub(super) fn frame(theme: &theme::Theme) -> egui::Frame {
         .inner_margin(16.)
 }
 
+pub(super) fn inset(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(16, 0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+}
+
 fn columns(width: f32) -> usize {
     (((width + 24.) / 424.).floor() as usize).max(1)
 }
@@ -101,19 +111,25 @@ fn keys(ctx: &egui::Context, groups: &[Group], draw: &mut Draw<'_>) -> bool {
     let room = ctx.content_rect().size();
     let total: usize = groups.iter().map(|g| g.rows.len() + 3).sum();
     let modal = crate::forms::parts::modal(draw.theme, "keys-help")
-        .frame(crate::forms::parts::modal_frame(draw.theme).inner_margin(16))
+        .frame(
+            crate::forms::parts::modal_frame(draw.theme)
+                .inner_margin(egui::Margin::symmetric(0, 16)),
+        )
         .show(ctx, |ui| {
             let width = (room.x - 32.).clamp(120., 1600.) - 34.;
-            ui.set_width(width);
-            ui.label(RichText::new("Keyboard Shortcuts").font(theme::bold(16.)));
-            ui.separator();
+            ui.set_width(width + 32.);
+            inset(ui, |ui| {
+                ui.label(RichText::new("Keyboard Shortcuts").font(theme::bold(16.)));
+                ui.separator();
+            });
             let height = (room.y - 112.).max(120.);
             draw.state
                 .moved
                 .area(height)
                 .min_scrolled_height(height)
                 .auto_shrink([false, false])
-                .show(ui, |ui| {
+                .content_margin(egui::Margin::symmetric(16, 0))
+                .show_scroll(ui, draw.theme, |ui| {
                     draw.state.moved.go(ui);
                     let count = columns(width);
                     let column = (width - 24. * (count - 1) as f32) / count as f32;
@@ -263,33 +279,40 @@ fn report(
     let quiet = draw.theme.quiet;
     let mut close = false;
     let modal = crate::forms::parts::modal(draw.theme, "report")
-        .frame(crate::forms::parts::modal_frame(draw.theme).inner_margin(16))
+        .frame(
+            crate::forms::parts::modal_frame(draw.theme)
+                .inner_margin(egui::Margin::symmetric(0, 16)),
+        )
         .show(ctx, |ui| {
-            ui.set_width((room.x - 80.).min(820.));
-            ui.horizontal(|ui| {
-                let mut said: Vec<String> = report.bot.iter().cloned().collect();
-                said.push(ago(now_ms().saturating_sub(report.at_ms)));
-                ui.colored_label(quiet, said.join(" · "));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = crate::forms::parts::compact(ui, draw.theme, "Close", true).clicked();
-                    let work = state.view.hosts.work(&sheet.environment);
-                    let open = match source(work, report) {
-                        Some(Source::Session(_)) => "Open session",
-                        Some(Source::Issue(_)) => "Open issue",
-                        None => return,
-                    };
-                    if crate::forms::parts::compact(ui, draw.theme, open, true).clicked() {
-                        draw.out.push(Msg::ReportFollow);
-                    }
+            ui.set_width((room.x - 80.).min(820.) + 32.);
+            inset(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let mut said: Vec<String> = report.bot.iter().cloned().collect();
+                    said.push(ago(now_ms().saturating_sub(report.at_ms)));
+                    ui.colored_label(quiet, said.join(" · "));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        close =
+                            crate::forms::parts::compact(ui, draw.theme, "Close", true).clicked();
+                        let work = state.view.hosts.work(&sheet.environment);
+                        let open = match source(work, report) {
+                            Some(Source::Session(_)) => "Open session",
+                            Some(Source::Issue(_)) => "Open issue",
+                            None => return,
+                        };
+                        if crate::forms::parts::compact(ui, draw.theme, open, true).clicked() {
+                            draw.out.push(Msg::ReportFollow);
+                        }
+                    });
                 });
+                ui.label(RichText::new(&report.title).font(theme::bold(16.)));
+                ui.separator();
             });
-            ui.label(RichText::new(&report.title).font(theme::bold(16.)));
-            ui.separator();
             state
                 .moved
                 .area((room.y - 220.).max(120.))
                 .auto_shrink([false, true])
-                .show(ui, |ui| {
+                .content_margin(egui::Margin::symmetric(16, 0))
+                .show_scroll(ui, draw.theme, |ui| {
                     state.moved.go(ui);
                     match &reading.said {
                         None => {

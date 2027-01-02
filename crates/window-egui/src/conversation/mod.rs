@@ -13,6 +13,7 @@ mod tests;
 mod thumb;
 pub mod tiles;
 mod view;
+use crate::theme::ScrollExt;
 use crate::{client::State, sidebar::Draw, tokens::space};
 use eframe::egui::{self, Key, Modifiers};
 use std::collections::BTreeSet;
@@ -575,13 +576,16 @@ fn dock(ui: &mut egui::Ui, pane: Option<(WindowId, &Tab)>, draw: &mut Draw<'_>) 
         editor.finish_queue(ui.ctx(), draw.state, tab, true);
     }
     let inside = below
-        .shrink2(egui::vec2(space::LG, space::BASE))
+        .shrink2(egui::vec2(0., space::BASE))
         .translate(egui::vec2(0., 2.));
     let mut fields = bottom.new_child(egui::UiBuilder::new().max_rect(inside));
     fields.shrink_clip_rect(inside);
     egui::ScrollArea::vertical()
         .max_height(inside.height())
-        .show(&mut fields, |ui| editor.show(ui, draw, pane, rows));
+        .content_margin(egui::Margin::symmetric(space::LG as i8, 0))
+        .show_scroll(&mut fields, draw.theme, |ui| {
+            editor.show(ui, draw, pane, rows)
+        });
     if state.content.active() == tab && drop_target(ui, rect, editor.drop_busy(state, tab)) {
         let paths: Vec<_> = ui.input(|i| {
             i.raw

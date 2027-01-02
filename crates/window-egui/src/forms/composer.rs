@@ -2,6 +2,7 @@
 //! branch it works on. The core holds it; this draws it and hands it the
 //! keys that move in it.
 use super::parts;
+use crate::theme::ScrollExt;
 use crate::{client::State, sidebar::Draw, theme};
 use eframe::egui::{self, Ui};
 use tsumugi_core::{
@@ -119,7 +120,8 @@ fn body(
     egui::ScrollArea::vertical()
         .id_salt("composer-starts")
         .max_height(220.)
-        .show(ui, |ui| {
+        .content_margin(crate::theme::compact_scroll_margin(ui.available_width()))
+        .show_scroll(ui, theme, |ui| {
             match &composer.starts {
                 Starts::Failed(why) => {
                     parts::failed(ui, theme, &format!("Branches could not be listed: {why}"));

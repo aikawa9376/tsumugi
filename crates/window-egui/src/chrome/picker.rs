@@ -1,5 +1,6 @@
 //! The picker that goes to a session or starts one. It only draws: what is
 //! listed and what a key does are the core's.
+use crate::theme::ScrollExt;
 use crate::{
     pictures::Portrait,
     sidebar::Draw,
@@ -23,6 +24,12 @@ use tsumugi_core::{
 use tsumugi_window_shared::bot_picture;
 
 const LINE: f32 = 28.;
+pub(super) const LIST_MARGIN: egui::Margin = egui::Margin {
+    left: 8,
+    right: 12,
+    top: 0,
+    bottom: 0,
+};
 pub(super) const PAD: f32 = 8.;
 
 /// The picker this window draws, when it is the one open.
@@ -116,8 +123,8 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
     let response = crate::forms::parts::modal(draw.theme, "picker")
         .frame(
             crate::forms::parts::modal_frame(draw.theme).inner_margin(egui::Margin {
-                left: 8,
-                right: 8,
+                left: 0,
+                right: 0,
                 top: 16,
                 bottom: 8,
             }),
@@ -128,7 +135,7 @@ pub fn show(ctx: &egui::Context, draw: &mut Draw<'_>) {
             } else {
                 640.
             };
-            ui.set_width((room.x - 48.).clamp(178., limit) - 18.);
+            ui.set_width((room.x - 48.).clamp(178., limit) - 2.);
             ui.spacing_mut().item_spacing.y = 8.;
             let mut choice = None;
             match picking {
@@ -176,8 +183,8 @@ pub(super) fn title(ui: &mut egui::Ui, text: &str) {
 }
 
 /// What stands over and under the list starts where its rows' words do.
-fn inset<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let side = egui::Margin::symmetric(PAD as i8, 0);
+pub(super) fn inset<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let side = egui::Margin::symmetric((8. + PAD) as i8, 0);
     egui::Frame::NONE.inner_margin(side).show(ui, add).inner
 }
 
@@ -230,7 +237,8 @@ fn go(ui: &mut egui::Ui, picker: &GoPicker, draw: &mut Draw<'_>) -> Option<Choic
     area.max_height(height)
         .min_scrolled_height(height)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .content_margin(LIST_MARGIN)
+        .show_scroll(ui, draw.theme, |ui| {
             let _selection = crate::motion::Selection::new(
                 ui,
                 "go",

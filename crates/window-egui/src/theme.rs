@@ -6,6 +6,7 @@ use std::{
 
 use eframe::egui::{
     self, Color32, FontFamily, FontId, Galley, Painter,
+    containers::scroll_area::ScrollAreaOutput,
     text::{LayoutJob, TextWrapping},
 };
 use fontdb::{Database, Family, Query};
@@ -87,6 +88,61 @@ pub fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(c.r, c.g, c.b)
 }
 
+pub(crate) fn compact_scroll_margin(width: f32) -> egui::Margin {
+    use crate::tokens::space;
+    let right = if width <= 180. {
+        space::BASE + space::XS
+    } else {
+        space::LG
+    };
+    egui::Margin {
+        right: right as i8,
+        ..Default::default()
+    }
+}
+
+pub(crate) trait ScrollExt: Sized {
+    fn show_scroll<R>(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        add: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> ScrollAreaOutput<R> {
+        self.show_scroll_viewport(ui, theme, |ui, _| add(ui))
+    }
+
+    fn show_scroll_viewport<R>(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        add: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
+    ) -> ScrollAreaOutput<R>;
+}
+
+impl ScrollExt for egui::ScrollArea {
+    fn show_scroll_viewport<R>(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        add: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
+    ) -> ScrollAreaOutput<R> {
+        // egui paints the handle from the parent Ui's widget strokes. Controls
+        // inside the viewport and after it must keep their own colours.
+        let original = ui.style().clone();
+        let widgets = &mut ui.visuals_mut().widgets;
+        widgets.inactive.fg_stroke.color = theme.var("--text-2");
+        widgets.hovered.fg_stroke.color = theme.var("--text");
+        widgets.active.fg_stroke.color = theme.var("--text");
+        widgets.open.fg_stroke.color = theme.var("--text");
+        let output = self.show_viewport(ui, |ui, viewport| {
+            ui.set_style(original.clone());
+            add(ui, viewport)
+        });
+        ui.set_style(original);
+        output
+    }
+}
+
 impl Theme {
     pub fn tone(&self, tone: tsumugi_core::standing::Tone) -> Color32 {
         use tsumugi_core::standing::Tone::*;
@@ -138,6 +194,23 @@ impl Theme {
         }
         ctx.set_theme(theme);
         ctx.set_visuals_of(theme, visuals);
+        ctx.global_style_mut(|style| {
+            use crate::tokens::space;
+            let bar = &mut style.spacing.scroll;
+            bar.floating = true;
+            bar.floating_width = space::SM;
+            bar.bar_width = space::MD;
+            bar.bar_outer_margin = space::MD / 2.;
+            bar.floating_allocated_width = 0.;
+            bar.handle_min_length = space::XXL;
+            bar.foreground_color = true;
+            bar.dormant_background_opacity = 0.;
+            bar.active_background_opacity = 0.;
+            bar.interact_background_opacity = 0.;
+            bar.dormant_handle_opacity = 0.22;
+            bar.active_handle_opacity = 0.42;
+            bar.interact_handle_opacity = 0.72;
+        });
         Self {
             palette: palette.clone(),
             accent: color(c.accent),
@@ -372,6 +445,47 @@ pub fn hint(ui: &mut egui::Ui, keys: &str, does: &str, theme: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_scroll_margin_spares_two_pixels_in_narrow_lists() {
+        assert_eq!(compact_scroll_margin(180.).right, 10);
+        assert_eq!(compact_scroll_margin(181.).right, 12);
+    }
+
+    #[test]
+    fn scroll_colours_leave_controls_inside_and_after_the_list_unchanged() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &Palette::default());
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let before = ui.visuals().widgets.clone();
+            egui::ScrollArea::vertical().show_scroll(ui, &theme, |ui| {
+                assert_eq!(ui.visuals().widgets, before);
+            });
+            assert_eq!(ui.visuals().widgets, before);
+        });
+    }
+
+    #[test]
+    fn floating_scrollbars_leave_the_content_width_unchanged() {
+        let ctx = egui::Context::default();
+        Theme::apply(&ctx, &Palette::default());
+        let bar = ctx.global_style().spacing.scroll;
+        assert!(bar.floating && bar.foreground_color);
+        assert_eq!(bar.floating_allocated_width, 0.);
+        assert_eq!(
+            (bar.floating_width, bar.bar_width, bar.bar_outer_margin),
+            (4., 6., 3.)
+        );
+        assert_eq!(bar.handle_min_length, 24.);
+        assert_eq!(
+            [
+                bar.dormant_background_opacity,
+                bar.active_background_opacity,
+                bar.interact_background_opacity
+            ],
+            [0.; 3]
+        );
+    }
 
     #[test]
     fn selected_text_stands_out_inside_the_selected_row() {
