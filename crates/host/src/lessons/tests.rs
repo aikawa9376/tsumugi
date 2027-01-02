@@ -452,6 +452,40 @@ async fn approving_appends_to_the_project_memo_and_makes_it_the_first_time() {
 }
 
 #[tokio::test]
+async fn the_project_s_memo_takes_a_lesson_whose_task_has_no_folder_left() {
+    let (kept, store, ..) = kept();
+    let gone = || Places {
+        owner: None,
+        ..places(&kept)
+    };
+    let lesson = candidate(&kept, false).await;
+    let (memo, made) = approve(gone(), &lesson, LessonDestination::ProjectResource)
+        .await
+        .unwrap();
+    assert!(made);
+    let owner = kept.dir.path().join("projects").join("p1");
+    let resources = store.resources(Some(&owner)).unwrap();
+    assert_eq!(resources.len(), 1);
+    assert_eq!(Path::new(&resources[0].target), memo);
+
+    // Without a project, only the task's folder says where it belongs.
+    let lesson = drawn(&kept.root, trigger(None, false), ANSWER)
+        .await
+        .unwrap()
+        .unwrap();
+    let refused = approve(gone(), &lesson, LessonDestination::ProjectResource).await;
+    assert_eq!(
+        refused,
+        Err("The task this lesson came from has no folder left".into())
+    );
+    assert!(pending(&kept, lesson.id));
+    let (other, _) = approve(places(&kept), &lesson, LessonDestination::ProjectResource)
+        .await
+        .unwrap();
+    assert_ne!(other, memo);
+}
+
+#[tokio::test]
 async fn approving_appends_to_a_note_of_the_default_vault_and_refuses_without_one() {
     let (kept, store, ..) = kept();
     drop(store);

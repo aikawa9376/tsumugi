@@ -603,7 +603,8 @@ pub(crate) struct Places {
     pub projects: PathBuf,
     /// The default vault, when it could be resolved for saving.
     pub vault: Result<PathBuf, String>,
-    /// The project memo's owner.
+    /// The project memo's owner for a lesson of no project there still is,
+    /// while the folder of its task is left.
     pub owner: Option<PathBuf>,
 }
 
@@ -638,14 +639,25 @@ pub(crate) async fn apply_in(
     );
     let (path, made) = match destination {
         LessonDestination::ProjectResource => {
-            let owner = places
-                .owner
-                .clone()
-                .ok_or_else(|| "The task this lesson came from has no folder left".to_owned())?;
             let data = places.data.clone();
-            let (path, made) = with_store(&root, move |store| lessons_memo(store, &owner, &data))
-                .await
-                .map_err(|e| e.message)?;
+            let project = kept.lesson.project.clone();
+            let (projects, left) = (places.projects.clone(), places.owner.clone());
+            let (path, made) = with_store(&root, move |store| {
+                // A project outlives the folders of its tasks.
+                let owner = project
+                    .filter(|id| store.project(id).is_ok())
+                    .map(|id| projects.join(id))
+                    .or(left)
+                    .ok_or_else(|| {
+                        crate::delegation::Error::new(
+                            crate::delegation::Code::Invalid,
+                            "The task this lesson came from has no folder left",
+                        )
+                    })?;
+                lessons_memo(store, &owner, &data)
+            })
+            .await
+            .map_err(|e| e.message)?;
             append(&path, "", &text)?;
             (path, made)
         }

@@ -46,7 +46,8 @@ as gone and changes nothing.
 Approving appends the lesson, with its title, task and date, to one of:
 
 - **Project memo**: the project's memo called *Lessons*, made as a
-  [resource](resources.md) the first time;
+  [resource](resources.md) the first time. A task of no project goes by its
+  folder, and is refused once that is gone;
 - **Obsidian**: a note of the project in the `Tsumugi Lessons` folder of the
   [default vault](obsidian-vault.md);
 - **Bot memory**: the `MEMORY.md` of the bot that led the task, while no tidy
