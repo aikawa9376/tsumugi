@@ -162,8 +162,38 @@ editing the selected work machine and notification settings using the same
 state as Settings.
 
 The session list stays beside the open session when there is room for both.
-On a narrow window, opening a session shows its detail and Back returns to
-the list. Resizing keeps the selected session and its draft.
+On a narrow window, opening a session shows its detail alone. Resizing keeps
+the selected session and its draft.
+
+### Going back
+
+Back, the arrow at the top left of a page and a swipe to the right on a
+conversation all do the same: they go back one step through the screens you
+visited, whatever they were. A session opened from Catch Up returns to Catch
+Up, one opened from a project to that project, and a worker opened from the
+session that started it to that session. The names beside the workers still
+lead to the sessions that opened one. The screen returned to is where you left
+it, with its scroll position and filter.
+
+- Opening the screen you just came from goes back to it instead of adding a
+  step, and a screen opened again is in the history once, at its last visit.
+- A screen chosen from the drawer is a step like any other, so Back from it
+  returns to the screen before. Choosing **Projects** lists the projects and
+  leaves no project open behind it.
+- Choosing another session in the list beside an open one replaces it, and
+  Back then returns to what was shown before the first. With no session before
+  it, none is selected.
+- A page over others, as a sheet, a dialog or the drawer, closes first.
+- A session or project that is gone is passed over. While the machine is not
+  connected nothing is taken for gone.
+- The last twenty screens are kept. Back on the last of them leaves the app; a
+  session, project or other page left alone there goes to its list first.
+- A notification or widget starts the history anew, with the session list or
+  the Overview behind what it opened.
+
+Changing the work machine starts at its session list. Android ending the app in
+the background keeps the history, except for an unsaved MCP server form and a
+confirmation.
 
 Open a session to read the conversation the work host makes available, in its
 original order, and the session's recorded timeline, including task status,
@@ -178,11 +208,9 @@ does swiping the content sideways. Content that scrolls sideways itself,
 such as a code block, takes the drag first. Each page keeps its scroll
 position while you read another.
 
-Swiping right on the conversation, past its left edge, goes back one level: to
-the session that opened it when it is a worker, and to the list of sessions
-otherwise. Beside the list that leaves no session selected. A code block that
-scrolls sideways takes the drag first, and the timeline's swipe right still
-returns to the conversation.
+Swiping right on the conversation, past its left edge, [goes back](#going-back)
+one step. A code block that scrolls sideways takes the drag first, and the
+timeline's swipe right still returns to the conversation.
 
 When a session reports subagents, Timeline lists them separately from child
 sessions and tasks, even if the session has recorded no tasks. The tab counts
@@ -921,10 +949,8 @@ waiting opens its issue; a project's count chips open Issues on
 **Tasks**, and those of **Repository issues** on **Issues**; the heading or chips
 of **Sessions** open the session list; and an AI usage row that is signed out
 opens the agent login. Panels that only report, such as System usage and the
-logins that are signed in, are not pressed. Back from a screen the Overview
-opened, whether the list, a session, Issues or Catch Up, returns to the
-Overview where it was scrolled to. A screen chosen from the drawer is not
-a step from the Overview, so Back from it goes where it always did.
+logins that are signed in, are not pressed. [Going back](#going-back) from a
+screen the Overview opened returns to the Overview where it was scrolled to.
 
 **Pull requests awaiting review** lists the selected machine's pull requests
 linked to tasks or local issues in the lists. A draft awaits your own review,
@@ -1197,6 +1223,7 @@ Under **Work machine**, Settings covers the work host's categories:
   sessions keep theirs.
 - **Presets** adds, edits and removes named launches and orders their fallbacks.
   Start a session there with a saved preset or profile, a work directory and a prompt.
+  The session opens once it has started, and Back returns to the presets.
 - **General** edits output language, opener consultation, keeping the machine awake,
   auto-naming sessions, scratch folder, picker directories, details panel
   limits and the [usage guard](resource-limits.md#usage-left), whose fallback
@@ -1849,8 +1876,14 @@ calls out requests for your reply without pulsing.
 - the Overview opens Catch Up, the bot list, an issue, Issues filtered to
   tasks or to repository issues, the session list and the agent login from
   what it shows, and only a signed-out usage row leads to the login
-- Back from a screen the Overview opened returns to the Overview, closing a
-  session first; a screen chosen from the drawer does not
+- Back, the arrow and the swipe go through the screens visited one at a time
+- a screen opened again is in the history once, and the one just before is gone back to
+- a screen chosen from the drawer is a step of its own, and Projects leaves no open project behind
+- a session chosen beside an open one replaces it, and one opened from within it is a step
+- a bot's chat still opening is a step that its own answer fills or takes away, and no later screen is
+- a session or project that is gone is passed over, only while the machine is connected
+- the history keeps twenty screens, survives being saved, and starts at the session list when what was saved cannot be read
+- a notification and a widget start the history with a screen behind what they open
 - the Overview lists each linked draft, open or review-requested pull request
   once for the selected machine and opens its GitHub page when chosen
 - the Overview leaves other stages to Issues, which keeps their links
