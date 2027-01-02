@@ -74,6 +74,7 @@ pub(super) async fn watch(mut watched: Watched) {
             tracing::warn!(%error, "cannot run the schedules");
         }
         let requests = crate::approvals::secret_requests();
+        watched.host().begin_reading();
         match read_cached(&daemon, &watched.inputs(), &mut claude).await {
             Ok((mut sessions, terminals)) => {
                 crate::delegation::store::follow_consults(&mut sessions);
@@ -208,21 +209,19 @@ pub(super) async fn watch(mut watched: Watched) {
                 // Listed all the same when the store cannot be read: what waits
                 // is only offered.
                 let interrupted = crate::restore::waiting(&daemon).await.unwrap_or_default();
-                let listing = |listed: &[Worktree]| TreeChange::Listed {
-                    listed: Box::new(Listed {
-                        tree: tree(listed),
-                        sessions: sessions.clone(),
-                        terminals: terminals.clone(),
-                        interrupted: interrupted.clone(),
-                    }),
+                let listing = |listed: &[Worktree]| Listed {
+                    tree: tree(listed),
+                    sessions: sessions.clone(),
+                    terminals: terminals.clone(),
+                    interrupted: interrupted.clone(),
                 };
                 watched.record([TreeChange::Failing { error: None }]);
                 // Each window lists every worktree git knows, or only those
                 // where something runs, as it asks.
-                watched.record_to([listing(&[])], |s| !s.tree.every_worktree);
+                watched.record_listed(listing(&[]), |s| !s.tree.every_worktree);
                 if every_worktree(&watched.seen()) {
                     let listed = worktrees(&found, &mut lists).await;
-                    watched.record_to([listing(&listed)], |s| s.tree.every_worktree);
+                    watched.record_listed(listing(&listed), |s| s.tree.every_worktree);
                 } else {
                     lists.clear();
                 }
@@ -230,6 +229,7 @@ pub(super) async fn watch(mut watched: Watched) {
             }
             Err(error) => watched.record([TreeChange::Failing { error: Some(error) }]),
         }
+        watched.host().end_reading();
         let asked = watched
             .wait_listing(Duration::from_secs(2), every_worktree)
             .await;

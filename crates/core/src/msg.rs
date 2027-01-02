@@ -216,6 +216,12 @@ pub enum Msg {
     TerminalFailed {
         opening: crate::content::Opening,
     },
+    /// The pane of a terminal this window started exited, or could not be
+    /// attached, before any listing held the terminal.
+    TerminalLost {
+        environment: EnvironmentId,
+        id: u128,
+    },
     /// The window ended the terminal by this id in `environment`.
     TerminalClosed {
         environment: EnvironmentId,

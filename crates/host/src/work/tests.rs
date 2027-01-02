@@ -1548,6 +1548,100 @@ fn a_terminal_the_window_opens_or_closes_is_placed_at_once() {
     assert!(host.work().tree().terminals().is_empty());
 }
 
+/// What `window` was last told is listed: the terminals, and those placed in
+/// its tree.
+fn terminals_told(window: WindowId, sent: Vec<Sent>) -> (Vec<u128>, Vec<u128>) {
+    let listed = tree_changes(to(window, sent))
+        .into_iter()
+        .find_map(|change| match change {
+            TreeChange::Listed { listed } => Some(listed),
+            _ => None,
+        })
+        .expect("listed anew");
+    let placed = listed
+        .tree
+        .worktrees()
+        .flat_map(|w| w.terminals.iter().map(|t| t.id))
+        .collect();
+    (listed.terminals.iter().map(|t| t.id).collect(), placed)
+}
+
+/// A reading that found the session `name` and `terminals` in `/w`.
+fn found(name: &str, terminals: &[u128]) -> tsumugi_protocol::Listed {
+    listed()
+        .session(session(name).cwd("/w"))
+        .terminals(terminals.iter().map(|id| shell(*id, "/w")))
+        .outside_git()
+        .build()
+}
+
+#[test]
+fn what_opened_or_closed_while_the_list_was_read_wins_over_it() {
+    let mut host = two_windows("a", "b");
+    host.record_listed(found("a", &[1]), |_| true);
+    host.begin_reading();
+    host.terminal_opened(shell(7, "/w"));
+    host.terminal_closed(1);
+    // For the windows that list what runs, then for those that list it all.
+    for name in ["b", "c"] {
+        let sent = host.record_listed(found(name, &[1]), |_| true);
+        assert_eq!(terminals_told(A, sent.clone()), (vec![7], vec![7]));
+        assert_eq!(terminals_told(B, sent), (vec![7], vec![7]));
+        let listed: Vec<_> = host
+            .work()
+            .tree()
+            .terminals()
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(listed, [7]);
+    }
+    // One opened between the two counts for the second.
+    host.terminal_opened(shell(8, "/w"));
+    let sent = host.record_listed(found("d", &[1]), |_| true);
+    assert_eq!(terminals_told(A, sent), (vec![7, 8], vec![7, 8]));
+    host.end_reading();
+}
+
+#[test]
+fn a_terminal_closed_while_the_list_was_read_stays_closed_though_told_again_it_opened() {
+    let mut host = two_windows("a", "b");
+    host.begin_reading();
+    host.terminal_opened(shell(7, "/w"));
+    host.terminal_closed(7);
+    host.handle(
+        A,
+        Request::TerminalOpened {
+            terminal: shell(7, "/w"),
+        },
+    );
+    host.record_listed(found("a", &[7]), |_| true);
+    assert!(host.work().tree().terminals().is_empty());
+}
+
+#[test]
+fn a_reading_begun_after_a_terminal_opened_or_closed_is_taken_as_it_is() {
+    let mut host = two_windows("a", "b");
+    host.begin_reading();
+    host.terminal_opened(shell(7, "/w"));
+    host.terminal_closed(1);
+    host.record_listed(found("a", &[]), |_| true);
+    host.end_reading();
+    assert!(host.since.is_none());
+    host.terminal_opened(shell(8, "/w"));
+    assert!(host.since.is_none(), "nothing is kept between readings");
+    host.begin_reading();
+    host.record_listed(found("b", &[1]), |_| true);
+    let listed: Vec<_> = host
+        .work()
+        .tree()
+        .terminals()
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(listed, [1]);
+}
+
 #[test]
 fn the_lister_is_told_when_to_list_again_and_what_was_typed() {
     let mut host = Host::default();

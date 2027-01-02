@@ -326,10 +326,8 @@ impl State {
         for msg in self.terminals.shell_reply(&self.view) {
             self.dispatch(msg);
         }
-        self.check_broadcast();
-        for msg in self.terminals.receive() {
-            self.dispatch(msg);
-        }
+        // A host lists a terminal before it answers that it started, so what it
+        // told is taken before the terminals it started.
         let mut remote_changed = false;
         while let Some(signal) = self.events.as_ref().and_then(|rx| rx.try_recv().ok()) {
             match signal {
@@ -356,6 +354,23 @@ impl State {
                     });
                 }
             }
+        }
+        self.check_broadcast();
+        for msg in self.terminals.receive(&self.view) {
+            // What waits to be let go at the next draw was told before this
+            // terminal came, and would take the pane it came with.
+            if let Msg::TerminalOpened {
+                environment,
+                terminal,
+            } = &msg
+            {
+                for live in &mut self.retain {
+                    if live.environment == *environment {
+                        live.terminals.insert(terminal.id);
+                    }
+                }
+            }
+            self.dispatch(msg);
         }
         if remote_changed {
             self.look_at_remotes();

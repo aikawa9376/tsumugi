@@ -90,7 +90,11 @@ pub struct ContentView {
     /// listing is.
     looked_at: BTreeMap<EnvironmentId, Tree>,
     /// What each environment's listing was last looked at with.
-    looked: BTreeMap<EnvironmentId, (crate::host::Revision, BTreeSet<String>)>,
+    looked: BTreeMap<EnvironmentId, listing::Looked>,
+    /// The terminals this window started that no listing has held yet. A
+    /// listing read before one started can still come after it, so one that
+    /// leaves it out does not tell that it ended.
+    fresh: BTreeSet<(EnvironmentId, u128)>,
     /// The names of the sessions shown that their listing no longer lists
     /// but that stay live here, to say they ended once they stop being live.
     unlisted: BTreeMap<(EnvironmentId, String), String>,
@@ -133,6 +137,7 @@ impl Default for ContentView {
             restored: false,
             looked_at: BTreeMap::new(),
             looked: BTreeMap::new(),
+            fresh: BTreeSet::new(),
             unlisted: BTreeMap::new(),
             live: BTreeSet::new(),
             kept: None,
@@ -340,6 +345,15 @@ impl ContentView {
         self.place.as_ref().filter(|_| self.active().is_some())
     }
 
+    /// The terminals this window started that no listing has held yet.
+    pub fn fresh_terminals(&self) -> impl Iterator<Item = &(EnvironmentId, u128)> {
+        self.fresh.iter()
+    }
+
+    pub fn is_fresh(&self, environment: &EnvironmentId, id: u128) -> bool {
+        self.fresh.iter().any(|(e, t)| *t == id && e == environment)
+    }
+
     /// Where a session started with nothing open runs.
     pub fn scratch(&self) -> &std::path::Path {
         &self.scratch
@@ -505,6 +519,7 @@ pub(crate) fn forget_environment(view: &mut ContentView, environment: &Environme
     view.looked_at.remove(environment);
     view.unlisted.retain(|(e, _), _| e != environment);
     view.live.retain(|(e, _)| e != environment);
+    view.fresh.retain(|(e, _)| e != environment);
     if view
         .place
         .as_ref()
@@ -512,6 +527,28 @@ pub(crate) fn forget_environment(view: &mut ContentView, environment: &Environme
     {
         view.place = None;
     }
+}
+
+/// This window started `terminal` in `environment`.
+pub(crate) fn terminal_started(
+    state: &mut crate::state::ViewState,
+    environment: &EnvironmentId,
+    terminal: &tsumugi_model::TerminalSession,
+) {
+    // The floating panel shows only what is listed, and nothing would ever
+    // let go a terminal of an environment the window no longer shows.
+    if !terminal.floating && state.hosts.get(environment).is_some() {
+        state
+            .content
+            .fresh
+            .insert((environment.clone(), terminal.id));
+    }
+}
+
+/// The terminal `id` of `environment` ended, or this window lost it: from now
+/// on the listing alone tells whether it is there.
+pub(crate) fn terminal_let_go(view: &mut ContentView, environment: &EnvironmentId, id: u128) {
+    view.fresh.remove(&(environment.clone(), id));
 }
 
 /// The shell `id` of `environment` closed: its windows close, and another
@@ -523,6 +560,7 @@ pub(crate) fn shell_closed(
     work: Option<&WorkSnapshot>,
     id: u128,
 ) -> Vec<Effect> {
+    terminal_let_go(view, environment, id);
     terminals_closed(view, environment, work, &[id])
 }
 

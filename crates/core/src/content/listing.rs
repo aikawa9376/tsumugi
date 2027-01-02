@@ -36,6 +36,16 @@ pub fn newly_waiting(
         .collect()
 }
 
+/// What an environment's listing was looked at with: once any of it changes,
+/// it is looked at again.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Looked {
+    work: crate::host::Revision,
+    listing: u64,
+    live: BTreeSet<String>,
+    fresh: BTreeSet<u128>,
+}
+
 /// The content as the window last closed, coming back environment by
 /// environment as each one's host first lists its sessions.
 #[derive(Debug, Clone, PartialEq)]
@@ -216,11 +226,11 @@ fn listed_at(hosts: &Hosts, tab: &Tab) -> Option<Place> {
 /// `environment`'s listing looked at anew, when it or the sessions live
 /// here changed since it last was.
 fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> {
-    let Some((revision, work)) = state
-        .hosts
-        .get(environment)
-        .and_then(|h| h.versioned_work())
-    else {
+    let Some(host) = state.hosts.get(environment) else {
+        return Vec::new();
+    };
+    let listing = host.listing_revision();
+    let Some((revision, work)) = host.versioned_work() else {
         return Vec::new();
     };
     let Some(now) = work.tree.listed.as_deref() else {
@@ -276,10 +286,25 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
         .filter(|(e, _)| e == environment)
         .map(|(_, id)| id.clone())
         .collect();
-    let key = (revision, live.clone());
+    // Once listed, a terminal left out of a later listing has ended.
+    view.fresh
+        .retain(|(e, id)| e != environment || !now.terminals.iter().any(|t| t.id == *id));
+    let fresh: BTreeSet<u128> = view
+        .fresh
+        .iter()
+        .filter(|(e, _)| e == environment)
+        .map(|(_, id)| *id)
+        .collect();
+    let key = Looked {
+        work: revision,
+        listing,
+        live: live.clone(),
+        fresh: fresh.clone(),
+    };
     let looked = view.looked.get(environment);
     let seen = looked.is_some();
-    let anew = looked.is_none_or(|(was, ..)| *was != revision);
+    let anew = looked.is_none_or(|was| was.work != revision);
+    let relisted = looked.is_none_or(|was| was.listing != listing);
     if looked == Some(&key) {
         return Vec::new();
     }
@@ -419,6 +444,7 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
             Tab::Terminal(e, id)
                 if e == environment
                     && !kept_shells.iter().any(|t| t.id == *id)
+                    && !fresh.contains(id)
                     && !waits(now, tab) =>
             {
                 Some(*id)
@@ -436,9 +462,9 @@ fn listed_in(state: &mut ViewState, environment: &EnvironmentId) -> Vec<Effect> 
     // A session no longer listed has nothing to show; its pane is closed,
     // and the images its console drew are not kept. Looked at only when the
     // host lists anew, so a pane started since the listing stays.
-    if anew {
+    if relisted {
         let sessions: BTreeSet<_> = sessions.iter().map(|s| s.id.clone()).collect();
-        let terminals: BTreeSet<_> = kept_shells.iter().map(|s| s.id).collect();
+        let terminals: BTreeSet<_> = kept_shells.iter().map(|s| s.id).chain(fresh).collect();
         view.terminal_signals.retain(|tab| match tab {
             Tab::Session(env, id) if env == environment => sessions.contains(id),
             Tab::Terminal(env, id) if env == environment => terminals.contains(id),

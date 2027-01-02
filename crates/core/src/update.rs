@@ -251,18 +251,28 @@ fn apply(state: &mut ViewState, msg: Msg) -> Vec<Effect> {
         Msg::TerminalOpened {
             environment,
             terminal,
-        } => vec![Effect::Host {
-            environment,
-            request: Request::TerminalOpened { terminal },
-        }],
+        } => {
+            content::terminal_started(state, &environment, &terminal);
+            vec![Effect::Host {
+                environment,
+                request: Request::TerminalOpened { terminal },
+            }]
+        }
+        Msg::TerminalLost { environment, id } => {
+            content::terminal_let_go(&mut state.content, &environment, id);
+            Vec::new()
+        }
         Msg::TerminalFailed { opening } => {
             content::not_started(&mut state.content, opening);
             Vec::new()
         }
-        Msg::TerminalClosed { environment, id } => vec![Effect::Host {
-            environment,
-            request: Request::TerminalClosed { id },
-        }],
+        Msg::TerminalClosed { environment, id } => {
+            content::terminal_let_go(&mut state.content, &environment, id);
+            vec![Effect::Host {
+                environment,
+                request: Request::TerminalClosed { id },
+            }]
+        }
 
         Msg::ContentOpened { kept, scratch } => content::opened(&mut state.content, kept, scratch),
         Msg::Focus(area) => {

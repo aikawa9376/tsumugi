@@ -310,7 +310,8 @@ document's viewer counts as shown while that window shows the viewer. A session 
 given up.
 
 A terminal that ends or a session that ends closes every window that shows
-it. When that leaves nothing open, the next session or terminal of
+it. One the window has just started stays shown until it ends, even when the
+work host has not listed it yet. When that leaves nothing open, the next session or terminal of
 its worktree is shown.
 
 ## Across runs
@@ -671,7 +672,7 @@ as its conversation is on GitHub ([the tree](tree.md)), which takes the
 viewer's keys.
 
 A file is opened from the tree as any row is: in its viewer, or in a Neovim started on it in its worktree, which the file's row stands
-for in the tree. A file already open in a Neovim started on it opens that Neovim
+for in the tree. The keys stay where they are until that Neovim shows, and then go to it. A file already open in a Neovim started on it opens that Neovim
 again, a Markdown document included. A viewer ends with the windows showing it; it keeps its zoom, page and
 playback while the focus moves between windows. A viewer reads the files of
 this computer alone ([remote execution](remote-execution.md)).
@@ -814,6 +815,9 @@ by its key, its close button or a click outside it.
 - a summary Claude Code wrote before a call is told from thinking by the label its signature carries, and thinking, even with words, stays folded
 - a summary of progress stands between the runs of work, and splits a run that it falls in
 - a host that does not mark a summary shows it folded with the thinking, as before
+- a file opened from its row leaves the keys in the tree until its Neovim shows
+- a terminal just started stays shown though a listing leaves it out, and closes once it ends or a later listing drops it
+- a listing read while a terminal opens or closes neither drops the one nor brings back the other
 - project folders and shared repositories follow the selected project
 - parked layouts survive a round trip and old layouts still load
 - worktrees share workspace tabs and follow the focused directory

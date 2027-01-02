@@ -16,6 +16,7 @@ use tsumugi_protocol::{
     WorkPatch, WorkSnapshot, agree,
 };
 
+mod reading;
 mod session_questions;
 use crate::processes::Target;
 use session_questions::SessionQuestion;
@@ -412,6 +413,8 @@ pub struct Host {
     /// What every window is sent, and what was read for what any window
     /// shows.
     work: Work,
+    /// What became of the terminals since the reading that runs began.
+    since: Option<reading::Since>,
     /// Each window the host serves.
     windows: BTreeMap<WindowId, Shown>,
     session_watchers: BTreeMap<WindowId, Version>,
@@ -473,6 +476,7 @@ impl Host {
         Self {
             idle_since: (!work.active()).then(Instant::now),
             work,
+            since: None,
             windows: BTreeMap::new(),
             session_watchers: BTreeMap::new(),
             session_questions: BTreeMap::new(),
@@ -1015,6 +1019,9 @@ impl Host {
     /// its tree at once rather than when the sessions are next listed.
     pub fn terminal_opened(&mut self, terminal: TerminalSession) -> Vec<Sent> {
         let id = terminal.id;
+        if let Some(since) = &mut self.since {
+            since.opened(&terminal);
+        }
         self.terminals(|terminals| {
             if !terminals.iter().any(|t| t.id == id) {
                 terminals.push(terminal.clone());
@@ -1025,6 +1032,9 @@ impl Host {
     /// The terminal `id` ended, which every window's tree leaves out at
     /// once.
     pub fn terminal_closed(&mut self, id: u128) -> Vec<Sent> {
+        if let Some(since) = &mut self.since {
+            since.closed(id);
+        }
         self.terminals(|terminals| terminals.retain(|t| t.id != id))
     }
 
