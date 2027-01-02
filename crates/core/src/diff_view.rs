@@ -584,6 +584,7 @@ fn patch_with_metadata(
     let chosen = |i: usize| whole || (first..=last).contains(&i);
     let path = &lines[file].text;
     let (mut body, mut old, mut new, mut changes) = (String::new(), 0, 0, 0);
+    let mut kept = true;
     for (i, line) in lines.iter().enumerate().take(end).skip(heading + 1) {
         let rest = line.text.get(1..).unwrap_or_default();
         // Read forwards the change goes from old to new; backwards a removed
@@ -594,9 +595,15 @@ fn patch_with_metadata(
             _ => (false, false),
         };
         if line.text.starts_with('\\') {
-            body.push_str(&line.text);
-            body.push('\n');
-        } else if adds && chosen(i) {
+            // A missing final newline goes with the line it is about.
+            if kept {
+                body.push_str(&line.text);
+                body.push('\n');
+            }
+            continue;
+        }
+        kept = !adds || chosen(i);
+        if adds && chosen(i) {
             body.push_str(&format!("+{rest}\n"));
             new += 1;
             changes += 1;
@@ -1132,6 +1139,22 @@ mod tests {
             patch(&hunk(), 5, 5, true).unwrap(),
             "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,2 @@\n one\n-TWO\n THREE\n"
         );
+    }
+
+    #[test]
+    fn a_missing_final_newline_goes_with_its_line() {
+        let note = "\\ No newline at end of file";
+        let lines = [
+            line(DiffKind::File, "a.txt"),
+            line(DiffKind::Hunk, "@@ -1,2 +1,2 @@"),
+            line(DiffKind::Context, " one"),
+            line(DiffKind::Removed, "-two"),
+            line(DiffKind::Added, "+TWO"),
+            line(DiffKind::Context, note),
+        ];
+        let body = |first| patch(&lines, first, first, false).unwrap();
+        assert!(body(3).ends_with("@@ -1,2 +1,1 @@\n one\n-two\n"));
+        assert!(body(4).ends_with(&format!(" two\n+TWO\n{note}\n")));
     }
 
     #[test]
