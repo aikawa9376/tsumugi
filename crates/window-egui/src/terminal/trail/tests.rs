@@ -1,4 +1,5 @@
 use super::*;
+use crate::motion::turn;
 
 fn sample(row: u16, col: u16) -> Sample {
     Sample {
@@ -43,7 +44,7 @@ fn motion_snaps_by_the_deadline_and_stops_requesting_frames() {
         }
         if ms >= 160 {
             assert!(!active);
-            assert_eq!(trail.current, end.corners());
+            assert_eq!(trail.solver.current, end.corners());
         }
     }
 }
@@ -123,10 +124,10 @@ fn motion_leads_with_the_front_edge_and_settles_early_inside_half_a_point() {
     let end = Sample { col: 2, ..start };
     trail.step(Some(start), now, 0., true);
     assert!(trail.step(Some(end), now, 0.016, true));
-    assert!(trail.current[1].x - trail.current[0].x > 3.);
+    assert!(trail.solver.current[1].x - trail.solver.current[0].x > 3.);
     for ms in (16..=128).step_by(16) {
         trail.step(Some(end), now + Duration::from_millis(ms), 0.016, true);
     }
-    assert_eq!(trail.current, end.corners());
-    assert!(trail.started.is_none());
+    assert_eq!(trail.solver.current, end.corners());
+    assert!(trail.solver.started.is_none());
 }

@@ -92,6 +92,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         now.smooth_selection,
         |s, on| s.smooth_selection = on,
     );
+    cx.toggle(
+        ui,
+        "Focus jump trail",
+        "Show a brief trail when keyboard focus moves between panels, split panes or the prompt.",
+        now.focus_trail,
+        |s, on| s.focus_trail = on,
+    );
     #[cfg(target_os = "linux")]
     if let Some(reason) = crate::browser::failure() {
         crate::forms::parts::note(

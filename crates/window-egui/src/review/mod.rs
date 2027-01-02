@@ -1312,7 +1312,9 @@ impl pane_router::Pane for Pane {
         }
         let across = page.across;
         let stream = ui.available_rect_before_wrap();
+        let focus = state.focus_for(tsumugi_core::content::Area::Console, Some(id));
         let laid = |i: usize| render::Laid {
+            focus,
             by: cache.by.get(i).and_then(Option::as_deref),
             marks: cache.word_marks.get(i).map_or(&[][..], Vec::as_slice),
             breaks: cache.breaks.get(i).map_or(&[][..], Vec::as_slice),
@@ -1421,6 +1423,11 @@ impl pane_router::Pane for Pane {
                             let counts = cache.stats.get(path).copied().unwrap_or((0, 0));
                             let is_viewed = seen.contains(path);
                             let is_collapsed = collapsed.contains(path);
+                            if i == cursor
+                                && let Some(focus) = focus
+                            {
+                                focus.row(ui, egui::pos2(rect.left() + 16., rect.center().y));
+                            }
                             let hc = render::file_header(
                                 &mut row_ui,
                                 size,

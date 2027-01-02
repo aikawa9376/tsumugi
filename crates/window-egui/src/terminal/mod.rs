@@ -664,7 +664,7 @@ impl Store {
             ui,
             rect,
             source,
-            focused,
+            focused.then_some(&draw.state.focus_frame),
             &settings.console,
             e.preedit_cursor,
         ) {

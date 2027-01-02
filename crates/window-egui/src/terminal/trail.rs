@@ -1,4 +1,4 @@
-use crate::motion;
+use crate::motion::{self, center, hull};
 use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Shape, vec2};
 use felis_grid::{CursorStyle, Grapheme};
 use std::time::{Duration, Instant};
@@ -7,7 +7,6 @@ use tsumugi_term::GridFrame;
 #[cfg(test)]
 mod tests;
 
-const MAX_DURATION: Duration = Duration::from_millis(160);
 const TAU_FAST: f32 = 0.022;
 const TAU_SLOW: f32 = 0.052;
 
@@ -64,18 +63,7 @@ fn eligible(focused: bool, visible: bool, viewport: u32, ime: bool) -> bool {
 pub(super) struct Trail {
     input: Option<Instant>,
     previous: Option<Sample>,
-    current: [Pos2; 4],
-    started: Option<Instant>,
-    tau: [f32; 4],
-}
-
-fn center(points: &[Pos2]) -> Pos2 {
-    (points
-        .iter()
-        .map(|p| p.to_vec2())
-        .fold(egui::Vec2::ZERO, |a, b| a + b)
-        / points.len() as f32)
-        .to_pos2()
+    solver: motion::Corners,
 }
 
 impl Trail {
@@ -85,7 +73,7 @@ impl Trail {
     fn step(&mut self, next: Option<Sample>, now: Instant, dt: f32, may_start: bool) -> bool {
         let old = std::mem::replace(&mut self.previous, next);
         let Some(next) = next else {
-            self.started = None;
+            self.solver.started = None;
             return false;
         };
         let target = next.corners();
@@ -93,47 +81,15 @@ impl Trail {
             let rows = next.row.abs_diff(old.row);
             let cols = next.col.abs_diff(old.col);
             if (rows > 0 || cols >= 2) && may_start {
-                let dir = (center(&target) - center(&self.current)).normalized();
-                let projections = target.map(|p| (p - target[0]).dot(dir));
-                let min = projections.into_iter().fold(f32::INFINITY, f32::min);
-                let max = projections.into_iter().fold(f32::NEG_INFINITY, f32::max);
-                self.tau = projections.map(|p| {
-                    egui::lerp(
-                        TAU_FAST..=TAU_SLOW,
-                        (max - p) / (max - min).max(f32::EPSILON),
-                    )
-                });
-                self.started = Some(now);
+                self.solver.start(target, now, TAU_FAST, TAU_SLOW);
             } else if target != old.corners() {
-                self.started = None;
+                self.solver.started = None;
             }
         } else {
-            self.started = None;
+            self.solver.started = None;
         }
-        if self
-            .started
-            .is_some_and(|start| now.duration_since(start) < MAX_DURATION)
-        {
-            for ((p, to), tau) in self.current.iter_mut().zip(target).zip(self.tau) {
-                *p += (to - *p) * motion::decay(dt, tau);
-            }
-            if self.distance(target) > motion::SETTLE_EPSILON {
-                return true;
-            }
-        }
-        self.current = target;
-        self.started = None;
-        false
+        self.solver.advance(target, now, dt)
     }
-
-    fn distance(&self, target: [Pos2; 4]) -> f32 {
-        self.current
-            .iter()
-            .zip(target)
-            .map(|(a, b)| a.distance(b))
-            .fold(0., f32::max)
-    }
-
     pub(super) fn paint(
         &mut self,
         ui: &egui::Ui,
@@ -141,12 +97,13 @@ impl Trail {
         frame: &GridFrame,
         enabled: bool,
         live: bool,
+        focus: Option<&crate::focus_trail::Frame>,
     ) {
         let grid = &frame.screen;
         let c = grid.cursor();
         let now = Instant::now();
         let sample = eligible(
-            enabled && ui.is_rect_visible(rect),
+            (enabled || focus.is_some()) && ui.is_rect_visible(rect),
             c.visible,
             frame.viewport,
             !frame.composed.is_empty(),
@@ -165,16 +122,22 @@ impl Trail {
                     .is_some_and(|cell| cell.grapheme == Grapheme::Spacer),
             frame: ui.ctx().cumulative_frame_nr(),
         });
+        if let (Some(focus), Some(cursor)) = (focus, sample) {
+            let corners = cursor.corners();
+            focus.cursor(ui, Rect::from_min_max(corners[0], corners[2]));
+        }
+        let sample = sample.filter(|_| enabled);
         if !self.step(sample, now, motion::dt(ui), !live || fresh(now, self.input)) {
             return;
         }
         let target = sample.unwrap().corners();
-        let (points, n) = hull(self.current, target);
+        let (points, n) = hull(self.solver.current, target);
         let points = &points[..n];
         let bg = frame.palette.background;
         let light =
             0.2126 * f32::from(bg.r) + 0.7152 * f32::from(bg.g) + 0.0722 * f32::from(bg.b) > 127.5;
-        let head = if light { 0.22 } else { 0.28 } * (self.distance(target) / 6.).clamp(0., 1.);
+        let head =
+            if light { 0.22 } else { 0.28 } * (self.solver.distance(target) / 6.).clamp(0., 1.);
         let rgb = frame.palette.cursor;
         let channel = |v: u8| if frame.reverse { 255 - v } else { v };
         let color = |factor: f32| {
@@ -198,34 +161,4 @@ impl Trail {
             .add(Shape::mesh(mesh));
         ui.ctx().request_repaint();
     }
-}
-
-fn turn(a: Pos2, b: Pos2, c: Pos2) -> f32 {
-    let u = b - a;
-    let v = c - a;
-    u.x * v.y - u.y * v.x
-}
-
-fn hull(a: [Pos2; 4], b: [Pos2; 4]) -> ([Pos2; 8], usize) {
-    let mut sorted = [Pos2::ZERO; 8];
-    sorted[..4].copy_from_slice(&a);
-    sorted[4..].copy_from_slice(&b);
-    sorted.sort_unstable_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-    let mut out = [Pos2::ZERO; 8];
-    let mut n = 0;
-    for _ in 0..2 {
-        let mut chain = [Pos2::ZERO; 8];
-        let mut len = 0;
-        for p in sorted {
-            while len >= 2 && turn(chain[len - 2], chain[len - 1], p) <= 0. {
-                len -= 1;
-            }
-            chain[len] = p;
-            len += 1;
-        }
-        out[n..n + len - 1].copy_from_slice(&chain[..len - 1]);
-        n += len - 1;
-        sorted.reverse();
-    }
-    (out, n)
 }

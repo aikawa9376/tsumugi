@@ -1,9 +1,18 @@
 use eframe::egui::{self, Color32, Id, Pos2, Rect, Shape, Ui};
+use std::time::{Duration, Instant};
 
 pub(crate) const SETTLE_EPSILON: f32 = 0.5;
 
 pub(crate) fn enabled(ui: &egui::Ui, setting_on: bool) -> bool {
-    setting_on && ui.ctx().input(|i| i.focused) && ui.style().animation_time > 0.
+    allowed(
+        setting_on,
+        ui.ctx().input(|i| i.focused),
+        ui.style().animation_time,
+    )
+}
+
+pub(crate) fn allowed(setting_on: bool, focused: bool, animation_time: f32) -> bool {
+    setting_on && focused && animation_time > 0.
 }
 
 pub(crate) fn dt(ui: &egui::Ui) -> f32 {
@@ -239,6 +248,87 @@ impl Drop for Selection {
         };
         p.set(self.slot, shape);
     }
+}
+
+pub(crate) const MAX_DURATION: Duration = Duration::from_millis(160);
+#[derive(Default)]
+pub(crate) struct Corners {
+    pub current: [Pos2; 4],
+    pub started: Option<Instant>,
+    tau: [f32; 4],
+}
+impl Corners {
+    pub fn start(&mut self, target: [Pos2; 4], now: Instant, fast: f32, slow: f32) {
+        let dir = (center(&target) - center(&self.current)).normalized();
+        let projections = target.map(|p| (p - target[0]).dot(dir));
+        let min = projections.into_iter().fold(f32::INFINITY, f32::min);
+        let max = projections.into_iter().fold(f32::NEG_INFINITY, f32::max);
+        self.tau =
+            projections.map(|p| egui::lerp(fast..=slow, (max - p) / (max - min).max(f32::EPSILON)));
+        self.started = Some(now);
+    }
+    pub fn advance(&mut self, target: [Pos2; 4], now: Instant, dt: f32) -> bool {
+        if self
+            .started
+            .is_some_and(|start| now.duration_since(start) < MAX_DURATION)
+        {
+            for ((p, to), tau) in self.current.iter_mut().zip(target).zip(self.tau) {
+                *p += (to - *p) * decay(dt, tau);
+            }
+            if self.distance(target) > SETTLE_EPSILON {
+                return true;
+            }
+        }
+        self.current = target;
+        self.started = None;
+        false
+    }
+
+    pub fn distance(&self, target: [Pos2; 4]) -> f32 {
+        self.current
+            .iter()
+            .zip(target)
+            .map(|(a, b)| a.distance(b))
+            .fold(0., f32::max)
+    }
+}
+pub(crate) fn center(points: &[Pos2]) -> Pos2 {
+    (points
+        .iter()
+        .map(|p| p.to_vec2())
+        .fold(egui::Vec2::ZERO, |a, b| a + b)
+        / points.len() as f32)
+        .to_pos2()
+}
+
+pub(crate) fn turn(a: Pos2, b: Pos2, c: Pos2) -> f32 {
+    let u = b - a;
+    let v = c - a;
+    u.x * v.y - u.y * v.x
+}
+
+pub(crate) fn hull(a: [Pos2; 4], b: [Pos2; 4]) -> ([Pos2; 8], usize) {
+    let mut sorted = [Pos2::ZERO; 8];
+    sorted[..4].copy_from_slice(&a);
+    sorted[4..].copy_from_slice(&b);
+    sorted.sort_unstable_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    let mut out = [Pos2::ZERO; 8];
+    let mut n = 0;
+    for _ in 0..2 {
+        let mut chain = [Pos2::ZERO; 8];
+        let mut len = 0;
+        for p in sorted {
+            while len >= 2 && turn(chain[len - 2], chain[len - 1], p) <= 0. {
+                len -= 1;
+            }
+            chain[len] = p;
+            len += 1;
+        }
+        out[n..n + len - 1].copy_from_slice(&chain[..len - 1]);
+        n += len - 1;
+        sorted.reverse();
+    }
+    (out, n)
 }
 
 #[cfg(test)]

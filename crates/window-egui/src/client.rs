@@ -30,6 +30,7 @@ const UNAVAILABLE: &str = "This action is unavailable in this window";
 #[derive(Default)]
 pub struct State {
     pub metrics: crate::metrics::Frames,
+    pub(crate) focus_frame: crate::focus_trail::Frame,
     pub editors: crate::conversation::Editors,
     pub recalls: std::cell::Cell<Vec<crate::conversation::Recall>>,
     home: Option<(egui::Context, mpsc::Sender<String>, mpsc::Receiver<String>)>,

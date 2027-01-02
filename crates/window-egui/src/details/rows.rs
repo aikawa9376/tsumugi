@@ -78,7 +78,15 @@ impl Line {
             egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &self.name)
         });
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        if selected {
+        if selected && agent {
+            // It marks the session shown, beside the row the cursor is on.
+            painter.rect_filled(rect, 6., theme.var("--select"));
+        } else if selected {
+            draw.state.focus_row(
+                ui,
+                tsumugi_core::content::Area::Details,
+                pos2(rect.left() + 17., rect.center().y),
+            );
             crate::motion::Selection::row(
                 ui,
                 egui::Id::unique((&self.name, &self.title)),
