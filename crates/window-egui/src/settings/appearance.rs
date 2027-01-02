@@ -1,6 +1,6 @@
 //! The appearance and its themes, which hold for every environment.
 use super::widgets::{Cx, open_path};
-use crate::forms::parts::{Weight, button, failed, row};
+use crate::forms::parts::{Weight, button, card_failed, row};
 use eframe::egui::{Id, Ui};
 use tsumugi_core::settings::{Appearance, Settings, ThemeKind};
 use tsumugi_model::paths::{home, tilde};
@@ -74,6 +74,6 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         }
     });
     if let Some(error) = ui.data_mut(|d| d.get_temp::<String>(error_id)) {
-        failed(ui, theme, &error);
+        card_failed(ui, theme, &error);
     }
 }

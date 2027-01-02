@@ -235,58 +235,60 @@ impl Keys {
         {
             keys.take(ui);
         }
-        let mut open = false;
-        ui.horizontal_wrapped(|ui| {
-            if parts::option(ui, theme, self.view == View::ByAction, "By action").clicked() {
-                self.view = View::ByAction;
-            }
-            if parts::option(ui, theme, self.view == View::ByArea, "By area").clicked() {
-                self.view = View::ByArea;
-            }
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.filter)
-                    .id_salt("keys filter")
-                    .hint_text("Filter by key, action or what it does")
-                    .desired_width(260.)
-                    .margin(egui::Margin::ZERO)
-                    .frame(parts::boxed(theme)),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Filter bindings")
+        parts::unboxed(ui, theme, |ui| {
+            let mut open = false;
+            ui.horizontal_wrapped(|ui| {
+                if parts::option(ui, theme, self.view == View::ByAction, "By action").clicked() {
+                    self.view = View::ByAction;
+                }
+                if parts::option(ui, theme, self.view == View::ByArea, "By area").clicked() {
+                    self.view = View::ByArea;
+                }
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.filter)
+                        .id_salt("keys filter")
+                        .hint_text("Filter by key, action or what it does")
+                        .desired_width(260.)
+                        .margin(egui::Margin::ZERO)
+                        .frame(parts::boxed(theme)),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Filter bindings")
+                });
+                open = button(ui, theme, Weight::Plain, "Open keys.toml", true);
+                if button(ui, theme, Weight::Plain, "Reset all…", !self.confirm_reset) {
+                    self.confirm_reset = true;
+                }
             });
-            open = button(ui, theme, Weight::Plain, "Open keys.toml", true);
-            if button(ui, theme, Weight::Plain, "Reset all…", !self.confirm_reset) {
-                self.confirm_reset = true;
+            if open {
+                self.failed = open_file(&client_keys::path(), client_keys::STARTER).err();
+            }
+            if self.confirm_reset {
+                self.reset_all(ui, theme);
+            }
+            note(
+                ui,
+                theme,
+                match self.view {
+                    View::ByAction => {
+                        "Each action with the keys that run it, in every area it works in. Click a key to change it, × to take it away, + to add one. A key marked with an area runs the action only there."
+                    }
+                    View::ByArea => {
+                        "Every binding, area by area, as keys.toml writes them. An area's binding wins there over a Global one; click one to change it."
+                    }
+                },
+            );
+            if let Some(why) = &self.failed {
+                failed(ui, theme, why);
             }
         });
-        if open {
-            self.failed = open_file(&client_keys::path(), client_keys::STARTER).err();
-        }
-        if self.confirm_reset {
-            self.reset_all(ui, theme);
-        }
-        note(
-            ui,
-            theme,
-            match self.view {
-                View::ByAction => {
-                    "Each action with the keys that run it, in every area it works in. Click a key to change it, × to take it away, + to add one. A key marked with an area runs the action only there."
-                }
-                View::ByArea => {
-                    "Every binding, area by area, as keys.toml writes them. An area's binding wins there over a Global one; click one to change it."
-                }
-            },
-        );
-        if let Some(why) = &self.failed {
-            failed(ui, theme, why);
-        }
         let map = match Keymap::with_user(&self.text) {
             Ok(map) => map,
             Err(why) => {
                 let why = format!(
                     "keys.toml cannot be read, so it cannot be changed here until it is fixed: {why}"
                 );
-                return failed(ui, theme, &why);
+                return parts::unboxed(ui, theme, |ui| failed(ui, theme, &why));
             }
         };
         match self.view {
@@ -322,7 +324,7 @@ impl Keys {
     fn by_action(&mut self, ui: &mut Ui, theme: &Theme, map: &Keymap) {
         let sections = match by_action::sections(&self.text) {
             Ok(sections) => sections,
-            Err(why) => return failed(ui, theme, &why.to_string()),
+            Err(why) => return parts::unboxed(ui, theme, |ui| failed(ui, theme, &why.to_string())),
         };
         let filter = self.filter.to_lowercase();
         let mut next = None;
@@ -342,8 +344,10 @@ impl Keys {
             }
             section(ui, theme, group.title);
             for item in shown {
-                ui.push_id(&item.action, |ui| {
-                    self.action(ui, theme, map, &item, &mut next);
+                parts::card_item_compact(ui, theme, |ui| {
+                    ui.push_id(&item.action, |ui| {
+                        self.action(ui, theme, map, &item, &mut next);
+                    });
                 });
             }
         }
@@ -365,7 +369,9 @@ impl Keys {
         let action = &item.action;
         let changed = if item.changed { " · changed" } else { "" };
         ui.label(RichText::new(format!("{}{changed}", item.label)).size(13.));
+        ui.add_space(crate::tokens::space::XS);
         note(ui, theme, &item.does);
+        ui.add_space(crate::tokens::space::SM);
         let editing = matches!(&self.form, Some(Form::Action { action: of, .. }) if of == action);
         ui.horizontal_wrapped(|ui| {
             for bound in &item.keys {
@@ -520,7 +526,7 @@ impl Keys {
                 continue;
             }
             section(ui, theme, map.title(ctx));
-            note(ui, theme, ctx.hint());
+            parts::card_note(ui, theme, ctx.hint());
             ui.push_id(area, |ui| {
                 for (_, keys, action) in rows {
                     let open = matches!(
@@ -528,7 +534,9 @@ impl Keys {
                         Some(Form::Area { ctx: of, was: Some(was), .. }) if *of == ctx && was == keys
                     );
                     if open {
+parts::card_item_compact(ui, theme, |ui| {
                         self.binding(ui, theme, map, &mut next);
+});
                         continue;
                     }
                     let default = defaults.iter().find(|(a, k, _)| *a == area && k == keys);
@@ -538,6 +546,7 @@ impl Keys {
                         (true, Some(_)) => " · changed",
                         (true, None) => " · added",
                     };
+parts::card_item_compact(ui, theme, |ui| {
                     ui.horizontal(|ui| {
                         let row = format!("{keys}   {}  ({action}){mark}", label(action));
                         if parts::option(ui, theme, false, row).clicked() {
@@ -559,8 +568,10 @@ impl Keys {
                             }
                         }
                     });
+});
                 }
                 for (keys, action) in gone {
+parts::card_item_compact(ui, theme, |ui| {
                     ui.horizontal(|ui| {
                         let row = format!("{keys}   {}  ({action}) · taken away", label(&action));
                         note(ui, theme, &row);
@@ -568,7 +579,9 @@ impl Keys {
                             next = Some(told(edit::reset(&self.text, area, keys)));
                         }
                     });
+});
                 }
+parts::card_item_compact(ui, theme, |ui| {
                 if adding {
                     self.binding(ui, theme, map, &mut next);
                 } else if small(ui, theme, "+ Add binding", &format!("Add a binding to {}", map.title(ctx))) {
@@ -581,6 +594,7 @@ impl Keys {
                         keys: Field::holding(String::new()),
                     });
                 }
+});
             });
         }
         if let Some(next) = next {

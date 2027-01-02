@@ -172,8 +172,8 @@ impl Served {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));
         match &self.said {
-            Some(Ok(said)) => note(ui, theme, said),
-            Some(Err(why)) => failed(ui, theme, why),
+            Some(Ok(said)) => parts::card_note(ui, theme, said),
+            Some(Err(why)) => parts::card_failed(ui, theme, why),
             None => {}
         }
         let serving = self.look.as_ref().map(|(_, l)| l.serving.clone());
@@ -319,8 +319,10 @@ impl Served {
         }
         self.revealed ^= toggle;
         if self.revealed {
-            qr_code(ui, theme, &address);
-            ui.label(RichText::new(&address).monospace().size(12.));
+            parts::card_item(ui, theme, |ui| {
+                qr_code(ui, theme, &address);
+                ui.label(RichText::new(&address).monospace().size(12.));
+            });
         }
     }
 
@@ -355,7 +357,9 @@ impl Served {
         }
         self.qr ^= toggle;
         if self.qr {
-            qr_code(ui, theme, &chosen);
+            parts::card_item(ui, theme, |ui| {
+                qr_code(ui, theme, &chosen);
+            });
         }
         self.chosen = chosen;
     }
@@ -484,23 +488,25 @@ impl Served {
                 continue;
             }
             let (mut confirm, mut keep) = (false, false);
-            egui::Frame::new()
-                .stroke((1., theme.var("--fail")))
-                .corner_radius(8.)
-                .inner_margin(12.)
-                .show(ui, |ui| {
-                    let asks = format!("Revoke access for {}?", client.name);
-                    ui.label(RichText::new(asks).font(crate::theme::bold(13.)));
-                    note(
-                        ui,
-                        theme,
-                        "This disconnects the device. It will need to pair again.",
-                    );
-                    ui.horizontal(|ui| {
-                        confirm = button(ui, theme, Weight::Danger, "Revoke", true);
-                        keep = button(ui, theme, Weight::Plain, "Keep", true);
+            parts::card_item(ui, theme, |ui| {
+                egui::Frame::new()
+                    .stroke((1., theme.var("--fail")))
+                    .corner_radius(8.)
+                    .inner_margin(12.)
+                    .show(ui, |ui| {
+                        let asks = format!("Revoke access for {}?", client.name);
+                        ui.label(RichText::new(asks).font(crate::theme::bold(13.)));
+                        note(
+                            ui,
+                            theme,
+                            "This disconnects the device. It will need to pair again.",
+                        );
+                        ui.horizontal(|ui| {
+                            confirm = button(ui, theme, Weight::Danger, "Revoke", true);
+                            keep = button(ui, theme, Weight::Plain, "Keep", true);
+                        });
                     });
-                });
+            });
             if keep || confirm {
                 self.revoking = None;
             }

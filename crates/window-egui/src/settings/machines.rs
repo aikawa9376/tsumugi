@@ -1,7 +1,7 @@
 //! The work machines this computer keeps: each one's name, where it is
 //! reached, a test of that connection, and forgetting it.
 use super::widgets::Cx;
-use crate::forms::parts::{self, Weight, button, failed, note};
+use crate::forms::parts::{self, Weight, button, note};
 use eframe::egui::{self, RichText, Ui};
 use std::{
     sync::mpsc,
@@ -78,7 +78,7 @@ impl Machines {
         let (machines, seen) = match &self.catalog {
             Some((_, Ok(catalog))) => (kept(catalog), catalog.revision),
             Some((_, Err(why))) => {
-                failed(ui, theme, why);
+                parts::card_failed(ui, theme, why);
                 (Vec::new(), 0)
             }
             None => (Vec::new(), 0),
@@ -159,7 +159,8 @@ impl Machines {
                 self.forgetting = Some(machine.id.clone());
             }
             if self.forgetting.as_deref() == Some(machine.id.as_str()) {
-                egui::Frame::new()
+                parts::card_item(ui, theme, |ui| {
+                    egui::Frame::new()
                     .stroke((1., theme.var("--fail")))
                     .corner_radius(8.)
                     .inner_margin(12.)
@@ -182,6 +183,7 @@ impl Machines {
                             }
                         });
                     });
+                });
             }
         }
         if changed {
@@ -189,8 +191,8 @@ impl Machines {
             cx.draw.state.refresh_catalog();
         }
         match &self.said {
-            Some(Ok(said)) => note(ui, theme, said),
-            Some(Err(why)) => failed(ui, theme, why),
+            Some(Ok(said)) => parts::card_note(ui, theme, said),
+            Some(Err(why)) => parts::card_failed(ui, theme, why),
             None => {}
         }
     }

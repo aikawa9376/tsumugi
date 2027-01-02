@@ -1,7 +1,7 @@
 //! About tsumugi itself: which build this is, where its files are kept, and
 //! where its source and its issues are.
 use super::widgets::{Cx, open_path};
-use crate::forms::parts::{self, Weight, button, failed, note, section};
+use crate::forms::parts::{self, Weight, button, note, section};
 use eframe::egui::{self, RichText, Ui};
 use std::{path::Path, sync::mpsc};
 use tsumugi_model::paths::{home, keys_path, tilde};
@@ -78,16 +78,20 @@ impl About {
         if let Ok(version) = self.answers.1.try_recv() {
             self.neovim = Some(version);
         }
-        ui.vertical_centered(|ui| {
-            logo(ui);
-            ui.label(RichText::new("Tsumugi").font(crate::theme::bold(24.)));
-            note(ui, theme, &self.version);
-            note(ui, theme, self.neovim.as_deref().unwrap_or("Neovim …"));
-            let tagline = concat!(
-                "An Agent Workspace for people who live in Vim: drive any coding agent ",
-                "in its own terminal interface, by hand and the way you edit.",
-            );
-            note(ui, theme, tagline);
+        parts::unboxed(ui, theme, |ui| {
+            ui.add_space(crate::tokens::space::SM);
+            ui.vertical_centered(|ui| {
+                logo(ui);
+                ui.label(RichText::new("Tsumugi").font(crate::theme::bold(24.)));
+                note(ui, theme, &self.version);
+                note(ui, theme, self.neovim.as_deref().unwrap_or("Neovim …"));
+                let tagline = concat!(
+                    "An Agent Workspace for people who live in Vim: drive any coding agent ",
+                    "in its own terminal interface, by hand and the way you edit.",
+                );
+                note(ui, theme, tagline);
+            });
+            ui.add_space(crate::tokens::space::SM);
         });
         section(ui, theme, "Files");
         let work = cx.draw.state.view.hosts.work(cx.env);
@@ -130,9 +134,9 @@ impl About {
             }
         }
         if let Some(why) = &self.failed {
-            failed(ui, theme, why);
+            parts::card_failed(ui, theme, why);
         }
-        ui.add_space(12.);
+        section(ui, theme, "Links");
         let links = [
             ("Source code", "Tsumugi on GitHub", ""),
             (
@@ -147,18 +151,25 @@ impl About {
             ),
         ];
         for (label, says, path) in links {
-            if ui.link(label).clicked() {
-                let url = format!("{REPOSITORY}{path}");
-                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-            }
-            if !says.is_empty() {
-                note(ui, theme, says);
-            }
+            parts::card_item_compact(ui, theme, |ui| {
+                if ui.link(label).clicked() {
+                    let url = format!("{REPOSITORY}{path}");
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+                if !says.is_empty() {
+                    note(ui, theme, says);
+                }
+            });
         }
-        note(
-            ui,
-            theme,
-            "Tsumugi contributors · MIT License · An independent hobby project",
-        );
+        parts::unboxed(ui, theme, |ui| {
+            ui.add_space(crate::tokens::space::BASE);
+            ui.vertical_centered(|ui| {
+                note(
+                    ui,
+                    theme,
+                    "Tsumugi contributors · MIT License · An independent hobby project",
+                );
+            });
+        });
     }
 }

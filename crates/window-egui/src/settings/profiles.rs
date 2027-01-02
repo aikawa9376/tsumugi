@@ -105,12 +105,20 @@ impl Agents {
         if let Some((on, said)) = &self.told
             && *on == page
         {
-            ui.label(RichText::new(said).size(13.).color(theme.var("--text-2")));
+            parts::unboxed(ui, theme, |ui| {
+                ui.label(RichText::new(said).size(13.).color(theme.var("--text-2")));
+            });
         }
         match page {
             AgentPage::Profile(id) => {
                 if let Some(profile) = now.profiles.iter().find(|p| p.id == id) {
-                    ui.push_id(&id, |ui| self.profile(ui, cx, now, profile));
+                    parts::unboxed(ui, theme, |ui| {
+                        ui.push_id(&id, |ui| {
+                            parts::settings_groups(ui, theme, |ui| {
+                                self.profile(ui, cx, now, profile)
+                            })
+                        });
+                    });
                 }
             }
             AgentPage::NewProfile => self.new_profile(ui, cx, now),
@@ -136,60 +144,62 @@ impl Agents {
         let program = facts.map(|f| f.program.clone()).unwrap_or_default();
         let data = self.data.get_or_insert_with(work_data_dir).clone();
 
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(profile.label()).font(crate::theme::bold(16.)));
-            if default {
-                note(ui, theme, "Used for new sessions");
-            }
-        });
-        let starts = format!(
-            "Starts {}. Changes reach new sessions; running ones keep theirs.",
-            agent.label()
-        );
-        note(ui, theme, &starts);
-        ui.horizontal(|ui| {
-            if !default && button(ui, theme, Weight::Primary, "Use for new sessions", true) {
-                attempt(cx, now, &mut self.refused, |s| {
-                    profiles::make_default(s, id)
-                });
-            }
-            if button(ui, theme, Weight::Plain, "Duplicate", true) {
-                let copy = attempt(cx, now, &mut self.refused, |s| {
-                    profiles::duplicate_profile(s, id, &data.clone()?, canonical)
-                });
-                if let Some(copy) = copy {
-                    self.choose(AgentPage::Profile(copy));
+        parts::unboxed(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(profile.label()).font(crate::theme::bold(16.)));
+                if default {
+                    note(ui, theme, "Used for new sessions");
                 }
+            });
+            let starts = format!(
+                "Starts {}. Changes reach new sessions; running ones keep theirs.",
+                agent.label()
+            );
+            note(ui, theme, &starts);
+            ui.horizontal(|ui| {
+                if !default && button(ui, theme, Weight::Primary, "Use for new sessions", true) {
+                    attempt(cx, now, &mut self.refused, |s| {
+                        profiles::make_default(s, id)
+                    });
+                }
+                if button(ui, theme, Weight::Plain, "Duplicate", true) {
+                    let copy = attempt(cx, now, &mut self.refused, |s| {
+                        profiles::duplicate_profile(s, id, &data.clone()?, canonical)
+                    });
+                    if let Some(copy) = copy {
+                        self.choose(AgentPage::Profile(copy));
+                    }
+                }
+                if !default
+                    && button(
+                        ui,
+                        theme,
+                        Weight::Danger,
+                        "Delete…",
+                        self.deleting.is_none(),
+                    )
+                {
+                    self.deleting = Some(Deleting {
+                        id: id.clone(),
+                        with_folder: false,
+                        pending: Pending::default(),
+                    });
+                }
+            });
+            if let Some(why) = &self.refused {
+                failed(ui, theme, why);
             }
-            if !default
-                && button(
-                    ui,
-                    theme,
-                    Weight::Danger,
-                    "Delete…",
-                    self.deleting.is_none(),
-                )
-            {
-                self.deleting = Some(Deleting {
-                    id: id.clone(),
-                    with_folder: false,
-                    pending: Pending::default(),
-                });
-            }
-        });
-        if let Some(why) = &self.refused {
-            failed(ui, theme, why);
-        }
-        let folder = match &data {
-            Ok(data) => profiles::login_folder(profile, data, canonical),
-            Err(_) => profile
-                .home
-                .clone()
-                .map_or(LoginFolder::Terminal, LoginFolder::Kept),
-        };
-        self.delete(ui, cx, now, profile, folder);
+            let folder = match &data {
+                Ok(data) => profiles::login_folder(profile, data, canonical),
+                Err(_) => profile
+                    .home
+                    .clone()
+                    .map_or(LoginFolder::Terminal, LoginFolder::Kept),
+            };
+            self.delete(ui, cx, now, profile, folder);
 
-        ui.add_space(8.);
+            ui.add_space(8.);
+        });
         let rename = id.clone();
         cx.text(ui, "Name", "", &profile.name, 1, "", move |s, name| {
             // A name refused, as an empty one, leaves the one there is.
@@ -212,7 +222,7 @@ impl Agents {
         if let Some((of, said)) = &self.reset
             && of == id
         {
-            ui.label(RichText::new(said).size(12.).color(theme.var("--wait")));
+            parts::card_warning(ui, theme, said);
         }
         self.login(ui, cx, now, profile, &data);
         let poll = id.clone();
@@ -248,11 +258,12 @@ impl Agents {
         let catalog = work.map_or(&[][..], |w| w.profile_models.as_slice());
         agent_options::show(ui, cx, catalog, profile);
 
-        ui.add_space(8.);
-        let title = format!("Advanced: how {} is started", agent.label());
-        egui::CollapsingHeader::new(title)
-            .id_salt("advanced")
-            .show(ui, |ui| launch(ui, cx, profile, &program));
+        parts::card_item(ui, theme, |ui| {
+            let title = format!("Advanced: how {} is started", agent.label());
+            egui::CollapsingHeader::new(title)
+                .id_salt("advanced")
+                .show(ui, |ui| launch(ui, cx, profile, &program));
+        });
     }
 
     fn delete(
@@ -411,26 +422,27 @@ impl Agents {
             &[(false, profiles::TERMINAL), (true, profiles::OWN)]
         };
         parts::row(ui, theme, "Login", hint.trim(), |_| {});
-        ui.horizontal(|ui| {
-            ui.add_enabled_ui(!remote, |ui| {
-                let choices = choices.iter().map(|(v, name)| (*v, name.to_string()));
-                parts::select(ui, theme, &mut false, "login", &mut chosen, choices);
+        parts::card_item_compact(ui, theme, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(!remote, |ui| {
+                    let choices = choices.iter().map(|(v, name)| (*v, name.to_string()));
+                    parts::select(ui, theme, &mut false, "login", &mut chosen, choices);
+                });
+                let busy = known.busy();
+                if known.terminal.is_some() {
+                    cancel = button(ui, theme, Weight::Plain, "Cancel", true);
+                } else if logins::login_terminal(remote).is_ok() {
+                    let weight = if standing == Some(LoginStanding::LoggedOut) {
+                        Weight::Primary
+                    } else {
+                        Weight::Plain
+                    };
+                    open = button(ui, theme, weight, "Open login terminal", !busy);
+                }
+                again = button(ui, theme, Weight::Plain, "Check again", !busy);
+                ui.label(RichText::new(chip).size(12.).color(theme.var(ink)));
             });
-            let busy = known.busy();
-            if known.terminal.is_some() {
-                cancel = button(ui, theme, Weight::Plain, "Cancel", true);
-            } else if logins::login_terminal(remote).is_ok() {
-                let weight = if standing == Some(LoginStanding::LoggedOut) {
-                    Weight::Primary
-                } else {
-                    Weight::Plain
-                };
-                open = button(ui, theme, weight, "Open login terminal", !busy);
-            }
-            again = button(ui, theme, Weight::Plain, "Check again", !busy);
-            ui.label(RichText::new(chip).size(12.).color(theme.var(ink)));
         });
-        ui.add_space(8.);
         if again {
             crate::logins::check(state, cx.env, profile);
         }
@@ -483,16 +495,18 @@ impl Agents {
 
     fn new_profile(&mut self, ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
         let theme = cx.theme();
-        ui.label(RichText::new("New agent setup").font(crate::theme::bold(16.)));
-        note(
-            ui,
-            theme,
-            "An agent setup selects a program installed in this working environment, its login and how new sessions start.",
-        );
-        if let Some(why) = &self.refused {
-            failed(ui, theme, why);
-        }
-        ui.add_space(8.);
+        parts::unboxed(ui, theme, |ui| {
+            ui.label(RichText::new("New agent setup").font(crate::theme::bold(16.)));
+            note(
+                ui,
+                theme,
+                "An agent setup selects a program installed in this working environment, its login and how new sessions start.",
+            );
+            if let Some(why) = &self.refused {
+                failed(ui, theme, why);
+            }
+            ui.add_space(8.);
+        });
         let mut enter = false;
         parts::row(ui, theme, "Name", "It can be renamed later.", |ui| {
             let response = ui.add(
@@ -519,16 +533,18 @@ impl Agents {
             )
         });
         self.agent = Some(agent);
-        if button(ui, theme, Weight::Primary, "Create agent setup", true) || enter {
-            let name = self.name.clone();
-            let made = attempt(cx, now, &mut self.refused, |s| {
-                profiles::add_profile(s, &name, agent)
-            });
-            if let Some(id) = made {
-                (self.name, self.agent) = (String::new(), None);
-                self.choose(AgentPage::Profile(id));
+        parts::card_item(ui, theme, |ui| {
+            if button(ui, theme, Weight::Primary, "Create agent setup", true) || enter {
+                let name = self.name.clone();
+                let made = attempt(cx, now, &mut self.refused, |s| {
+                    profiles::add_profile(s, &name, agent)
+                });
+                if let Some(id) = made {
+                    (self.name, self.agent) = (String::new(), None);
+                    self.choose(AgentPage::Profile(id));
+                }
             }
-        }
+        });
     }
 }
 

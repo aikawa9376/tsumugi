@@ -115,7 +115,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>, now: &Settings) {
     );
     #[cfg(target_os = "linux")]
     if let Some(reason) = crate::browser::failure() {
-        crate::forms::parts::note(
+        crate::forms::parts::card_note(
             ui,
             cx.theme(),
             &format!("Chromium is unavailable: {reason}"),
