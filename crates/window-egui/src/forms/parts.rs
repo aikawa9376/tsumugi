@@ -1188,6 +1188,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_settings_groups_leave_no_panel_or_gap() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let drawn = ctx.run_ui(Default::default(), |ui| {
+            let top = ui.cursor().top();
+            settings_groups(ui, &theme, |ui| {
+                next_card(ui, &theme);
+                unboxed(ui, &theme, |ui| {
+                    assert_eq!(ui.cursor().top(), top);
+                    ui.label("Toolbar");
+                });
+                subsection(ui, &theme, "Category", Some("Folder"));
+            });
+            assert!(!finish_group(ui, &theme));
+        });
+        assert!(!drawn.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(rect) if rect.stroke.color == theme.var("--line")
+        )));
+    }
+
+    #[test]
+    fn settings_items_resume_after_unboxed_content() {
+        let ctx = egui::Context::default();
+        let theme = Theme::apply(&ctx, &tsumugi_term::Palette::default());
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            settings_groups(ui, &theme, |ui| {
+                unboxed(ui, &theme, |ui| {
+                    ui.label("Toolbar");
+                });
+                for padding in [space::LG, space::BASE] {
+                    let start = ui.available_rect_before_wrap().min;
+                    let content = |ui: &mut Ui| {
+                        assert_eq!(ui.cursor().min, start + egui::vec2(space::XL, padding));
+                        ui.label("Item");
+                    };
+                    if padding == space::LG {
+                        card_item(ui, &theme, content);
+                    } else {
+                        card_item_compact(ui, &theme, content);
+                    }
+                }
+                assert!(finish_group(ui, &theme));
+            });
+        });
+    }
+
+    #[test]
     fn settings_card_uses_the_panel_and_a_thin_outline() {
         let theme = Theme::apply(&egui::Context::default(), &tsumugi_term::Palette::default());
         let frame = settings_card(&theme);
