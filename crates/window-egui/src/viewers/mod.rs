@@ -942,6 +942,9 @@ impl pane_router::Pane for Pane {
                 a11y::toggle(&find_r, page.search_open, "Find in file");
                 if find_r.clicked() {
                     page.search_open = !page.search_open;
+                    if page.search_open {
+                        ui.memory_mut(|m| m.request_focus(search_id(id)));
+                    }
                 }
             }
             if showing_text_lines {
@@ -949,6 +952,9 @@ impl pane_router::Pane for Pane {
                 a11y::toggle(&goto_r, page.goto_open, "Go to line");
                 if goto_r.clicked() {
                     page.goto_open = !page.goto_open;
+                    if page.goto_open {
+                        ui.memory_mut(|m| m.request_focus(goto_id(id)));
+                    }
                 }
                 let lines_r = parts::option(ui, draw.theme, page.show_lines, "Lines");
                 a11y::toggle(&lines_r, page.show_lines, "Toggle line numbers");
@@ -1030,6 +1036,7 @@ impl pane_router::Pane for Pane {
                 }
                 V::Diff(Diff::Search) if page.text.is_some() => {
                     page.search_open = true;
+                    ui.memory_mut(|m| m.request_focus(search_id(id)));
                 }
                 V::Diff(Diff::Found(way)) if page.text.is_some() => {
                     page.step_search(way);
