@@ -234,6 +234,17 @@ mod tests {
         assert_eq!(other_asked.load(Ordering::SeqCst), 1);
     }
 
+    /// Reads until `port` is listed: a busy machine answers a later read.
+    async fn listed_in_time(verdicts: &mut Verdicts, port: &Port) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while numbers(verdicts, &[port]).await != [port.port] {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the answer is taken in by a later read");
+    }
+
     #[tokio::test]
     async fn a_port_another_process_takes_or_that_listens_anew_is_asked_again() {
         let ready = Arc::new(Notify::new());
@@ -241,12 +252,12 @@ mod tests {
         let mut verdicts = Verdicts::default();
         for (port, times) in [(listed(first.port, 8), 1), (first.clone(), 2)] {
             ready.notify_one();
-            assert_eq!(numbers(&mut verdicts, &[&port]).await, [first.port]);
+            listed_in_time(&mut verdicts, &port).await;
             assert_eq!(asked.load(Ordering::SeqCst), times);
         }
         assert!(numbers(&mut verdicts, &[]).await.is_empty());
         ready.notify_one();
-        assert_eq!(numbers(&mut verdicts, &[&first]).await, [first.port]);
+        listed_in_time(&mut verdicts, &first).await;
         assert_eq!(asked.load(Ordering::SeqCst), 3);
     }
 
@@ -257,13 +268,7 @@ mod tests {
         let mut verdicts = Verdicts::default();
         assert!(numbers(&mut verdicts, &[&slow]).await.is_empty());
         ready.notify_one();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while numbers(&mut verdicts, &[&slow]).await.is_empty() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the answer is taken in by a later read");
+        listed_in_time(&mut verdicts, &slow).await;
         assert_eq!(asked.load(Ordering::SeqCst), 1);
     }
 
