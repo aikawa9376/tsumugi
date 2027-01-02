@@ -304,6 +304,10 @@ impl Stage {
                     readings.show(ui, draw, &foot, |ui, draw, part| {
                         if part.placed.component == Component::Section {
                             section(ui, draw, &part.placed);
+                        } else if part.placed.component.is_github()
+                            && part.placed.component.is_button()
+                        {
+                            github(ui, draw, &part.placed, &mut self.github);
                         } else if github_part(part.placed.component) {
                             ScrollArea::vertical()
                                 .id_salt(("github-foot", part.placed.component))
@@ -822,6 +826,21 @@ impl Readings<'_> {
                             }
                         });
                     });
+                } else if line
+                    .iter()
+                    .all(|p| p.placed.component.is_github() && p.placed.component.is_button())
+                {
+                    egui::Frame::NONE
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(6., 6.);
+                                for p in line {
+                                    paint(ui, p);
+                                }
+                            });
+                        });
                 } else {
                     for p in line {
                         paint(ui, p);

@@ -15,7 +15,7 @@ use tsumugi_model::{
 };
 
 const LINE: f32 = 28.;
-const KEY: f32 = 88.;
+pub(super) const KEY: f32 = 88.;
 /// The side of the button that cancels a wake.
 const CANCEL: f32 = 20.;
 
