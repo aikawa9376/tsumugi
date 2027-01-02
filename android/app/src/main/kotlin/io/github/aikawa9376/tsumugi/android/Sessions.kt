@@ -553,6 +553,8 @@ private fun WorkContent(
                 ProjectDetailScreen(
                     project, onOpenSessionFromOverview, issueNavigation.show,
                     machine = screen.machine,
+                    sessions = screen.sessions,
+                    live = screen.standing == Standing.Live,
                     secretSource = screen.secretSource(project.id, secretActions.supported),
                     secretActions = secretActions,
                     onBot = { onProjectBot(project.id, it) },

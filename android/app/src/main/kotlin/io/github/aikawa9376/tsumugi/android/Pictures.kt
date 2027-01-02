@@ -217,7 +217,7 @@ internal fun MessagePictures(paths: List<String>, stamps: Map<String, ULong>) {
 
 /** A picture over the whole screen, which pinching zooms and a double tap zooms in or out of. */
 @Composable
-private fun PictureViewer(path: String, stamp: ULong?, loader: PictureLoader, onClose: () -> Unit) {
+internal fun PictureViewer(path: String, stamp: ULong?, loader: PictureLoader, onClose: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     val picture by produceState<Drawable?>(null, loader, path, stamp) {
         val bytes = loader.whole(path, stamp)

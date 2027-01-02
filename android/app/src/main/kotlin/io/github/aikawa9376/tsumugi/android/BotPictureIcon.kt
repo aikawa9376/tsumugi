@@ -122,6 +122,14 @@ internal fun Context.botIcon(
     return picture.render(pictures.path(machine, picture), dark, sizeDp)
 }
 
+/** A bot's picture, or the bots' own icon while the phone has none of it. */
+@Composable
+internal fun BotMark(machine: String?, bot: String, sizeDp: Int) {
+    val pictures = (LocalContext.current.applicationContext as? TsumugiApplication)?.botPictures
+    val picture = machine?.let { pictures?.picture(it, bot) }
+    if (picture == null) KindTile(Kind.Bot, sizeDp.dp) else BotPictureIcon(machine, bot, sizeDp, picture)
+}
+
 @Composable
 internal fun BotPictureIcon(machine: String?, bot: String, sizeDp: Int, supplied: BotPicture? = null) {
     val pictures = (LocalContext.current.applicationContext as? TsumugiApplication)?.botPictures

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.aikawa9376.tsumugi.core.IssueGroup
+import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
 import io.github.aikawa9376.tsumugi.core.SessionEntry
@@ -68,9 +69,37 @@ internal fun reportsSummary(reports: List<ReportEntry>, time: (Long) -> String):
     ).joinToString(" · ")
 }
 
-/** Who wrote a report and when, and whether it is still to be read. */
+/** Who wrote a report and when. */
 internal fun ReportEntry.said(time: (Long) -> String): String =
-    listOfNotNull("Unread".takeIf { unread }, bot, time(atMs.toLong())).joinToString(" · ")
+    listOfNotNull(bot, time(atMs.toLong())).joinToString(" · ")
+
+/** The bot that wrote the report, while [project], or any project when none is given, still has it. */
+internal fun ReportEntry.writer(projects: List<ProjectStatus>, project: String?): String? = bot?.let { name ->
+    projects.filter { project == null || it.id == project }
+        .flatMap { it.detail.bots.rows }.filter { it.title == name }.singleOrNull()?.id
+}
+
+/** What stands before a report in a list: the picture of the bot that wrote it, else a page. */
+@Composable
+internal fun ReportMark(machine: String?, writer: String?, sizeDp: Int) {
+    if (writer != null) BotMark(machine, writer, sizeDp) else HueTile(R.drawable.ic_file, Kind.Bot, sizeDp.dp)
+}
+
+/** [said] under a report's title, after a badge while it is still to be read. */
+@Composable
+internal fun ReportLine(unread: Boolean, said: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (unread) StatusBadge("Unread", StatusTone.Attention)
+        Text(said, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Every project of the machine shown, archived ones after the rest. */
+internal fun Screen.projects(): List<ProjectStatus> =
+    board?.overview?.let { it.projects + it.archivedProjects }.orEmpty()
 
 @Composable
 internal fun ReportScreen(
@@ -93,7 +122,10 @@ internal fun ReportScreen(
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    shown?.report?.let { report ->
+                        ReportMark(screen.machine, report.writer(screen.projects(), null), BOT_ICON_LIST_DP)
+                    }
                     Text(
                         shown?.report?.title ?: "Report", Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall,
@@ -105,10 +137,7 @@ internal fun ReportScreen(
                         screen.sessions, screen.board?.let { it.groups + it.hiddenGroups }.orEmpty(),
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            shown.report.said(::catchUpTime), Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        ReportLine(shown.report.unread, shown.report.said(::catchUpTime), Modifier.weight(1f))
                         if (source != null) TextButton(onClick = { onSource(source) }) {
                             Text(if (source is CatchUpDestination.Session) "Open session" else "Open issue")
                         }

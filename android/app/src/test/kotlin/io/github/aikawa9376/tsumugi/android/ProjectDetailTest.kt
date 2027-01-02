@@ -19,7 +19,7 @@ class ProjectDetailTest {
         reports = emptyList(),
         repositories = repositories,
         bots = empty,
-        resources = empty,
+        resources = emptyList(),
     )
 
     @Test

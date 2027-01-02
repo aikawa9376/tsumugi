@@ -1,9 +1,14 @@
 package io.github.aikawa9376.tsumugi.android
 
 import io.github.aikawa9376.tsumugi.core.GroupKind
+import io.github.aikawa9376.tsumugi.core.IssueCounts
 import io.github.aikawa9376.tsumugi.core.IssueEntry
 import io.github.aikawa9376.tsumugi.core.IssueGroup
 import io.github.aikawa9376.tsumugi.core.MobileStatusTone
+import io.github.aikawa9376.tsumugi.core.ProjectDetail
+import io.github.aikawa9376.tsumugi.core.ProjectRow
+import io.github.aikawa9376.tsumugi.core.ProjectSection
+import io.github.aikawa9376.tsumugi.core.ProjectStatus
 import io.github.aikawa9376.tsumugi.core.ReportEntry
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
 import org.junit.Assert.assertEquals
@@ -55,7 +60,23 @@ class ReportTest {
             "2 reports · Morning brief (at 20)",
             reportsSummary(listOf(read, read.copy(id = 3uL, title = "Older")), time),
         )
-        assertEquals("Unread · Planner · at 20", report.said(time))
+        assertEquals("Planner · at 20", report.said(time))
         assertEquals("at 20", read.copy(bot = null).said(time))
+    }
+
+    @Test fun aReportIsDrawnAsTheOneBotOfItsNameThatItsProjectHas() {
+        val none = ProjectSection("", emptyList())
+        fun project(id: String, vararg bots: Pair<String, String>) = ProjectStatus(
+            ProjectDetail("", "", none, none, emptyList(), none,
+                ProjectSection("", bots.map { (bot, name) -> ProjectRow(bot, name, "", MobileStatusTone.IDLE) }), emptyList()),
+            id, id, false, IssueCounts(0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u), 0u, emptyList(),
+        )
+        val projects = listOf(project("p", "one" to "Planner"), project("q", "two" to "Planner"))
+        assertEquals("one", report.writer(projects, "p"))
+        assertEquals("two", report.writer(projects, "q"))
+        // Two bots of one name: the picture of the wrong one would mislead.
+        assertNull(report.writer(projects, null))
+        assertNull(report.copy(bot = null).writer(projects, "p"))
+        assertNull(report.copy(bot = "Gone").writer(projects, "p"))
     }
 }

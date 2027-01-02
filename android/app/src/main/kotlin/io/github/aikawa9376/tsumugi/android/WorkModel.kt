@@ -83,6 +83,7 @@ import io.github.aikawa9376.tsumugi.core.ReviewTarget
 import io.github.aikawa9376.tsumugi.core.ReplyOutcome
 import io.github.aikawa9376.tsumugi.core.LessonOutcome
 import io.github.aikawa9376.tsumugi.core.ReportOutcome
+import io.github.aikawa9376.tsumugi.core.ResourceOutcome
 import io.github.aikawa9376.tsumugi.core.ResumeOutcome
 import io.github.aikawa9376.tsumugi.core.SessionDetail
 import io.github.aikawa9376.tsumugi.core.SessionAccount
@@ -971,6 +972,14 @@ class WorkModel(application: Application) : AndroidViewModel(application) {
     private suspend fun readReport(ask: ReportAsk): ReportOutcome {
         val watch = watching ?: return ReportOutcome.Failed("The work machine is disconnected")
         return withContext(Dispatchers.IO) { phone.readReport(watch, ask.generation, ask.id) }
+    }
+
+    /** The words of the file at [path], which a project of the machine shown keeps. */
+    internal suspend fun readResource(path: String): ResourceOutcome {
+        val watch = watching
+        val generation = state.value.generation
+        if (watch == null || generation == null) return ResourceOutcome.Failed("The work machine is disconnected")
+        return withContext(Dispatchers.IO) { phone.readResource(watch, generation, path) }
     }
 
     private suspend fun settleLesson(ask: LessonAsk): LessonOutcome {

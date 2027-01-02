@@ -138,6 +138,22 @@ internal fun AgentGlyph(agentKey: String, agentLabel: String, size: Dp = 16.dp) 
     }
 }
 
+/** What stands before a session in a list: its bot's picture, else its agent's mark on a tile. */
+@Composable
+internal fun SessionMark(machine: String?, session: SessionEntry?, sizeDp: Int) {
+    val bot = session?.botId
+    when {
+        session == null -> KindTile(Kind.Session, sizeDp.dp)
+        bot != null -> BotMark(machine, bot, sizeDp)
+        else -> Surface(
+            shape = MaterialTheme.shapes.small,
+            color = LocalKindColors.current.session.copy(alpha = KIND_TINT),
+        ) {
+            Box(Modifier.size(sizeDp.dp), contentAlignment = Alignment.Center) { AgentGlyph(session, 20.dp) }
+        }
+    }
+}
+
 @Composable
 internal fun AgentGlyph(session: SessionEntry, size: Dp = 16.dp) {
     AgentGlyph(session.agentKey, session.agent, size)

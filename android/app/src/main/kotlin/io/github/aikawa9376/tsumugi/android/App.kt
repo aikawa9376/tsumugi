@@ -133,6 +133,7 @@ internal fun App(
             LocalPictures provides remember(model, screen.machine, screen.session) {
                 model.pictureLoader(screen.machine, screen.session)
             },
+            LocalResourceReader provides model::readResource,
             LocalStartSideChat provides model::startSideChat,
             LocalHoldQueued provides model::holdQueued,
             LocalCancelQueued provides model::cancelQueued,

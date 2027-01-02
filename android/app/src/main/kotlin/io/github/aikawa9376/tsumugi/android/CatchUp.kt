@@ -407,8 +407,11 @@ internal fun CatchUpScreen(
                 items(group.reports, key = { "report/${it.id}" }) { report ->
                     ListItem(
                         modifier = Modifier.clickable { onOpen(report.destination()) },
+                        leadingContent = {
+                            ReportMark(machine.key, report.writer(screen.projects(), group.project), BOT_ICON_LIST_DP)
+                        },
                         supportingContent = {
-                            Text(listOfNotNull("Report", report.bot, catchUpTime(report.atMs.toLong())).joinToString(" · "))
+                            ReportLine(report.unread, "Report · ${report.said(::catchUpTime)}")
                         },
                     ) { Text(report.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }

@@ -24,11 +24,13 @@ class BotPicturesTest {
         val sizes = Regex("BOT_ICON_([A-Z]+)_DP")
         for ((file, expected) in mapOf(
             "Sessions" to listOf("LIST", "INLINE", "TITLE"),
-            "CatchUp" to listOf("INLINE", "INLINE"),
+            "CatchUp" to listOf("INLINE", "LIST", "INLINE"),
             "BotWidgets" to listOf("INLINE"),
             "BotVoiceActivity" to listOf("TITLE"),
             "BotWidgetConfigActivity" to listOf("LIST"),
-            "ProjectDetailScreen" to listOf("LIST"),
+            "ProjectDetailScreen" to List(5) { "LIST" },
+            "ProjectResources" to listOf("LIST", "LIST"),
+            "Report" to listOf("LIST"),
             "BotEditor" to listOf("PREVIEW"),
         )) {
             assertEquals(file, expected, sizes.findAll(sources.getValue(file).readText()).map { it.groupValues[1] }.toList())

@@ -80,6 +80,13 @@ internal fun KindTile(kind: Kind, size: Dp = 40.dp) {
     IconTile(kindIcon(kind), size, hue.copy(alpha = KIND_TINT), hue)
 }
 
+/** An icon that is of no kind of its own, on a tile in the colour of [like]. */
+@Composable
+internal fun HueTile(@DrawableRes icon: Int, like: Kind, size: Dp) {
+    val hue = LocalKindColors.current.of(like)
+    IconTile(icon, size, hue.copy(alpha = KIND_TINT), hue)
+}
+
 @Composable
 internal fun IconTile(
     @DrawableRes icon: Int,

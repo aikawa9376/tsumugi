@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ProjectsTest {
     private val section = ProjectSection("", emptyList())
-    private val detail = ProjectDetail("", "", section, section, emptyList(), section, section, section)
+    private val detail = ProjectDetail("", "", section, section, emptyList(), section, section, emptyList())
     private fun project(
         name: String, replies: UInt = 0u, running: UInt = 0u, archived: Boolean = false,
         queued: UInt = 0u, active: List<IssueEntry> = emptyList(),
